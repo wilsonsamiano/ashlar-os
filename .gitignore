@@ -10,3 +10,6 @@ archiso-profile/airootfs/usr/local/bin/brightguard
 archiso-profile/airootfs/usr/share/keyboardpop/face/*.onnx
 archiso-profile/airootfs/usr/share/ashlar/surface.asc
 archiso-profile/airootfs/usr/share/ashlar/voice-models/
+
+__pycache__/
+*.pyc

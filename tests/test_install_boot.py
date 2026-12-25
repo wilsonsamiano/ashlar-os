@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import os
+import shutil
 import stat
 import subprocess
 import tempfile
@@ -176,6 +178,81 @@ class InstallBootHelperTests(unittest.TestCase):
     def test_sourcing_backend_does_not_require_root_or_disk(self):
         result = _run_bash(f'source "{BACKEND}"; declare -F verify_installed_boot >/dev/null')
         self.assertEqual(result.returncode, 0, result.stderr)
+
+
+@unittest.skipUnless(shutil.which("rsync"), "needs rsync")
+class UpgradeKeepsFilesTests(unittest.TestCase):
+    """"Upgrade and keep my files" once deleted Documents, Downloads and Pictures."""
+
+    def test_upgrade_replaces_the_system_and_keeps_the_user(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            live, disk = Path(tmp) / "live", Path(tmp) / "disk"
+
+            def put(root: Path, files: dict[str, str]) -> None:
+                for name, text in files.items():
+                    (root / name).parent.mkdir(parents=True, exist_ok=True)
+                    (root / name).write_text(text)
+                    if root == disk:
+                        os.utime(root / name, (1_700_000_000, 1_700_000_000))
+
+            home = "home/ashlar"
+            put(live, {
+                "usr/bin/tool": "new",
+                "usr/local/bin/ashlar-home": "new",
+                "etc/shadow": "root:x\nashlar:livepw:1\nnewservice:!\n",
+                "opt/brave-bin/brave": "new",
+                "var/lib/pacman/local/tool-2/desc": "new",
+                f"{home}/.config/wayfire.ini": "new",
+                f"{home}/.config/ashlar/settings.json": "default",
+                f"{home}/.config/keyboardpop/keyboardpop.conf": "default",
+                f"{home}/.config/BraveSoftware/live-session": "live",
+            })
+            kept = {
+                f"{home}/Documents/taxes.pdf": "mine",
+                f"{home}/Downloads/a/b.zip": "mine",
+                f"{home}/Pictures/cat.jpg": "mine",
+                f"{home}/loose-file.txt": "mine",
+                f"{home}/.var/app/org.app/data": "mine",
+                f"{home}/.config/otherapp/conf": "mine",
+                f"{home}/.config/BraveSoftware/Login Data": "mine",
+                f"{home}/.config/ashlar/settings.json": "mine",
+                "home/someone-else/file": "mine",
+                "root/note": "mine",
+                "swapfile": "mine",
+                "opt/my-app/run": "mine",
+                "usr/local/bin/my-script": "mine",
+                "var/lib/flatpak/app/x": "mine",
+                "var/lib/my-service/db": "mine",
+                "etc/fstab": "mine",
+                "etc/NetworkManager/system-connections/wifi": "mine",
+            }
+            put(disk, kept)
+            put(disk, {
+                "usr/bin/tool": "old",
+                "usr/bin/gone": "old",
+                "opt/brave-bin/old-lib": "old",
+                "etc/shadow": "root:x\nashlar:mypw:1\n",
+                "var/lib/pacman/local/tool-1/desc": "old",
+                f"{home}/.config/wayfire.ini": "my edits",
+            })
+            result = _run_bash(f'source "{BACKEND}"; upgrade_copy "{live}" "{disk}"')
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+
+            for name, text in kept.items():
+                self.assertTrue((disk / name).is_file(), f"{name} was deleted")
+                self.assertEqual((disk / name).read_text(), text, name)
+            for name in ("usr/bin/tool", "opt/brave-bin/brave", f"{home}/.config/wayfire.ini"):
+                self.assertEqual((disk / name).read_text(), "new", name)
+            for name in ("usr/bin/gone", "opt/brave-bin/old-lib", "var/lib/pacman/local/tool-1"):
+                self.assertFalse((disk / name).exists(), name)
+            self.assertTrue((disk / home / ".config/keyboardpop/keyboardpop.conf").is_file())
+            self.assertFalse((disk / home / ".config/BraveSoftware/live-session").exists())
+            shadow = (disk / "etc/shadow").read_text()
+            self.assertIn("ashlar:mypw:1", shadow)
+            self.assertNotIn("livepw", shadow)
+            self.assertIn("newservice:!", shadow)
+            backups = list((disk / home / ".config/ashlar").glob("before-upgrade-*/**/wayfire.ini"))
+            self.assertEqual([b.read_text() for b in backups], ["my edits"])
 
 
 if __name__ == "__main__":

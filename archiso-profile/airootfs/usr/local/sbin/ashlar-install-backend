@@ -237,6 +237,90 @@ install_bootloader() {
     install_systemd_boot_files "$sd_boot" "$ESP_MNT"
 }
 
+COMMON_EXCLUDES=(
+    "--exclude=/dev/*"
+    "--exclude=/proc/*"
+    "--exclude=/sys/*"
+    "--exclude=/tmp/*"
+    "--exclude=/run/*"
+    "--exclude=/mnt/*"
+    "--exclude=/media/*"
+    "--exclude=/lost+found"
+    "--exclude=/boot/*"
+    "--exclude=/etc/mkinitcpio.conf.d/archiso.conf"
+    "--exclude=/etc/systemd/system/getty@tty1.service.d/*"
+)
+
+# The live system keeps running while it is copied, so a file that vanishes midway (rsync code 24) is fine.
+copy_tree() {
+    local rc=0
+    rsync -aAXH "$@" || rc=$?
+    [[ "$rc" -eq 0 || "$rc" -eq 24 ]] || die "Copying files failed (rsync code $rc)."
+}
+
+# Replace the operating system in $2 with the one in $1. Nothing under /home is ever deleted.
+upgrade_copy() {
+    local src="${1%/}" dst="${2%/}" me="home/ashlar" shadow_line="" added="" f
+    local -a os_files=() defaults=()
+
+    # Apps added with pacman are part of the old system, so remember which to install again.
+    if [[ -d "$dst/var/lib/pacman/local" ]] && command -v pacman >/dev/null 2>&1; then
+        added="$(comm -23 \
+            <(pacman -Qqe --dbpath "$dst/var/lib/pacman" 2>/dev/null | sort) \
+            <(pacman -Qq --dbpath "$src/var/lib/pacman" 2>/dev/null | sort))" || added=""
+    fi
+    shadow_line="$(grep '^ashlar:' "$dst/etc/shadow" 2>/dev/null || true)"
+
+    # "P" protects whatever only exists on the installed system from --delete.
+    copy_tree --delete "${COMMON_EXCLUDES[@]}" \
+        "--exclude=/home/*" \
+        "--exclude=/root/*" \
+        "--exclude=/srv/*" \
+        "--exclude=/etc/fstab" \
+        "--exclude=/etc/machine-id" \
+        "--exclude=/etc/localtime" \
+        "--exclude=/etc/hostname" \
+        "--exclude=/etc/ashlar-update.conf" \
+        "--exclude=/etc/keyboardpop/face/*" \
+        "--exclude=/etc/NetworkManager/system-connections/*" \
+        "--exclude=/etc/pacman.d/gnupg/*" \
+        "--exclude=/etc/ssh/ssh_host_*" \
+        "--exclude=/var/lib/bluetooth/*" \
+        "--exclude=/var/lib/flatpak/*" \
+        "--exclude=/var/lib/tailscale/*" \
+        "--exclude=/var/lib/NetworkManager/*" \
+        "--filter=R /var/lib/pacman/***" \
+        "--filter=P /var/lib/***" \
+        "--filter=P /usr/local/***" \
+        "--filter=P /opt/*" \
+        "--filter=P /*" \
+        "$src/" "$dst/"
+
+    if [[ -n "$shadow_line" && -f "$dst/etc/shadow" ]]; then
+        { grep -v '^ashlar:' "$dst/etc/shadow" || true; printf '%s\n' "$shadow_line"; } > "$dst/etc/shadow.new"
+        cat "$dst/etc/shadow.new" > "$dst/etc/shadow"
+        rm -f "$dst/etc/shadow.new"
+    fi
+
+    # In the home folder, only the files AshlarOS itself owns are renewed; the old ones are kept in a backup.
+    for f in .bashrc AGENTS.md CLAUDE.md .config/wayfire.ini .config/gtk-3.0 .config/gtk-4.0 .config/foot; do
+        [[ -e "$src/$me/$f" ]] && os_files+=("$src/./$me/$f")
+    done
+    for f in .claude.json .gemini .config/ashlar .config/keyboardpop; do
+        [[ -e "$src/$me/$f" ]] && defaults+=("$src/./$me/$f")
+    done
+    if [[ "${#os_files[@]}" -gt 0 ]]; then
+        copy_tree -R --backup --backup-dir="/$me/.config/ashlar/before-upgrade-$(date +%Y%m%d-%H%M%S)" \
+            "${os_files[@]}" "$dst/"
+    fi
+    if [[ "${#defaults[@]}" -gt 0 ]]; then
+        copy_tree -R --ignore-existing "${defaults[@]}" "$dst/"
+    fi
+    if [[ -n "$added" ]]; then
+        printf '%s\n' "$added" > "$dst/$me/apps-to-reinstall.txt"
+    fi
+}
+
 configure_boot() {
     progress 72 "Configuring linux-surface kernel and initramfs..."
     KVER="$(uname -r)"
@@ -349,58 +433,19 @@ ashlar_install_main() {
         [[ -n "$mp" ]] && umount -f "$mp" || true
     done < <(lsblk -ln -o MOUNTPOINT "$DISK" | awk 'NF')
 
-    COMMON_EXCLUDES=(
-        "--exclude=/dev/*"
-        "--exclude=/proc/*"
-        "--exclude=/sys/*"
-        "--exclude=/tmp/*"
-        "--exclude=/run/*"
-        "--exclude=/mnt/*"
-        "--exclude=/media/*"
-        "--exclude=/lost+found"
-        "--exclude=/boot/*"
-        "--exclude=/etc/mkinitcpio.conf.d/archiso.conf"
-        "--exclude=/etc/systemd/system/getty@tty1.service.d/*"
-    )
-
     if [[ "$UPGRADE" -eq 1 ]]; then
         if [[ ! -b "$EFI_PART" || ! -b "$ROOT_PART" ]]; then
             die "Existing Ashlar OS partitions ($EFI_PART, $ROOT_PART) not found on $DISK."
         fi
+        [[ "$(lookup_blkid_value LABEL "$ROOT_PART" || true)" == "ASHLAR_ROOT" ]] \
+            || die "$ROOT_PART is not an AshlarOS system, so there is nothing to upgrade."
         progress 15 "Mounting existing Ashlar OS partitions..."
         mount -o noatime "$ROOT_PART" /mnt
         mkdir -p /mnt/boot
         mount "$EFI_PART" /mnt/boot
 
-        progress 28 "Upgrading OS files (keeping Wi-Fi, Brave passwords, saves, face data & AI logins)..."
-        UPGRADE_EXCLUDES=(
-            "${COMMON_EXCLUDES[@]}"
-            "--exclude=/etc/fstab"
-            "--exclude=/etc/machine-id"
-            "--exclude=/etc/localtime"
-            "--exclude=/etc/hostname"
-            "--exclude=/etc/ashlar-update.conf"
-            "--exclude=/etc/keyboardpop/face/*"
-            "--exclude=/etc/NetworkManager/system-connections/*"
-            "--exclude=/etc/pacman.d/gnupg/*"
-            "--exclude=/etc/ssh/ssh_host_*"
-            "--exclude=/var/lib/bluetooth/*"
-            "--exclude=/var/lib/tailscale/*"
-            "--exclude=/var/lib/NetworkManager/*"
-            "--exclude=/home/ashlar/.config/BraveSoftware/*"
-            "--exclude=/home/ashlar/.config/ashlar/*"
-            "--exclude=/home/ashlar/.config/sleepydive/*"
-            "--exclude=/home/ashlar/.local/*"
-            "--exclude=/home/ashlar/.antigravity/*"
-            "--exclude=/home/ashlar/.claude*"
-            "--exclude=/home/ashlar/.grok/*"
-            "--exclude=/home/ashlar/.gemini/*"
-            "--exclude=/home/ashlar/.codex/*"
-            "--exclude=/home/ashlar/.opencode/*"
-            "--exclude=/home/ashlar/.npm-global/*"
-            "--exclude=/home/ashlar/.ssh/*"
-        )
-        rsync -aAXH --delete "${UPGRADE_EXCLUDES[@]}" / /mnt/
+        progress 28 "Upgrading AshlarOS (your files, sign-ins and settings stay)..."
+        upgrade_copy / /mnt
         mkdir -p /mnt/dev /mnt/proc /mnt/sys /mnt/run /mnt/tmp /mnt/mnt
         chmod 1777 /mnt/tmp
         rm -f /mnt/var/lib/pacman/db.lck
@@ -439,7 +484,7 @@ ashlar_install_main() {
             "--exclude=/var/lib/tailscale/*"
         )
     fi
-    rsync -aAXH "${FRESH_EXCLUDES[@]}" / /mnt/
+    copy_tree "${FRESH_EXCLUDES[@]}" / /mnt/
     mkdir -p /mnt/dev /mnt/proc /mnt/sys /mnt/run /mnt/tmp /mnt/mnt
     chmod 1777 /mnt/tmp
     rm -f /mnt/var/lib/pacman/db.lck /mnt/etc/machine-id

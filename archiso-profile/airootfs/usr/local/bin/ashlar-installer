@@ -145,7 +145,8 @@ class InstallerApp(Adw.Application):
             return
         dlg = Adw.AlertDialog(
             heading="Upgrade AshlarOS?" if upgrade else "Erase everything on this drive?",
-            body=(f"{disk['label']}\n\nYour files, passwords and settings stay in place." if upgrade
+            body=(f"{disk['label']}\n\nEverything in your home folder stays: documents, pictures, passwords and settings.\n\n"
+                  "System apps you added yourself may need installing again. They are listed in apps-to-reinstall.txt in your home folder." if upgrade
                   else f"{disk['label']}\n\nWindows, apps and files on it will be deleted for good. This cannot be undone."),
         )
         dlg.add_response("cancel", "Cancel")

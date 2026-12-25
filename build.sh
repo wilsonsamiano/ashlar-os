@@ -19,8 +19,9 @@ for cmd in pacman gcc g++ python3 curl unzip tar file readelf objdump; do
 done
 
 # Safety guard: Surface Go 2 Pentium Gold 4425Y has NO AVX/AVX2.
-if grep -qi 'cachyos' "$PROFILE_DIR/pacman.conf"; then
-    echo "ERROR: CachyOS repo detected in archiso-profile/pacman.conf!" >&2
+# Ignore comments so the warning text itself cannot trip the check.
+if grep -vE '^[[:space:]]*#' "$PROFILE_DIR/pacman.conf" | grep -qiE 'cachyos|x86-64-v[34]'; then
+    echo "ERROR: CachyOS / x86-64-v3/v4 repo detected in archiso-profile/pacman.conf!" >&2
     echo "Ashlar OS requires baseline x86_64 Arch [core]/[extra] + [linux-surface] packages only." >&2
     exit 1
 fi

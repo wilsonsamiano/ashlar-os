@@ -1,0 +1,9 @@
+[Plymouth Theme]
+Name=Ashlar
+Description=Minimal Ashlar OS boot splash
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/ashlar
+ScriptFile=/usr/share/plymouth/themes/ashlar/ashlar.script
+ConsoleLogBackgroundColor=0x001f33ff

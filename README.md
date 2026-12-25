@@ -31,6 +31,8 @@ A lightweight (**~288 MB RAM on idle** — well under 512 MB), multipurpose, **t
   - **Graphical OS & App Updater (`ashlar-settings --updates`)**: check and apply Ashlar OS, Arch, Flatpak, Brave, and Game updates right inside Settings with a live progress bar and activity log (zero terminal).
   - **Surface Go 2 Studio Speaker DSP (`20-surface-go2-audio.conf`)**: PipeWire multiband EQ (+5.5 dB warm bass, 92 Hz rattle filter, vocal clarity & sparkle) with zero extra daemon RAM.
   - **Zero-RAM AC/Battery Power Optimizer (`ashlar-power`)**: automatic `intel_pstate` EPP, PCIe ASPM, i915 PSR/FBC, audio codec power-save, and AX200 Wi-Fi power-save on battery.
+- **Quiet Boot Splash (`plymouth` + Ashlar theme)**
+  - Dark `#001f33` field, dressed-stone emblem, and a light three-dot pulse from initramfs through systemd until `greetd` / Wayfire takes over — so a long `quiet` boot never looks frozen. Debug boot stays verbose.
 - **Native Baseline `x86-64` C/C++ Hot Path + Instant-Wake Shell**
   - `ashlar-gestures` (~1.5 MB RSS, 0.2 ms Unix socket IPC), `ashlar-toplevel` (~3 ms), and `libashlar-glass-anim.so` compiled strictly with `-march=x86-64 -mno-avx -mno-avx2` (safe for both Pentium Gold 4425Y and Core m3-8100Y) paired with the pre-warmed `ashlar-shell` GTK4 host (~12–18 ms swipe response).
 - **Policy-Stripped Brave, SleepyDive Voice AI & Portrait Gaming**

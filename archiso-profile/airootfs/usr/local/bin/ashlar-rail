@@ -16,6 +16,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 sys.path.insert(0, "/usr/local/lib/ashlar")
@@ -86,10 +87,10 @@ def get_battery() -> str:
 
 
 def get_wifi() -> str:
-    out = run_out(["nmcli", "-t", "-f", "ACTIVE,SSID", "dev", "wifi"])
+    out = run_out(["nmcli", "-t", "-f", "ACTIVE,SSID", "dev", "wifi", "list", "--rescan", "no"])
     for line in out.splitlines():
         if line.startswith("yes:"):
-            return f"📶 {line.split(':', 1)[1] or 'Connected'}"
+            return f"📶 {line.split(':', 1)[1].replace(chr(92) + ':', ':') or 'Connected'}"
     return "📶 Offline"
 
 
@@ -183,9 +184,16 @@ class AshlarRailApp(Adw.Application):
         lbl_date = Gtk.Label(label=now.strftime("%A, %B %-d"))
         lbl_date.add_css_class("hud-date")
         lbl_date.set_xalign(0)
-        lbl_meta = Gtk.Label(label=f"{get_wifi()}   •   {get_battery()}   •   {get_ram_mb()}")
+        lbl_meta = Gtk.Label(label=f"📶 …   •   {get_battery()}   •   {get_ram_mb()}")
         lbl_meta.add_css_class("hud-meta")
         lbl_meta.set_xalign(0)
+
+        # nmcli can take seconds; asking on the UI thread froze the whole shell.
+        def _load_wifi():
+            text = f"{get_wifi()}   •   {get_battery()}   •   {get_ram_mb()}"
+            GLib.idle_add(lambda: (lbl_meta.set_text(text), False)[1])
+
+        threading.Thread(target=_load_wifi, daemon=True).start()
         hud_box.append(lbl_time)
         hud_box.append(lbl_date)
         hud_box.append(lbl_meta)

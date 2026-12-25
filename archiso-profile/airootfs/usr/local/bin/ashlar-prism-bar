@@ -114,6 +114,7 @@ class AshlarPrismBarApp(Adw.Application):
         self.lbl_bat: Gtk.Label | None = None
         self.btn_upd: Gtk.Button | None = None
         self._last_sig = ""
+        self._task_popovers: list[Gtk.Popover] = []
 
     def dismiss(self):
         if self._dismissed:
@@ -467,6 +468,9 @@ class AshlarPrismBarApp(Adw.Application):
         sig = json.dumps([(w["id"], w["title"], w["activated"], w["minimized"]) for w in wins])
         if sig != self._last_sig and self.tasks_box is not None:
             self._last_sig = sig
+            for old in self._task_popovers:
+                old.unparent()
+            self._task_popovers.clear()
             while c := self.tasks_box.get_first_child():
                 self.tasks_box.remove(c)
             for w in wins:
@@ -481,6 +485,7 @@ class AshlarPrismBarApp(Adw.Application):
                 # Hold a Prism Bar pill to Snap Left / Snap Right / Close
                 p = Gtk.Popover()
                 p.set_parent(b)
+                self._task_popovers.append(p)
                 pb = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
                 pb.set_margin_top(6)
                 pb.set_margin_bottom(6)

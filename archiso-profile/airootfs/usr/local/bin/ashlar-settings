@@ -15,6 +15,7 @@ Sidebar Sections:
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -30,7 +31,7 @@ from gi.repository import Adw, Gdk, GLib, GObject, Gtk  # noqa: E402
 HOME = Path.home()
 SETTINGS_FILE = HOME / ".config/ashlar/settings.json"
 PIN_FILE = HOME / ".config/ashlar/pin.sha256"
-FACE_FILE = Path("/etc/keyboardpop/face/ashlar")
+FACE_FILE = Path("/etc/keyboardpop/face/ashlar.npy")
 
 TOUCH_CSS = """
 .settings-content button { min-height: 40px; }
@@ -85,6 +86,33 @@ def run_out(cmd: list[str], timeout: int = 8) -> str:
         return subprocess.check_output(cmd, text=True, stderr=subprocess.STDOUT, timeout=timeout).strip()
     except (subprocess.SubprocessError, OSError) as exc:
         return str(exc)
+
+
+def volume_pct() -> float:
+    m = re.search(r"([0-9.]+)", run_out(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], timeout=2))
+    return min(100.0, float(m.group(1)) * 100) if m else 55.0
+
+
+def brightness_pct() -> float:
+    try:
+        cur, top = (float(run_out(["brightnessctl", a], timeout=2)) for a in ("get", "max"))
+        return max(5.0, min(100.0, cur / top * 100))
+    except (ValueError, ZeroDivisionError):
+        return 70.0
+
+
+def split_nmcli(line: str) -> list[str]:
+    """Split `nmcli -t` output, where a colon inside a field is written as backslash-colon."""
+    return [re.sub(r"\\(.)", r"\1", p) for p in re.split(r"(?<!\\):", line)]
+
+
+def in_background(work, done) -> None:
+    """Run work() off the UI thread, then done(result) back on it."""
+    def worker():
+        result = work()
+        GLib.idle_add(lambda: (done(result), False)[1])
+
+    threading.Thread(target=worker, daemon=True).start()
 
 
 def spawn_bg(cmd: list[str]) -> None:
@@ -537,7 +565,7 @@ class AshlarSettingsApp(Adw.Application):
         box.append(ab_row)
 
         b_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 5, 100, 5)
-        b_scale.set_value(70)
+        b_scale.set_value(brightness_pct())
         b_scale.connect("value-changed", lambda sc: spawn_bg(["brightnessctl", "set", f"{int(sc.get_value())}%"]))
         box.append(b_scale)
 
@@ -562,15 +590,22 @@ class AshlarSettingsApp(Adw.Application):
             xalign=0, wrap=True, css_classes=["dim-label"],
         ))
 
-        lbl_dsp = Gtk.Label(label="Speaker Enhancement: Active (ashlar_surface_eq)", xalign=0)
+        dsp_on = bool(self.cfg.get("speaker_dsp", True))
+        lbl_dsp = Gtk.Label(label=f"Speaker Enhancement: {'ON (Studio DSP active)' if dsp_on else 'OFF (Raw hardware output)'}", xalign=0)
         dsp_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         b_on = Gtk.Button(label="✨ Enhanced Studio Speakers (Recommended)")
-        b_on.add_css_class("suggested-action")
         b_on.set_hexpand(True)
         b_off = Gtk.Button(label="Raw Flat Output")
         b_off.set_hexpand(True)
 
+        def mark_dsp(enabled: bool):
+            (b_on if enabled else b_off).add_css_class("suggested-action")
+            (b_off if enabled else b_on).remove_css_class("suggested-action")
+
+        mark_dsp(dsp_on)
+
         def set_dsp(enabled: bool):
+            mark_dsp(enabled)
             save_settings({"speaker_dsp": enabled})
             if enabled:
                 spawn_bg(["/bin/bash", "-lc", "ID=$(wpctl status | awk '/ashlar_surface_eq/{print $2; exit}' | tr -d '.*'); [[ -n \"$ID\" ]] && wpctl set-default \"$ID\""])
@@ -589,7 +624,7 @@ class AshlarSettingsApp(Adw.Application):
         box.append(Gtk.Separator())
         box.append(Gtk.Label(label="Master Volume", xalign=0, css_classes=["title-2"]))
         v_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 5)
-        v_scale.set_value(55)
+        v_scale.set_value(volume_pct())
         v_scale.connect("value-changed", lambda sc: spawn_bg(["/bin/bash", "-lc", f"wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 && wpctl set-volume @DEFAULT_AUDIO_SINK@ {int(sc.get_value())}%"]))
         box.append(v_scale)
         b_mute = Gtk.Button(label="🔇 Toggle Mute")
@@ -608,13 +643,18 @@ class AshlarSettingsApp(Adw.Application):
 
         def scan_wifi(*_):
             status.set_text("Scanning Wi-Fi…")
+            b_scan.set_sensitive(False)
             while c := net_box.get_first_child():
                 net_box.remove(c)
-            out = run_out(["nmcli", "-t", "-f", "SSID,SIGNAL,SECURITY,ACTIVE", "dev", "wifi", "list", "--rescan", "yes"])
+            cmd = ["nmcli", "-t", "-f", "SSID,SIGNAL,SECURITY,ACTIVE", "dev", "wifi", "list", "--rescan", "yes"]
+            in_background(lambda: run_out(cmd, timeout=20), show_networks)
+
+        def show_networks(out: str):
+            b_scan.set_sensitive(True)
             seen = set()
             for line in out.splitlines():
-                parts = line.split(":")
-                if len(parts) < 4 or not parts[0] or parts[0] in seen:
+                parts = split_nmcli(line)
+                if len(parts) != 4 or not parts[0] or parts[0] in seen:
                     continue
                 seen.add(parts[0])
                 ssid, sig, sec, active = parts[0], parts[1], parts[2], parts[3] == "yes"
@@ -623,15 +663,26 @@ class AshlarSettingsApp(Adw.Application):
                     b.add_css_class("suggested-action")
                 b.connect("clicked", lambda _w, s=ssid: connect_wifi(s))
                 net_box.append(b)
-            status.set_text("Tap a network above to connect.")
+            status.set_text("Tap a network above to connect." if seen else "No networks found. Tap Scan to try again.")
 
         def connect_wifi(ssid: str):
             pw = pw_entry.get_text().strip()
             cmd = ["nmcli", "dev", "wifi", "connect", ssid]
             if pw:
                 cmd += ["password", pw]
-            res = run_out(cmd, timeout=20)
-            status.set_text(res or f"Connected to {ssid}")
+
+            def work():
+                # Not run_out(): its error text would repeat the command, password included.
+                try:
+                    res = subprocess.run(cmd, capture_output=True, text=True, timeout=45)
+                except (subprocess.SubprocessError, OSError):
+                    return f"Connecting to {ssid} timed out."
+                if res.returncode == 0:
+                    return f"Connected to {ssid}"
+                return (res.stderr or res.stdout).strip() or f"Could not connect to {ssid}"
+
+            status.set_text(f"Connecting to {ssid}…")
+            in_background(work, status.set_text)
 
         b_scan = Gtk.Button(label="↻ Scan Wi-Fi Networks")
         b_scan.add_css_class("suggested-action")
@@ -650,10 +701,51 @@ class AshlarSettingsApp(Adw.Application):
         b_ls.connect("clicked", lambda *_: spawn_bg(["/usr/local/bin/localsend"]))
         b_bt = Gtk.Button(label="🎧 Pair Bluetooth Device")
         b_bt.set_hexpand(True)
-        b_bt.connect("clicked", lambda *_: spawn_term("bluetoothctl power on && echo 'Scanning for controllers & headphones...' && bluetoothctl scan on"))
         row.append(b_ls)
         row.append(b_bt)
         box.append(row)
+
+        bt_status = Gtk.Label(label="", xalign=0, wrap=True, css_classes=["dim-label"])
+        bt_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box.append(bt_status)
+        box.append(bt_box)
+
+        def scan_bt(*_):
+            b_bt.set_sensitive(False)
+            bt_status.set_text("Searching for 10 seconds. Put the device in pairing mode…")
+            while c := bt_box.get_first_child():
+                bt_box.remove(c)
+
+            def work():
+                run_out(["bluetoothctl", "power", "on"])
+                run_out(["bluetoothctl", "--timeout", "10", "scan", "on"], timeout=15)
+                return run_out(["bluetoothctl", "devices"])
+
+            def done(out: str):
+                b_bt.set_sensitive(True)
+                found = re.findall(r"^Device ([0-9A-F:]{17}) (.+)$", out, re.M)
+                # Devices with no name are listed by address; they are never what the user is after
+                named = [(mac, name) for mac, name in found if name.replace("-", ":") != mac]
+                for mac, name in named:
+                    b = Gtk.Button(label=name)
+                    b.connect("clicked", lambda _w, m=mac, n=name: pair_bt(m, n))
+                    bt_box.append(b)
+                bt_status.set_text("Tap a device to pair it." if named else "No devices found. Check pairing mode and try again.")
+
+            in_background(work, done)
+
+        def pair_bt(mac: str, name: str):
+            bt_status.set_text(f"Pairing with {name}…")
+
+            def work():
+                run_out(["bluetoothctl", "--agent", "NoInputNoOutput", "--timeout", "20", "pair", mac], timeout=25)
+                run_out(["bluetoothctl", "trust", mac])
+                run_out(["bluetoothctl", "--timeout", "10", "connect", mac], timeout=15)
+                return "Connected: yes" in run_out(["bluetoothctl", "info", mac])
+
+            in_background(work, lambda ok: bt_status.set_text(f"{name} is connected." if ok else f"Could not connect to {name}. Put it in pairing mode and try again."))
+
+        b_bt.connect("clicked", scan_bt)
         return box
 
     # 5) Battery & AC/Battery Power Optimizer
@@ -762,13 +854,20 @@ class AshlarSettingsApp(Adw.Application):
         v_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         for lbl, cmd in (
             ("🎙 Open SleepyDive", ["/usr/local/bin/sleepydive-voice", "open"]),
-            ("🤖 Sign In AI Agents", ["foot", "-e", "/bin/bash", "-lc", "/usr/local/bin/ashlar-agents status; echo; read -n1 -r -p 'Press any key...'"]),
         ):
             b = Gtk.Button(label=lbl)
             b.set_hexpand(True)
             b.connect("clicked", lambda _w, c=cmd: spawn_bg(c))
             v_row.append(b)
         box.append(v_row)
+        box.append(Gtk.Label(label="Install & sign in to an AI agent:", xalign=0, css_classes=["dim-label"]))
+        agents = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True, column_spacing=8, row_spacing=8)
+        agents.set_max_children_per_line(3)
+        for aid, name in (("claude", "Claude Code"), ("agy", "Antigravity"), ("grok", "Grok"), ("gemini", "Gemini CLI"), ("codex", "Codex"), ("opencode", "OpenCode")):
+            b = Gtk.Button(label=name)
+            b.connect("clicked", lambda _w, a=aid: spawn_term(f"/usr/local/bin/ashlar-agents signin {a}"))
+            agents.append(b)
+        box.append(agents)
         return box
 
     # 8) System & Graphical Updater (Zero Terminal)
@@ -821,9 +920,11 @@ class AshlarSettingsApp(Adw.Application):
 
             def worker():
                 found: list[str] = []
+                failed = False
                 if shutil.which("pacman"):
                     try:
-                        res = subprocess.run(["pacman", "-Qu"], capture_output=True, text=True, timeout=20)
+                        res = subprocess.run(["sudo", "/usr/local/sbin/ashlar-updater", "list"], capture_output=True, text=True, timeout=90)
+                        failed = res.returncode != 0
                         for line in res.stdout.splitlines():
                             if line.strip():
                                 found.append(f"[Arch] {line.strip()}")
@@ -843,6 +944,9 @@ class AshlarSettingsApp(Adw.Application):
                         for line in found[:40]:
                             append_log(f"  • {line}")
                         set_busy(False, f"{len(found)} updates available — tap 'Install All Updates' below!")
+                    elif failed:
+                        append_log("✗ Could not reach the package servers.")
+                        set_busy(False, "Update check failed. Check Wi-Fi, then try again.")
                     else:
                         append_log("✓ No pending Arch or Flatpak updates found.")
                         set_busy(False, "System is up to date! You can still tap 'Install All Updates' to refresh Brave & Games.")

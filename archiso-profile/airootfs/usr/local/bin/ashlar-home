@@ -104,7 +104,12 @@ def save_tiles(tiles: list[dict]) -> None:
 
 def scan_desktop_apps() -> list[dict]:
     seen: dict[str, dict] = {}
-    for d in ("/usr/share/applications", str(Path.home() / ".local/share/applications")):
+    for d in (
+        "/usr/share/applications",
+        "/var/lib/flatpak/exports/share/applications",
+        str(Path.home() / ".local/share/flatpak/exports/share/applications"),
+        str(Path.home() / ".local/share/applications"),
+    ):
         for path in sorted(glob.glob(f"{d}/*.desktop")):
             name = exec_cmd = ""
             nodisplay = hidden = False
@@ -130,7 +135,11 @@ def scan_desktop_apps() -> list[dict]:
                 continue
             if not name or not exec_cmd or nodisplay or hidden:
                 continue
-            parts = [p for p in shlex.split(exec_cmd) if not p.startswith("%")]
+            try:
+                # Drop %U-style field codes and Flatpak's @@u … @@ file-forwarding markers
+                parts = [p for p in shlex.split(exec_cmd) if not p.startswith(("%", "@@"))]
+            except ValueError:  # one malformed launcher must not empty the whole list
+                continue
             if not parts:
                 continue
             app_id = Path(path).stem.lower()
@@ -202,6 +211,7 @@ class AshlarHomeApp(Adw.Application):
             Gtk4LayerShell.Edge.RIGHT,
         ):
             Gtk4LayerShell.set_anchor(win, edge, True)
+        Gtk4LayerShell.set_exclusive_zone(win, -1)
         Gtk4LayerShell.set_keyboard_mode(win, Gtk4LayerShell.KeyboardMode.EXCLUSIVE)
 
         kc = Gtk.EventControllerKey()
@@ -330,6 +340,11 @@ class AshlarHomeApp(Adw.Application):
         else:
             self.stack.set_visible_child_name("tiles")
 
+        monitors = Gdk.Display.get_default().get_monitors()
+        if monitors.get_n_items():
+            mon = monitors.get_item(0)
+            hid = mon.connect("notify::geometry", lambda *_: None if self._dismissed else self._rebuild_tiles())
+            win.connect("destroy", lambda *_: mon.disconnect(hid))
         win.present()
         # Trigger Fast & Fluid band entrance immediately after first frame
         GLib.idle_add(self._animate_enter)
@@ -470,13 +485,14 @@ class AshlarHomeApp(Adw.Application):
             color: #ffffff;
         }}
         .tile-edit-btn {{
-            background: rgba(0,0,0,0.55);
+            background: rgba(0,0,0,0.42);
             color: #ffffff;
+            border: 1px solid rgba(255,255,255,0.22);
             border-radius: 0px;
-            padding: 2px 7px;
-            min-height: 24px;
-            min-width: 24px;
-            font-size: 11px;
+            padding: 0px;
+            min-height: 0px;
+            min-width: 0px;
+            font-size: 13px;
         }}
         .app-row {{
             background: rgba(255,255,255,0.08);
@@ -543,6 +559,35 @@ class AshlarHomeApp(Adw.Application):
         lbl.add_css_class("tile-glyph")
         return lbl
 
+    def _screen_width(self) -> int:
+        monitors = Gdk.Display.get_default().get_monitors()
+        return monitors.get_item(0).get_geometry().width if monitors.get_n_items() else 1280
+
+    def _make_edit_tile(self, idx: int, tile: dict, icon_px: int, badge: str, css: Gtk.CssProvider) -> Gtk.Widget:
+        """Arrange-mode tile. Not a Gtk.Button: a button swallows taps meant for the controls inside it."""
+        ov = Gtk.Overlay()
+        ov.add_css_class("edit-tile")
+        ov.get_style_context().add_provider(css, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+        if not tile.get("cover"):
+            icon = self._resolve_tile_icon(tile, icon_px)
+            icon.set_hexpand(True)
+            icon.set_vexpand(True)
+            ov.set_child(icon)
+        pad = Gtk.Grid(column_homogeneous=True, row_homogeneous=True)
+        for n, (txt, tip, fn) in enumerate((
+            ("◀", "Move earlier", lambda *_: self._move_tile(idx, -1)),
+            ("▶", "Move later", lambda *_: self._move_tile(idx, 1)),
+            (f"⤢{badge}", "Resize (Small / Medium / Wide / Tall / Large)", lambda *_: self._cycle_tile_size(idx)),
+            ("✕", "Unpin tile", lambda *_: self._remove_tile(idx)),
+        )):
+            b = Gtk.Button(label=txt, hexpand=True, vexpand=True)
+            b.set_tooltip_text(f"{tile.get('title', 'App')}: {tip}")
+            b.add_css_class("tile-edit-btn")
+            b.connect("clicked", fn)
+            pad.attach(b, n % 2, n // 2, 1, 1)
+        ov.add_overlay(pad)
+        return ov
+
     def _rebuild_tiles(self):
         while child := self.grid.get_first_child():
             self.grid.remove(child)
@@ -561,10 +606,10 @@ class AshlarHomeApp(Adw.Application):
                 }
             )
 
-        # 14 base columns (74px unit + 8px gap => 1140px total, fits 1280x853 cleanly!)
-        GRID_COLS = 14
+        # 14 columns (74px unit + 8px gap) fill landscape 1280x853; portrait gets as many as fit.
         UNIT = 74
         GAP = 8
+        GRID_COLS = max(4, min(14, (self._screen_width() - 88 + GAP) // (UNIT + GAP)))
         SIZE_SPANS = {
             "small":  (1, 1, 32, "S"),
             "medium": (2, 2, 52, "M"),
@@ -606,43 +651,24 @@ class AshlarHomeApp(Adw.Application):
             p = Gtk.CssProvider()
             if has_cover:
                 p.load_from_data(
-                    f'button {{ background-color: {bg}; background-image: url("file://{cover_path}"); '
+                    f'* {{ background-color: {bg}; background-image: url("file://{cover_path}"); '
                     f'background-size: cover; background-position: center; background-repeat: no-repeat; padding: 0px; }}'.encode("utf-8")
                 )
             else:
-                p.load_from_data(f"button {{ background-color: {bg}; background-image: none; }}".encode("utf-8"))
+                p.load_from_data(f"* {{ background-color: {bg}; background-image: none; }}".encode("utf-8"))
             btn.get_style_context().add_provider(p, Gtk.STYLE_PROVIDER_PRIORITY_USER)
 
-            def _make_edit_bar(tile_idx: int, cur_sz: str, cur_badge: str) -> Gtk.Box:
-                bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=3)
-                bar.set_halign(Gtk.Align.END)
-                bar.set_valign(Gtk.Align.START)
-                controls = (
-                    ("◀", "Move earlier", lambda *_, i=tile_idx: self._move_tile(i, -1)),
-                    ("▶", "Move later", lambda *_, i=tile_idx: self._move_tile(i, 1)),
-                    (f"⤢{cur_badge}", "Resize tile (Small / Medium / Wide / Tall / Large)", lambda *_, i=tile_idx: self._cycle_tile_size(i)),
-                    ("✕", "Unpin tile", lambda *_, i=tile_idx: self._remove_tile(i)),
-                )
-                for lbl_txt, tip, fn in controls:
-                    if cur_sz == "small" and lbl_txt in ("◀", "▶"):
-                        continue
-                    eb = Gtk.Button(label=lbl_txt)
-                    eb.set_tooltip_text(tip)
-                    eb.add_css_class("tile-edit-btn")
-                    eb.connect("clicked", fn)
-                    bar.append(eb)
-                return bar
+            if self.edit_mode and tile.get("id") != "__live_install__":
+                edit = self._make_edit_tile(idx, tile, icon_px, sz_badge, p)
+                edit.set_size_request(w_px, h_px)
+                self.grid.put(edit, col * (UNIT + GAP), row * (UNIT + GAP))
+                continue
 
             if has_cover:
                 inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
                 inner.set_valign(Gtk.Align.FILL)
                 inner.set_vexpand(True)
                 inner.set_hexpand(True)
-                if self.edit_mode and tile.get("id") != "__live_install__":
-                    eb = _make_edit_bar(idx, sz_key, sz_badge)
-                    eb.set_margin_top(6)
-                    eb.set_margin_end(6)
-                    inner.append(eb)
                 spacer = Gtk.Box()
                 spacer.set_vexpand(True)
                 inner.append(spacer)
@@ -659,9 +685,6 @@ class AshlarHomeApp(Adw.Application):
                 inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4 if sz_key != "small" else 0)
                 inner.set_valign(Gtk.Align.FILL)
                 inner.set_vexpand(True)
-
-                if self.edit_mode and tile.get("id") != "__live_install__":
-                    inner.append(_make_edit_bar(idx, sz_key, sz_badge))
 
                 glyph = self._resolve_tile_icon(tile, icon_px)
                 glyph.set_vexpand(True)

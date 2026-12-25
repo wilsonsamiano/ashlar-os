@@ -314,6 +314,7 @@ class AshlarCascadeApp(Adw.Application):
             Gtk4LayerShell.Edge.RIGHT,
         ):
             Gtk4LayerShell.set_anchor(win, edge, True)
+        Gtk4LayerShell.set_exclusive_zone(win, -1)
         Gtk4LayerShell.set_keyboard_mode(win, Gtk4LayerShell.KeyboardMode.EXCLUSIVE)
 
         kc = Gtk.EventControllerKey()

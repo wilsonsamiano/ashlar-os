@@ -15,6 +15,7 @@ import socket
 import struct
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -261,9 +262,23 @@ def wf_snap(side: str, target_query: str | None = None, env: dict | None = None)
     return True
 
 
+def wf_fullscreen(query: str, env: dict | None = None) -> bool:
+    """Make the first toplevel whose app-id or title contains `query` fullscreen."""
+    e = env or live_env()
+    views = wf_ipc("window-rules/list-views", {}, e)
+    q = query.lower()
+    for v in views if isinstance(views, list) else []:
+        if v.get("type") == "toplevel" and (
+            q in str(v.get("app-id", "")).lower() or q in str(v.get("title", "")).lower()
+        ):
+            wf_ipc("wm-actions/set-fullscreen", {"view_id": v["id"], "state": True}, e)
+            return True
+    return False
+
+
 def main() -> int:
     if len(sys.argv) < 2:
-        print("Usage: ashlar-ctl <status|ram|screen-size|screenshot|click|doubleclick|move|scroll|type|key|home|rail|switcher|cascade|desktop|snap|lock|blackout|rotate|gamemode|volume|brightness|browser|youtube|games|keyboard|update|power>")
+        print("Usage: ashlar-ctl <status|ram|screen-size|screenshot|click|doubleclick|move|scroll|type|key|home|rail|switcher|cascade|desktop|snap|fullscreen|lock|blackout|rotate|gamemode|volume|brightness|browser|youtube|games|keyboard|update|power>")
         return 1
 
     cmd = sys.argv[1]
@@ -330,6 +345,9 @@ def main() -> int:
         ok = wf_snap(side, target, env)
         return 0 if ok else 1
 
+    if cmd == "fullscreen":
+        return 0 if wf_fullscreen(args[0] if args else "", env) else 1
+
     if cmd in ("home", "rail", "switcher", "cascade", "desktop"):
         sub = args[0] if args else "toggle"
         subprocess.Popen([f"/usr/local/bin/ashlar-{cmd}", sub, *args[1:]], env=env, start_new_session=True)
@@ -352,6 +370,11 @@ def main() -> int:
         if target in ("all", "shell"):
             subprocess.run(["pkill", "-f", "/usr/local/bin/ashlar-shell"], check=False)
             subprocess.Popen(["/usr/local/bin/ashlar-shell"], env=env, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            shell_sock = Path(env["XDG_RUNTIME_DIR"]) / "ashlar-shell.sock"
+            for _ in range(50):  # wait, or the Prism Bar below starts as a stray standalone process
+                time.sleep(0.1)
+                if shell_sock.exists():
+                    break
         if target in ("all", "gestures"):
             subprocess.run(["pkill", "-x", "ashlar-gestures"], check=False)
             subprocess.Popen(["/usr/local/bin/ashlar-gestures"], env=env, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -374,10 +397,9 @@ def main() -> int:
         return rc
 
     if cmd == "snapshot":
-        import time as _time
         home_dir = env.get("HOME", "/home/ashlar")
         snap_root = Path(home_dir) / ".local/share/ashlar-snapshots"
-        snap_dir = snap_root / f"snap-{_time.strftime('%Y%m%d-%H%M%S')}"
+        snap_dir = snap_root / f"snap-{time.strftime('%Y%m%d-%H%M%S')}"
         snap_dir.mkdir(parents=True, exist_ok=True)
         for src in (
             "/usr/local/bin",

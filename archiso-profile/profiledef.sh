@@ -20,7 +20,8 @@ bootmodes=('uefi.systemd-boot')
 arch="x86_64"
 pacman_conf="pacman.conf"
 airootfs_image_type="squashfs"
-airootfs_image_tool_options=('-comp' 'zstd' '-Xcompression-level' '15' '-b' '1M')
+# xz (archiso's own default) keeps the ISO under GitHub's 2 GiB release-asset limit.
+airootfs_image_tool_options=('-comp' 'xz' '-Xbcj' 'x86' '-b' '1M' '-Xdict-size' '1M')
 bootstrap_tarball_compression=('zstd' '-c' '-T0' '--auto-threads=logical' '--long' '-19')
 file_permissions=(
   ["/etc/sudoers.d"]="0:0:0750"
@@ -38,6 +39,9 @@ file_permissions=(
   ["/home/ashlar/.claude.json"]="1000:1000:0644"
   ["/home/ashlar/.gemini"]="1000:1000:0755"
   ["/home/ashlar/.gemini/antigravity"]="1000:1000:0755"
+  ["/home/ashlar/.gemini/GEMINI.md"]="1000:1000:0644"
+  ["/home/ashlar/.gemini/settings.json"]="1000:1000:0644"
+  ["/home/ashlar/.gemini/antigravity/mcp_config.json"]="1000:1000:0644"
   ["/home/ashlar/.config"]="1000:1000:0755"
   ["/home/ashlar/.config/ashlar"]="1000:1000:0755"
   ["/home/ashlar/.config/ashlar/tiles.json"]="1000:1000:0644"
@@ -84,6 +88,11 @@ file_permissions=(
   ["/usr/local/bin/sleepydive-voice"]="0:0:0755"
   ["/usr/local/bin/sleepydive-mcp"]="0:0:0755"
   ["/usr/local/bin/sleepydive-web"]="0:0:0755"
+  # mkarchiso drops every mode bit that is not listed here. A trailing slash is recursive.
+  ["/opt/brave-bin/"]="0:0:0755"
+  ["/opt/emberos/"]="0:0:0755"
+  ["/opt/localsend/"]="0:0:0755"
+  ["/usr/local/bin/brightguard"]="0:0:0755"
   ["/usr/local/bin/keyboardpop"]="0:0:0755"
   ["/usr/local/bin/faceunlock"]="0:0:0755"
   ["/usr/local/sbin/ashlar-install-backend"]="0:0:0755"

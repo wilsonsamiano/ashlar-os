@@ -35,8 +35,10 @@ sudo -n /usr/local/sbin/ashlar-power auto >/dev/null 2>&1 &
 (
     for _ in $(seq 1 15); do
         if wpctl get-volume @DEFAULT_AUDIO_SINK@ >/dev/null 2>&1; then
-            EQ_ID="$(wpctl status 2>/dev/null | awk '/ashlar_surface_eq/{print $2; exit}' | tr -d '.*')"
-            [[ -n "$EQ_ID" ]] && wpctl set-default "$EQ_ID" 2>/dev/null || true
+            if [[ "$(jq -r '.speaker_dsp' "$HOME/.config/ashlar/settings.json" 2>/dev/null)" != "false" ]]; then
+                EQ_ID="$(wpctl status 2>/dev/null | awk '/ashlar_surface_eq/{print $2; exit}' | tr -d '.*')"
+                [[ -n "$EQ_ID" ]] && wpctl set-default "$EQ_ID" 2>/dev/null || true
+            fi
             wpctl set-mute @DEFAULT_AUDIO_SINK@ 0
             wpctl set-volume @DEFAULT_AUDIO_SINK@ 0.55
             break
@@ -69,7 +71,7 @@ mako --background-color '#0c1f33ee' --text-color '#eef6ff' --border-color '#5cb8
         sleep 0.1
     done
     /usr/local/bin/ashlar-home open
-    if [[ -f /etc/keyboardpop/face/ashlar || -s "$HOME/.config/ashlar/pin.sha256" ]]; then
+    if [[ -f /etc/keyboardpop/face/ashlar.npy || -s "$HOME/.config/ashlar/pin.sha256" ]]; then
         /usr/local/bin/ashlar-lock &
     fi
 ) >/dev/null 2>&1 &

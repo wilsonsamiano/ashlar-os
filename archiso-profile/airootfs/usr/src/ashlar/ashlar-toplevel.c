@@ -218,7 +218,7 @@ static bool wl_roundtrip(WlClient *c) {
 
     struct pollfd pfd = { .fd = c->fd, .events = POLLIN };
     for (int iter = 0; iter < 50 && !cb_is_done(c, cb); ++iter) {
-        int pr = poll(&pfd, 1, 120);
+        int pr = poll(&pfd, 1, 1000);
         if (pr <= 0) break;
         if (c->buf_len >= BUF_CAP) break;
         ssize_t n = recv(c->fd, c->buf + c->buf_len, BUF_CAP - c->buf_len, 0);

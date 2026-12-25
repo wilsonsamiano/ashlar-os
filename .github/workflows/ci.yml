@@ -36,3 +36,6 @@ jobs:
             archiso-profile/airootfs/usr/src/ashlar/ashlar-gestures.c \
             archiso-profile/airootfs/usr/src/ashlar/ashlar-toplevel.c \
             archiso-profile/airootfs/usr/src/ashlar/ashlar-autobrightness.c
+
+      - name: Run core regression checks
+        run: python3 tests/test_core_regressions.py -v

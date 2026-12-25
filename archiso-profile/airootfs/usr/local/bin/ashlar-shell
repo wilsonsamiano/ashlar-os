@@ -175,6 +175,10 @@ class AshlarShellDaemon(Adw.Application):
 
         is_open = surface in self.active
 
+        # Shell surfaces sit on the overlay layer, so none may open over the lock screen.
+        if action != "close" and shell_ipc.screen_locked():
+            return "ok locked"
+
         if action == "close":
             self._close_surface(surface)
             return "ok"

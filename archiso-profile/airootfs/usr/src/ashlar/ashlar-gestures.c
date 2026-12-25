@@ -105,6 +105,25 @@ static bool gamemode_active(void) {
     return access(path, F_OK) == 0;
 }
 
+/* True while the process named in $XDG_RUNTIME_DIR/<name> is alive. */
+static bool pid_file_alive(const char *name) {
+    char path[512];
+    char rt[256];
+    get_runtime_dir(rt, sizeof(rt));
+    snprintf(path, sizeof(path), "%s/%s", rt, name);
+    FILE *f = fopen(path, "r");
+    if (!f) return false;
+    int pid = 0;
+    int n = fscanf(f, "%d", &pid);
+    fclose(f);
+    return n == 1 && pid > 0 && kill((pid_t)pid, 0) == 0;
+}
+
+/* Edge swipes must not reach the shell from the lock screen or while the screen is off. */
+static bool gestures_blocked(void) {
+    return pid_file_alive("ashlar-lock.pid") || pid_file_alive("ashlar-blackout.pid");
+}
+
 static int read_transform_deg(void) {
     const char *home = getenv("HOME");
     if (!home || !home[0]) home = "/home/ashlar";
@@ -244,6 +263,8 @@ static bool try_shell_ipc(const char *surface, const char *action) {
         char resp[64] = {0};
         ssize_t r = recv(fd, resp, sizeof(resp) - 1, 0);
         if (r >= 2 && strncmp(resp, "ok", 2) == 0) ok = true;
+        /* Timed out: the shell has the command and is only slow, so do not open a second copy. */
+        else if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) ok = true;
     }
     close(fd);
     return ok;
@@ -433,7 +454,7 @@ int main(int argc, char **argv) {
                                             d->max_fingers,
                                             gamemode_active()
                                         );
-                                        if (act) {
+                                        if (act && !gestures_blocked()) {
                                             last_fire = now;
                                             dispatch_action(act);
                                         }

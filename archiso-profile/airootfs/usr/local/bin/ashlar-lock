@@ -8,14 +8,18 @@ Lock Curtain choreography:
   (or unlocks immediately if no PIN is configured).
 - Simultaneously runs Surface Go 2 IR Face Unlock (`faceunlock verify ashlar`) in the
   background so looking at the tablet unlocks hands-free via IR!
+
+Uses Wayland's session-lock protocol, so the compositor itself keeps every other
+surface and shortcut out until the PIN or face is accepted. If the lock UI ever
+crashes, the screen stays locked and the supervisor in main() starts it again.
 """
 
 import ctypes
 import datetime
 import hashlib
 import os
-import signal
 import subprocess
+import sys
 import threading
 from pathlib import Path
 
@@ -33,10 +37,16 @@ gi.require_version("Adw", "1")
 gi.require_version("Gtk4LayerShell", "1.0")
 from gi.repository import Adw, Gdk, GLib, Gtk, Gtk4LayerShell  # noqa: E402
 
+try:
+    gi.require_version("Gtk4SessionLock", "1.0")
+    from gi.repository import Gtk4SessionLock  # noqa: E402
+except (ValueError, ImportError):
+    Gtk4SessionLock = None
+
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
 PID_FILE = RUNTIME / "ashlar-lock.pid"
 PIN_FILE = Path.home() / ".config/ashlar/pin.sha256"
-FACE_FILE = Path("/etc/keyboardpop/face/ashlar")
+FACE_FILE = Path("/etc/keyboardpop/face/ashlar.npy")
 
 
 def has_pin() -> bool:
@@ -53,6 +63,8 @@ def check_pin(entered: str) -> bool:
 class AshlarLockApp(Adw.Application):
     def __init__(self):
         super().__init__(application_id="com.ashlar.Lock")
+        self.session_lock = None
+        self.win: Gtk.ApplicationWindow | None = None
         self.pin_buf = ""
         self.curtain_up = False
         self.stack: Gtk.Stack | None = None
@@ -62,7 +74,8 @@ class AshlarLockApp(Adw.Application):
         self._stop_face = threading.Event()
 
     def do_activate(self):
-        PID_FILE.write_text(str(os.getpid()))
+        if self.win is not None:
+            return
         css = """
         .lock-bg {
             background: linear-gradient(155deg, #001f33 0%, #07192c 52%, #04101d 100%);
@@ -98,17 +111,12 @@ class AshlarLockApp(Adw.Application):
 
         win = Gtk.ApplicationWindow(application=self, title="Ashlar Lock")
         win.add_css_class("lock-bg")
-        Gtk4LayerShell.init_for_window(win)
-        Gtk4LayerShell.set_namespace(win, "ashlar-lock")
-        Gtk4LayerShell.set_layer(win, Gtk4LayerShell.Layer.OVERLAY)
-        for edge in (
-            Gtk4LayerShell.Edge.TOP,
-            Gtk4LayerShell.Edge.BOTTOM,
-            Gtk4LayerShell.Edge.LEFT,
-            Gtk4LayerShell.Edge.RIGHT,
-        ):
-            Gtk4LayerShell.set_anchor(win, edge, True)
-        Gtk4LayerShell.set_keyboard_mode(win, Gtk4LayerShell.KeyboardMode.EXCLUSIVE)
+        self.win = win
+
+        wake = Gtk.GestureClick()
+        wake.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        wake.connect("pressed", self._on_touch_while_dark)
+        win.add_controller(wake)
 
         kc = Gtk.EventControllerKey()
         kc.connect("key-pressed", self._on_key)
@@ -193,11 +201,53 @@ class AshlarLockApp(Adw.Application):
         stack.set_visible_child_name("curtain")
 
         win.set_child(stack)
-        win.present()
+        self._show_locked(win)
 
         GLib.timeout_add_seconds(5, self._tick_clock)
         if FACE_FILE.exists():
             self._start_face_verify()
+
+    def _show_locked(self, win: Gtk.ApplicationWindow):
+        monitors = Gdk.Display.get_default().get_monitors()
+        if Gtk4SessionLock is not None and Gtk4SessionLock.is_supported() and monitors.get_n_items():
+            lock = Gtk4SessionLock.Instance.new()
+            if lock.lock():
+                self.session_lock = lock
+                lock.assign_window_to_monitor(win, monitors.get_item(0))
+                for i in range(1, monitors.get_n_items()):
+                    cover = Gtk.ApplicationWindow(application=self)
+                    cover.add_css_class("lock-bg")
+                    lock.assign_window_to_monitor(cover, monitors.get_item(i))
+                return
+        # Compositor without session-lock: cover the screen with an overlay instead.
+        Gtk4LayerShell.init_for_window(win)
+        Gtk4LayerShell.set_namespace(win, "ashlar-lock")
+        Gtk4LayerShell.set_layer(win, Gtk4LayerShell.Layer.OVERLAY)
+        for edge in (
+            Gtk4LayerShell.Edge.TOP,
+            Gtk4LayerShell.Edge.BOTTOM,
+            Gtk4LayerShell.Edge.LEFT,
+            Gtk4LayerShell.Edge.RIGHT,
+        ):
+            Gtk4LayerShell.set_anchor(win, edge, True)
+        Gtk4LayerShell.set_exclusive_zone(win, -1)
+        Gtk4LayerShell.set_keyboard_mode(win, Gtk4LayerShell.KeyboardMode.EXCLUSIVE)
+        win.present()
+
+    def _unlock(self):
+        self._stop_face.set()
+        if self.session_lock is not None:
+            self.session_lock.unlock()
+            Gdk.Display.get_default().sync()  # deliver the unlock before the process exits
+        self.quit()
+
+    def _on_touch_while_dark(self, gesture, *_):
+        """The power button can blank the panel while locked; the first touch only wakes it."""
+        for f in Path("/sys/class/backlight").glob("*/brightness"):
+            if f.read_text().strip() == "0":
+                gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+                subprocess.Popen(["/usr/local/bin/ashlar-blackout", "wake"])
+                return
 
     def _on_curtain_drag_end(self, _gesture, _ox: float, oy: float):
         if oy < -70:
@@ -205,8 +255,7 @@ class AshlarLockApp(Adw.Application):
 
     def _raise_curtain(self):
         if not has_pin():
-            self._stop_face.set()
-            self.quit()
+            self._unlock()
             return
         self.curtain_up = True
         if self.stack:
@@ -242,7 +291,7 @@ class AshlarLockApp(Adw.Application):
     def _face_success(self):
         if self.lbl_face:
             self.lbl_face.set_text("✓ Face recognized — Welcome back!")
-        GLib.timeout_add(240, lambda: (self.quit(), False)[1])
+        GLib.timeout_add(240, lambda: (self._unlock(), False)[1])
         return False
 
     def _face_fail(self):
@@ -267,8 +316,7 @@ class AshlarLockApp(Adw.Application):
 
     def _submit_pin(self):
         if check_pin(self.pin_buf):
-            self._stop_face.set()
-            self.quit()
+            self._unlock()
         else:
             self.pin_buf = ""
             if self.lbl_dots:
@@ -295,9 +343,30 @@ class AshlarLockApp(Adw.Application):
         return False
 
 
-if __name__ == "__main__":
-    signal.signal(signal.SIGTERM, lambda *_: os._exit(0))
+def running_pid() -> int | None:
     try:
-        raise SystemExit(AshlarLockApp().run([]))
+        pid = int(PID_FILE.read_text().strip())
+        os.kill(pid, 0)
+        return pid
+    except (ValueError, OSError):
+        return None
+
+
+def main() -> int:
+    if "--ui" in sys.argv[1:]:
+        return AshlarLockApp().run([])
+    if running_pid():
+        return 0
+    PID_FILE.write_text(str(os.getpid()))
+    try:
+        for _ in range(5):
+            # Only a real unlock exits 0. Anything else is a crash: bring the lock screen back.
+            if subprocess.run([sys.executable, os.path.abspath(__file__), "--ui"], check=False).returncode == 0:
+                return 0
+        return 1
     finally:
         PID_FILE.unlink(missing_ok=True)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

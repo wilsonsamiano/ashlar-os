@@ -20,6 +20,16 @@ _USER_CSS_PROVIDER = None
 _USER_CSS_MTIME: float = -1.0
 
 
+def screen_locked() -> bool:
+    """True while ashlar-lock is running (stale pid files do not count)."""
+    try:
+        pid = int((RUNTIME / "ashlar-lock.pid").read_text().strip())
+        os.kill(pid, 0)
+        return True
+    except (ValueError, OSError):
+        return False
+
+
 def send_shell_cmd(surface: str, action: str, *args: str, timeout: float = 0.5) -> bool:
     """Send a command to the warm ashlar-shell daemon. Returns True if handled."""
     sock_path = os.environ.get("ASHLAR_SHELL_SOCK") or str(SHELL_SOCK)
@@ -27,10 +37,12 @@ def send_shell_cmd(surface: str, action: str, *args: str, timeout: float = 0.5) 
         return False
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     s.settimeout(timeout)
+    sent = False
     try:
         s.connect(sock_path)
         payload = json.dumps({"surface": surface, "action": action, "args": list(args)}) + "\n"
         s.sendall(payload.encode("utf-8"))
+        sent = True
         resp = b""
         while b"\n" not in resp and len(resp) < 256:
             chunk = s.recv(128)
@@ -38,6 +50,10 @@ def send_shell_cmd(surface: str, action: str, *args: str, timeout: float = 0.5) 
                 break
             resp += chunk
         return resp.strip().startswith(b"ok")
+    except TimeoutError:
+        # The daemon has the command and is only slow. Falling back to a second
+        # standalone process here would open the same surface twice.
+        return sent
     except OSError:
         return False
     finally:

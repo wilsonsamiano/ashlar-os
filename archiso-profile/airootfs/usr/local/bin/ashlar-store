@@ -24,6 +24,7 @@ import threading
 from pathlib import Path
 
 HOME = Path.home()
+UPDATER = "/usr/local/sbin/ashlar-updater"
 CATALOG_FILE = HOME / ".config/ashlar/store-catalog.json"
 TILES_FILE = HOME / ".config/ashlar/tiles.json"
 
@@ -608,7 +609,7 @@ class AshlarStoreApp(Adw.Application):
                     msg = "pacman is unavailable in this environment."
                     GLib.idle_add(lambda: self._set_status(msg, busy=False))
                     return
-                cmd = ["sudo", "pacman", "-S", "--needed", "--noconfirm", *pkg.split()]
+                cmd = ["sudo", UPDATER, "install", *pkg.split()]
             else:
                 if not shutil.which("flatpak"):
                     msg = "Flatpak is not installed yet — install 'flatpak' first."
@@ -672,6 +673,7 @@ class AshlarStoreApp(Adw.Application):
                     pass
             if shutil.which("pacman"):
                 try:
+                    subprocess.run(["sudo", UPDATER, "prepare"], capture_output=True, timeout=120)
                     pm = subprocess.run(["pacman", "-Ss", q], capture_output=True, text=True, timeout=15)
                     if pm.returncode == 0:
                         lines = pm.stdout.splitlines()
@@ -709,9 +711,11 @@ class AshlarStoreApp(Adw.Application):
 
         def worker():
             pending: list[tuple[str, str, str]] = []  # (name, detail, source)
+            check_failed = False
             if shutil.which("pacman"):
                 try:
-                    res = subprocess.run(["pacman", "-Qu"], capture_output=True, text=True, timeout=20)
+                    res = subprocess.run(["sudo", UPDATER, "list"], capture_output=True, text=True, timeout=90)
+                    check_failed = check_failed or res.returncode != 0
                     for line in res.stdout.splitlines():
                         if line.strip():
                             parts = line.split()
@@ -732,7 +736,11 @@ class AshlarStoreApp(Adw.Application):
                 assert self.updates_box is not None
                 while c := self.updates_box.get_first_child():
                     self.updates_box.remove(c)
-                if not pending:
+                if not pending and check_failed:
+                    self.updates_box.append(self._make_info_banner("Could not reach the package servers. Check Wi-Fi, then try again."))
+                    self._append_update_log("✗ Update check failed.")
+                    self._set_status("Update check failed.", busy=False)
+                elif not pending:
                     self.updates_box.append(self._make_info_banner("✓ All installed Arch & Flatpak apps are up to date! You can still tap 'Update All' to refresh Brave, Brightguard & Ember OS."))
                     self._append_update_log("✓ Scan finished: 0 pending package updates.")
                     self._set_status("Everything looks up to date!", busy=False)

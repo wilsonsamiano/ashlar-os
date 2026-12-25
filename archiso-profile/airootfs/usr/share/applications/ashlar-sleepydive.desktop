@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=SleepyDive Voice AI
+Comment=On-device Voice AI connected to your AI subscriptions
+Exec=/usr/local/bin/sleepydive-voice open
+Terminal=false
+Categories=Utility;

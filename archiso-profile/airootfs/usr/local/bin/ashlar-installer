@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""ashlar-installer — Touch-first GUI installer for Surface Go 2 (128GB NVMe / 64GB eMMC)."""
+
+import json
+import os
+import subprocess
+import threading
+from pathlib import Path
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, GLib, Gtk  # noqa: E402
+
+
+def list_target_disks() -> list[dict]:
+    live_disk = ""
+    try:
+        src = subprocess.check_output(["findmnt", "-n", "-o", "SOURCE", "/run/archiso/bootmnt"], text=True).strip()
+        if src:
+            pk = subprocess.check_output(["lsblk", "-no", "PKNAME", src], text=True).strip()
+            live_disk = f"/dev/{pk or os.path.basename(src)}"
+    except subprocess.SubprocessError:
+        pass
+
+    out = subprocess.check_output(["lsblk", "-J", "-d", "-o", "NAME,SIZE,MODEL,TYPE,TRAN"], text=True)
+    disks = []
+    for blk in json.loads(out).get("blockdevices", []):
+        if blk.get("type") != "disk":
+            continue
+        dev = f"/dev/{blk['name']}"
+        if dev == live_disk or blk["name"].startswith(("loop", "zram", "sr")):
+            continue
+        disks.append({
+            "dev": dev,
+            "label": f"{dev}  —  {blk.get('size', '?')}  ({(blk.get('model') or blk.get('tran') or 'Internal').strip()})",
+        })
+    return disks
+
+
+class InstallerApp(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id="com.ashlar.Installer")
+        self.disks: list[dict] = []
+
+    def do_activate(self):
+        win = Adw.ApplicationWindow(application=self, title="Install Ashlar OS")
+        win.set_default_size(640, 520)
+
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        box.set_margin_top(22)
+        box.set_margin_bottom(22)
+        box.set_margin_start(24)
+        box.set_margin_end(24)
+
+        title = Gtk.Label(label="Install Ashlar OS to Surface Go 2", xalign=0)
+        title.add_css_class("title-1")
+        sub = Gtk.Label(
+            label="Installs linux-surface kernel, Windows 8 touch shell, KeyboardPOP, SleepyDive Voice AI, clean Brave, IR Face Unlock, and Brightguard.",
+            xalign=0,
+            wrap=True,
+        )
+        box.append(title)
+        box.append(sub)
+
+        self.disks = list_target_disks()
+        self.disk_combo = Gtk.DropDown()
+        sl = Gtk.StringList()
+        if self.disks:
+            for d in self.disks:
+                sl.append(d["label"])
+        else:
+            sl.append("No internal NVMe/eMMC disk detected")
+        self.disk_combo.set_model(sl)
+        box.append(Gtk.Label(label="Target Storage Drive:", xalign=0))
+        box.append(self.disk_combo)
+
+        self.chk_preserve = Gtk.CheckButton(label="Keep my Live USB Wi-Fi, Brave passwords/sync, and Tailscale setup")
+        self.chk_preserve.set_active(True)
+        box.append(self.chk_preserve)
+
+        self.progress = Gtk.ProgressBar()
+        self.progress.set_show_text(True)
+        self.progress.set_text("Ready")
+        box.append(self.progress)
+
+        self.lbl_log = Gtk.Label(label="", xalign=0, wrap=True)
+        box.append(self.lbl_log)
+
+        btn_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        self.btn_install = Gtk.Button(label="Erase Disk & Install Ashlar OS")
+        self.btn_install.add_css_class("destructive-action")
+        self.btn_install.set_hexpand(True)
+        self.btn_install.set_sensitive(bool(self.disks))
+        self.btn_install.connect("clicked", self._start_install, False)
+
+        self.btn_upgrade = Gtk.Button(label="Offline Upgrade Existing")
+        self.btn_upgrade.set_sensitive(bool(self.disks))
+        self.btn_upgrade.connect("clicked", self._start_install, True)
+
+        self.btn_reboot = Gtk.Button(label="Reboot Now (Remove USB)")
+        self.btn_reboot.add_css_class("suggested-action")
+        self.btn_reboot.set_visible(False)
+        self.btn_reboot.connect("clicked", lambda *_: subprocess.Popen(["systemctl", "reboot"]))
+
+        btn_row.append(self.btn_install)
+        btn_row.append(self.btn_upgrade)
+        btn_row.append(self.btn_reboot)
+        box.append(btn_row)
+
+        win.set_content(box)
+        win.present()
+
+    def _start_install(self, _btn, upgrade: bool):
+        idx = self.disk_combo.get_selected()
+        if idx >= len(self.disks):
+            return
+        disk = self.disks[idx]["dev"]
+        self.btn_install.set_sensitive(False)
+        self.btn_upgrade.set_sensitive(False)
+        cmd = ["sudo", "/usr/local/sbin/ashlar-install-backend", disk]
+        if upgrade:
+            cmd.append("--upgrade")
+        elif self.chk_preserve.get_active():
+            cmd.append("--preserve-data")
+
+        def worker():
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            assert proc.stdout is not None
+            last_err = ""
+            for raw in proc.stdout:
+                line = raw.strip()
+                if line.startswith("PROGRESS:"):
+                    parts = line.split(":", 2)
+                    pct = max(0.0, min(1.0, int(parts[1]) / 100.0))
+                    GLib.idle_add(self._set_progress, pct, parts[2])
+                elif line:
+                    last_err = line
+            rc = proc.wait()
+            GLib.idle_add(self._finish, rc == 0, last_err)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _set_progress(self, frac: float, msg: str):
+        self.progress.set_fraction(frac)
+        self.progress.set_text(msg)
+        self.lbl_log.set_text(msg)
+        return False
+
+    def _finish(self, ok: bool, last_err: str):
+        if ok:
+            self.progress.set_fraction(1.0)
+            self.progress.set_text("Done! Unplug USB and tap Reboot.")
+            self.btn_reboot.set_visible(True)
+        else:
+            self.lbl_log.set_text(f"Install failed: {last_err}")
+            self.btn_install.set_sensitive(True)
+            self.btn_upgrade.set_sensitive(True)
+        return False
+
+
+if __name__ == "__main__":
+    raise SystemExit(InstallerApp().run([]))

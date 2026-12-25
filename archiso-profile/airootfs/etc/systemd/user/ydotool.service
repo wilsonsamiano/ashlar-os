@@ -1,0 +1,12 @@
+[Unit]
+Description=ydotool virtual pointer/keyboard daemon
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/ydotoold --socket-path=%t/.ydotool_socket --socket-perm=0660
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,326 @@
+#!/usr/bin/env python3
+"""ashlar-ctl — Universal OS control CLI for Ashlar OS & SleepyDive AI agents.
+
+Automatically attaches to user `ashlar` (UID 1000) Wayland / PipeWire / D-Bus session
+so local voice AI, MCP agents, SSH, and Tailscale clients can control everything cleanly.
+"""
+
+import base64
+import hashlib
+import json
+import os
+import re
+import shutil
+import socket
+import struct
+import subprocess
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+CDP_BASE = "http://127.0.0.1:9222"
+
+
+def live_env() -> dict:
+    env = os.environ.copy()
+    uid = os.getuid()
+    runtime_dir = env.get("XDG_RUNTIME_DIR") or f"/run/user/{uid}"
+    if not Path(runtime_dir).exists() and Path("/run/user/1000").exists():
+        runtime_dir = "/run/user/1000"
+    env["XDG_RUNTIME_DIR"] = runtime_dir
+    env["YDOTOOL_SOCKET"] = f"{runtime_dir}/.ydotool_socket"
+    if not env.get("WAYLAND_DISPLAY"):
+        socks = sorted(Path(runtime_dir).glob("wayland-*"))
+        real = [s for s in socks if not s.name.endswith(".lock")]
+        env["WAYLAND_DISPLAY"] = real[0].name if real else "wayland-0"
+    if not env.get("DBUS_SESSION_BUS_ADDRESS") and (Path(runtime_dir) / "bus").exists():
+        env["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={runtime_dir}/bus"
+    home = env.get("HOME") or "/home/ashlar"
+    extra = f"{home}/.local/bin:{home}/.antigravity/bin:{home}/.grok/bin:{home}/.opencode/bin:{home}/.npm-global/bin"
+    env["PATH"] = f"{extra}:{env.get('PATH', '/usr/local/bin:/usr/bin:/bin')}"
+    return env
+
+
+def run_out(cmd: list[str], timeout: int = 5) -> str:
+    try:
+        return subprocess.check_output(cmd, env=live_env(), stderr=subprocess.DEVNULL, text=True, timeout=timeout).strip()
+    except (subprocess.SubprocessError, OSError):
+        return ""
+
+
+def get_screen_size() -> tuple[int, int]:
+    out = run_out(["wlr-randr"])
+    w, h, scale, transform = 1920, 1280, 1.5, "normal"
+    m = re.search(r"(\d+)x(\d+)\s+px.*\(current\)", out)
+    if m:
+        w, h = int(m.group(1)), int(m.group(2))
+    ms = re.search(r"Scale:\s*([0-9.]+)", out)
+    if ms:
+        scale = float(ms.group(1))
+    mt = re.search(r"Transform:\s*(normal|90|180|270)", out)
+    if mt:
+        transform = mt.group(1)
+    lw, lh = int(round(w / scale)), int(round(h / scale))
+    if transform in ("90", "270"):
+        lw, lh = lh, lw
+    return lw, lh
+
+
+def ram_info() -> dict:
+    mem = {}
+    for line in Path("/proc/meminfo").read_text().splitlines():
+        parts = line.split()
+        if len(parts) >= 2:
+            mem[parts[0].rstrip(":")] = int(parts[1])
+    total_mb = mem.get("MemTotal", 0) // 1024
+    avail_mb = mem.get("MemAvailable", 0) // 1024
+    return {"used_mb": total_mb - avail_mb, "available_mb": avail_mb, "total_mb": total_mb}
+
+
+def _read_exact(sock: socket.socket, n: int) -> bytes:
+    buf = bytearray()
+    while len(buf) < n:
+        chunk = sock.recv(n - len(buf))
+        if not chunk:
+            raise ConnectionError("WebSocket closed")
+        buf.extend(chunk)
+    return bytes(buf)
+
+
+def cdp_call(ws_url: str, method: str, params: dict | None = None) -> dict:
+    parsed = urllib.parse.urlparse(ws_url)
+    sock = socket.create_connection((parsed.hostname or "127.0.0.1", parsed.port or 9222), timeout=6)
+    try:
+        path = parsed.path + (f"?{parsed.query}" if parsed.query else "")
+        key = base64.b64encode(os.urandom(16)).decode("ascii")
+        req = (
+            f"GET {path} HTTP/1.1\r\nHost: {parsed.hostname}:{parsed.port}\r\n"
+            f"Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\n"
+            "Sec-WebSocket-Version: 13\r\n\r\n"
+        )
+        sock.sendall(req.encode("ascii"))
+        hdr = bytearray()
+        while b"\r\n\r\n" not in hdr:
+            hdr.extend(sock.recv(1024))
+        payload = json.dumps({"id": 1, "method": method, "params": params or {}}).encode("utf-8")
+        mask = os.urandom(4)
+        frame = bytearray([0x81])
+        if len(payload) < 126:
+            frame.append(0x80 | len(payload))
+        else:
+            frame.append(0x80 | 126)
+            frame.extend(struct.pack("!H", len(payload)))
+        frame.extend(mask)
+        frame.extend(bytes(b ^ mask[i % 4] for i, b in enumerate(payload)))
+        sock.sendall(frame)
+        while True:
+            b1, b2 = _read_exact(sock, 2)
+            opcode, masked, plen = b1 & 0x0F, bool(b2 & 0x80), b2 & 0x7F
+            if plen == 126:
+                plen = struct.unpack("!H", _read_exact(sock, 2))[0]
+            elif plen == 127:
+                plen = struct.unpack("!Q", _read_exact(sock, 8))[0]
+            rmask = _read_exact(sock, 4) if masked else b""
+            data = _read_exact(sock, plen)
+            if masked:
+                data = bytes(b ^ rmask[i % 4] for i, b in enumerate(data))
+            if opcode == 0x1:
+                msg = json.loads(data.decode("utf-8", errors="replace"))
+                if msg.get("id") == 1:
+                    return msg
+            if opcode == 0x8:
+                return {}
+    finally:
+        sock.close()
+
+
+def browser_open_url(url: str) -> str:
+    try:
+        with urllib.request.urlopen(f"{CDP_BASE}/json", timeout=2) as r:
+            targets = json.loads(r.read().decode("utf-8"))
+        pages = [t for t in targets if t.get("type") == "page" and t.get("webSocketDebuggerUrl")]
+        if pages:
+            cdp_call(pages[0]["webSocketDebuggerUrl"], "Page.navigate", {"url": url})
+            return f"Navigated Brave to {url}"
+    except (urllib.error.URLError, OSError, json.JSONDecodeError):
+        pass
+    subprocess.Popen(
+        ["/usr/local/bin/ashlar-browser", url],
+        env=live_env(),
+        start_new_session=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    return f"Launched Brave with {url}"
+
+
+def send_key(combo: str) -> None:
+    """Send key combo via wtype (Wayland virtual keyboard)."""
+    parts = [p.strip() for p in combo.split("+") if p.strip()]
+    mod_map = {"ctrl": "ctrl", "alt": "alt", "shift": "shift", "super": "logo", "win": "logo"}
+    key_map = {
+        "return": "Return", "enter": "Return", "esc": "Escape", "escape": "Escape",
+        "tab": "Tab", "space": "space", "backspace": "BackSpace",
+        "left": "Left", "right": "Right", "up": "Up", "down": "Down",
+        "f4": "F4", "f11": "F11",
+    }
+    args = ["wtype"]
+    mods = []
+    for p in parts[:-1]:
+        m = mod_map.get(p.lower())
+        if m:
+            mods.append(m)
+            args.extend(["-M", m])
+    last = parts[-1]
+    k = key_map.get(last.lower(), last)
+    args.extend(["-k", k])
+    for m in reversed(mods):
+        args.extend(["-m", m])
+    subprocess.run(args, env=live_env(), check=False)
+
+
+def main() -> int:
+    if len(sys.argv) < 2:
+        print("Usage: ashlar-ctl <status|ram|screen-size|screenshot|click|doubleclick|move|scroll|type|key|start|charms|switcher|lock|blackout|rotate|gamemode|volume|brightness|browser|youtube|games|keyboard|update|power>")
+        return 1
+
+    cmd = sys.argv[1]
+    args = sys.argv[2:]
+    env = live_env()
+
+    if cmd == "status":
+        lw, lh = get_screen_size()
+        version = Path("/etc/ashlar-version").read_text().strip() if Path("/etc/ashlar-version").exists() else "dev"
+        print(json.dumps({
+            "os": "Ashlar OS (Surface Go 2)",
+            "version": version,
+            "screen": {"width": lw, "height": lh},
+            "ram": ram_info(),
+            "rotation_lock": run_out(["/usr/local/bin/ashlar-autorotate", "status"]),
+            "gamemode": (Path(env["XDG_RUNTIME_DIR"]) / "ashlar-gamemode").exists(),
+            "volume": run_out(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"]),
+        }, indent=2))
+        return 0
+
+    if cmd == "ram":
+        print(json.dumps(ram_info()))
+        return 0
+
+    if cmd == "screen-size":
+        lw, lh = get_screen_size()
+        print(json.dumps({"width": lw, "height": lh}))
+        return 0
+
+    if cmd == "screenshot":
+        out_path = args[0] if args else "/tmp/ashlar-screen.png"
+        rc = subprocess.run(["grim", out_path], env=env, check=False)
+        print(out_path if rc.returncode == 0 else "grim failed")
+        return rc.returncode
+
+    if cmd in ("click", "doubleclick", "move"):
+        x, y = int(args[0]), int(args[1])
+        subprocess.run(["ydotool", "mousemove", "--absolute", "-x", str(x), "-y", str(y)], env=env, check=False)
+        if cmd == "click":
+            btn = "0xC1" if len(args) > 2 and args[2] == "right" else "0xC0"
+            subprocess.run(["ydotool", "click", btn], env=env, check=False)
+        elif cmd == "doubleclick":
+            subprocess.run(["ydotool", "click", "0xC0", "0xC0"], env=env, check=False)
+        return 0
+
+    if cmd == "scroll":
+        direction = args[0] if args else "down"
+        steps = int(args[1]) if len(args) > 1 else 3
+        val = str(-steps if direction == "down" else steps)
+        subprocess.run(["ydotool", "mousemove", "--wheel", "-x", "0", "-y", val], env=env, check=False)
+        return 0
+
+    if cmd == "type":
+        subprocess.run(["wtype", " ".join(args)], env=env, check=False)
+        return 0
+
+    if cmd == "key":
+        send_key(args[0] if args else "Return")
+        return 0
+
+    if cmd in ("start", "charms", "switcher"):
+        sub = args[0] if args else "toggle"
+        subprocess.Popen([f"/usr/local/bin/ashlar-{cmd}", sub], env=env, start_new_session=True)
+        return 0
+
+    if cmd == "lock":
+        subprocess.Popen(["/usr/local/bin/ashlar-lock"], env=env, start_new_session=True)
+        return 0
+
+    if cmd == "blackout":
+        sub = args[0] if args else "toggle"
+        subprocess.Popen(["/usr/local/bin/ashlar-blackout", sub], env=env, start_new_session=True)
+        return 0
+
+    if cmd == "rotate":
+        sub = args if args else ["rotate"]
+        return subprocess.run(["/usr/local/bin/ashlar-autorotate", *sub], env=env, check=False).returncode
+
+    if cmd == "gamemode":
+        mode = args[0] if args else "enter"
+        if mode in ("on", "enter", "portrait"):
+            return subprocess.run(["/usr/local/bin/ashlar-autorotate", "game-portrait-enter", *args[1:]], env=env, check=False).returncode
+        return subprocess.run(["/usr/local/bin/ashlar-autorotate", "game-portrait-exit"], env=env, check=False).returncode
+
+    if cmd == "volume":
+        sub = args[0] if args else "get"
+        if sub == "get":
+            print(run_out(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"]))
+        elif sub == "set" and len(args) > 1:
+            subprocess.run(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "0"], env=env, check=False)
+            subprocess.run(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{args[1]}%"], env=env, check=False)
+        elif sub == "mute":
+            subprocess.run(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"], env=env, check=False)
+        return 0
+
+    if cmd == "brightness":
+        if args and args[0] == "set" and len(args) > 1:
+            subprocess.run(["brightnessctl", "set", f"{args[1]}%"], env=env, check=False)
+        else:
+            print(run_out(["brightnessctl", "get"]))
+        return 0
+
+    if cmd == "browser":
+        sub = args[0] if args else "open"
+        if sub in ("open", "url") and len(args) > 1:
+            print(browser_open_url(args[1]))
+        else:
+            subprocess.Popen(["/usr/local/bin/ashlar-browser", *args], env=env, start_new_session=True)
+        return 0
+
+    if cmd == "youtube":
+        sub = args[0] if args else "open"
+        if sub == "search" and len(args) > 1:
+            q = urllib.parse.quote_plus(" ".join(args[1:]))
+            print(browser_open_url(f"https://www.youtube.com/results?search_query={q}"))
+        else:
+            print(browser_open_url("https://www.youtube.com"))
+        return 0
+
+    if cmd == "games":
+        return subprocess.run(["/usr/local/bin/ashlar-games", *args], env=env, check=False).returncode
+
+    if cmd == "keyboard":
+        return subprocess.run(["/usr/local/bin/keyboardpop", *(args or ["toggle"])], env=env, check=False).returncode
+
+    if cmd == "update":
+        return subprocess.run(["sudo", "/usr/local/sbin/ashlar-updater", *(args or ["apply"])], env=env, check=False).returncode
+
+    if cmd == "power":
+        sub = args[0] if args else "status"
+        if sub in ("reboot", "poweroff", "suspend"):
+            subprocess.run(["systemctl", sub], check=False)
+        return 0
+
+    print(f"Unknown command: {cmd}", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

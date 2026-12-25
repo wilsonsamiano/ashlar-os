@@ -1,0 +1,12 @@
+work/
+out/
+.cache/
+*.iso
+*.img
+*.qcow2
+archiso-profile/airootfs/opt/brave-bin/
+archiso-profile/airootfs/opt/emberos/
+archiso-profile/airootfs/usr/local/bin/brightguard
+archiso-profile/airootfs/usr/share/keyboardpop/face/*.onnx
+archiso-profile/airootfs/usr/share/ashlar/surface.asc
+archiso-profile/airootfs/usr/share/ashlar/voice-models/

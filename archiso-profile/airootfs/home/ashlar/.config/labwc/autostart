@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Ashlar OS (Surface Go 2) labwc autostart — designed for < 512MB idle RAM.
+
+# Deep slate-black backdrop (OLED/tablet friendly)
+swaybg -c '#0b0e14' >/dev/null 2>&1 &
+
+# Dark GTK / Wayland color preference
+gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark' >/dev/null 2>&1 || true
+
+# Scale Surface Go 2 10.5" 1920x1280 display (eDP-1) to 1.5x (1280x853 logical).
+# Leaves QEMU Virtual-1 or external monitors at 1.0x.
+(
+    sleep 0.4
+    if command -v wlr-randr >/dev/null 2>&1; then
+        if wlr-randr | grep -q '^eDP-1 '; then
+            wlr-randr --output eDP-1 --scale 1.5
+        fi
+    fi
+) >/dev/null 2>&1 &
+
+# Sane starting volume (55%, unmuted) once PipeWire is ready
+(
+    for _ in $(seq 1 15); do
+        if wpctl get-volume @DEFAULT_AUDIO_SINK@ >/dev/null 2>&1; then
+            wpctl set-mute @DEFAULT_AUDIO_SINK@ 0
+            wpctl set-volume @DEFAULT_AUDIO_SINK@ 0.55
+            break
+        fi
+        sleep 0.5
+    done
+) >/dev/null 2>&1 &
+
+# Lightweight notification daemon (~5 MB RAM)
+mako --background-color '#141923ee' --text-color '#eef2f7' --border-color '#3b82f6' \
+     --border-radius 10 --default-timeout 3500 --margin 44,14,14,14 >/dev/null 2>&1 &
+
+# Start KeyboardPOP hidden so it auto-pops on tapped text fields (sole Wayland IME)
+/usr/local/bin/keyboardpop hide >"${XDG_RUNTIME_DIR:-/tmp}/keyboardpop.log" 2>&1 &
+
+# Surface Go 2 accelerometer auto-rotation (wlr-randr)
+/usr/local/bin/ashlar-autorotate >"${XDG_RUNTIME_DIR:-/tmp}/autorotate.log" 2>&1 &
+
+# Windows 8 touch edge & multi-finger gestures (with Game Mode guard)
+/usr/local/bin/ashlar-gestures >"${XDG_RUNTIME_DIR:-/tmp}/gestures.log" 2>&1 &
+
+# Slim top touch bar (Start, clock, SleepyDive mic, KeyboardPOP, Screen Off, Charms)
+/usr/local/bin/ashlar-bar >"${XDG_RUNTIME_DIR:-/tmp}/ashlar-bar.log" 2>&1 &
+
+# Open the Ashlar static square tile Start Screen on boot
+(
+    sleep 0.7
+    /usr/local/bin/ashlar-start open
+) >/dev/null 2>&1 &
+
+# On first boot without Wi-Fi, gently open Wi-Fi Settings after Start loads
+(
+    sleep 3.5
+    if command -v nmcli >/dev/null 2>&1; then
+        state="$(nmcli -t -f STATE general 2>/dev/null || true)"
+        if [[ "$state" != "connected" ]]; then
+            /usr/local/bin/ashlar-settings --wifi
+        fi
+    fi
+) >/dev/null 2>&1 &

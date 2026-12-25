@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# ashlar-updater — Unified one-tap updater for Ashlar OS:
+#   - Arch [core]/[extra] + [linux-surface] packages
+#   - Brave Browser official Linux x86_64 release
+#   - Brightguard + Ember OS Desktop from wilsonsamiano/emberos
+#   - Ashlar OS release check against wilsonsamiano/ashlar-os
+set -euo pipefail
+
+STATE_DIR="/var/lib/ashlar"
+STATUS_FILE="$STATE_DIR/update-status.json"
+CONF_FILE="/etc/ashlar-update.conf"
+REPO="wilsonsamiano/ashlar-os"
+[[ -f "$CONF_FILE" ]] && source "$CONF_FILE"
+mkdir -p "$STATE_DIR"
+
+cmd="${1:-check}"
+
+update_brave() {
+    echo "==> Updating Brave Browser (official Linux amd64)..."
+    local url
+    url="$(curl -fsSL "https://api.github.com/repos/brave/brave-browser/releases/latest" | python3 -c '
+import json, sys
+for a in json.load(sys.stdin).get("assets", []):
+    n = a.get("name", "")
+    if n.startswith("brave-browser-") and n.endswith("-linux-amd64.zip"):
+        print(a["browser_download_url"]); break
+')"
+    [[ -n "$url" ]] || { echo "Could not find Brave release asset" >&2; return 1; }
+    local tmp="/tmp/brave-update.zip"
+    curl -fsSL "$url" -o "$tmp"
+    rm -rf /opt/brave-bin.new
+    mkdir -p /opt/brave-bin.new
+    unzip -q -o "$tmp" -d /opt/brave-bin.new
+    chmod 755 /opt/brave-bin.new/brave /opt/brave-bin.new/chrome-sandbox 2>/dev/null || true
+    rm -rf /opt/brave-bin.old
+    [[ -d /opt/brave-bin ]] && mv /opt/brave-bin /opt/brave-bin.old
+    mv /opt/brave-bin.new /opt/brave-bin
+    rm -rf /opt/brave-bin.old "$tmp"
+    echo "==> Brave updated!"
+}
+
+case "$cmd" in
+    check)
+        cur_ver="$(cat /etc/ashlar-version 2>/dev/null || echo v0.0.0)"
+        latest="$(curl -fsSL "https://api.github.com/repos/${REPO}/releases?per_page=5" 2>/dev/null | python3 -c '
+import json, sys
+try:
+    rels = json.load(sys.stdin)
+    print(rels[0]["tag_name"] if rels else "")
+except Exception:
+    print("")
+' || echo "")"
+        avail="false"
+        if [[ -n "$latest" && "$latest" != "$cur_ver" ]]; then
+            avail="true"
+        fi
+        printf '{"current":"%s","latest":"%s","updates_available":%s}\n' "$cur_ver" "${latest:-$cur_ver}" "$avail" > "$STATUS_FILE"
+        cat "$STATUS_FILE"
+        ;;
+    brave)
+        update_brave
+        ;;
+    apply)
+        echo "==> Updating Arch & linux-surface packages..."
+        pacman -Syu --noconfirm
+        echo "==> Ensuring TPS68470 IR LED DKMS is built for current kernel..."
+        /usr/local/sbin/ashlar-irled-setup || true
+        echo "==> Updating Brave Browser..."
+        update_brave || true
+        echo "==> Updating Brightguard & Ember OS..."
+        su - ashlar -c "/usr/local/bin/ashlar-games update" || true
+        echo "==> Cleaning pacman cache..."
+        pacman -Sc --noconfirm || true
+        printf '{"current":"%s","latest":"%s","updates_available":false}\n' \
+            "$(cat /etc/ashlar-version 2>/dev/null || echo v0.1.0)" \
+            "$(cat /etc/ashlar-version 2>/dev/null || echo v0.1.0)" > "$STATUS_FILE"
+        echo "==> All updates applied!"
+        ;;
+    *)
+        echo "Usage: ashlar-updater <check|apply|brave>" >&2
+        exit 1
+        ;;
+esac

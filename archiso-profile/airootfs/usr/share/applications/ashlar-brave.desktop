@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Brave Browser (Clean)
+Comment=Policy-stripped Brave with Sync & Password Manager intact
+Exec=/usr/local/bin/ashlar-browser %U
+Terminal=false
+Categories=Network;WebBrowser;

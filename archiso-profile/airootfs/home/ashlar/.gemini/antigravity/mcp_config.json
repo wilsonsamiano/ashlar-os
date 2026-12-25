@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "sleepydive": {
+      "command": "/usr/local/bin/sleepydive-mcp",
+      "args": []
+    }
+  }
+}

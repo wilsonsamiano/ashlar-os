@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -u
+
+export XDG_SESSION_TYPE=wayland
+export XDG_CURRENT_DESKTOP=wlroots
+export XDG_SESSION_DESKTOP=labwc
+export MOZ_ENABLE_WAYLAND=1
+export QT_QPA_PLATFORM=wayland
+export GDK_BACKEND=wayland
+export SDL_VIDEODRIVER=wayland
+export LIBVA_DRIVER_NAME=iHD
+export GTK_THEME=Adwaita:dark
+export NPM_CONFIG_PREFIX="$HOME/.npm-global"
+export PATH="$HOME/.local/bin:$HOME/.antigravity/bin:$HOME/.grok/bin:$HOME/.opencode/bin:$HOME/.npm-global/bin:$PATH"
+export YDOTOOL_SOCKET="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/.ydotool_socket"
+
+if [[ -z "${XDG_RUNTIME_DIR:-}" ]]; then
+    export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+    mkdir -p "$XDG_RUNTIME_DIR"
+    chmod 700 "$XDG_RUNTIME_DIR"
+fi
+
+rm -f "$XDG_RUNTIME_DIR/ashlar-exiting" "$XDG_RUNTIME_DIR/ashlar-gamemode"
+
+if [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
+    exec labwc
+else
+    exec dbus-run-session -- labwc
+fi

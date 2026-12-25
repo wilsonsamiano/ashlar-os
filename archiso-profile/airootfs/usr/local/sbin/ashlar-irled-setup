@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# ashlar-irled-setup — Builds and loads the Surface Go 2 TPS68470 IR illuminator DKMS module
+# so `faceunlock` (Windows Hello style IR Face Unlock) can illuminate your face.
+set -euo pipefail
+
+if [[ "$EUID" -ne 0 ]]; then
+    echo "Run as root: sudo ashlar-irled-setup" >&2
+    exit 1
+fi
+
+MOD_SRC="/usr/src/tps68470-irled-0.1"
+if [[ ! -d "$MOD_SRC" ]]; then
+    echo "ERROR: $MOD_SRC not found." >&2
+    exit 1
+fi
+
+KVER="$(uname -r)"
+if ! dkms status tps68470-irled/0.1 2>/dev/null | grep -q "installed"; then
+    echo "==> Building tps68470-irled/0.1 DKMS module for kernel $KVER..."
+    dkms add -m tps68470-irled -v 0.1 2>/dev/null || true
+    dkms build -m tps68470-irled -v 0.1 -k "$KVER"
+    dkms install -m tps68470-irled -v 0.1 -k "$KVER"
+fi
+
+echo "tps68470-irled" > /etc/modules-load.d/tps68470-irled.conf
+modprobe tps68470-irled || true
+echo "==> Surface Go 2 IR LED driver ready!"

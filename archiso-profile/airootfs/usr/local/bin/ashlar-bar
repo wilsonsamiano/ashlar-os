@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""ashlar-bar — Ultra-slim 32px top touch bar for Ashlar OS (~35 MB RAM).
+
+Left: Start button, Live USB Install pill, Update pill (when updates exist).
+Center: Clock (tap for Charms).
+Right: SleepyDive Voice mic, KeyboardPOP toggle, Screen Off blackout, Battery, Charms.
+Auto-hides itself while Portrait Game Mode is active.
+"""
+
+import ctypes
+import datetime
+import json
+import os
+import subprocess
+from pathlib import Path
+
+for _lib in ("libgtk4-layer-shell.so.0", "libgtk4-layer-shell.so"):
+    try:
+        ctypes.CDLL(_lib, mode=ctypes.RTLD_GLOBAL)
+        break
+    except OSError:
+        pass
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+gi.require_version("Gtk4LayerShell", "1.0")
+from gi.repository import Adw, Gdk, GLib, Gtk, Gtk4LayerShell  # noqa: E402
+
+RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+GAMEMODE_FILE = RUNTIME / "ashlar-gamemode"
+UPDATE_STATUS = Path("/var/lib/ashlar/update-status.json")
+IS_LIVE_USB = Path("/run/archiso/bootmnt").exists()
+
+
+def spawn(cmd: str) -> None:
+    subprocess.Popen(
+        ["/bin/bash", "-lc", cmd],
+        start_new_session=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
+def battery_text() -> str:
+    for bat in sorted(Path("/sys/class/power_supply").glob("BAT*")):
+        try:
+            cap = (bat / "capacity").read_text().strip()
+            st = (bat / "status").read_text().strip()
+            return f"{'⚡' if st == 'Charging' else ''}{cap}%"
+        except OSError:
+            continue
+    return "AC"
+
+
+class AshlarBarApp(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id="com.ashlar.Bar")
+        self.win: Gtk.ApplicationWindow | None = None
+        self.lbl_clock: Gtk.Label | None = None
+        self.lbl_bat: Gtk.Label | None = None
+        self.btn_update: Gtk.Button | None = None
+
+    def do_activate(self):
+        css = """
+        .ashlar-bar {
+            background-color: rgba(10, 12, 18, 0.92);
+            border-bottom: 1px solid rgba(255,255,255,0.08);
+            color: #e5e7eb;
+        }
+        .bar-btn {
+            background: transparent;
+            color: #f3f4f6;
+            border: none;
+            border-radius: 6px;
+            padding: 2px 10px;
+            min-height: 28px;
+            font-size: 13px;
+            font-weight: 600;
+        }
+        .bar-btn:active { background: rgba(59,130,246,0.35); }
+        .bar-pill-install { background: #059669; color: #ffffff; }
+        .bar-pill-update { background: #2563eb; color: #ffffff; }
+        .bar-clock { font-size: 13px; font-weight: 700; }
+        """
+        provider = Gtk.CssProvider()
+        provider.load_from_data(css.encode("utf-8"))
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+        win = Gtk.ApplicationWindow(application=self, title="Ashlar Bar")
+        self.win = win
+        win.add_css_class("ashlar-bar")
+        Gtk4LayerShell.init_for_window(win)
+        Gtk4LayerShell.set_namespace(win, "ashlar-bar")
+        Gtk4LayerShell.set_layer(win, Gtk4LayerShell.Layer.TOP)
+        Gtk4LayerShell.set_anchor(win, Gtk4LayerShell.Edge.TOP, True)
+        Gtk4LayerShell.set_anchor(win, Gtk4LayerShell.Edge.LEFT, True)
+        Gtk4LayerShell.set_anchor(win, Gtk4LayerShell.Edge.RIGHT, True)
+        Gtk4LayerShell.auto_exclusive_zone_enable(win)
+
+        row = Gtk.CenterBox()
+        row.set_margin_start(6)
+        row.set_margin_end(6)
+        row.set_margin_top(2)
+        row.set_margin_bottom(2)
+
+        left = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        b_start = Gtk.Button(label="❖ Start")
+        b_start.add_css_class("bar-btn")
+        b_start.connect("clicked", lambda *_: spawn("/usr/local/bin/ashlar-start toggle"))
+        left.append(b_start)
+
+        if IS_LIVE_USB:
+            b_inst = Gtk.Button(label="⬇ Install")
+            b_inst.add_css_class("bar-btn")
+            b_inst.add_css_class("bar-pill-install")
+            b_inst.connect("clicked", lambda *_: spawn("/usr/local/bin/ashlar-installer"))
+            left.append(b_inst)
+
+        self.btn_update = Gtk.Button(label="⬆ Update")
+        self.btn_update.add_css_class("bar-btn")
+        self.btn_update.add_css_class("bar-pill-update")
+        self.btn_update.set_visible(False)
+        self.btn_update.connect("clicked", lambda *_: spawn("/usr/local/bin/ashlar-settings --system"))
+        left.append(self.btn_update)
+        row.set_start_widget(left)
+
+        b_clock = Gtk.Button()
+        b_clock.add_css_class("bar-btn")
+        self.lbl_clock = Gtk.Label(label="--:--")
+        self.lbl_clock.add_css_class("bar-clock")
+        b_clock.set_child(self.lbl_clock)
+        b_clock.connect("clicked", lambda *_: spawn("/usr/local/bin/ashlar-charms toggle"))
+        row.set_center_widget(b_clock)
+
+        right = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        for label, cmd in (
+            ("🎙", "/usr/local/bin/sleepydive-voice toggle"),
+            ("⌨", "/usr/local/bin/keyboardpop toggle"),
+            ("🌙", "/usr/local/bin/ashlar-blackout"),
+        ):
+            b = Gtk.Button(label=label)
+            b.add_css_class("bar-btn")
+            b.connect("clicked", lambda _w, c=cmd: spawn(c))
+            right.append(b)
+
+        self.lbl_bat = Gtk.Label(label=battery_text())
+        self.lbl_bat.set_margin_start(6)
+        self.lbl_bat.set_margin_end(6)
+        right.append(self.lbl_bat)
+
+        b_charms = Gtk.Button(label="☰")
+        b_charms.add_css_class("bar-btn")
+        b_charms.connect("clicked", lambda *_: spawn("/usr/local/bin/ashlar-charms toggle"))
+        right.append(b_charms)
+        row.set_end_widget(right)
+
+        win.set_child(row)
+        self._tick()
+        GLib.timeout_add_seconds(5, self._tick)
+        win.present()
+
+    def _tick(self) -> bool:
+        if self.win:
+            # Auto-hide top bar during Portrait Game Mode so Brightguard/Ember OS gets 100% screen
+            self.win.set_visible(not GAMEMODE_FILE.exists())
+        if self.lbl_clock:
+            self.lbl_clock.set_text(datetime.datetime.now().strftime("%a %-I:%M %p"))
+        if self.lbl_bat:
+            self.lbl_bat.set_text(battery_text())
+        if self.btn_update:
+            show_upd = False
+            if UPDATE_STATUS.exists():
+                try:
+                    data = json.loads(UPDATE_STATUS.read_text())
+                    show_upd = bool(data.get("updates_available"))
+                except (OSError, json.JSONDecodeError):
+                    pass
+            self.btn_update.set_visible(show_upd)
+        return True
+
+
+if __name__ == "__main__":
+    raise SystemExit(AshlarBarApp().run([]))

@@ -1,0 +1,12 @@
+# Ashlar OS — Telescoping & standard USB/Bluetooth game controller HIDRAW access
+# Covers Backbone One, Razer Kishi/V2, GameSir G8/X2/X3/X4, BSP-D8/D9, 8BitDo,
+# Xbox, DualSense/DualShock, Nintendo Switch Pro, and generic SDL2 gamepads.
+
+KERNEL=="hidraw*", ATTRS{idVendor}=="358a", MODE="0660", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="1532", MODE="0660", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="3537", MODE="0660", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="2dc8", MODE="0660", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="045e", MODE="0660", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="054c", MODE="0660", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="057e", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="input", ENV{ID_INPUT_JOYSTICK}=="1", MODE="0660", GROUP="input", TAG+="uaccess"

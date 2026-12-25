@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""sleepydive-web — Phone companion live screen & voice dashboard for Ashlar OS (:8765).
+
+Complements the on-device `sleepydive-voice` overlay so you can also view & control
+your Surface Go 2 from your phone over Tailscale or LAN using your AI subscriptions.
+"""
+
+import hmac
+import io
+import json
+import os
+import secrets
+import shutil
+import subprocess
+import tempfile
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from PIL import Image, ImageDraw
+
+HOME = Path(os.environ.get("HOME") or "/home/ashlar")
+TOKEN_FILE = HOME / ".config/sleepydive/token"
+PORT = int(os.environ.get("SLEEPYDIVE_PORT", "8765"))
+CTL = "/usr/local/bin/ashlar-ctl"
+AGENT_PATH = (
+    f"{HOME}/.local/bin:{HOME}/.antigravity/bin:{HOME}/.grok/bin:"
+    f"{HOME}/.opencode/bin:{HOME}/.npm-global/bin:/usr/local/bin:/usr/bin:/bin"
+)
+
+AGENT_PROMPTS = {
+    "claude": lambda p: ["claude", "-p", "--dangerously-skip-permissions", p],
+    "agy": lambda p: ["agy", "-p", p],
+    "grok": lambda p: ["grok", "-p", p],
+    "gemini": lambda p: ["gemini", "-p", p],
+    "codex": lambda p: ["codex", "exec", p],
+    "opencode": lambda p: ["opencode", "run", p],
+}
+
+
+def live_env() -> dict:
+    env = os.environ.copy()
+    env["HOME"] = str(HOME)
+    runtime = env.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    if not Path(runtime).exists() and Path("/run/user/1000").exists():
+        runtime = "/run/user/1000"
+    env["XDG_RUNTIME_DIR"] = runtime
+    env["PATH"] = f"{AGENT_PATH}:{env.get('PATH', '')}"
+    if not env.get("WAYLAND_DISPLAY"):
+        socks = sorted(Path(runtime).glob("wayland-*"))
+        real = [s for s in socks if not s.name.endswith(".lock")]
+        env["WAYLAND_DISPLAY"] = real[0].name if real else "wayland-0"
+    return env
+
+
+def ensure_token() -> str:
+    TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True)
+    if TOKEN_FILE.exists():
+        t = TOKEN_FILE.read_text(errors="replace").strip()
+        if t:
+            return t
+    t = secrets.token_urlsafe(18)
+    TOKEN_FILE.write_text(t + "\n")
+    os.chmod(TOKEN_FILE, 0o600)
+    return t
+
+
+def capture_jpeg(max_width: int = 960) -> bytes:
+    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
+        tmp = Path(tf.name)
+    try:
+        rc = subprocess.run(["grim", str(tmp)], env=live_env(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+        if rc.returncode != 0 or not tmp.exists():
+            im = Image.new("RGB", (640, 420), (10, 12, 18))
+            ImageDraw.Draw(im).text((210, 200), "Screen Off / Unavailable", fill=(180, 190, 210))
+            buf = io.BytesIO()
+            im.save(buf, format="JPEG", quality=70)
+            return buf.getvalue()
+        with Image.open(tmp) as im:
+            rgb = im.convert("RGB")
+            if rgb.width > max_width:
+                nh = int(round(rgb.height * (max_width / float(rgb.width))))
+                rgb = rgb.resize((max_width, nh), Image.Resampling.BILINEAR)
+            buf = io.BytesIO()
+            rgb.save(buf, format="JPEG", quality=70)
+            return buf.getvalue()
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+HTML = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SleepyDive — Ashlar OS Remote</title>
+<style>
+:root{color-scheme:dark}body{margin:0;background:#0b0e14;color:#f3f4f6;font-family:system-ui,sans-serif}
+.wrap{max-width:780px;margin:0 auto;padding:12px;display:flex;flex-direction:column;gap:10px}
+#screen{width:100%;border-radius:12px;border:1px solid #27272a;cursor:crosshair}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+button,select,input{background:#18181b;color:#fff;border:1px solid #27272a;border-radius:10px;padding:10px;font-size:13px}
+button.primary{background:#4f46e5;border-color:#6366f1}.row{display:flex;gap:6px}input{flex:1}
+pre{background:#11131a;border:1px solid #27272a;border-radius:10px;padding:10px;white-space:pre-wrap;max-height:220px;overflow:auto}
+</style></head><body><div class="wrap">
+<h2>🎙 SleepyDive — Ashlar OS (Surface Go 2)</h2>
+<img id="screen" alt="Live screen">
+<div class="grid">
+  <button onclick="ctl('start toggle')">❖ Start</button>
+  <button onclick="ctl('charms toggle')">☰ Charms</button>
+  <button onclick="ctl('games launch brightguard --portrait')">⚔ Brightguard</button>
+  <button onclick="ctl('blackout toggle')">🌙 Screen Off</button>
+  <button onclick="ctl('rotate rotate')">↻ Rotate</button>
+  <button onclick="ctl('keyboard toggle')">⌨ Keyboard</button>
+  <button onclick="ctl('volume mute')">🔇 Mute</button>
+  <button onclick="ctl('lock')">🔒 Lock</button>
+</div>
+<div class="row">
+  <select id="agent"><option value="claude">Claude</option><option value="agy">Antigravity</option><option value="grok">Grok</option><option value="gemini">Gemini</option><option value="codex">Codex</option><option value="opencode">OpenCode</option></select>
+  <input id="prompt" placeholder="Speak or type command for your Surface Go 2…">
+  <button class="primary" onclick="ask()">Send</button>
+</div>
+<pre id="out" style="display:none"></pre>
+</div><script>
+const tok=new URLSearchParams(location.search).get('token')||'';
+const img=document.getElementById('screen');
+function refresh(){img.src='/frame.jpg?token='+encodeURIComponent(tok)+'&t='+Date.now();}
+setInterval(refresh,1500);refresh();
+img.onclick=async e=>{
+  const r=img.getBoundingClientRect();
+  await fetch('/api/tap?token='+encodeURIComponent(tok),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({nx:(e.clientX-r.left)/r.width,ny:(e.clientY-r.top)/r.height})});
+  setTimeout(refresh,300);
+};
+async function ctl(c){await fetch('/api/ctl?token='+encodeURIComponent(tok),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cmd:c})});setTimeout(refresh,400);}
+async function ask(){
+  const out=document.getElementById('out');out.style.display='block';out.textContent='Thinking…';
+  const r=await fetch('/api/ask?token='+encodeURIComponent(tok),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({agent:document.getElementById('agent').value,prompt:document.getElementById('prompt').value})});
+  out.textContent=(await r.json()).reply||'Done';
+}
+</script></body></html>"""
+
+
+def make_handler(token: str):
+    class Handler(BaseHTTPRequestHandler):
+        def _authed(self) -> bool:
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            got = (q.get("token") or [""])[0]
+            return hmac.compare_digest(got, token)
+
+        def _json(self, code: int, data: dict):
+            raw = json.dumps(data).encode("utf-8")
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def do_GET(self):
+            if not self._authed():
+                self.send_error(403, "Invalid token")
+                return
+            p = urllib.parse.urlparse(self.path).path
+            if p == "/":
+                raw = HTML.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+            elif p == "/frame.jpg":
+                jpg = capture_jpeg()
+                self.send_response(200)
+                self.send_header("Content-Type", "image/jpeg")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(jpg)))
+                self.end_headers()
+                self.wfile.write(jpg)
+            else:
+                self.send_error(404)
+
+        def do_POST(self):
+            if not self._authed():
+                self.send_error(403, "Invalid token")
+                return
+            length = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
+            p = urllib.parse.urlparse(self.path).path
+            if p == "/api/tap":
+                sz = json.loads(subprocess.check_output([CTL, "screen-size"], env=live_env(), text=True))
+                x = int(round(float(body.get("nx", 0.5)) * sz["width"]))
+                y = int(round(float(body.get("ny", 0.5)) * sz["height"]))
+                subprocess.run([CTL, "click", str(x), str(y)], env=live_env(), check=False)
+                self._json(200, {"ok": True})
+            elif p == "/api/ctl":
+                parts = str(body.get("cmd", "")).split()
+                if parts:
+                    subprocess.run([CTL, *parts], env=live_env(), check=False)
+                self._json(200, {"ok": True})
+            elif p == "/api/ask":
+                aid = str(body.get("agent", "claude"))
+                prompt = str(body.get("prompt", "")).strip()
+                if aid not in AGENT_PROMPTS or not shutil.which(aid, path=AGENT_PATH):
+                    self._json(400, {"reply": f"Agent '{aid}' is not installed."})
+                    return
+                res = subprocess.run(AGENT_PROMPTS[aid](prompt), env=live_env(), capture_output=True, text=True, timeout=180, check=False)
+                self._json(200, {"reply": (res.stdout or res.stderr).strip()})
+            else:
+                self.send_error(404)
+
+        def log_message(self, *_):
+            pass
+
+    return Handler
+
+
+if __name__ == "__main__":
+    tok = ensure_token()
+    srv = ThreadingHTTPServer(("0.0.0.0", PORT), make_handler(tok))
+    srv.serve_forever()

@@ -1,0 +1,203 @@
+#!/usr/bin/env python3
+"""ashlar-games — Brightguard & Ember OS manager with Surface Go 2 Portrait Game Mode.
+
+Handles:
+- Launching Brightguard or Ember OS Desktop in Portrait Game Mode (locks Surface Go 2
+  orientation to 90° or 270° for telescoping controllers, enables Game Mode edge-gesture
+  guard, hides top bar, sets SDL2 Wayland + gamepad environment, and restores everything
+  cleanly on exit).
+- Fetching & updating native Linux x86_64 binaries directly from wilsonsamiano/emberos
+  GitHub Releases (brightguard + ember-desktop).
+
+Usage:
+    ashlar-games launch brightguard [--portrait|--landscape|--transform 90|270]
+    ashlar-games launch ember       [--portrait|--landscape|--transform 90|270]
+    ashlar-games update
+    ashlar-games status
+"""
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import urllib.request
+from pathlib import Path
+
+HOME = Path.home()
+USER_GAMES_DIR = HOME / ".local/share/ashlar-games"
+USER_BG_BIN = USER_GAMES_DIR / "brightguard"
+SYS_BG_BIN = Path("/usr/local/bin/brightguard")
+USER_EMBER_DIR = USER_GAMES_DIR / "emberos"
+SYS_EMBER_DIR = Path("/opt/emberos")
+SETTINGS_FILE = HOME / ".config/ashlar/settings.json"
+
+
+def gh_json(url: str):
+    req = urllib.request.Request(url, headers={"User-Agent": "AshlarOS/1.0"})
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def find_brightguard() -> Path | None:
+    for p in (USER_BG_BIN, SYS_BG_BIN):
+        if p.exists() and os.access(p, os.X_OK):
+            return p
+    return None
+
+
+def find_ember() -> Path | None:
+    for base in (USER_EMBER_DIR, SYS_EMBER_DIR):
+        for cand in (
+            base / "ember",
+            base / "ember-launcher",
+            base / "bin/ember",
+            base / "Ember",
+            base / "run.sh",
+        ):
+            if cand.exists() and os.access(cand, os.X_OK):
+                return cand
+    return None
+
+
+def update_brightguard() -> Path | None:
+    print("==> Checking Brightguard release on wilsonsamiano/emberos...")
+    data = gh_json("https://api.github.com/repos/wilsonsamiano/emberos/releases/tags/brightguard")
+    cands = []
+    for a in data.get("assets", []):
+        m = re.match(r"^brightguard-(\d+)-linux-x86_64$", a.get("name", ""))
+        if m:
+            cands.append((int(m.group(1)), a["browser_download_url"], a["name"]))
+    if not cands:
+        print("No brightguard Linux x86_64 binary found in release.", file=sys.stderr)
+        return None
+    cands.sort(reverse=True)
+    build_num, url, name = cands[0]
+    USER_GAMES_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = USER_GAMES_DIR / f"{name}.tmp"
+    print(f"==> Downloading {name} (build {build_num})...")
+    subprocess.run(["curl", "-fsSL", url, "-o", str(tmp)], check=True)
+    os.chmod(tmp, 0o755)
+    tmp.replace(USER_BG_BIN)
+    (USER_GAMES_DIR / "brightguard.build").write_text(str(build_num))
+    print(f"==> Brightguard updated to build {build_num}!")
+    return USER_BG_BIN
+
+
+def update_ember() -> Path | None:
+    print("==> Checking Ember OS Desktop Linux release on wilsonsamiano/emberos...")
+    rels = gh_json("https://api.github.com/repos/wilsonsamiano/emberos/releases?per_page=15")
+    url = ""
+    name = ""
+    for rel in rels:
+        for a in rel.get("assets", []):
+            n = a.get("name", "")
+            if n.startswith("ember-desktop-") and n.endswith("-linux-x86_64.tar.gz"):
+                url = a["browser_download_url"]
+                name = n
+                break
+        if url:
+            break
+    if not url:
+        print("No ember-desktop Linux x86_64 tarball found.", file=sys.stderr)
+        return None
+    USER_GAMES_DIR.mkdir(parents=True, exist_ok=True)
+    tgz = USER_GAMES_DIR / name
+    print(f"==> Downloading {name}...")
+    subprocess.run(["curl", "-fsSL", url, "-o", str(tgz)], check=True)
+    staging = USER_GAMES_DIR / "emberos.new"
+    shutil.rmtree(staging, ignore_errors=True)
+    staging.mkdir(parents=True, exist_ok=True)
+    rc = subprocess.run(["tar", "-xzf", str(tgz), "-C", str(staging), "--strip-components=1"], check=False)
+    if rc.returncode != 0:
+        subprocess.run(["tar", "-xzf", str(tgz), "-C", str(staging)], check=True)
+    shutil.rmtree(USER_EMBER_DIR, ignore_errors=True)
+    staging.replace(USER_EMBER_DIR)
+    tgz.unlink(missing_ok=True)
+    print("==> Ember OS Desktop updated!")
+    return find_ember()
+
+
+def default_portrait_transform() -> str:
+    try:
+        val = str(json.loads(SETTINGS_FILE.read_text()).get("portrait_game_transform", "90"))
+        if val in ("90", "270"):
+            return val
+    except (OSError, json.JSONDecodeError):
+        pass
+    return "90"
+
+
+def launch_game(target: str, portrait: bool, transform: str | None) -> int:
+    if target == "brightguard":
+        exe = find_brightguard() or update_brightguard()
+    elif target == "ember":
+        exe = find_ember() or update_ember()
+    else:
+        print(f"Unknown game target: {target}", file=sys.stderr)
+        return 1
+
+    if not exe:
+        subprocess.run(["notify-send", "-t", "4000", "Game not installed", f"Connect to Wi-Fi and run 'ashlar-games update' to fetch {target}."], check=False)
+        return 1
+
+    tr = transform or default_portrait_transform()
+    if portrait:
+        subprocess.run(["/usr/local/bin/ashlar-autorotate", "game-portrait-enter", tr], check=False)
+
+    env = os.environ.copy()
+    env["SDL_VIDEODRIVER"] = "wayland"
+    env["SDL_JOYSTICK_HIDAPI"] = "1"
+    env["SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD"] = "1"
+    env["BRIGHTGUARD_SAVES"] = str(HOME / ".local/share/brightguard")
+    Path(env["BRIGHTGUARD_SAVES"]).mkdir(parents=True, exist_ok=True)
+
+    try:
+        rc = subprocess.run([str(exe)], cwd=str(exe.parent), env=env, check=False).returncode
+        return rc
+    finally:
+        if portrait:
+            subprocess.run(["/usr/local/bin/ashlar-autorotate", "game-portrait-exit"], check=False)
+
+
+def main() -> int:
+    if len(sys.argv) < 2:
+        print("Usage: ashlar-games <launch <brightguard|ember> [--portrait|--landscape|--transform 90|270] | update | status>")
+        return 1
+
+    cmd = sys.argv[1]
+    if cmd == "status":
+        bg = find_brightguard()
+        em = find_ember()
+        print(json.dumps({
+            "brightguard": str(bg) if bg else "",
+            "ember": str(em) if em else "",
+            "portrait_transform": default_portrait_transform(),
+        }, indent=2))
+        return 0
+    if cmd == "update":
+        update_brightguard()
+        update_ember()
+        return 0
+    if cmd == "launch" and len(sys.argv) >= 3:
+        target = sys.argv[2]
+        portrait = True
+        transform = None
+        i = 3
+        while i < len(sys.argv):
+            a = sys.argv[i]
+            if a == "--portrait":
+                portrait = True
+            elif a == "--landscape":
+                portrait = False
+            elif a == "--transform" and i + 1 < len(sys.argv):
+                transform = sys.argv[i + 1]
+                i += 1
+            i += 1
+        return launch_game(target, portrait, transform)
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

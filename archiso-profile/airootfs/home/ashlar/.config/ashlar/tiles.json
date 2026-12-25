@@ -1,0 +1,12 @@
+[
+  {"id": "brave", "title": "Brave", "glyph": "🌐", "color": "#c2410c", "cmd": "/usr/local/bin/ashlar-browser"},
+  {"id": "youtube", "title": "YouTube", "glyph": "▶", "color": "#b91c1c", "cmd": "/usr/local/bin/ashlar-browser --app=https://www.youtube.com"},
+  {"id": "sleepydive", "title": "SleepyDive", "glyph": "🎙", "color": "#4f46e5", "cmd": "/usr/local/bin/sleepydive-voice open"},
+  {"id": "brightguard", "title": "Brightguard", "glyph": "⚔", "color": "#0f766e", "cmd": "/usr/local/bin/ashlar-games launch brightguard --portrait"},
+  {"id": "emberos", "title": "Ember OS", "glyph": "🎮", "color": "#b45309", "cmd": "/usr/local/bin/ashlar-games launch ember --portrait"},
+  {"id": "files", "title": "Files", "glyph": "📁", "color": "#1d4ed8", "cmd": "thunar"},
+  {"id": "terminal", "title": "Terminal", "glyph": "❯_", "color": "#334155", "cmd": "foot"},
+  {"id": "settings", "title": "Settings", "glyph": "⚙", "color": "#374151", "cmd": "/usr/local/bin/ashlar-settings"},
+  {"id": "blackout", "title": "Screen Off", "glyph": "🌙", "color": "#1e1b4b", "cmd": "/usr/local/bin/ashlar-blackout"},
+  {"id": "lock", "title": "Lock", "glyph": "🔒", "color": "#1f2937", "cmd": "/usr/local/bin/ashlar-lock"}
+]

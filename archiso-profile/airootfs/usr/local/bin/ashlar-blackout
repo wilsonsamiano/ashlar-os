@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""ashlar-blackout — One-tap Screen Off / Blackout while audio keeps playing.
+
+Ported from SleepyTube OS: smoothly turns Surface Go 2 LCD backlight to 0 and places
+a pure-black overlay that wakes on double-tap, short Power press, Space, or Escape.
+"""
+
+import ctypes
+import os
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+for _lib in ("libgtk4-layer-shell.so.0", "libgtk4-layer-shell.so"):
+    try:
+        ctypes.CDLL(_lib, mode=ctypes.RTLD_GLOBAL)
+        break
+    except OSError:
+        pass
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+gi.require_version("Gtk4LayerShell", "1.0")
+from gi.repository import Adw, Gdk, Gtk, Gtk4LayerShell  # noqa: E402
+
+RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+PID_FILE = RUNTIME / "ashlar-blackout.pid"
+SAVED_BRI = RUNTIME / "ashlar-saved-brightness"
+
+
+def running_pid() -> int | None:
+    if not PID_FILE.exists():
+        return None
+    try:
+        pid = int(PID_FILE.read_text().strip())
+        os.kill(pid, 0)
+        return pid
+    except (ValueError, OSError):
+        PID_FILE.unlink(missing_ok=True)
+        return None
+
+
+def set_backlight_off() -> None:
+    try:
+        cur = subprocess.check_output(["brightnessctl", "get"], text=True, stderr=subprocess.DEVNULL).strip()
+        if cur and int(cur) > 0:
+            SAVED_BRI.write_text(cur)
+        subprocess.run(["brightnessctl", "set", "0"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    except (subprocess.SubprocessError, ValueError, OSError):
+        pass
+
+
+def restore_backlight() -> None:
+    try:
+        target = "50%"
+        if SAVED_BRI.exists():
+            val = SAVED_BRI.read_text().strip()
+            if val.isdigit() and int(val) > 0:
+                target = val
+        subprocess.run(["brightnessctl", "set", target], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    except (subprocess.SubprocessError, OSError):
+        pass
+
+
+class BlackoutApp(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id="com.ashlar.Blackout")
+        self.last_tap = 0.0
+
+    def do_activate(self):
+        PID_FILE.write_text(str(os.getpid()))
+        css = ".blackout-bg { background-color: #000000; }"
+        provider = Gtk.CssProvider()
+        provider.load_from_data(css.encode("utf-8"))
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+        win = Gtk.ApplicationWindow(application=self)
+        win.add_css_class("blackout-bg")
+        Gtk4LayerShell.init_for_window(win)
+        Gtk4LayerShell.set_namespace(win, "ashlar-blackout")
+        Gtk4LayerShell.set_layer(win, Gtk4LayerShell.Layer.OVERLAY)
+        for edge in (
+            Gtk4LayerShell.Edge.TOP,
+            Gtk4LayerShell.Edge.BOTTOM,
+            Gtk4LayerShell.Edge.LEFT,
+            Gtk4LayerShell.Edge.RIGHT,
+        ):
+            Gtk4LayerShell.set_anchor(win, edge, True)
+        Gtk4LayerShell.set_keyboard_mode(win, Gtk4LayerShell.KeyboardMode.EXCLUSIVE)
+
+        click = Gtk.GestureClick()
+        click.connect("pressed", self._on_tap)
+        win.add_controller(click)
+
+        kc = Gtk.EventControllerKey()
+        kc.connect("key-pressed", self._on_key)
+        win.add_controller(kc)
+
+        win.present()
+        set_backlight_off()
+
+    def _on_tap(self, _gesture, _n_press, _x, _y):
+        now = time.monotonic()
+        if (now - self.last_tap) < 0.55:
+            self.quit()
+        self.last_tap = now
+
+    def _on_key(self, _ctrl, keyval, _keycode, _state):
+        if keyval in (Gdk.KEY_Escape, Gdk.KEY_space, Gdk.KEY_XF86PowerOff):
+            self.quit()
+            return True
+        return False
+
+
+def main() -> int:
+    action = sys.argv[1] if len(sys.argv) > 1 else "toggle"
+    pid = running_pid()
+    if action in ("off", "wake") or (action == "toggle" and pid):
+        if pid:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except OSError:
+                pass
+            PID_FILE.unlink(missing_ok=True)
+        restore_backlight()
+        return 0
+    if action == "on" and pid:
+        return 0
+
+    def _cleanup(*_):
+        restore_backlight()
+        PID_FILE.unlink(missing_ok=True)
+        sys.exit(0)
+
+    signal.signal(signal.SIGTERM, _cleanup)
+    signal.signal(signal.SIGINT, _cleanup)
+    try:
+        return BlackoutApp().run([])
+    finally:
+        restore_backlight()
+        PID_FILE.unlink(missing_ok=True)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

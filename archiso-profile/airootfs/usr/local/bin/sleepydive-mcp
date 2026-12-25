@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""sleepydive-mcp — Computer-Use MCP server (stdio JSON-RPC 2.0) for Ashlar OS.
+
+Auto-registered for Claude Code, Google Antigravity (`agy`), and Gemini CLI so your
+AI subscriptions can see the Surface Go 2 screen, click/scroll/type, control Brave,
+toggle Portrait Game Mode for Brightguard/Ember OS, and run OS commands.
+"""
+
+import base64
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from PIL import Image
+
+CTL = "/usr/local/bin/ashlar-ctl"
+
+
+def live_env() -> dict:
+    env = os.environ.copy()
+    runtime = env.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    if not Path(runtime).exists() and Path("/run/user/1000").exists():
+        runtime = "/run/user/1000"
+    env["XDG_RUNTIME_DIR"] = runtime
+    env["YDOTOOL_SOCKET"] = f"{runtime}/.ydotool_socket"
+    if not env.get("WAYLAND_DISPLAY"):
+        socks = sorted(Path(runtime).glob("wayland-*"))
+        real = [s for s in socks if not s.name.endswith(".lock")]
+        env["WAYLAND_DISPLAY"] = real[0].name if real else "wayland-0"
+    return env
+
+
+def run_ctl(args: list[str], timeout: int = 20) -> dict:
+    try:
+        res = subprocess.run([CTL, *args], env=live_env(), capture_output=True, text=True, timeout=timeout, check=False)
+        out = (res.stdout + res.stderr).strip() or "ok"
+        return {"isError": res.returncode != 0, "content": [{"type": "text", "text": out[:16000]}]}
+    except (subprocess.SubprocessError, OSError) as exc:
+        return {"isError": True, "content": [{"type": "text", "text": str(exc)}]}
+
+
+def tool_screen_capture(args: dict) -> dict:
+    max_width = max(320, min(1920, int(args.get("max_width", 1280))))
+    size_raw = run_ctl(["screen-size"])["content"][0]["text"]
+    try:
+        sz = json.loads(size_raw)
+        lw, lh = int(sz["width"]), int(sz["height"])
+    except (ValueError, KeyError, json.JSONDecodeError):
+        lw, lh = 1280, 853
+    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
+        tmp = Path(tf.name)
+    try:
+        rc = subprocess.run(["grim", str(tmp)], env=live_env(), capture_output=True, text=True, timeout=10, check=False)
+        if rc.returncode != 0:
+            return {"isError": True, "content": [{"type": "text", "text": f"grim failed: {rc.stderr.strip()}"}]}
+        with Image.open(tmp) as im:
+            rgb = im.convert("RGB")
+            if rgb.width > max_width:
+                nh = int(round(rgb.height * (max_width / float(rgb.width))))
+                rgb = rgb.resize((max_width, nh), Image.Resampling.LANCZOS)
+            buf = io.BytesIO()
+            rgb.save(buf, format="JPEG", quality=78, optimize=True)
+            b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+            iw, ih = rgb.size
+    finally:
+        tmp.unlink(missing_ok=True)
+    return {
+        "content": [
+            {"type": "image", "data": b64, "mimeType": "image/jpeg"},
+            {"type": "text", "text": json.dumps({"image_width": iw, "image_height": ih, "logical_width": lw, "logical_height": lh})},
+        ]
+    }
+
+
+TOOLS = [
+    {"name": "screen_capture", "description": "Capture the Surface Go 2 Wayland screen as JPEG.", "inputSchema": {"type": "object", "properties": {"max_width": {"type": "integer"}}}},
+    {"name": "mouse_click", "description": "Click logical (x, y) on screen.", "inputSchema": {"type": "object", "properties": {"x": {"type": "integer"}, "y": {"type": "integer"}, "button": {"type": "string"}, "double": {"type": "boolean"}}, "required": ["x", "y"]}},
+    {"name": "mouse_scroll", "description": "Scroll up or down.", "inputSchema": {"type": "object", "properties": {"direction": {"type": "string"}, "steps": {"type": "integer"}}}},
+    {"name": "keyboard_type", "description": "Type text via Wayland virtual keyboard.", "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}},
+    {"name": "keyboard_key", "description": "Send key combo like alt+Tab, super+Left, alt+F4.", "inputSchema": {"type": "object", "properties": {"key": {"type": "string"}}, "required": ["key"]}},
+    {"name": "browser_control", "description": "Open a URL or search YouTube in policy-stripped Brave.", "inputSchema": {"type": "object", "properties": {"url": {"type": "string"}, "youtube_search": {"type": "string"}}}},
+    {"name": "game_mode", "description": "Launch Brightguard or Ember OS in Portrait Game Mode, or exit Game Mode.", "inputSchema": {"type": "object", "properties": {"action": {"type": "string", "enum": ["brightguard", "ember", "exit"]}}, "required": ["action"]}},
+    {"name": "os_control", "description": "Run an ashlar-ctl command (status, start, charms, switcher, rotate, volume, brightness, blackout, lock).", "inputSchema": {"type": "object", "properties": {"command": {"type": "string"}, "value": {"type": "string"}}, "required": ["command"]}},
+    {"name": "run_shell", "description": "Execute a bash command on Ashlar OS.", "inputSchema": {"type": "object", "properties": {"command": {"type": "string"}, "timeout": {"type": "integer"}}, "required": ["command"]}},
+]
+
+
+def handle_call(name: str, args: dict) -> dict:
+    if name == "screen_capture":
+        return tool_screen_capture(args)
+    if name == "mouse_click":
+        if args.get("double"):
+            return run_ctl(["doubleclick", str(int(args["x"])), str(int(args["y"]))])
+        return run_ctl(["click", str(int(args["x"])), str(int(args["y"])), str(args.get("button", "left"))])
+    if name == "mouse_scroll":
+        return run_ctl(["scroll", str(args.get("direction", "down")), str(int(args.get("steps", 3)))])
+    if name == "keyboard_type":
+        return run_ctl(["type", str(args["text"])])
+    if name == "keyboard_key":
+        return run_ctl(["key", str(args["key"])])
+    if name == "browser_control":
+        if args.get("youtube_search"):
+            return run_ctl(["youtube", "search", str(args["youtube_search"])])
+        return run_ctl(["browser", "url", str(args.get("url", "https://www.google.com"))])
+    if name == "game_mode":
+        act = args["action"]
+        if act == "brightguard":
+            return run_ctl(["games", "launch", "brightguard", "--portrait"])
+        if act == "ember":
+            return run_ctl(["games", "launch", "ember", "--portrait"])
+        return run_ctl(["gamemode", "exit"])
+    if name == "os_control":
+        cmd = [str(args["command"])]
+        if args.get("value"):
+            cmd.extend(str(args["value"]).split())
+        return run_ctl(cmd)
+    if name == "run_shell":
+        t = max(1, min(180, int(args.get("timeout", 30))))
+        r = subprocess.run(["/bin/bash", "-lc", str(args["command"])], env=live_env(), capture_output=True, text=True, timeout=t, check=False)
+        return {"isError": r.returncode != 0, "content": [{"type": "text", "text": f"exit={r.returncode}\n{r.stdout}{r.stderr}"[:16000]}]}
+    return {"isError": True, "content": [{"type": "text", "text": f"Unknown tool: {name}"}]}
+
+
+def main() -> int:
+    for raw in sys.stdin:
+        line = raw.strip()
+        if not line:
+            continue
+        try:
+            msg = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        mid = msg.get("id")
+        method = msg.get("method", "")
+        if method == "initialize":
+            resp = {"jsonrpc": "2.0", "id": mid, "result": {"protocolVersion": "2024-11-05", "capabilities": {"tools": {}}, "serverInfo": {"name": "sleepydive-mcp", "version": "2.0.0"}}}
+        elif method == "tools/list":
+            resp = {"jsonrpc": "2.0", "id": mid, "result": {"tools": TOOLS}}
+        elif method == "tools/call":
+            p = msg.get("params") or {}
+            resp = {"jsonrpc": "2.0", "id": mid, "result": handle_call(p.get("name", ""), p.get("arguments") or {})}
+        elif mid is None:
+            continue
+        else:
+            resp = {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"Unsupported method: {method}"}}
+        sys.stdout.write(json.dumps(resp) + "\n")
+        sys.stdout.flush()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

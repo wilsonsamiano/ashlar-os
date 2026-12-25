@@ -1,0 +1,170 @@
+#!/usr/bin/env bash
+# ashlar-autorotate — Surface Go 2 accelerometer auto-rotation for labwc (wlr-randr).
+# Ported from Omarchy-KeyboardPOP/tablet/autorotate and extended with Portrait Game Mode.
+#
+# Usage:
+#   ashlar-autorotate                      follow iio-sensor-proxy accelerometer
+#   ashlar-autorotate lock                 toggle rotation lock
+#   ashlar-autorotate unlock               unlock rotation
+#   ashlar-autorotate status               print "locked" or "unlocked"
+#   ashlar-autorotate rotate               rotate 90° clockwise & lock
+#   ashlar-autorotate set <normal|90|180|270>
+#   ashlar-autorotate game-portrait-enter [90|270]
+#   ashlar-autorotate game-portrait-exit
+set -u
+
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/autorotate"
+LOCK="$STATE/locked"
+RUNTIME="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+GAMEMODE="$RUNTIME/ashlar-gamemode"
+SETTINGS="$HOME/.config/ashlar/settings.json"
+mkdir -p "$STATE"
+
+find_output() {
+    wlr-randr 2>/dev/null | awk '/^(eDP|LVDS|DSI|Virtual)-/ { print $1; exit }'
+}
+
+scale_for() {
+    case "$1" in
+        eDP-*|LVDS-*|DSI-*) echo "1.5" ;;
+        *) echo "1.0" ;;
+    esac
+}
+
+apply() {
+    local t="$1"
+    local out
+    out="$(find_output)"
+    [[ -n "$out" ]] || return 1
+    local sc
+    sc="$(scale_for "$out")"
+    wlr-randr --output "$out" --transform "$t" --scale "$sc" >/dev/null 2>&1 || return 1
+    echo "$t" > "$STATE/transform"
+}
+
+transform_for() {
+    case "$1" in
+        normal) echo "normal" ;;
+        left-up) echo "90" ;;
+        bottom-up) echo "180" ;;
+        right-up) echo "270" ;;
+        *) echo "" ;;
+    esac
+}
+
+next_transform() {
+    case "${1:-normal}" in
+        normal) echo "90" ;;
+        90) echo "180" ;;
+        180) echo "270" ;;
+        270) echo "normal" ;;
+        *) echo "90" ;;
+    esac
+}
+
+default_portrait_transform() {
+    local val
+    val="$(python3 -c "import json; print(json.load(open('$SETTINGS')).get('portrait_game_transform', '90'))" 2>/dev/null || echo 90)"
+    case "$val" in
+        90|270) echo "$val" ;;
+        *) echo "90" ;;
+    esac
+}
+
+case "${1:-}" in
+    status)
+        [[ -e "$LOCK" ]] && echo "locked" || echo "unlocked"
+        exit 0
+        ;;
+    lock)
+        if [[ -e "$LOCK" ]]; then
+            rm -f "$LOCK"
+            echo "unlocked" > "$STATE/status"
+            notify-send -t 1500 "Rotation unlocked" 2>/dev/null || true
+            orient="$(cat "$STATE/orientation" 2>/dev/null || true)"
+            t="$(transform_for "$orient")"
+            [[ -n "$t" ]] && apply "$t"
+        else
+            touch "$LOCK"
+            echo "locked" > "$STATE/status"
+            notify-send -t 1500 "Rotation locked" 2>/dev/null || true
+        fi
+        exit 0
+        ;;
+    unlock)
+        rm -f "$LOCK"
+        echo "unlocked" > "$STATE/status"
+        orient="$(cat "$STATE/orientation" 2>/dev/null || true)"
+        t="$(transform_for "$orient")"
+        [[ -n "$t" ]] && apply "$t"
+        exit 0
+        ;;
+    rotate)
+        cur="$(cat "$STATE/transform" 2>/dev/null || echo normal)"
+        nxt="$(next_transform "$cur")"
+        touch "$LOCK"
+        echo "locked" > "$STATE/status"
+        apply "$nxt"
+        exit 0
+        ;;
+    set)
+        t="${2:-normal}"
+        touch "$LOCK"
+        echo "locked" > "$STATE/status"
+        apply "$t"
+        exit 0
+        ;;
+    game-portrait-enter)
+        tr="${2:-$(default_portrait_transform)}"
+        # Save pre-game rotation & lock state so we restore cleanly on exit
+        if [[ ! -e "$GAMEMODE" ]]; then
+            printf '%s %s\n' "$(cat "$STATE/transform" 2>/dev/null || echo normal)" "$([[ -e "$LOCK" ]] && echo locked || echo unlocked)" > "$STATE/pre-game"
+        fi
+        touch "$GAMEMODE" "$LOCK"
+        echo "locked" > "$STATE/status"
+        apply "$tr"
+        notify-send -t 2000 "Portrait Game Mode" "Rotation locked ($tr°). 2-finger right-edge swipe for Charms." 2>/dev/null || true
+        exit 0
+        ;;
+    game-portrait-exit)
+        rm -f "$GAMEMODE"
+        if [[ -f "$STATE/pre-game" ]]; then
+            read -r prev_t prev_lock < "$STATE/pre-game" || true
+            rm -f "$STATE/pre-game"
+            if [[ "${prev_lock:-unlocked}" == "unlocked" ]]; then
+                rm -f "$LOCK"
+                echo "unlocked" > "$STATE/status"
+            fi
+            [[ -n "${prev_t:-}" ]] && apply "$prev_t"
+        fi
+        notify-send -t 1500 "Game Mode ended" "Rotation & edge gestures restored." 2>/dev/null || true
+        exit 0
+        ;;
+    "")
+        exec 9>"$STATE/run.lock"
+        flock -n 9 || exit 0
+        echo "normal" > "$STATE/transform"
+        [[ -e "$LOCK" ]] && echo "locked" > "$STATE/status" || echo "unlocked" > "$STATE/status"
+        ;;
+    *)
+        echo "Usage: ashlar-autorotate [lock|unlock|status|rotate|set <t>|game-portrait-enter|game-portrait-exit]" >&2
+        exit 1
+        ;;
+esac
+
+if ! command -v monitor-sensor >/dev/null 2>&1; then
+    exit 0
+fi
+
+stdbuf -oL monitor-sensor --accel 2>/dev/null | while read -r line; do
+    if [[ $line =~ orientation\ changed:\ ([a-z-]+) ]] || [[ $line =~ \(orientation:\ ([a-z-]+) ]]; then
+        orient="${BASH_REMATCH[1]}"
+        echo "$orient" > "$STATE/orientation"
+        [[ -e "$LOCK" || -e "$GAMEMODE" ]] && continue
+        t="$(transform_for "$orient")"
+        [[ -n "$t" ]] || continue
+        cur="$(cat "$STATE/transform" 2>/dev/null || echo normal)"
+        [[ "$cur" == "$t" ]] && continue
+        apply "$t"
+    fi
+done

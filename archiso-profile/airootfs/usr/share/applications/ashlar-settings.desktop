@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Ashlar Settings
+Comment=Wi-Fi, Bluetooth, Static Tiles, IR Face Unlock, SleepyDive AI & Updates
+Exec=/usr/local/bin/ashlar-settings
+Terminal=false
+Categories=Settings;System;

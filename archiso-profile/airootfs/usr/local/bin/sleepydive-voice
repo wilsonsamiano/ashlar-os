@@ -1,0 +1,578 @@
+#!/usr/bin/env python3
+"""sleepydive-voice — On-device Voice AI Assistant for Ashlar OS (Surface Go 2).
+
+Talk directly to your existing AI subscriptions (Claude Code, Antigravity `agy`,
+Grok, Gemini CLI, Codex, OpenCode) on-device:
+- Local Speech-to-Text: PipeWire mic (`pw-record`) -> local `whisper-cli` (whisper.cpp
+  tiny.en-q5_1, baseline x86_64 safe, ~32 MB model, 0 MB idle RAM).
+- Local Text-to-Speech: `piper` neural voice (`en_US-lessac-medium`) -> `pw-play`,
+  with instant fallback to `espeak-ng` so voice replies always work.
+- Persistent rolling conversation context (`~/.local/state/sleepydive/history.jsonl`).
+- Agents have full OS & Computer-Use control via `ashlar-ctl` and `sleepydive-mcp`.
+- Exits cleanly when closed (0 MB idle RAM).
+
+Usage:
+    sleepydive-voice [open|close|toggle]
+"""
+
+import ctypes
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+for _lib in ("libgtk4-layer-shell.so.0", "libgtk4-layer-shell.so"):
+    try:
+        ctypes.CDLL(_lib, mode=ctypes.RTLD_GLOBAL)
+        break
+    except OSError:
+        pass
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+gi.require_version("Gtk4LayerShell", "1.0")
+from gi.repository import Adw, Gdk, GLib, Gtk, Gtk4LayerShell  # noqa: E402
+
+HOME = Path.home()
+RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+PID_FILE = RUNTIME / "sleepydive-voice.pid"
+SETTINGS_FILE = HOME / ".config/ashlar/settings.json"
+STATE_DIR = HOME / ".local/state/sleepydive"
+HISTORY_FILE = STATE_DIR / "history.jsonl"
+VOICE_DATA = HOME / ".local/share/sleepydive"
+SYS_VOICE_DATA = Path("/usr/share/ashlar/voice-models")
+
+AGENT_PATH = (
+    f"{HOME}/.local/bin:{HOME}/.antigravity/bin:{HOME}/.grok/bin:"
+    f"{HOME}/.opencode/bin:{HOME}/.npm-global/bin:{VOICE_DATA}/bin:/usr/local/bin:/usr/bin:/bin"
+)
+
+AGENTS = [
+    ("claude", "Claude Code", lambda p: ["claude", "-p", "--dangerously-skip-permissions", p]),
+    ("agy", "Antigravity (agy)", lambda p: ["agy", "-p", p]),
+    ("grok", "Grok CLI", lambda p: ["grok", "-p", p]),
+    ("gemini", "Gemini CLI", lambda p: ["gemini", "-p", p]),
+    ("codex", "Codex CLI", lambda p: ["codex", "exec", p]),
+    ("opencode", "OpenCode", lambda p: ["opencode", "run", p]),
+]
+
+
+def running_pid() -> int | None:
+    if not PID_FILE.exists():
+        return None
+    try:
+        pid = int(PID_FILE.read_text().strip())
+        os.kill(pid, 0)
+        return pid
+    except (ValueError, OSError):
+        PID_FILE.unlink(missing_ok=True)
+        return None
+
+
+def tool_env() -> dict:
+    env = os.environ.copy()
+    env["HOME"] = str(HOME)
+    env["PATH"] = f"{AGENT_PATH}:{env.get('PATH', '')}"
+    env["NPM_CONFIG_PREFIX"] = str(HOME / ".npm-global")
+    env["XDG_RUNTIME_DIR"] = str(RUNTIME)
+    return env
+
+
+def load_settings() -> dict:
+    try:
+        return json.loads(SETTINGS_FILE.read_text())
+    except (OSError, json.JSONDecodeError):
+        return {"voice_agent": "claude", "voice_speak_replies": True}
+
+
+def save_settings(patch: dict) -> None:
+    cur = load_settings()
+    cur.update(patch)
+    SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    SETTINGS_FILE.write_text(json.dumps(cur, indent=2) + "\n")
+
+
+def find_whisper_bin() -> str:
+    for name in ("whisper-cli", "whisper-cpp", "main"):
+        p = shutil.which(name, path=AGENT_PATH)
+        if p:
+            return p
+    return ""
+
+
+def find_whisper_model() -> Path | None:
+    for base in (VOICE_DATA / "models", SYS_VOICE_DATA):
+        for fname in ("ggml-tiny.en-q5_1.bin", "ggml-tiny.en.bin", "ggml-base.en-q5_1.bin"):
+            cand = base / fname
+            if cand.exists() and cand.stat().st_size > 1_000_000:
+                return cand
+    return None
+
+
+def find_piper() -> tuple[str, Path | None]:
+    pbin = shutil.which("piper", path=AGENT_PATH) or ""
+    model = None
+    for base in (VOICE_DATA / "models", SYS_VOICE_DATA):
+        cand = base / "en_US-lessac-medium.onnx"
+        if cand.exists() and cand.stat().st_size > 1_000_000:
+            model = cand
+            break
+    return pbin, model
+
+
+def load_history(limit: int = 8) -> list[dict]:
+    if not HISTORY_FILE.exists():
+        return []
+    lines = HISTORY_FILE.read_text(errors="replace").splitlines()[-limit:]
+    out = []
+    for ln in lines:
+        try:
+            out.append(json.loads(ln))
+        except json.JSONDecodeError:
+            pass
+    return out
+
+
+def append_history(role: str, text: str, agent: str = "") -> None:
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    rec = {"ts": int(time.time()), "role": role, "text": text, "agent": agent}
+    with HISTORY_FILE.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(rec) + "\n")
+
+
+def build_agent_prompt(user_text: str) -> str:
+    hist = load_history(limit=6)
+    lines = [
+        "You are SleepyDive, the on-device voice AI assistant on Ashlar OS (Microsoft Surface Go 2).",
+        "Keep spoken replies concise, friendly, and clear (1-3 sentences unless asked for detail).",
+        "You have full OS control via `ashlar-ctl` (and sleepydive-mcp) if the user asks to open apps, "
+        "play YouTube/Brave, launch Brightguard in Portrait Game Mode, change volume/brightness, lock, or run tasks.",
+    ]
+    if hist:
+        lines.append("\nRecent conversation:")
+        for item in hist:
+            who = "User" if item.get("role") == "user" else "Assistant"
+            lines.append(f"- {who}: {item.get('text', '')[:300]}")
+    lines.append(f"\nUser now says: {user_text}")
+    return "\n".join(lines)
+
+
+def speak_text(text: str) -> None:
+    clean = " ".join(text.replace("`", "").replace("*", "").split())[:600]
+    if not clean:
+        return
+    pbin, pmodel = find_piper()
+    env = tool_env()
+    if pbin and pmodel:
+        try:
+            p1 = subprocess.Popen(
+                [pbin, "--model", str(pmodel), "--output-raw"],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                env=env,
+            )
+            p2 = subprocess.Popen(
+                ["pw-play", "--raw", "--rate", "22050", "--channels", "1", "--format", "s16", "-"],
+                stdin=p1.stdout,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                env=env,
+            )
+            assert p1.stdin is not None
+            p1.stdin.write((clean + "\n").encode("utf-8"))
+            p1.stdin.close()
+            p2.wait(timeout=30)
+            p1.wait(timeout=5)
+            return
+        except (subprocess.SubprocessError, OSError):
+            pass
+    if shutil.which("espeak-ng"):
+        subprocess.run(
+            ["espeak-ng", "-s", "165", clean],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            env=env,
+            check=False,
+        )
+
+
+class SleepyDiveVoiceApp(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id="com.ashlar.SleepyDive")
+        self.settings = load_settings()
+        self.recording = False
+        self.rec_proc: subprocess.Popen | None = None
+        self.rec_wav: Path | None = None
+        self.busy = False
+        self.agent_ids: list[str] = []
+
+    def do_activate(self):
+        PID_FILE.write_text(str(os.getpid()))
+        css = """
+        .sd-card {
+            background-color: rgba(13, 16, 26, 0.96);
+            border: 1.5px solid rgba(99, 102, 241, 0.45);
+            border-radius: 18px;
+            color: #f4f4f5;
+        }
+        .sd-title { font-size: 18px; font-weight: 700; color: #ffffff; }
+        .sd-status { font-size: 13px; color: #a5b4fc; }
+        .sd-mic {
+            background: #4f46e5;
+            color: #ffffff;
+            border-radius: 999px;
+            min-width: 72px;
+            min-height: 72px;
+            font-size: 28px;
+            font-weight: 700;
+        }
+        .sd-mic-live {
+            background: #dc2626;
+        }
+        .sd-btn {
+            background: rgba(255,255,255,0.09);
+            color: #f4f4f5;
+            border: 1px solid rgba(255,255,255,0.14);
+            border-radius: 10px;
+            padding: 8px 12px;
+            font-weight: 600;
+        }
+        .sd-log {
+            background: rgba(0,0,0,0.35);
+            border-radius: 10px;
+            padding: 10px;
+            font-size: 13px;
+            color: #e4e4e7;
+        }
+        """
+        provider = Gtk.CssProvider()
+        provider.load_from_data(css.encode("utf-8"))
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+        win = Gtk.ApplicationWindow(application=self, title="SleepyDive AI")
+        win.add_css_class("sd-card")
+        Gtk4LayerShell.init_for_window(win)
+        Gtk4LayerShell.set_namespace(win, "sleepydive-voice")
+        Gtk4LayerShell.set_layer(win, Gtk4LayerShell.Layer.OVERLAY)
+        Gtk4LayerShell.set_anchor(win, Gtk4LayerShell.Edge.BOTTOM, True)
+        Gtk4LayerShell.set_margin(win, Gtk4LayerShell.Edge.BOTTOM, 28)
+        Gtk4LayerShell.set_keyboard_mode(win, Gtk4LayerShell.KeyboardMode.ON_DEMAND)
+
+        kc = Gtk.EventControllerKey()
+        kc.connect("key-pressed", lambda _c, k, *_: (self.quit(), True)[1] if k == Gdk.KEY_Escape else False)
+        win.add_controller(kc)
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        root.set_size_request(540, 400)
+        root.set_margin_top(16)
+        root.set_margin_bottom(16)
+        root.set_margin_start(18)
+        root.set_margin_end(18)
+
+        # Header
+        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        lbl = Gtk.Label(label="🎙 SleepyDive On-Device AI", xalign=0)
+        lbl.add_css_class("sd-title")
+        lbl.set_hexpand(True)
+        hdr.append(lbl)
+
+        self.agent_combo = Gtk.DropDown()
+        model = Gtk.StringList()
+        self.agent_ids = []
+        selected_idx = 0
+        preferred = self.settings.get("voice_agent", "claude")
+        for idx, (aid, name, _fn) in enumerate(AGENTS):
+            installed = bool(shutil.which(aid, path=AGENT_PATH))
+            model.append(f"{name}" + ("" if installed else " (install)"))
+            self.agent_ids.append(aid)
+            if aid == preferred:
+                selected_idx = idx
+        self.agent_combo.set_model(model)
+        self.agent_combo.set_selected(selected_idx)
+        self.agent_combo.connect("notify::selected", self._on_agent_changed)
+        hdr.append(self.agent_combo)
+
+        b_close = Gtk.Button(label="✕")
+        b_close.add_css_class("sd-btn")
+        b_close.connect("clicked", lambda *_: self.quit())
+        hdr.append(b_close)
+        root.append(hdr)
+
+        # Conversation scroll log
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_vexpand(True)
+        self.text_view = Gtk.TextView()
+        self.text_view.set_editable(False)
+        self.text_view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+        self.text_view.add_css_class("sd-log")
+        self.buf = self.text_view.get_buffer()
+        scroll.set_child(self.text_view)
+        root.append(scroll)
+
+        self.lbl_status = Gtk.Label(label="Tap mic to speak or type below.", xalign=0)
+        self.lbl_status.add_css_class("sd-status")
+        root.append(self.lbl_status)
+
+        # Voice engine install banner if whisper-cli or model missing
+        self.setup_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        b_setup = Gtk.Button(label="⬇ Install On-Device Voice Engine (Whisper + Piper ~95 MB)")
+        b_setup.add_css_class("sd-btn")
+        b_setup.set_hexpand(True)
+        b_setup.connect("clicked", self._on_setup_voice)
+        self.setup_box.append(b_setup)
+        self.setup_box.set_visible(not (find_whisper_bin() and find_whisper_model()))
+        root.append(self.setup_box)
+
+        # Controls row: Mic + Text Entry + Send
+        ctl = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        self.btn_mic = Gtk.Button(label="🎙")
+        self.btn_mic.add_css_class("sd-mic")
+        self.btn_mic.connect("clicked", self._on_mic_clicked)
+        ctl.append(self.btn_mic)
+
+        self.entry = Gtk.Entry()
+        self.entry.set_placeholder_text("Ask Claude, Antigravity, Grok, Gemini…")
+        self.entry.set_hexpand(True)
+        self.entry.connect("activate", self._on_send_text)
+        ctl.append(self.entry)
+
+        b_send = Gtk.Button(label="Send")
+        b_send.add_css_class("sd-btn")
+        b_send.connect("clicked", self._on_send_text)
+        ctl.append(b_send)
+        root.append(ctl)
+
+        # Footer toggles
+        foot = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        self.chk_speak = Gtk.CheckButton(label="Speak replies aloud")
+        self.chk_speak.set_active(bool(self.settings.get("voice_speak_replies", True)))
+        self.chk_speak.connect("toggled", lambda w: save_settings({"voice_speak_replies": w.get_active()}))
+        foot.append(self.chk_speak)
+
+        spacer = Gtk.Box()
+        spacer.set_hexpand(True)
+        foot.append(spacer)
+
+        b_clear = Gtk.Button(label="Clear Chat")
+        b_clear.add_css_class("sd-btn")
+        b_clear.connect("clicked", self._on_clear)
+        foot.append(b_clear)
+
+        b_agents = Gtk.Button(label="Manage Subscriptions")
+        b_agents.add_css_class("sd-btn")
+        b_agents.connect("clicked", lambda *_: subprocess.Popen(["/usr/local/bin/ashlar-settings", "--agents"]))
+        foot.append(b_agents)
+        root.append(foot)
+
+        self._render_history()
+        win.set_child(root)
+        win.present()
+
+    def _selected_agent(self) -> str:
+        idx = self.agent_combo.get_selected()
+        if 0 <= idx < len(self.agent_ids):
+            return self.agent_ids[idx]
+        return "claude"
+
+    def _on_agent_changed(self, *_):
+        save_settings({"voice_agent": self._selected_agent()})
+
+    def _render_history(self):
+        hist = load_history(limit=12)
+        if not hist:
+            self.buf.set_text("Ready. Tap 🎙 and talk to your AI subscription on-device.\n")
+            return
+        chunks = []
+        for item in hist:
+            who = "You" if item.get("role") == "user" else f"SleepyDive ({item.get('agent', 'ai')})"
+            chunks.append(f"{who}: {item.get('text', '')}")
+        self.buf.set_text("\n\n".join(chunks) + "\n")
+
+    def _on_clear(self, *_):
+        HISTORY_FILE.unlink(missing_ok=True)
+        self._render_history()
+        self.lbl_status.set_text("Conversation cleared.")
+
+    def _on_setup_voice(self, btn):
+        btn.set_sensitive(False)
+        self.lbl_status.set_text("Installing local whisper.cpp + Piper neural voice…")
+
+        def worker():
+            res = subprocess.run(
+                ["/usr/local/bin/ashlar-agents", "setup-voice"],
+                env=tool_env(),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            ok = res.returncode == 0
+            msg = "Local voice engine ready! Tap 🎙 to talk." if ok else f"Setup failed: {(res.stderr or res.stdout)[-180:]}"
+            GLib.idle_add(self._finish_setup, ok, msg, btn)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _finish_setup(self, ok: bool, msg: str, btn: Gtk.Button):
+        self.lbl_status.set_text(msg)
+        btn.set_sensitive(True)
+        if ok:
+            self.setup_box.set_visible(False)
+        return False
+
+    def _on_mic_clicked(self, *_):
+        if self.busy:
+            return
+        if not self.recording:
+            if not (find_whisper_bin() and find_whisper_model()):
+                self.lbl_status.set_text("Tap 'Install On-Device Voice Engine' above first (or type below).")
+                return
+            fd, path = tempfile.mkstemp(prefix="sleepydive-", suffix=".wav")
+            os.close(fd)
+            self.rec_wav = Path(path)
+            self.rec_proc = subprocess.Popen(
+                ["pw-record", "--rate", "16000", "--channels", "1", "--format", "s16", str(self.rec_wav)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                env=tool_env(),
+            )
+            self.recording = True
+            self.btn_mic.add_css_class("sd-mic-live")
+            self.btn_mic.set_label("⏹")
+            self.lbl_status.set_text("Listening on Surface Go 2 mic… tap ⏹ when done.")
+        else:
+            self.recording = False
+            self.btn_mic.remove_css_class("sd-mic-live")
+            self.btn_mic.set_label("🎙")
+            if self.rec_proc:
+                self.rec_proc.terminate()
+                try:
+                    self.rec_proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    self.rec_proc.kill()
+                self.rec_proc = None
+            wav = self.rec_wav
+            self.rec_wav = None
+            if wav and wav.exists():
+                self.busy = True
+                self.lbl_status.set_text("Transcribing on-device with Whisper…")
+                threading.Thread(target=self._transcribe_and_ask, args=(wav,), daemon=True).start()
+
+    def _transcribe_and_ask(self, wav: Path):
+        try:
+            wbin = find_whisper_bin()
+            wmod = find_whisper_model()
+            res = subprocess.run(
+                [wbin, "-m", str(wmod), "-f", str(wav), "-nt", "-np", "-t", "4"],
+                capture_output=True,
+                text=True,
+                env=tool_env(),
+                timeout=30,
+                check=False,
+            )
+            transcript = " ".join(
+                ln.strip() for ln in res.stdout.splitlines() if ln.strip() and not ln.strip().startswith("[")
+            ).strip()
+        except (subprocess.SubprocessError, OSError) as exc:
+            transcript = ""
+            GLib.idle_add(self._set_idle_status, f"Whisper error: {exc}")
+            return
+        finally:
+            wav.unlink(missing_ok=True)
+
+        if not transcript:
+            GLib.idle_add(self._set_idle_status, "Didn't catch that — tap 🎙 to try again.")
+            return
+        GLib.idle_add(self._dispatch_prompt, transcript)
+
+    def _on_send_text(self, *_):
+        if self.busy:
+            return
+        text = self.entry.get_text().strip()
+        if not text:
+            return
+        self.entry.set_text("")
+        self._dispatch_prompt(text)
+
+    def _dispatch_prompt(self, user_text: str):
+        aid = self._selected_agent()
+        if not shutil.which(aid, path=AGENT_PATH):
+            self.busy = False
+            self.lbl_status.set_text(f"'{aid}' isn't installed yet. Tap 'Manage Subscriptions' to install & sign in.")
+            return False
+
+        self.busy = True
+        append_history("user", user_text, aid)
+        self._render_history()
+        self.lbl_status.set_text(f"Asking {aid}…")
+
+        prompt = build_agent_prompt(user_text)
+        cmd_builder = dict((a, fn) for a, _n, fn in AGENTS)[aid]
+        cmd = cmd_builder(prompt)
+        should_speak = self.chk_speak.get_active()
+
+        def worker():
+            try:
+                res = subprocess.run(
+                    cmd,
+                    capture_output=True,
+                    text=True,
+                    env=tool_env(),
+                    timeout=180,
+                    check=False,
+                )
+                reply = (res.stdout or res.stderr or "").strip() or "(No output)"
+            except (subprocess.SubprocessError, OSError) as exc:
+                reply = f"Error running {aid}: {exc}"
+            append_history("assistant", reply, aid)
+            GLib.idle_add(self._show_reply, aid)
+            if should_speak:
+                speak_text(reply)
+            GLib.idle_add(self._set_idle_status, "Ready. Tap 🎙 to keep talking.")
+
+        threading.Thread(target=worker, daemon=True).start()
+        return False
+
+    def _show_reply(self, aid: str):
+        self._render_history()
+        self.lbl_status.set_text(f"Speaking reply from {aid}…" if self.chk_speak.get_active() else "Done.")
+        return False
+
+    def _set_idle_status(self, msg: str):
+        self.busy = False
+        self.lbl_status.set_text(msg)
+        return False
+
+
+def main() -> int:
+    action = sys.argv[1] if len(sys.argv) > 1 else "toggle"
+    pid = running_pid()
+    if action == "close" or (action == "toggle" and pid):
+        if pid:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except OSError:
+                pass
+            PID_FILE.unlink(missing_ok=True)
+        return 0
+    if action == "open" and pid:
+        return 0
+
+    signal.signal(signal.SIGTERM, lambda *_: os._exit(0))
+    try:
+        return SleepyDiveVoiceApp().run([])
+    finally:
+        PID_FILE.unlink(missing_ok=True)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

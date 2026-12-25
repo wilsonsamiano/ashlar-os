@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROFILE_DIR="$SCRIPT_DIR/archiso-profile"
+WORK_DIR="$SCRIPT_DIR/work"
+OUT_DIR="$SCRIPT_DIR/out"
+
+if [[ "$EUID" -ne 0 ]]; then
+    echo "ERROR: build.sh must be run as root (e.g. sudo ./build.sh)." >&2
+    exit 1
+fi
+
+# Safety guard: Surface Go 2 Pentium Gold 4425Y has NO AVX/AVX2.
+if grep -qi 'cachyos' "$PROFILE_DIR/pacman.conf"; then
+    echo "ERROR: CachyOS repo detected in archiso-profile/pacman.conf!" >&2
+    echo "Ashlar OS requires baseline x86_64 Arch [core]/[extra] + [linux-surface] packages only." >&2
+    exit 1
+fi
+
+# Fetch Brave, Brightguard, Ember OS, IR face models, and linux-surface key if missing
+"$SCRIPT_DIR/fetch-assets.sh" "$@"
+
+# Import & locally sign the linux-surface Arch repository key for mkarchiso
+if [[ -s "$PROFILE_DIR/airootfs/usr/share/ashlar/surface.asc" ]]; then
+    echo "==> Importing linux-surface PGP key into host pacman keyring..."
+    pacman-key --add "$PROFILE_DIR/airootfs/usr/share/ashlar/surface.asc"
+    KEY_FP="$(gpg --show-keys --with-colons "$PROFILE_DIR/airootfs/usr/share/ashlar/surface.asc" 2>/dev/null \
+        | awk -F: '$1 == "fpr" { print $10; exit }')"
+    if [[ -n "$KEY_FP" ]]; then
+        pacman-key --lsign-key "$KEY_FP"
+    fi
+fi
+
+# Safety guard: ensure no ELF binaries in airootfs/usr/local require x86-64-v2/v3/v4 ISA level.
+for bin_dir in "$PROFILE_DIR/airootfs/usr/local/bin" "$PROFILE_DIR/airootfs/usr/local/sbin"; do
+    [[ -d "$bin_dir" ]] || continue
+    while IFS= read -r -d '' f; do
+        if file -b "$f" | grep -q '^ELF '; then
+            if readelf -n "$f" 2>/dev/null | grep -qE 'x86-64-v[234]'; then
+                echo "ERROR: $f requires x86-64-v2/v3/v4 ISA level (incompatible with Pentium Gold 4425Y)!" >&2
+                readelf -n "$f" >&2
+                exit 1
+            fi
+        fi
+    done < <(find "$bin_dir" -type f -print0)
+done
+
+if ! command -v mkarchiso >/dev/null 2>&1; then
+    echo "==> Installing archiso..."
+    pacman -S --needed --noconfirm archiso
+fi
+
+# Ensure executables have 0755 permissions on disk before mkarchiso
+chmod 755 \
+    "$PROFILE_DIR/airootfs/usr/local/bin/"* \
+    "$PROFILE_DIR/airootfs/usr/local/sbin/"* \
+    "$PROFILE_DIR/airootfs/home/ashlar/.config/labwc/autostart"
+
+echo "==> Cleaning previous work directory..."
+rm -rf "$WORK_DIR"
+mkdir -p "$OUT_DIR"
+
+echo "==> Building Ashlar OS (Surface Go 2) ISO..."
+mkarchiso -v -w "$WORK_DIR" -o "$OUT_DIR" "$PROFILE_DIR"
+
+if [[ -n "${SUDO_USER:-}" ]]; then
+    chown -R "$SUDO_USER:$SUDO_USER" "$OUT_DIR"
+fi
+
+echo ""
+echo "==> Build complete!"
+ls -lh "$OUT_DIR"/ashlar-os-*.iso
+echo "==> SHA256 checksums:"
+sha256sum "$OUT_DIR"/ashlar-os-*.iso

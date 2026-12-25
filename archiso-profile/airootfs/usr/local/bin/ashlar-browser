@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# ashlar-browser — Launches policy-stripped Brave with Surface Go 2 Wayland,
+# KeyboardPOP text-input-v3, touch gestures, and Intel UHD 615 VA-API decoding.
+set -euo pipefail
+
+BRAVE_BIN=""
+for cand in /opt/brave-bin/brave /usr/bin/brave /usr/bin/brave-browser; do
+    if [[ -x "$cand" ]]; then
+        BRAVE_BIN="$cand"
+        break
+    fi
+done
+
+if [[ -z "$BRAVE_BIN" ]]; then
+    notify-send -t 5000 "Brave not staged" "Run 'sudo ashlar-updater brave' to install Brave Browser." 2>/dev/null || true
+    exit 1
+fi
+
+FLAGS=()
+for cfg in /etc/brave/ashlar-flags.conf "$HOME/.config/brave-flags.conf"; do
+    if [[ -f "$cfg" ]]; then
+        while IFS= read -r line; do
+            line="${line%%#*}"
+            line="$(printf '%s' "$line" | xargs)"
+            [[ -n "$line" ]] && FLAGS+=("$line")
+        done < "$cfg"
+    fi
+done
+
+exec "$BRAVE_BIN" "${FLAGS[@]}" "$@"

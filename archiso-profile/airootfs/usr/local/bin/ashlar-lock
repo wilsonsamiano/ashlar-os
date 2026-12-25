@@ -1,0 +1,259 @@
+#!/usr/bin/env python3
+"""ashlar-lock — Touch Lock Screen with Surface Go 2 IR Face Unlock + built-in PIN/keypad.
+
+When launched:
+- Covers the full display on the OVERLAY layer with exclusive keyboard grab.
+- If a face is enrolled in /etc/keyboardpop/face/ashlar, automatically runs
+  `sudo -n /usr/local/bin/faceunlock verify ashlar` (Surface Go 2 OV7251 IR camera +
+  TPS68470 IR illuminator) and unlocks immediately on match!
+- Also provides a touch PIN / swipe-to-unlock keypad (default PIN in
+  ~/.config/ashlar/pin.sha256; if no PIN set yet, a single tap on "Unlock" works
+  or you can set a PIN in Settings → Security & Face Unlock).
+"""
+
+import ctypes
+import datetime
+import hashlib
+import os
+import signal
+import subprocess
+import threading
+from pathlib import Path
+
+for _lib in ("libgtk4-layer-shell.so.0", "libgtk4-layer-shell.so"):
+    try:
+        ctypes.CDLL(_lib, mode=ctypes.RTLD_GLOBAL)
+        break
+    except OSError:
+        pass
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+gi.require_version("Gtk4LayerShell", "1.0")
+from gi.repository import Adw, Gdk, GLib, Gtk, Gtk4LayerShell  # noqa: E402
+
+RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+PID_FILE = RUNTIME / "ashlar-lock.pid"
+PIN_FILE = Path.home() / ".config/ashlar/pin.sha256"
+FACE_FILE = Path("/etc/keyboardpop/face/ashlar")
+
+
+def has_pin() -> bool:
+    return PIN_FILE.exists() and bool(PIN_FILE.read_text(errors="replace").strip())
+
+
+def check_pin(entered: str) -> bool:
+    if not has_pin():
+        return True
+    expected = PIN_FILE.read_text(errors="replace").strip()
+    digest = hashlib.sha256(entered.encode("utf-8")).hexdigest()
+    return digest == expected
+
+
+class AshlarLockApp(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id="com.ashlar.Lock")
+        self.pin_buf = ""
+        self.lbl_dots: Gtk.Label | None = None
+        self.lbl_face: Gtk.Label | None = None
+        self.lbl_clock: Gtk.Label | None = None
+        self._stop_face = threading.Event()
+
+    def do_activate(self):
+        PID_FILE.write_text(str(os.getpid()))
+        css = """
+        .lock-bg {
+            background: linear-gradient(160deg, #090d16 0%, #111827 55%, #0f172a 100%);
+            color: #ffffff;
+        }
+        .lock-time { font-size: 64px; font-weight: 200; }
+        .lock-date { font-size: 18px; color: #cbd5e1; margin-bottom: 12px; }
+        .lock-face { font-size: 14px; color: #60a5fa; font-weight: 600; margin-bottom: 10px; }
+        .lock-dots { font-size: 26px; letter-spacing: 8px; min-height: 36px; }
+        .pad-btn {
+            background: rgba(255,255,255,0.10);
+            color: #ffffff;
+            border: 1px solid rgba(255,255,255,0.16);
+            border-radius: 999px;
+            min-width: 72px;
+            min-height: 72px;
+            font-size: 22px;
+            font-weight: 600;
+        }
+        .pad-btn:active { background: #2563eb; }
+        .unlock-btn {
+            background: #2563eb;
+            color: #ffffff;
+            border-radius: 14px;
+            padding: 14px 36px;
+            font-size: 17px;
+            font-weight: 700;
+        }
+        """
+        provider = Gtk.CssProvider()
+        provider.load_from_data(css.encode("utf-8"))
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+        win = Gtk.ApplicationWindow(application=self, title="Ashlar Lock")
+        win.add_css_class("lock-bg")
+        Gtk4LayerShell.init_for_window(win)
+        Gtk4LayerShell.set_namespace(win, "ashlar-lock")
+        Gtk4LayerShell.set_layer(win, Gtk4LayerShell.Layer.OVERLAY)
+        for edge in (
+            Gtk4LayerShell.Edge.TOP,
+            Gtk4LayerShell.Edge.BOTTOM,
+            Gtk4LayerShell.Edge.LEFT,
+            Gtk4LayerShell.Edge.RIGHT,
+        ):
+            Gtk4LayerShell.set_anchor(win, edge, True)
+        Gtk4LayerShell.set_keyboard_mode(win, Gtk4LayerShell.KeyboardMode.EXCLUSIVE)
+
+        kc = Gtk.EventControllerKey()
+        kc.connect("key-pressed", self._on_key)
+        win.add_controller(kc)
+
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        box.set_valign(Gtk.Align.CENTER)
+        box.set_halign(Gtk.Align.CENTER)
+
+        now = datetime.datetime.now()
+        self.lbl_clock = Gtk.Label(label=now.strftime("%H:%M"))
+        self.lbl_clock.add_css_class("lock-time")
+        lbl_date = Gtk.Label(label=now.strftime("%A, %B %-d"))
+        lbl_date.add_css_class("lock-date")
+        self.lbl_face = Gtk.Label(label="")
+        self.lbl_face.add_css_class("lock-face")
+
+        box.append(self.lbl_clock)
+        box.append(lbl_date)
+        box.append(self.lbl_face)
+
+        if has_pin():
+            self.lbl_dots = Gtk.Label(label="Enter PIN")
+            self.lbl_dots.add_css_class("lock-dots")
+            box.append(self.lbl_dots)
+
+            grid = Gtk.Grid(column_spacing=14, row_spacing=14)
+            grid.set_halign(Gtk.Align.CENTER)
+            keys = [
+                ("1", 0, 0), ("2", 1, 0), ("3", 2, 0),
+                ("4", 0, 1), ("5", 1, 1), ("6", 2, 1),
+                ("7", 0, 2), ("8", 1, 2), ("9", 2, 2),
+                ("⌫", 0, 3), ("0", 1, 3), ("✓", 2, 3),
+            ]
+            for label, col, row in keys:
+                b = Gtk.Button(label=label)
+                b.add_css_class("pad-btn")
+                b.connect("clicked", self._on_pad, label)
+                grid.attach(b, col, row, 1, 1)
+            box.append(grid)
+        else:
+            b_unlock = Gtk.Button(label="Tap to Unlock")
+            b_unlock.add_css_class("unlock-btn")
+            b_unlock.connect("clicked", lambda *_: self.quit())
+            box.append(b_unlock)
+
+        b_retry_face = Gtk.Button(label="👁 Retry IR Face Unlock")
+        b_retry_face.add_css_class("flat")
+        b_retry_face.connect("clicked", lambda *_: self._start_face_verify())
+        b_retry_face.set_visible(FACE_FILE.exists())
+        box.append(b_retry_face)
+
+        win.set_child(box)
+        win.present()
+
+        GLib.timeout_add_seconds(5, self._tick_clock)
+        if FACE_FILE.exists():
+            self._start_face_verify()
+
+    def _tick_clock(self) -> bool:
+        if self.lbl_clock:
+            self.lbl_clock.set_text(datetime.datetime.now().strftime("%H:%M"))
+        return True
+
+    def _start_face_verify(self):
+        if self.lbl_face:
+            self.lbl_face.set_text("👁 Looking for you (Surface IR)…")
+
+        def worker():
+            try:
+                rc = subprocess.run(
+                    ["sudo", "-n", "/usr/local/bin/faceunlock", "verify", "ashlar"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=8,
+                    check=False,
+                )
+                if rc.returncode == 0 and not self._stop_face.is_set():
+                    GLib.idle_add(self._face_success)
+                else:
+                    GLib.idle_add(self._face_fail)
+            except (subprocess.SubprocessError, OSError):
+                GLib.idle_add(self._face_fail)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _face_success(self):
+        if self.lbl_face:
+            self.lbl_face.set_text("✓ Face recognized — Welcome back!")
+        GLib.timeout_add(250, lambda: (self.quit(), False)[1])
+        return False
+
+    def _face_fail(self):
+        if self.lbl_face:
+            self.lbl_face.set_text("IR Face Unlock didn't match — enter PIN or retry")
+        return False
+
+    def _on_pad(self, _btn, key: str):
+        if key == "⌫":
+            self.pin_buf = self.pin_buf[:-1]
+        elif key == "✓":
+            self._submit_pin()
+            return
+        else:
+            if len(self.pin_buf) < 12:
+                self.pin_buf += key
+        self._update_dots()
+
+    def _update_dots(self):
+        if self.lbl_dots:
+            self.lbl_dots.set_text("•" * len(self.pin_buf) if self.pin_buf else "Enter PIN")
+
+    def _submit_pin(self):
+        if check_pin(self.pin_buf):
+            self._stop_face.set()
+            self.quit()
+        else:
+            self.pin_buf = ""
+            if self.lbl_dots:
+                self.lbl_dots.set_text("Wrong PIN")
+
+    def _on_key(self, _ctrl, keyval, _keycode, _state):
+        if not has_pin() and keyval in (Gdk.KEY_Return, Gdk.KEY_space):
+            self.quit()
+            return True
+        if keyval == Gdk.KEY_Return:
+            self._submit_pin()
+            return True
+        if keyval == Gdk.KEY_BackSpace:
+            self.pin_buf = self.pin_buf[:-1]
+            self._update_dots()
+            return True
+        ch = chr(Gdk.keyval_to_unicode(keyval))
+        if ch.isdigit() and len(self.pin_buf) < 12:
+            self.pin_buf += ch
+            self._update_dots()
+            return True
+        return False
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, lambda *_: os._exit(0))
+    try:
+        raise SystemExit(AshlarLockApp().run([]))
+    finally:
+        PID_FILE.unlink(missing_ok=True)

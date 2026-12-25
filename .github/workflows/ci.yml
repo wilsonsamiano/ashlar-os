@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Run Cascade 3D animation continuity tests
+        run: python3 tests/test_cascade_anim.py -v
+
+      - name: Run Settings support-link checks
+        run: python3 tests/test_settings_support.py -v
+
+      - name: Syntax-check Ashlar shell surfaces and native sources
+        run: |
+          python3 -m py_compile \
+            archiso-profile/airootfs/usr/local/bin/ashlar-cascade \
+            archiso-profile/airootfs/usr/local/bin/ashlar-shell \
+            archiso-profile/airootfs/usr/local/bin/ashlar-settings \
+            archiso-profile/airootfs/usr/local/lib/ashlar/cascade_anim.py \
+            archiso-profile/airootfs/usr/local/lib/ashlar/shell_ipc.py
+          bash -n build.sh
+          bash -n fetch-assets.sh
+          bash -n test-vm.sh
+          # profiledef.sh uses mkarchiso associative arrays; syntax-check by sourcing in bash.
+          bash -c 'declare -A file_permissions; source archiso-profile/profiledef.sh; test -n "$iso_name"'
+          gcc -fsyntax-only -Wall -Wextra -Werror -march=x86-64 -mno-avx -mno-avx2 \
+            archiso-profile/airootfs/usr/src/ashlar/ashlar-gestures.c \
+            archiso-profile/airootfs/usr/src/ashlar/ashlar-toplevel.c \
+            archiso-profile/airootfs/usr/src/ashlar/ashlar-autobrightness.c

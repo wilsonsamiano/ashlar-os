@@ -5,7 +5,15 @@ iso_name="ashlar-os"
 iso_label="ASHLAR_$(date --date="@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%y%m)"
 iso_publisher="Ashlar OS"
 iso_application="Ashlar OS — Touch-First OS for Surface Go 2"
-iso_version="$(date --date="@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y.%m.%d)"
+_ashlar_profile_root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -n "${ASHLAR_ISO_VERSION:-}" ]]; then
+  iso_version="${ASHLAR_ISO_VERSION}"
+elif [[ -f "$_ashlar_profile_root/airootfs/etc/ashlar-version" ]]; then
+  iso_version="$(tr -d '[:space:]' < "$_ashlar_profile_root/airootfs/etc/ashlar-version" | sed 's/^v//')"
+else
+  iso_version="$(date --date="@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y.%m.%d)"
+fi
+unset _ashlar_profile_root
 install_dir="arch"
 buildmodes=('iso')
 bootmodes=('uefi.systemd-boot')

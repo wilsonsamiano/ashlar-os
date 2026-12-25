@@ -17,7 +17,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-sys.path.insert(0, "/usr/local/lib/ashlar")
+_LIB_DIR = Path("/usr/local/lib/ashlar")
+if not _LIB_DIR.exists():
+    _LIB_DIR = Path(__file__).resolve().parent.parent / "lib" / "ashlar"
+sys.path.insert(0, str(_LIB_DIR))
+import cascade_anim  # noqa: E402
 import shell_ipc  # noqa: E402
 
 if __name__ == "__main__":
@@ -107,6 +111,7 @@ def glyph_for(app_id: str, title: str) -> str:
 
 class AshlarCascadeApp(Adw.Application):
     _css_provider = None
+    _xform_provider = None
 
     def __init__(self, host_app=None, on_closed=None):
         super().__init__(application_id="com.ashlar.Cascade")
@@ -114,16 +119,47 @@ class AshlarCascadeApp(Adw.Application):
         self._on_closed = on_closed
         self._windows: list[Gtk.Window] = []
         self._dismissed = False
+        self._closing = False
         self.items = get_flip_items()
         self.index = 0
         self.fixed: Gtk.Fixed | None = None
         self.lbl_title: Gtk.Label | None = None
         self.win: Gtk.ApplicationWindow | None = None
+        self.visual_pos = 0.0
+        self.anim_start_pos = 0.0
+        self.anim_target_pos = 0.0
+        self.open_ease = 0.0
+        self.close_ease = 1.0
+        self._open_t0: float | None = None
+        self._flip_t0: float | None = None
+        self._close_t0: float | None = None
+        self._tick_id = 0
+        self._paint_order: tuple[int, ...] = ()
+        self.card_entries: list[tuple[int, Gtk.Box]] = []
+        self._card_front: dict[int, bool] = {}
+        self._card_visible: dict[int, bool] = {}
 
     def dismiss(self):
+        if self._dismissed or self._closing:
+            return
+        self._closing = True
+        if self.win is None or self.fixed is None:
+            self._finish_dismiss()
+            return
+        self._close_t0 = None
+        self._ensure_tick()
+
+    def _finish_dismiss(self):
         if self._dismissed:
             return
         self._dismissed = True
+        self._closing = False
+        if self._tick_id and self.win is not None:
+            try:
+                self.win.remove_tick_callback(self._tick_id)
+            except Exception:
+                pass
+            self._tick_id = 0
         if self._host_app is not None:
             for w in self._windows:
                 try:
@@ -160,19 +196,22 @@ class AshlarCascadeApp(Adw.Application):
             font-size: 12px;
             color: #93c5fd;
         }
-        /* Cascading 3D Glass Window Card */
+        /* Cascading 3D Glass Window Card — transforms are driven per-frame, never CSS-transitioned */
         .flip-card {
             background: linear-gradient(180deg, rgba(226, 240, 252, 0.96) 0%, rgba(196, 220, 242, 0.93) 100%);
             border: 2px solid rgba(154, 212, 252, 0.88);
             border-radius: 8px;
             box-shadow: 0 20px 44px rgba(0, 0, 0, 0.72), 0 0 18px rgba(72, 184, 255, 0.35);
             color: #0e2238;
-            transition: transform 240ms cubic-bezier(0.1, 0.9, 0.2, 1.0),
-                        opacity 200ms linear;
+            transition: none;
+            transform-origin: top left;
         }
         .flip-card-front {
-            border: 2.5px solid #c2ebff;
+            border-color: #c2ebff;
             box-shadow: 0 26px 56px rgba(0, 0, 0, 0.82), 0 0 28px rgba(96, 214, 255, 0.65);
+        }
+        .cascade-stage {
+            overflow: visible;
         }
         .flip-titlebar {
             background-image:
@@ -244,13 +283,21 @@ class AshlarCascadeApp(Adw.Application):
             font-weight: 700;
         }
         """
+        display = Gdk.Display.get_default()
         if AshlarCascadeApp._css_provider is None:
             provider = Gtk.CssProvider()
             provider.load_from_data(css.encode("utf-8"))
             Gtk.StyleContext.add_provider_for_display(
-                Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+                display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
             )
             AshlarCascadeApp._css_provider = provider
+        if AshlarCascadeApp._xform_provider is None:
+            AshlarCascadeApp._xform_provider = Gtk.CssProvider()
+            Gtk.StyleContext.add_provider_for_display(
+                display,
+                AshlarCascadeApp._xform_provider,
+                Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1,
+            )
         shell_ipc.apply_user_css()
 
         win = Gtk.ApplicationWindow(application=self._host_app or self, title="Cascade 3D")
@@ -297,11 +344,13 @@ class AshlarCascadeApp(Adw.Application):
 
         # Stage holding the diagonal 3D cascade of translucent Glass window cards
         self.fixed = Gtk.Fixed()
+        self.fixed.add_css_class("cascade-stage")
         self.fixed.set_vexpand(True)
         self.fixed.set_hexpand(True)
         self.fixed.set_halign(Gtk.Align.CENTER)
         self.fixed.set_valign(Gtk.Align.CENTER)
-        self.fixed.set_size_request(760, 440)
+        self.fixed.set_size_request(int(cascade_anim.STAGE_W), int(cascade_anim.STAGE_H))
+        self.fixed.set_overflow(Gtk.Overflow.VISIBLE)
         root.append(self.fixed)
 
         nav = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
@@ -322,71 +371,111 @@ class AshlarCascadeApp(Adw.Application):
         self.visual_pos = float(self.index)
         self.anim_start_pos = self.visual_pos
         self.anim_target_pos = self.visual_pos
-        self.anim_t = 1.0
-        self.anim_tid = 0
-        self.open_t = 0.0
-        self.card_entries: list[tuple[int, Gtk.Box]] = []
+        self.open_ease = 0.0
+        self.close_ease = 1.0
         self._build_cards()
-        self._layout_cards(self.visual_pos, open_ease=0.0)
+        self._layout_cards()
         win.present()
-        self._start_open_anim()
+        self._open_t0 = None
+        self._ensure_tick()
 
-    def _ease_out_cubic(self, t: float) -> float:
-        u = 1.0 - max(0.0, min(1.0, t))
-        return 1.0 - u * u * u
-
-    def _start_open_anim(self):
-        self.open_t = 0.0
-
-        def tick() -> bool:
-            if self._dismissed or not self.fixed:
-                return False
-            self.open_t = min(1.0, self.open_t + 0.08)
-            self._layout_cards(self.visual_pos, open_ease=self._ease_out_cubic(self.open_t))
-            return self.open_t < 1.0
-
-        GLib.timeout_add(16, tick)
-
-    def _step(self, delta: int):
-        if not self.items:
+    def _ensure_tick(self):
+        if self.win is None or self._tick_id:
             return
+        self._tick_id = self.win.add_tick_callback(self._on_frame)
+
+    def _now_ms(self, clock) -> float:
+        return clock.get_frame_time() / 1000.0
+
+    def _on_frame(self, _widget, clock) -> bool:
+        if self._dismissed or not self.fixed:
+            self._tick_id = 0
+            return False
+
+        now = self._now_ms(clock)
+        animating = False
+
+        if self._closing:
+            if self._close_t0 is None:
+                self._close_t0 = now
+            t = (now - self._close_t0) / cascade_anim.CLOSE_MS
+            self.close_ease = 1.0 - cascade_anim.ease_in_cubic(t)
+            if t >= 1.0:
+                self.close_ease = 0.0
+                self._layout_cards()
+                self._tick_id = 0
+                self._finish_dismiss()
+                return False
+            animating = True
+        else:
+            if self.open_ease < 1.0:
+                if self._open_t0 is None:
+                    self._open_t0 = now
+                t = (now - self._open_t0) / cascade_anim.OPEN_MS
+                self.open_ease = cascade_anim.ease_out_cubic(t)
+                if t >= 1.0:
+                    self.open_ease = 1.0
+                else:
+                    animating = True
+
+            if self._flip_t0 is not None or abs(self.visual_pos - self.anim_target_pos) > 1e-4:
+                if self._flip_t0 is None:
+                    self._flip_t0 = now
+                t = (now - self._flip_t0) / cascade_anim.FLIP_MS
+                e = cascade_anim.ease_out_cubic(t)
+                self.visual_pos = self.anim_start_pos + (self.anim_target_pos - self.anim_start_pos) * e
+                if t >= 1.0:
+                    self.visual_pos = self.anim_target_pos
+                    self._flip_t0 = None
+                    self._sync_index_from_visual()
+                else:
+                    animating = True
+
+        self._layout_cards()
+        if not animating and not self._closing:
+            self._tick_id = 0
+            return False
+        return True
+
+    def _sync_index_from_visual(self):
         n = len(self.items)
-        self.index = (self.index + delta) % n
-        self.anim_start_pos = self.visual_pos
-        self.anim_target_pos = self.anim_target_pos + delta
-        self.anim_t = 0.0
+        if not n:
+            return
+        self.index = cascade_anim.front_index(self.visual_pos, n)
+        # Keep visual/target in a compact range so repeated flips never lose precision.
+        base = float(self.index)
+        shift = round(self.visual_pos - base)
+        if shift:
+            self.visual_pos -= shift
+            self.anim_target_pos -= shift
+            self.anim_start_pos -= shift
         if self.lbl_title:
             front = self.items[self.index]
             self.lbl_title.set_text(front.get("title") or front.get("app_id") or "Window")
-        if self.anim_tid == 0:
-            self.anim_tid = GLib.timeout_add(16, self._tick_flip)
+
+    def _step(self, delta: int):
+        if self._closing or self._dismissed or not self.items or delta == 0:
+            return
+        n = len(self.items)
+        self.anim_start_pos = self.visual_pos
+        self.anim_target_pos = self.anim_target_pos + delta
+        self.index = cascade_anim.front_index(self.anim_target_pos, n)
+        self._flip_t0 = None
+        if self.lbl_title:
+            front = self.items[self.index]
+            self.lbl_title.set_text(front.get("title") or front.get("app_id") or "Window")
+        self._ensure_tick()
 
     def _jump_to(self, target_idx: int):
         if not self.items:
             return
         n = len(self.items)
-        cur = int(round(self.anim_target_pos)) % n
+        cur = cascade_anim.front_index(self.anim_target_pos, n)
         diff = (target_idx - cur) % n
         if diff > n // 2:
             diff -= n
         if diff != 0:
             self._step(diff)
-
-    def _tick_flip(self) -> bool:
-        if self._dismissed or not self.fixed:
-            self.anim_tid = 0
-            return False
-        # 380 ms silky 60 FPS cascading 3D card flip
-        self.anim_t = min(1.0, self.anim_t + 16.0 / 380.0)
-        e = self._ease_out_cubic(self.anim_t)
-        self.visual_pos = self.anim_start_pos + (self.anim_target_pos - self.anim_start_pos) * e
-        if self.anim_t >= 1.0:
-            self.visual_pos = float(round(self.anim_target_pos))
-            self._layout_cards(self.visual_pos, open_ease=1.0)
-            self.anim_tid = 0
-            return False
-        self._layout_cards(self.visual_pos, open_ease=1.0)
-        return True
 
     def _on_swipe(self, _gesture, ox: float, _oy: float):
         if ox < -55:
@@ -411,10 +500,14 @@ class AshlarCascadeApp(Adw.Application):
         return False
 
     def _activate_front(self):
+        if self._closing or self._dismissed:
+            return
         if not self.items:
             self.dismiss()
             return
-        item = self.items[self.index]
+        n = len(self.items)
+        front_i = cascade_anim.front_index(self.anim_target_pos, n)
+        item = self.items[front_i]
         if item["id"] == "__desktop__":
             spawn("sleep 0.06 && /usr/local/bin/ashlar-toplevel show-desktop")
         else:
@@ -426,6 +519,9 @@ class AshlarCascadeApp(Adw.Application):
         while child := self.fixed.get_first_child():
             self.fixed.remove(child)
         self.card_entries.clear()
+        self._card_front.clear()
+        self._card_visible.clear()
+        self._paint_order = ()
 
         if not self.items:
             return
@@ -436,6 +532,9 @@ class AshlarCascadeApp(Adw.Application):
         for idx, item in enumerate(self.items):
             card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
             card.add_css_class("flip-card")
+            card.set_name(f"ashlar-cascade-card-{idx}")
+            card.set_size_request(int(cascade_anim.CARD_W), int(cascade_anim.CARD_H))
+            card.set_overflow(Gtk.Overflow.HIDDEN)
 
             # Miniature Glossy Glass Titlebar + Top-Right Corner-Flush Candy Cluster
             tbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
@@ -469,60 +568,66 @@ class AshlarCascadeApp(Adw.Application):
             card.append(body)
 
             click = Gtk.GestureClick()
-            click.connect("released", lambda *_a, target=idx: self._activate_front() if target == self.index else self._jump_to(target))
+            click.connect("released", lambda *_a, target=idx: self._on_card_click(target))
             card.add_controller(click)
 
             self.fixed.put(card, 0, 0)
             self.card_entries.append((idx, card))
 
-    def _layout_cards(self, vpos: float, open_ease: float = 1.0):
+    def _on_card_click(self, target: int):
+        if self._closing or self._dismissed or not self.items:
+            return
+        front_i = cascade_anim.front_index(self.visual_pos, len(self.items))
+        if target == front_i:
+            self._activate_front()
+        else:
+            self._jump_to(target)
+
+    def _layout_cards(self):
         assert self.fixed is not None
         n = len(self.card_entries)
         if not n:
             return
 
-        # Compute signed circular depth so the exiting front card glides smoothly forward & dissolves!
-        flipping = abs(vpos - round(vpos)) > 1e-4
-        placements: list[tuple[float, int, Gtk.Box]] = []
+        poses = cascade_anim.layout_stack(self.visual_pos, n, self.open_ease, self.close_ease)
+        order = tuple(cascade_anim.paint_order(poses))
+        if order != self._paint_order:
+            for idx in order:
+                card = self.card_entries[idx][1]
+                card.insert_before(self.fixed, None)
+            self._paint_order = order
+
+        rules: list[str] = []
         for idx, card in self.card_entries:
-            d = (idx - vpos) % n
-            if flipping and d > n - 1.0 and n > 1:
-                d -= n
-            placements.append((d, idx, card))
-
-        # Draw back-to-front (largest depth first, exiting front card last on top)
-        placements.sort(key=lambda x: -x[0])
-
-        for d, idx, card in placements:
-            if d > 4.6 or d < -0.96:
-                card.set_visible(False)
+            pose = poses[idx]
+            was_visible = self._card_visible.get(idx)
+            if was_visible != pose.visible:
+                card.set_visible(pose.visible)
+                card.set_can_target(pose.visible)
+                self._card_visible[idx] = pose.visible
+            if not pose.visible:
                 continue
-            card.set_visible(True)
-            if d >= 0.0:
-                card_w = int((430 - d * 34) * (0.88 + 0.12 * open_ease))
-                card_h = int((285 - d * 22) * (0.88 + 0.12 * open_ease))
-                pos_x = int(255 - d * 56 - (1.0 - open_ease) * 38)
-                pos_y = int(128 - d * 28 - (1.0 - open_ease) * 20)
-                opacity = max(0.0, min(1.0, (1.0 - d * 0.15) * open_ease))
-            else:
-                # Exiting front card: glides forward down-right, scales slightly larger, and dissolves cleanly!
-                ex = -d  # 0.0 -> 1.0
-                card_w = int(430 + ex * 48)
-                card_h = int(285 + ex * 32)
-                pos_x = int(255 + ex * 145)
-                pos_y = int(128 + ex * 68)
-                opacity = max(0.0, 1.0 - ex * 1.12)
 
-            if abs(d) < 0.35:
-                card.add_css_class("flip-card-front")
-            else:
-                card.remove_css_class("flip-card-front")
+            was_front = self._card_front.get(idx)
+            if was_front != pose.front:
+                if pose.front:
+                    card.add_css_class("flip-card-front")
+                else:
+                    card.remove_css_class("flip-card-front")
+                self._card_front[idx] = pose.front
 
-            card.set_size_request(max(180, card_w), max(120, card_h))
-            card.set_opacity(opacity)
-            self.fixed.move(card, pos_x, pos_y)
-            # Re-stack in z-order cleanly so front cards always paint over back cards
-            card.insert_before(self.fixed, None)
+            card.set_opacity(pose.opacity)
+            rules.append(
+                f"#ashlar-cascade-card-{idx} {{"
+                f" transform: translate({pose.x:.3f}px, {pose.y:.3f}px)"
+                f" scale({pose.scale_x:.5f}, {pose.scale_y:.5f});"
+                f" transition: none;"
+                f"}}"
+            )
+
+        provider = AshlarCascadeApp._xform_provider
+        if provider is not None:
+            provider.load_from_data("\n".join(rules).encode("utf-8"))
 
 
 def open_in_shell(host_app, _action: str, _args: list[str], on_closed=None):

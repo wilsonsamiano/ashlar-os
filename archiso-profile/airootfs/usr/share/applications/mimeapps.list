@@ -1,4 +1,7 @@
 [Default Applications]
+text/html=ashlar-brave.desktop
+x-scheme-handler/http=ashlar-brave.desktop
+x-scheme-handler/https=ashlar-brave.desktop
 application/vnd.appimage=ashlar-pkg-install.desktop
 application/x-iso9660-appimage=ashlar-pkg-install.desktop
 application/vnd.flatpak.ref=ashlar-pkg-install.desktop

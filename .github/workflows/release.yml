@@ -12,37 +12,66 @@ permissions:
 jobs:
   build-iso:
     runs-on: ubuntu-latest
+    timeout-minutes: 180
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
 
       - name: Free runner disk space
         run: |
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/share/swift
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/share/swift /usr/local/share/powershell /opt/hostedtoolcache
+          sudo docker image prune -af || true
           df -h
+
+      - name: Resolve ISO version
+        id: version
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="$(tr -d '[:space:]' < archiso-profile/airootfs/etc/ashlar-version | sed 's/^v//')"
+          fi
+          echo "iso_version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Ashlar ISO version: ${VERSION}"
 
       - name: Build Ashlar OS ISO in archlinux container
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ASHLAR_ISO_VERSION: ${{ steps.version.outputs.iso_version }}
         run: |
           docker run --rm --privileged \
             -e GH_TOKEN \
+            -e ASHLAR_ISO_VERSION \
             -v "${GITHUB_WORKSPACE}:/repo" \
             -w /repo \
             archlinux:latest \
             bash -euo pipefail -c '
               sed -i "/^\[options\]/a DisableSandbox" /etc/pacman.conf
+              sed -i "s/^ParallelDownloads.*/ParallelDownloads = 8/" /etc/pacman.conf
               pacman-key --init
               pacman-key --populate archlinux
-              pacman -Syu --noconfirm archiso curl unzip python tar gnupg gcc binutils wayfire glm pkgconf
+              pacman -Syu --noconfirm archlinux-keyring
+              pacman -Syu --noconfirm archiso curl unzip python tar gnupg gcc binutils file which wayfire glm pkgconf
               ./build.sh
               cd out
-              sha256sum ashlar-os-*.iso > SHA256SUMS.txt
+              iso="$(ls -1 ashlar-os-*.iso | head -n 1)"
+              test -n "$iso"
+              sha256sum "$iso" > SHA256SUMS.txt
+              ls -lh "$iso" SHA256SUMS.txt
               chmod -R a+rX /repo/out
             '
 
       - name: List built artifacts
-        run: ls -lh out/
+        run: |
+          ls -lh out/
+          test -n "$(ls -1 out/ashlar-os-*.iso 2>/dev/null)"
+          iso_bytes="$(stat -c%s out/ashlar-os-*.iso)"
+          echo "ISO size: ${iso_bytes} bytes"
+          # GitHub Releases reject assets larger than 2 GiB.
+          if (( iso_bytes > 2147483648 )); then
+            echo "ERROR: ISO is larger than GitHub Releases' 2 GiB asset limit." >&2
+            exit 1
+          fi
 
       - name: Upload ISO to GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
@@ -58,7 +87,7 @@ jobs:
             gh release create "$TAG" \
               --title "Ashlar OS $TAG" \
               $PRERELEASE_FLAG \
-              --notes "Automated build of Ashlar OS $TAG for Microsoft Surface Go 2 (8GB RAM / 128GB SSD)."
+              --notes "Automated build of Ashlar OS $TAG for Microsoft Surface Go 2 (8GB RAM / 128GB SSD). Flash the ISO to USB, disable Secure Boot, and boot the Surface Go 2."
           fi
           gh release upload "$TAG" out/ashlar-os-*.iso out/SHA256SUMS.txt --clobber
 
@@ -67,6 +96,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ashlar-os-iso
+          if-no-files-found: error
+          retention-days: 14
           path: |
             out/ashlar-os-*.iso
             out/SHA256SUMS.txt

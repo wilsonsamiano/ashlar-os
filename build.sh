@@ -11,6 +11,13 @@ if [[ "$EUID" -ne 0 ]]; then
     exit 1
 fi
 
+for cmd in pacman gcc g++ python3 curl unzip tar file readelf objdump; do
+    if ! command -v "$cmd" >/dev/null 2>&1; then
+        echo "ERROR: required build tool '$cmd' is missing." >&2
+        exit 1
+    fi
+done
+
 # Safety guard: Surface Go 2 Pentium Gold 4425Y has NO AVX/AVX2.
 if grep -qi 'cachyos' "$PROFILE_DIR/pacman.conf"; then
     echo "ERROR: CachyOS repo detected in archiso-profile/pacman.conf!" >&2

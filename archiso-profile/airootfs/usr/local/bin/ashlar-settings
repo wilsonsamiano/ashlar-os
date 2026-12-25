@@ -9,7 +9,7 @@ Sidebar Sections:
   --power     Battery Status & Power Profiles (Battery Saver / Balanced Auto / Performance)
   --security  Surface Go 2 IR Face Unlock, Touch PIN & Auto-Lock on Boot
   --apps      App Store, Downloaded App Installer, SleepyDive AI Subscriptions, Brightguard, Ember OS & Steam
-  --system    Live RAM Meter, Unified Updater, Power Actions
+  --system    Live RAM Meter, Unified Updater, About & Support, Power Actions
 """
 
 import hashlib
@@ -42,7 +42,10 @@ stacksidebar row { min-height: 44px; padding: 4px 10px; font-weight: 500; }
 .dot-amethyst { background-color: #7c3aed; }
 .dot-ruby { background-color: #e11d48; }
 .dot-slate { background-color: #64748b; }
+.support-url { font-family: monospace; }
 """
+
+BMC_URL = "https://buymeacoffee.com/wilsonsamiano"
 
 THEMES = [
     ("crystal", "Crystal Blue", "#0078d7"),
@@ -86,6 +89,46 @@ def run_out(cmd: list[str], timeout: int = 8) -> str:
 
 def spawn_bg(cmd: list[str]) -> None:
     subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def open_url(url: str) -> bool:
+    """Open a URL in Ashlar's default browser, with Wayland/Linux fallbacks."""
+    candidates: list[list[str]] = []
+    if Path("/usr/local/bin/ashlar-browser").exists():
+        candidates.append(["/usr/local/bin/ashlar-browser", url])
+    if shutil.which("xdg-open"):
+        candidates.append(["xdg-open", url])
+    if shutil.which("gio"):
+        candidates.append(["gio", "open", url])
+    for cmd in candidates:
+        try:
+            subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return True
+        except OSError:
+            continue
+    try:
+        launcher = Gtk.UriLauncher.new(url)
+        launcher.launch(None, None, None)
+        return True
+    except Exception:
+        return False
+
+
+def copy_text(text: str) -> bool:
+    display = Gdk.Display.get_default()
+    if display is not None:
+        try:
+            display.get_clipboard().set(text)
+            return True
+        except Exception:
+            pass
+    if shutil.which("wl-copy"):
+        try:
+            subprocess.run(["wl-copy", text], check=False, timeout=2)
+            return True
+        except (subprocess.SubprocessError, OSError):
+            return False
+    return False
 
 
 def spawn_term(cmd: str) -> None:
@@ -860,6 +903,42 @@ class AshlarSettingsApp(Adw.Application):
         box.append(log_scroll)
 
         box.append(Gtk.Separator())
+        box.append(Gtk.Label(label="About & Support", xalign=0, css_classes=["title-2"]))
+        box.append(Gtk.Label(
+            label="Ashlar OS is crafted by Wilson Samiano for the Surface Go 2. If it helps you, you can support the work with a coffee.",
+            xalign=0, wrap=True, css_classes=["dim-label"],
+        ))
+        box.append(Gtk.Label(label=BMC_URL, xalign=0, wrap=True, css_classes=["support-url"]))
+        support_status = Gtk.Label(label="", xalign=0, wrap=True, css_classes=["dim-label"])
+
+        def on_bmc(*_):
+            if open_url(BMC_URL):
+                support_status.set_text("Opening Buy Me a Coffee in the browser…")
+            elif copy_text(BMC_URL):
+                support_status.set_text("Browser unavailable — support link copied to the clipboard.")
+            else:
+                support_status.set_text(f"Open this link in a browser: {BMC_URL}")
+
+        def on_copy_bmc(*_):
+            if copy_text(BMC_URL):
+                support_status.set_text("Support link copied to the clipboard.")
+            else:
+                support_status.set_text(f"Copy this link: {BMC_URL}")
+
+        s_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        b_bmc = Gtk.Button(label="☕ Buy Me a Coffee")
+        b_bmc.add_css_class("suggested-action")
+        b_bmc.set_hexpand(True)
+        b_bmc.connect("clicked", on_bmc)
+        b_copy = Gtk.Button(label="Copy Link")
+        b_copy.set_hexpand(True)
+        b_copy.connect("clicked", on_copy_bmc)
+        s_row.append(b_bmc)
+        s_row.append(b_copy)
+        box.append(s_row)
+        box.append(support_status)
+
+        box.append(Gtk.Separator())
         p_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         for lbl, cmd, danger in (("🔒 Lock", ["/usr/local/bin/ashlar-lock"], False), ("↻ Reboot", ["systemctl", "reboot"], False), ("⏻ Power Off", ["systemctl", "poweroff"], True)):
             b = Gtk.Button(label=lbl)
@@ -878,7 +957,7 @@ def main() -> int:
         arg = sys.argv[1].lstrip("-").lower()
         if arg in ("look", "display", "audio", "wifi", "power", "security", "apps", "system"):
             tab = arg
-        elif arg in ("updates", "update"):
+        elif arg in ("updates", "update", "about", "support"):
             tab = "system"
         elif arg in ("agents", "games"):
             tab = "apps"

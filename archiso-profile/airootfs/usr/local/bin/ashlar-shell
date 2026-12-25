@@ -139,12 +139,15 @@ class AshlarShellDaemon(Adw.Application):
         return mod
 
     def _close_surface(self, surface: str):
-        ctrl = self.active.pop(surface, None)
+        # Leave the controller in `active` until dismiss() finishes. Cascade 3D
+        # plays a short close animation and pops itself via on_closed.
+        ctrl = self.active.get(surface)
         if ctrl is not None:
             try:
                 ctrl.dismiss()
             except Exception:
                 traceback.print_exc()
+                self.active.pop(surface, None)
 
     def _handle_payload(self, line: str) -> str:
         if not line:

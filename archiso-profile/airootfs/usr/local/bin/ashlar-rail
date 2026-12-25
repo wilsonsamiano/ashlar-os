@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""ashlar-charms — Authentic Windows 8 Right-Edge Charms Bar + Bottom-Left Clock/Status HUD.
+"""ashlar-rail — Ashlar OS Right-Edge Side Rail + Bottom-Left Clock/Status HUD.
 
-Matches Windows 8 Fast & Fluid choreography:
-- Right-edge pure-black Metro Charms strip glides in from right (`240ms`, cubic-bezier(0.1, 0.9, 0.2, 1.0))
-  with staggered Charm icons (28ms apart) and fast 150ms slide-out on dismiss.
-- Bottom-left sharp-cornered Windows 8 Clock / Date / Wi-Fi / Battery / RAM HUD card fades
+Fluid edge-reveal choreography:
+- Right-edge matte-black Side Rail glides in from right (`240ms`, cubic-bezier(0.1, 0.9, 0.2, 1.0))
+  with staggered Rail buttons (28ms apart) and fast 150ms slide-out on dismiss.
+- Bottom-left sharp-cornered Clock / Date / Wi-Fi / Battery / RAM HUD card fades
   and slides simultaneously from the left.
-- Devices slide-out pane provides touch controls for Volume, Brightness, Rotation Lock,
+- Controls slide-out pane provides touch controls for Volume, Brightness, Rotation Lock,
   Rotate 90°, Portrait Game Mode, Screen Off, KeyboardPOP, Wi-Fi/BT, Live USB Install, and Power.
 """
 
@@ -23,7 +23,7 @@ import shell_ipc  # noqa: E402
 
 if __name__ == "__main__":
     _act = sys.argv[1] if len(sys.argv) > 1 else "toggle"
-    if shell_ipc.send_shell_cmd("charms", _act, *sys.argv[2:]):
+    if shell_ipc.send_shell_cmd("rail", _act, *sys.argv[2:]):
         raise SystemExit(0)
 
 for _lib in ("libgtk4-layer-shell.so.0", "libgtk4-layer-shell.so"):
@@ -41,7 +41,7 @@ gi.require_version("Gtk4LayerShell", "1.0")
 from gi.repository import Adw, Gdk, GLib, Gtk, Gtk4LayerShell  # noqa: E402
 
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
-PID_FILE = RUNTIME / "ashlar-charms.pid"
+PID_FILE = RUNTIME / "ashlar-rail.pid"
 IS_LIVE_USB = Path("/run/archiso/bootmnt").exists()
 
 
@@ -126,11 +126,11 @@ def get_brightness_pct() -> float:
         return 70.0
 
 
-class AshlarCharmsApp(Adw.Application):
+class AshlarRailApp(Adw.Application):
     _css_provider = None
 
     def __init__(self, start_devices: bool = False, host_app=None, on_closed=None):
-        super().__init__(application_id="com.ashlar.Charms")
+        super().__init__(application_id="com.ashlar.Rail")
         self._host_app = host_app
         self._on_closed = on_closed
         self._windows: list[Gtk.Window] = []
@@ -160,13 +160,13 @@ class AshlarCharmsApp(Adw.Application):
             PID_FILE.write_text(str(os.getpid()))
         self._apply_css()
 
-        # 1) Bottom-Left Windows 8 Clock & Status HUD (sharp Metro rectangle)
+        # 1) Bottom-Left Clock & Status HUD
         app_target = self._host_app or self
-        hud = Gtk.ApplicationWindow(application=app_target, title="Ashlar Charms HUD")
+        hud = Gtk.ApplicationWindow(application=app_target, title="Ashlar Status HUD")
         self._windows.append(hud)
-        hud.add_css_class("charms-transparent")
+        hud.add_css_class("rail-transparent")
         Gtk4LayerShell.init_for_window(hud)
-        Gtk4LayerShell.set_namespace(hud, "ashlar-charms-hud")
+        Gtk4LayerShell.set_namespace(hud, "ashlar-rail-hud")
         Gtk4LayerShell.set_layer(hud, Gtk4LayerShell.Layer.OVERLAY)
         Gtk4LayerShell.set_anchor(hud, Gtk4LayerShell.Edge.BOTTOM, True)
         Gtk4LayerShell.set_anchor(hud, Gtk4LayerShell.Edge.LEFT, True)
@@ -175,7 +175,7 @@ class AshlarCharmsApp(Adw.Application):
 
         hud_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         self.hud_box = hud_box
-        hud_box.add_css_class("charms-hud")
+        hud_box.add_css_class("rail-hud")
         now = datetime.datetime.now()
         lbl_time = Gtk.Label(label=now.strftime("%-I:%M"))
         lbl_time.add_css_class("hud-time")
@@ -191,12 +191,12 @@ class AshlarCharmsApp(Adw.Application):
         hud_box.append(lbl_meta)
         hud.set_child(hud_box)
 
-        # 2) Right-Edge Charms Bar (pure Windows 8 matte-black strip)
-        bar = Gtk.ApplicationWindow(application=app_target, title="Ashlar Charms")
+        # 2) Right-Edge Side Rail (matte-black strip)
+        bar = Gtk.ApplicationWindow(application=app_target, title="Ashlar Side Rail")
         self._windows.append(bar)
-        bar.add_css_class("charms-transparent")
+        bar.add_css_class("rail-transparent")
         Gtk4LayerShell.init_for_window(bar)
-        Gtk4LayerShell.set_namespace(bar, "ashlar-charms")
+        Gtk4LayerShell.set_namespace(bar, "ashlar-rail")
         Gtk4LayerShell.set_layer(bar, Gtk4LayerShell.Layer.OVERLAY)
         Gtk4LayerShell.set_anchor(bar, Gtk4LayerShell.Edge.RIGHT, True)
         Gtk4LayerShell.set_anchor(bar, Gtk4LayerShell.Edge.TOP, True)
@@ -210,12 +210,12 @@ class AshlarCharmsApp(Adw.Application):
         self.stack = Gtk.Stack()
         self.stack.set_hhomogeneous(False)
         self.stack.set_vhomogeneous(True)
-        self.stack.add_css_class("charms-bar")
+        self.stack.add_css_class("rail-bar")
         self.stack.set_transition_type(Gtk.StackTransitionType.SLIDE_LEFT_RIGHT)
         self.stack.set_transition_duration(240)
-        self.stack.add_named(self._build_charms_strip(), "charms")
+        self.stack.add_named(self._build_rail_strip(), "rail")
         self.stack.add_named(self._build_devices_pane(), "devices")
-        self.stack.set_visible_child_name("devices" if self.start_devices else "charms")
+        self.stack.set_visible_child_name("devices" if self.start_devices else "rail")
         self.bar_box = self.stack
         bar.set_child(self.stack)
 
@@ -225,30 +225,30 @@ class AshlarCharmsApp(Adw.Application):
 
     def _animate_in(self):
         if self.bar_box:
-            self.bar_box.add_css_class("charms-bar-in")
+            self.bar_box.add_css_class("rail-bar-in")
         if self.hud_box:
-            self.hud_box.add_css_class("charms-hud-in")
+            self.hud_box.add_css_class("rail-hud-in")
         return False
 
     def _dismiss(self, after_cmd: str | None = None):
         if after_cmd:
             spawn(after_cmd)
         if self.bar_box:
-            self.bar_box.remove_css_class("charms-bar-in")
-            self.bar_box.add_css_class("charms-bar-out")
+            self.bar_box.remove_css_class("rail-bar-in")
+            self.bar_box.add_css_class("rail-bar-out")
         if self.hud_box:
-            self.hud_box.remove_css_class("charms-hud-in")
+            self.hud_box.remove_css_class("rail-hud-in")
         GLib.timeout_add(140, lambda: (self.dismiss(), False)[1])
 
     def _apply_css(self):
-        if AshlarCharmsApp._css_provider is None:
+        if AshlarRailApp._css_provider is None:
             css = """
-        @keyframes charmSlideIn {
+        @keyframes railSlideIn {
             from { opacity: 0; transform: translateX(34px); }
             to   { opacity: 1; transform: translateX(0px); }
         }
-        .charms-transparent { background-color: transparent; }
-        .charms-bar {
+        .rail-transparent { background-color: transparent; }
+        .rail-bar {
             background-color: #111111;
             border-left: 1px solid rgba(255,255,255,0.12);
             color: #ffffff;
@@ -256,16 +256,16 @@ class AshlarCharmsApp(Adw.Application):
             transform: translateX(96px);
             transition: transform 240ms cubic-bezier(0.1, 0.9, 0.2, 1.0), opacity 120ms linear;
         }
-        .charms-bar-in {
+        .rail-bar-in {
             opacity: 1;
             transform: translateX(0px);
         }
-        .charms-bar-out {
+        .rail-bar-out {
             opacity: 0;
             transform: translateX(96px);
             transition: transform 140ms cubic-bezier(0.1, 0.9, 0.2, 1.0), opacity 110ms linear;
         }
-        .charms-hud {
+        .rail-hud {
             background-color: rgba(17, 17, 17, 0.96);
             border: 1px solid rgba(255,255,255,0.14);
             border-radius: 0px;
@@ -275,14 +275,14 @@ class AshlarCharmsApp(Adw.Application):
             transform: translateX(-24px);
             transition: transform 260ms cubic-bezier(0.1, 0.9, 0.2, 1.0), opacity 150ms linear;
         }
-        .charms-hud-in {
+        .rail-hud-in {
             opacity: 1;
             transform: translateX(0px);
         }
         .hud-time { font-size: 54px; font-weight: 200; }
         .hud-date { font-size: 18px; font-weight: 300; color: #e5e7eb; }
         .hud-meta { font-size: 12px; color: #60a5fa; margin-top: 8px; }
-        .charm-btn {
+        .rail-btn {
             background: transparent;
             color: #ffffff;
             border: none;
@@ -290,19 +290,19 @@ class AshlarCharmsApp(Adw.Application):
             min-width: 96px;
             min-height: 82px;
             padding: 8px;
-            animation: charmSlideIn 260ms cubic-bezier(0.1, 0.9, 0.2, 1.0) backwards;
+            animation: railSlideIn 260ms cubic-bezier(0.1, 0.9, 0.2, 1.0) backwards;
             transition: transform 80ms cubic-bezier(0.1, 0.9, 0.2, 1.0), background-color 110ms linear;
         }
-        .charm-0 { animation-delay: 20ms; }
-        .charm-1 { animation-delay: 48ms; }
-        .charm-2 { animation-delay: 76ms; }
-        .charm-3 { animation-delay: 104ms; }
-        .charm-4 { animation-delay: 132ms; }
-        .charm-5 { animation-delay: 160ms; }
-        .charm-btn:hover { background: rgba(255,255,255,0.12); }
-        .charm-btn:active { background: #0078d7; transform: scale(0.95); }
-        .charm-icon { font-size: 26px; }
-        .charm-text { font-size: 11px; font-weight: 600; }
+        .rail-item-0 { animation-delay: 20ms; }
+        .rail-item-1 { animation-delay: 48ms; }
+        .rail-item-2 { animation-delay: 76ms; }
+        .rail-item-3 { animation-delay: 104ms; }
+        .rail-item-4 { animation-delay: 132ms; }
+        .rail-item-5 { animation-delay: 160ms; }
+        .rail-btn:hover { background: rgba(255,255,255,0.12); }
+        .rail-btn:active { background: #0078d7; transform: scale(0.95); }
+        .rail-icon { font-size: 26px; }
+        .rail-text { font-size: 11px; font-weight: 600; }
         .quick-btn {
             background: #20242c;
             color: #ffffff;
@@ -323,26 +323,26 @@ class AshlarCharmsApp(Adw.Application):
             Gtk.StyleContext.add_provider_for_display(
                 Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
             )
-            AshlarCharmsApp._css_provider = provider
+            AshlarRailApp._css_provider = provider
         shell_ipc.apply_user_css()
 
-    def _charm_button(self, idx: int, icon: str, label: str, callback) -> Gtk.Button:
+    def _rail_button(self, idx: int, icon: str, label: str, callback) -> Gtk.Button:
         btn = Gtk.Button()
-        btn.add_css_class("charm-btn")
-        btn.add_css_class(f"charm-{min(idx, 5)}")
+        btn.add_css_class("rail-btn")
+        btn.add_css_class(f"rail-item-{min(idx, 5)}")
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         box.set_valign(Gtk.Align.CENTER)
         ic = Gtk.Label(label=icon)
-        ic.add_css_class("charm-icon")
+        ic.add_css_class("rail-icon")
         tx = Gtk.Label(label=label)
-        tx.add_css_class("charm-text")
+        tx.add_css_class("rail-text")
         box.append(ic)
         box.append(tx)
         btn.set_child(box)
         btn.connect("clicked", callback)
         return btn
 
-    def _build_charms_strip(self) -> Gtk.Widget:
+    def _build_rail_strip(self) -> Gtk.Widget:
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         box.set_valign(Gtk.Align.CENTER)
         box.set_margin_start(6)
@@ -351,15 +351,15 @@ class AshlarCharmsApp(Adw.Application):
         box.set_margin_bottom(16)
 
         items = [
-            ("🔍", "Search", lambda *_: self._dismiss("/usr/local/bin/ashlar-start search")),
+            ("🔍", "Search", lambda *_: self._dismiss("/usr/local/bin/ashlar-home search")),
             ("🎙", "SleepyDive", lambda *_: self._dismiss("/usr/local/bin/sleepydive-voice open")),
-            ("❖", "Start", lambda *_: self._dismiss("/usr/local/bin/ashlar-start toggle")),
-            ("🪟", "Desktop", lambda *_: self._dismiss("/usr/local/bin/ashlar-desktop toggle")),
-            ("📱", "Devices", lambda *_: self.stack.set_visible_child_name("devices")),
+            ("❖", "Home", lambda *_: self._dismiss("/usr/local/bin/ashlar-home toggle")),
+            ("❖", "Desktop", lambda *_: self._dismiss("/usr/local/bin/ashlar-desktop toggle")),
+            ("📱", "Controls", lambda *_: self.stack.set_visible_child_name("devices")),
             ("⚙", "Settings", lambda *_: self._dismiss("/usr/local/bin/ashlar-settings")),
         ]
         for idx, (ic, lbl, cb) in enumerate(items):
-            box.append(self._charm_button(idx, ic, lbl, cb))
+            box.append(self._rail_button(idx, ic, lbl, cb))
         return box
 
     def _build_devices_pane(self) -> Gtk.Widget:
@@ -371,9 +371,9 @@ class AshlarCharmsApp(Adw.Application):
         box.set_margin_end(18)
 
         hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        b_back = Gtk.Button(label="◀ Charms")
+        b_back = Gtk.Button(label="◀ Side Rail")
         b_back.add_css_class("quick-btn")
-        b_back.connect("clicked", lambda *_: self.stack.set_visible_child_name("charms"))
+        b_back.connect("clicked", lambda *_: self.stack.set_visible_child_name("rail"))
         title = Gtk.Label(label="Devices & Quick Settings", xalign=0)
         title.set_hexpand(True)
         b_x = Gtk.Button(label="✕")
@@ -477,7 +477,7 @@ class AshlarCharmsApp(Adw.Application):
 
 
 def open_in_shell(host_app, action: str, _args: list[str], on_closed=None):
-    ctrl = AshlarCharmsApp(start_devices=(action == "devices"), host_app=host_app, on_closed=on_closed)
+    ctrl = AshlarRailApp(start_devices=(action in ("controls", "devices")), host_app=host_app, on_closed=on_closed)
     ctrl.do_activate()
     return ctrl
 
@@ -493,12 +493,12 @@ def main() -> int:
                 pass
             PID_FILE.unlink(missing_ok=True)
         return 0
-    if action in ("open", "devices") and pid:
+    if action in ("open", "controls", "devices") and pid:
         return 0
 
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     try:
-        return AshlarCharmsApp(start_devices=(action == "devices")).run([])
+        return AshlarRailApp(start_devices=(action in ("controls", "devices"))).run([])
     finally:
         if PID_FILE.exists():
             try:

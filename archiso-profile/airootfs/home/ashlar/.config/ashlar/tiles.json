@@ -1,12 +1,14 @@
 [
-  {"id": "desktop", "title": "Desktop", "glyph": "🪟", "color": "#0078d7", "cmd": "/usr/local/bin/ashlar-desktop enter"},
-  {"id": "brave", "title": "Brave", "glyph": "🌐", "color": "#da532c", "cmd": "/usr/local/bin/ashlar-desktop modern /usr/local/bin/ashlar-browser"},
-  {"id": "youtube", "title": "YouTube", "glyph": "▶", "color": "#b91d47", "cmd": "/usr/local/bin/ashlar-desktop modern /usr/local/bin/ashlar-browser --app=https://www.youtube.com"},
+  {"id": "desktop", "title": "Desktop", "glyph": "❖", "color": "#0078d7", "cmd": "/usr/local/bin/ashlar-desktop enter"},
+  {"id": "brave", "title": "Brave", "glyph": "🌐", "color": "#da532c", "cmd": "/usr/local/bin/ashlar-desktop tile /usr/local/bin/ashlar-browser"},
+  {"id": "youtube", "title": "YouTube", "glyph": "▶", "color": "#b91d47", "cmd": "/usr/local/bin/ashlar-desktop tile /usr/local/bin/ashlar-browser --app=https://www.youtube.com"},
+  {"id": "store", "title": "App Store", "glyph": "🛒", "color": "#00a300", "cmd": "/usr/local/bin/ashlar-desktop enter /usr/local/bin/ashlar-store"},
+  {"id": "localsend", "title": "LocalSend", "glyph": "📡", "color": "#008299", "cmd": "/usr/local/bin/ashlar-desktop enter /usr/local/bin/localsend"},
   {"id": "sleepydive", "title": "SleepyDive", "glyph": "🎙", "color": "#603cba", "cmd": "/usr/local/bin/sleepydive-voice open"},
   {"id": "brightguard", "title": "Brightguard", "glyph": "⚔", "color": "#008299", "cmd": "/usr/local/bin/ashlar-games launch brightguard --portrait"},
   {"id": "emberos", "title": "Ember OS", "glyph": "🎮", "color": "#d24726", "cmd": "/usr/local/bin/ashlar-games launch ember --portrait"},
   {"id": "files", "title": "Files", "glyph": "📁", "color": "#2d89ef", "cmd": "/usr/local/bin/ashlar-desktop enter thunar"},
   {"id": "terminal", "title": "Terminal", "glyph": "❯_", "color": "#1d1d1d", "cmd": "/usr/local/bin/ashlar-desktop enter foot"},
-  {"id": "settings", "title": "PC Settings", "glyph": "⚙", "color": "#5133ab", "cmd": "/usr/local/bin/ashlar-settings"},
+  {"id": "settings", "title": "Settings", "glyph": "⚙", "color": "#5133ab", "cmd": "/usr/local/bin/ashlar-desktop enter /usr/local/bin/ashlar-settings"},
   {"id": "blackout", "title": "Screen Off", "glyph": "🌙", "color": "#094ab2", "cmd": "/usr/local/bin/ashlar-blackout"}
 ]

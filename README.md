@@ -1,36 +1,39 @@
 # Ashlar OS (Surface Go 2 Edition)
 
-A lightweight (**~240 MB RAM on idle** — well under 512 MB), multipurpose, **Windows 8 touch-first** Arch Linux OS for the **Microsoft Surface Go 2** (`8 GB RAM`, `128 GB SSD`, `1920×1280` 10.5" touch display, Intel UHD 615, Intel AX200 Wi-Fi 6, OV7251 IR camera) — paired with a classic **Windows Vista Aero Desktop Mode** and **Omarchy-style full AI agent live hackability**.
+A lightweight (**~288 MB RAM on idle** — well under 512 MB), multipurpose, **touch-first** Arch Linux OS crafted for the **Surface Go 2** (`8 GB RAM`, `128 GB SSD`, `1920×1280` 10.5" touch display, Intel UHD 615, Intel AX200 Wi-Fi 6, OV7251 IR camera) — pairing a **taskbar-free Tile Mode** with a luminous **Glass Desktop Mode**, graphical **App Store + Download Installer**, studio-tuned **PipeWire Speaker DSP**, and **full AI agent live hackability**.
 
 ---
 
 ## Highlights
 
-- **Authentic Windows 8 Modern Mode (No Top Taskbar)**
-  - **Zero top taskbar**: the top edge is 100% clear for Windows 8's **drag down from top edge to close** (straight down) or **snap** (drag down and veer left/right).
-  - **Pure flat Windows 8 static square tiles ONLY** (`ashlar-start`): no live/flipping tiles, no transparent/glass themes — sharp Metro corners, authentic Windows 8 `cubic-bezier(0.1, 0.9, 0.2, 1.0)` staggered band entrance, tactile `80ms` press depression, and Windows 8.1 bottom-left `↓` All Apps A–Z slide.
-  - **Windows 8 Left-Edge Open-Window Switcher (`ashlar-switcher` + `ashlar-toplevel`)**: swipe in from the left edge to see all live Wayland open windows. **Tap** a window to open it full screen; **touch-and-hold then drag** it across the screen to the Left or Right side of the Windows 8 black center snap divider to snap **two open apps side by side**.
-  - **Windows 8 Right-Edge Charms (`ashlar-charms`)**: staggered slide-in Charms strip (Search, SleepyDive, Start, Desktop, Devices, Settings) + simultaneous bottom-left Clock / Date / Wi-Fi / Battery / live RAM HUD.
-  - **Windows 8 Swipe-Up Lock Curtain + Surface Go 2 IR Face Unlock (`ashlar-lock` + `faceunlock`)**: Windows Hello style IR unlock via OV7251 + `tps68470-irled` DKMS, plus a swipe-up touch PIN keypad.
-- **Authentic Windows Vista Aero Desktop Mode (`ashlar-desktop` + `wayfire`)**
-  - Tap the **Desktop** tile on Start (or `Super+D` / Charms → Desktop) to enter Desktop Mode with full **GPU-accelerated Windows Vista DWM animations & live Aero glass**:
-    - **Launch & Close Animations**: Smooth Vista scale + fade (`[animate]` `open_animation = zoom`, `close_animation = zoom`, `280ms circle`).
-    - **Minimize & Restore Animations**: Smooth animated glide/squeeze into the bottom Vista taskbar (`[animate]` `minimize_animation = squeezimize`).
-    - **Maximize, Restore & Side-by-Side Snap Animations**: Silky GPU crossfade-and-scale interpolation (`[grid]` `crossfade`, `260ms circle`).
-    - **Real Live Frosted Aero Glass Blur**: Kawase GPU blur (`[blur]`) behind the big glossy Vista bottom taskbar, Flip 3D, and translucent Aero window frames.
-    - **Big glossy Vista bottom taskbar (`ashlar-vista-bar`)**: **3D glowing Vista Pearl Orb**, **Flip 3D** Quick Launch button, live window pills, glassy tray, 2-line Vista clock, and far-right **Show Desktop** glass sliver over the **Windows Vista Aurora** wallpaper.
-    - **Windows Vista Flip 3D (`ashlar-flip3d` + Wayfire 3D GPU `switcher`)**: Touch-driven cascading Aero Flip 3D stack (`Super+Tab` in Desktop Mode / Orb quick launch) plus real-time 3D angled live GPU window thumbnails on `Alt+Tab`.
-    - **Three Square Candylike Minimize, Maximize & Ruby-Red Close Buttons**: Styled in `~/.config/gtk-3.0/gtk.css` & `~/.config/gtk-4.0/gtk.css` with 2-band Aero glass titlebars, plus Kawase-blurred Wayfire `[decoration]` frames.
-- **Omarchy-Style Live-Hackable by Your AI Agents**
-  - Passwordless `sudo`, pre-registered **Computer-Use MCP (`sleepydive-mcp`)** for Claude Code, Antigravity, and Gemini CLI, live-reloadable **`~/.config/ashlar/shell.css`**, auto-reloading `ashlar-shell` UI scripts, Wayfire automatic `wayfire.ini` hot-reload + live JSON IPC (`$WAYFIRE_SOCKET`), `< 1s` baseline `x86-64` C hot-path rebuilds (`ashlar-ctl rebuild`), complete OS map in `~/AGENTS.md`, **`ashlar-ctl reload`**, and **`ashlar-ctl snapshot` / `ashlar-ctl rollback`**.
-- **Native Baseline `x86-64` C Hot Path + Instant-Wake Shell**
-  - Touch gesture daemon (`/usr/src/ashlar/ashlar-gestures.c`, ~1.5 MB RSS) and zero-dependency Wayland window manager (`/usr/src/ashlar/ashlar-toplevel.c`, ~3 ms) compiled with strict baseline `-march=x86-64 -mno-avx -mno-avx2` (safe for both Pentium Gold 4425Y and Core m3-8100Y) talking over a 0.2 ms Unix socket directly to the pre-warmed `ashlar-shell` GTK4 host for **~12–18 ms** swipe-to-paint responsiveness.
-- **Upgraded On-Device SleepyDive Voice AI (`sleepydive-voice`)**
-  - Local `whisper.cpp` (baseline `x86-64`, no AVX2) + `piper` neural TTS (`espeak-ng` fallback) talking directly to your own **Claude Code**, **Antigravity (`agy`)**, **Grok**, **Gemini CLI**, **Codex**, or **OpenCode** subscriptions, plus the `:8765` phone companion dashboard.
-- **Policy-Stripped Brave Browser (`ashlar-browser`)**
-  - `/etc/brave/policies/managed/ashlar-clean.json` permanently disables Brave Ads, Rewards, Crypto Wallet, VPN, Leo AI, News, Talk, and popups while keeping **Brave Sync**, **Brave Password Manager**, **Brave Shields**, Wayland touch gestures, KeyboardPOP IME, and Intel VA-API decode intact.
-- **Brightguard & Ember OS — Portrait Game Mode (`ashlar-games`)**
-  - Pre-staged native Linux `x86_64` **Brightguard** & **Ember OS Desktop** with Portrait lock (`90°` or `270°`), Game Mode gesture guard (suppresses 1-finger edge swipes for telescoping controllers; 2-finger right-edge pull opens Charms), and USB-C/Bluetooth controller udev rules.
+- **Taskbar-Free Tile Mode (`ashlar-home` + `ashlar-rail` + `ashlar-switcher`)**
+  - **Zero top taskbar**: the top edge is 100% clear for **drag down from top edge to close** (straight down) or **split-snap** (drag down and veer left/right via native Wayfire `$WAYFIRE_SOCKET` IPC).
+  - **Pure flat static 1:1 square tiles (`ashlar-home`)**: sharp corners, fluid `cubic-bezier(0.1, 0.9, 0.2, 1.0)` staggered band entrance, tactile `80ms` press depression, and bottom-left circular `↓` A–Z All Apps slide.
+  - **Left-Edge Open-Window Switcher (`ashlar-switcher` + native C `ashlar-toplevel`)**: swipe in from the left edge to view live Wayland open windows. **Tap** opens full screen; **touch-and-hold then drag** to Left or Right across the black snap divider snaps **two apps side by side**.
+  - **Right-Edge Side Rail (`ashlar-rail`)**: sleek 108 px matte-black rail (Search, SleepyDive, Home, Desktop, Controls, Settings) + simultaneous bottom-left Clock / Date / Wi-Fi / Battery / live RAM HUD.
+  - **Swipe-Up Lock Curtain + Auto-Lock on Boot + IR Face Unlock (`ashlar-lock` + `faceunlock`)**: hands-free IR facial recognition via OV7251 + `tps68470-irled` DKMS plus a built-in touch PIN keypad.
+- **Luminous Glass Desktop Mode (`ashlar-desktop` + `wayfire` + `libashlar-glass-anim.so`)**
+  - **Bespoke C++ GPU Window Animations (`ashlar-glass-anim.cpp`)**:
+    - **Open & Close (`glass-pop`)**: subtle gentle scale (`0.90 ↔ 1.00`) + soft alpha dissolve (`210–240ms`).
+    - **Minimize & Restore (`glass-dock`)**: smooth glide & shrink down into the bottom Prism Bar and rise back up on restore (`260ms`).
+    - **Maximize, Restore & Split Snap (`grid crossfade`)**: smooth GPU crossfade-and-scale interpolation (`250ms`).
+  - **See-Through Frosted Top Bezels + 45° Glassy Glare + Luminous Window Trim**: live Kawase GPU blur shining behind translucent 45°-glare top bezels, glowing glass outer borders, and **1:1 square glossy candy Minimize, Maximize & Ruby-Red Close buttons** (`ashlar-theme`).
+  - **Prism Bar (`ashlar-prism-bar`)**: glossy 45°-glare bottom bar with the **3D glowing Ashlar Jewel**, **Cascade 3D** Quick Launch button, live window pills, 2-line clock, and Show Desktop sliver over the **Aurora** wallpaper.
+  - **Cascade 3D (`ashlar-cascade`)**: cascading diagonal 3D glass window stack over the clean Aurora backdrop (zero ghost windows behind cards).
+- **Graphical App Store (100 Popular Apps, Agent-Editable), Download Installer & Baked-In LocalSend**
+  - **Ashlar App Store (`ashlar-store`)**: ships pre-populated with **100 popular apps** across 8 categories in `~/.config/ashlar/store-catalog.json` (AI agents can add/edit/remove apps anytime via `ashlar-store --add '<json>'`), live Arch + `[multilib]` (Steam) + Flathub search, and a dedicated touch-friendly **Updates tab** with graphical check + one-tap Update All (zero terminal commands).
+  - **Ashlar App Installer (`ashlar-pkg-install`)**: tap any downloaded `.AppImage`, `.flatpakref`, `.pkg.tar.zst`, or `.tar.gz` from Brave Downloads or Files for instant graphical installation and optional pinning to Tile Home.
+  - **LocalSend (`localsend`)**: baked directly into the OS for offline Wi-Fi file sharing with iPhone, Android, macOS, and Linux.
+- **Full Touch Settings Center (`ashlar-settings`)**
+  - **Day Mode / Night Mode** + **6 Glass Color Themes** (Crystal Blue, Midnight Obsidian, Emerald Aurora, Royal Amethyst, Ruby Sunset, Slate Frost).
+  - **Night Eye Protection (`ashlar-nightlight`)**: blue-light filter via `wlsunset` with manual warmth slider (`2600K–5400K`) and automatic 7pm–7am sunset schedule.
+  - **Graphical OS & App Updater (`ashlar-settings --updates`)**: check and apply Ashlar OS, Arch, Flatpak, Brave, and Game updates right inside Settings with a live progress bar and activity log (zero terminal).
+  - **Surface Go 2 Studio Speaker DSP (`20-surface-go2-audio.conf`)**: PipeWire multiband EQ (+5.5 dB warm bass, 92 Hz rattle filter, vocal clarity & sparkle) with zero extra daemon RAM.
+  - **Zero-RAM AC/Battery Power Optimizer (`ashlar-power`)**: automatic `intel_pstate` EPP, PCIe ASPM, i915 PSR/FBC, audio codec power-save, and AX200 Wi-Fi power-save on battery.
+- **Native Baseline `x86-64` C/C++ Hot Path + Instant-Wake Shell**
+  - `ashlar-gestures` (~1.5 MB RSS, 0.2 ms Unix socket IPC), `ashlar-toplevel` (~3 ms), and `libashlar-glass-anim.so` compiled strictly with `-march=x86-64 -mno-avx -mno-avx2` (safe for both Pentium Gold 4425Y and Core m3-8100Y) paired with the pre-warmed `ashlar-shell` GTK4 host (~12–18 ms swipe response).
+- **Policy-Stripped Brave, SleepyDive Voice AI & Portrait Gaming**
+  - Clean Brave (`/etc/brave/policies/managed/ashlar-clean.json` strips ads/Rewards/Wallet/VPN/Leo/News while keeping **Brave Sync & Password Manager**), on-device **SleepyDive Voice AI** + `sleepydive-mcp` for your AI subscriptions, and **Brightguard & Ember OS** in Portrait Game Mode (with `[multilib]` ready for Steam on demand).
 
 ---
 
@@ -38,31 +41,12 @@ A lightweight (**~240 MB RAM on idle** — well under 512 MB), multipurpose, **W
 
 | Component | Idle RAM |
 |---|---|
-| `linux-surface` + systemd + NM + PipeWire + `iptsd@` + `tailscaled` | ~130 MB |
-| `wayfire` (Vista animations + Kawase blur) + `swaybg` + `mako` + `ydotoold` | ~70 MB |
+| `linux-surface` + systemd + NM + PipeWire (with DSP) + `iptsd@` + `tailscaled` | ~130 MB |
+| `wayfire` (`libashlar-glass-anim.so` + Kawase blur) + `swaybg` + `mako` + `ydotoold` | ~70 MB |
 | `ashlar-shell` (pre-warmed instant-wake GTK4 host + live CSS) | ~38 MB |
 | `keyboardpop hide` (sole Wayland IME) | ~40 MB |
 | `ashlar-gestures` (native C: ~1.5 MB) + `ashlar-autorotate` | ~10 MB |
-| **Total OS Idle (Modern Mode)** | **~288 MB** |
-
-Start, Charms, Switcher, Flip 3D, and Vista Taskbar surfaces are cleanly destroyed on dismiss; Lock Screen, SleepyDive Voice, Whisper, Piper, Brave, Brightguard, and Ember OS all run **on demand** and exit cleanly when closed.
-
----
-
-## Touch Gestures & Shortcuts
-
-| Gesture / Key | Action |
-|---|---|
-| **Left edge → swipe in** | Windows 8 **Open-Window Switcher** (**Tap** = Full Screen; **Touch-and-Hold then Drag Left/Right** = Snap two apps side by side) |
-| **Right edge → swipe in** | Windows 8 **Charms Bar** + bottom-left Clock/Battery/RAM HUD |
-| **Top edge → drag straight down** (>38%) | **Close active app** |
-| **Top edge → drag down & veer Left / Right** | **Snap active app** Left or Right |
-| **Bottom edge → quick swipe up** | Toggle **KeyboardPOP** |
-| **Bottom edge → swipe up & hold** | Toggle **Start Screen** |
-| **3 fingers swipe left / right** | Switch open windows (`Alt+Tab` / `Alt+Shift+Tab`) |
-| **Vista Desktop Mode (`Super+D` / Desktop tile)** | Glowing **Vista Pearl Orb**, big glossy bottom bar, **Flip 3D** (`Super+Tab`), and **3 square candy window buttons** |
-| **Portrait Game Mode** | 1-finger edge swipes guarded; **2-finger right-edge pull** opens Charms |
-| **Short Power press** | **Screen Off / Blackout** (audio plays; double-tap to wake) |
+| **Total OS Idle (Tile Mode)** | **~288 MB** |
 
 ---
 
@@ -78,4 +62,4 @@ sudo ./build.sh
 sudo ./build.sh --with-voice-models
 ```
 
-Flash `out/ashlar-os-*.iso` to USB (`dd`), disable Secure Boot in Surface Go 2 UEFI (**Volume Up + Power**), boot USB, connect Wi-Fi, sign into **Brave Sync** for your passwords, and tap **Install Ashlar** on Start (or Charms → Devices) to install onto your 128 GB SSD.
+Flash `out/ashlar-os-*.iso` to USB (`dd`), disable Secure Boot in Surface Go 2 UEFI (**Volume Up + Power**), boot USB, connect Wi-Fi, sign into **Brave Sync** for your passwords, and tap **Install Ashlar** on Tile Home (or Side Rail → Controls) to install onto your 128 GB SSD.

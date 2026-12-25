@@ -1,0 +1,2 @@
+# Automatically switch Surface Go 2 CPU/PCIe/Wi-Fi power profile on AC plug/unplug (0 MB RAM)
+SUBSYSTEM=="power_supply", ATTR{type}=="Mains", ACTION=="change", RUN+="/usr/local/sbin/ashlar-power auto"

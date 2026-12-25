@@ -32,10 +32,11 @@ if [[ -s "$PROFILE_DIR/airootfs/usr/share/ashlar/surface.asc" ]]; then
     fi
 fi
 
-# Compile baseline x86-64 C hot-path utilities (ashlar-gestures, ashlar-toplevel)
+# Compile baseline x86-64 C/C++ hot-path utilities and Wayfire Glass animation plugin
 "$PROFILE_DIR/airootfs/usr/src/ashlar/build-native.sh" \
     "$PROFILE_DIR/airootfs/usr/src/ashlar" \
-    "$PROFILE_DIR/airootfs/usr/local/bin"
+    "$PROFILE_DIR/airootfs/usr/local/bin" \
+    "$PROFILE_DIR/airootfs/usr/lib/wayfire"
 
 # Safety guard: ensure no ELF binaries in airootfs/usr/local require x86-64-v2/v3/v4 ISA level.
 for bin_dir in "$PROFILE_DIR/airootfs/usr/local/bin" "$PROFILE_DIR/airootfs/usr/local/sbin"; do

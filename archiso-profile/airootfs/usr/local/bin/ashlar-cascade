@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
-"""ashlar-flip3d — Authentic Windows Vista Flip 3D Window Switcher for Desktop Mode.
+"""ashlar-cascade — Ashlar Cascade 3D Window Switcher for Glass Desktop Mode.
 
-Modeled after Windows Vista's iconic Flip 3D (Win+Tab & Quick Launch Flip 3D icon):
-- Renders all live Wayland open windows (`ashlar-toplevel list`) plus the Vista Desktop
-  as a cascading diagonal 3D Aero Glass stack across a darkened Aurora veil.
-- Each card wears a miniature Windows Vista Aero glass titlebar with the 3 square candy
+- Renders all live Wayland open windows (`ashlar-toplevel list`) plus the Glass Desktop
+  as a cascading diagonal 3D glass stack over the clean Aurora wallpaper backdrop.
+- Each card wears a miniature glossy glass titlebar with 3 square candy
   Minimize, Maximize, and Ruby-Red Close jewels.
 - Swipe left/right, scroll, or press Tab/Arrows to flip smoothly through the stack;
   tap the front window to focus it, or tap any card behind it to bring it forward.
-- Exits cleanly when dismissed (0 MB idle RAM).
 """
 
 import ctypes
@@ -24,7 +22,7 @@ import shell_ipc  # noqa: E402
 
 if __name__ == "__main__":
     _act = sys.argv[1] if len(sys.argv) > 1 else "toggle"
-    if shell_ipc.send_shell_cmd("flip3d", _act, *sys.argv[2:]):
+    if shell_ipc.send_shell_cmd("cascade", _act, *sys.argv[2:]):
         raise SystemExit(0)
 
 for _lib in ("libgtk4-layer-shell.so.0", "libgtk4-layer-shell.so"):
@@ -42,7 +40,7 @@ gi.require_version("Gtk4LayerShell", "1.0")
 from gi.repository import Adw, Gdk, GLib, Gtk, Gtk4LayerShell  # noqa: E402
 
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
-PID_FILE = RUNTIME / "ashlar-flip3d.pid"
+PID_FILE = RUNTIME / "ashlar-cascade.pid"
 
 
 def running_pid() -> int | None:
@@ -78,19 +76,18 @@ def get_flip_items() -> list[dict]:
         wins = json.loads(out)
         if isinstance(wins, list):
             for w in wins:
-                if not str(w.get("app_id", "")).startswith("com.ashlar.Flip3D"):
+                if not str(w.get("app_id", "")).startswith("com.ashlar.Cascade"):
                     items.append(w)
     except (subprocess.SubprocessError, OSError, json.JSONDecodeError):
         pass
-    # Classic Vista Flip 3D always includes the Desktop card at the end of the stack!
-    items.append({"id": "__desktop__", "app_id": "Desktop", "title": "Windows Vista Desktop", "activated": False})
+    items.append({"id": "__desktop__", "app_id": "Desktop", "title": "Ashlar Glass Desktop", "activated": False})
     return items
 
 
 def glyph_for(app_id: str, title: str) -> str:
     s = f"{app_id} {title}".lower()
     if "desktop" in s:
-        return "🪟"
+        return "❖"
     if "brave" in s or "youtube" in s:
         return "🌐"
     if "brightguard" in s:
@@ -108,11 +105,11 @@ def glyph_for(app_id: str, title: str) -> str:
     return "▢"
 
 
-class VistaFlip3DApp(Adw.Application):
+class AshlarCascadeApp(Adw.Application):
     _css_provider = None
 
     def __init__(self, host_app=None, on_closed=None):
-        super().__init__(application_id="com.ashlar.Flip3D")
+        super().__init__(application_id="com.ashlar.Cascade")
         self._host_app = host_app
         self._on_closed = on_closed
         self._windows: list[Gtk.Window] = []
@@ -143,8 +140,14 @@ class VistaFlip3DApp(Adw.Application):
         if self._host_app is None:
             PID_FILE.write_text(str(os.getpid()))
         css = """
-        .flip-backdrop {
-            background: radial-gradient(circle at 50% 45%, rgba(16, 48, 82, 0.78) 0%, rgba(4, 12, 24, 0.90) 100%);
+        .cascade-backdrop {
+            /* Clean full-bleed Aurora wallpaper with soft glass vignette — zero ghost windows behind cards */
+            background-image:
+                radial-gradient(circle at 50% 45%, rgba(8, 28, 52, 0.30) 0%, rgba(2, 10, 22, 0.72) 100%),
+                url("file:///usr/share/ashlar/aurora.png");
+            background-size: cover;
+            background-position: center;
+            background-color: #06182c;
             color: #ffffff;
         }
         .flip-header {
@@ -157,9 +160,9 @@ class VistaFlip3DApp(Adw.Application):
             font-size: 12px;
             color: #93c5fd;
         }
-        /* Cascading 3D Vista Aero Glass Window Card */
+        /* Cascading 3D Glass Window Card */
         .flip-card {
-            background: linear-gradient(180deg, rgba(226, 240, 252, 0.95) 0%, rgba(196, 220, 242, 0.92) 100%);
+            background: linear-gradient(180deg, rgba(226, 240, 252, 0.96) 0%, rgba(196, 220, 242, 0.93) 100%);
             border: 2px solid rgba(154, 212, 252, 0.88);
             border-radius: 8px;
             box-shadow: 0 20px 44px rgba(0, 0, 0, 0.72), 0 0 18px rgba(72, 184, 255, 0.35);
@@ -191,12 +194,12 @@ class VistaFlip3DApp(Adw.Application):
             color: #ffffff;
             text-shadow: 0 1px 2px rgba(0,0,0,0.75);
         }
-        /* Miniature Vista square candy buttons on each Flip 3D card */
+        /* Miniature square candy jewels on each Cascade 3D card */
         .candy-mini {
-            min-width: 22px;
-            min-height: 17px;
-            border-radius: 3px;
-            border: 1px solid rgba(210, 238, 255, 0.75);
+            min-width: 20px;
+            min-height: 20px;
+            border-radius: 4px;
+            border: 1px solid rgba(210, 238, 255, 0.78);
             background: linear-gradient(180deg, #d7eefc 0%, #68a4d6 48%, #1a4c7c 50%, #2f75b0 100%);
             color: #ffffff;
             font-size: 10px;
@@ -225,21 +228,21 @@ class VistaFlip3DApp(Adw.Application):
             font-weight: 700;
         }
         """
-        if VistaFlip3DApp._css_provider is None:
+        if AshlarCascadeApp._css_provider is None:
             provider = Gtk.CssProvider()
             provider.load_from_data(css.encode("utf-8"))
             Gtk.StyleContext.add_provider_for_display(
                 Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
             )
-            VistaFlip3DApp._css_provider = provider
+            AshlarCascadeApp._css_provider = provider
         shell_ipc.apply_user_css()
 
-        win = Gtk.ApplicationWindow(application=self._host_app or self, title="Vista Flip 3D")
+        win = Gtk.ApplicationWindow(application=self._host_app or self, title="Cascade 3D")
         self._windows.append(win)
         self.win = win
-        win.add_css_class("flip-backdrop")
+        win.add_css_class("cascade-backdrop")
         Gtk4LayerShell.init_for_window(win)
-        Gtk4LayerShell.set_namespace(win, "ashlar-flip3d")
+        Gtk4LayerShell.set_namespace(win, "ashlar-cascade")
         Gtk4LayerShell.set_layer(win, Gtk4LayerShell.Layer.OVERLAY)
         for edge in (
             Gtk4LayerShell.Edge.TOP,
@@ -272,11 +275,11 @@ class VistaFlip3DApp(Adw.Application):
         self.lbl_title.add_css_class("flip-header")
         root.append(self.lbl_title)
 
-        sub = Gtk.Label(label="Vista Flip 3D  •  Swipe left/right or press Tab to flip  •  Tap front window to open")
+        sub = Gtk.Label(label="Cascade 3D  •  Swipe left/right or press Tab to flip  •  Tap front window to open")
         sub.add_css_class("flip-sub")
         root.append(sub)
 
-        # Stage holding the diagonal 3D cascade of Aero Glass window cards
+        # Stage holding the diagonal 3D cascade of translucent Glass window cards
         self.fixed = Gtk.Fixed()
         self.fixed.set_vexpand(True)
         self.fixed.set_hexpand(True)
@@ -353,7 +356,7 @@ class VistaFlip3DApp(Adw.Application):
         if self.lbl_title:
             self.lbl_title.set_text(front_item.get("title") or front_item.get("app_id") or "Window")
 
-        # Draw back-to-front (up to 5 cascading 3D Aero cards in view, diagonal up-left -> down-right)
+        # Draw back-to-front (up to 5 cascading 3D Glass cards in view, diagonal up-left -> down-right)
         visible_depth = min(n, 5)
         for depth in range(visible_depth - 1, -1, -1):
             idx = (self.index + depth) % n
@@ -362,7 +365,7 @@ class VistaFlip3DApp(Adw.Application):
 
             card_w = int(430 - depth * 34)
             card_h = int(285 - depth * 22)
-            # Diagonal Vista Flip 3D cascade coordinates
+            # Diagonal Cascade 3D stack coordinates
             pos_x = int(250 - depth * 56)
             pos_y = int(125 - depth * 28)
 
@@ -373,7 +376,7 @@ class VistaFlip3DApp(Adw.Application):
             card.set_size_request(card_w, card_h)
             card.set_opacity(max(0.45, 1.0 - depth * 0.14))
 
-            # Miniature Vista Aero Glass Titlebar + 3 Square Candy Buttons
+            # Miniature Glossy Glass Titlebar + 3 Square Candy Buttons
             tbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
             tbar.add_css_class("flip-titlebar")
             t_lbl = Gtk.Label(label=(item.get("title") or item.get("app_id") or "Window")[:28], xalign=0)
@@ -412,7 +415,7 @@ class VistaFlip3DApp(Adw.Application):
 
 
 def open_in_shell(host_app, _action: str, _args: list[str], on_closed=None):
-    ctrl = VistaFlip3DApp(host_app=host_app, on_closed=on_closed)
+    ctrl = AshlarCascadeApp(host_app=host_app, on_closed=on_closed)
     ctrl.do_activate()
     return ctrl
 
@@ -433,7 +436,7 @@ def main() -> int:
 
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     try:
-        return VistaFlip3DApp().run([])
+        return AshlarCascadeApp().run([])
     finally:
         if PID_FILE.exists():
             try:

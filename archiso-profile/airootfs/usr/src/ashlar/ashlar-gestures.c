@@ -1,20 +1,20 @@
 /*
- * ashlar-gestures.c — Ultra-light (<2 MB RSS) Windows 8 touchscreen gesture daemon
+ * ashlar-gestures.c — Ultra-light (<2 MB RSS) Ashlar OS touchscreen gesture daemon
  * for Ashlar OS (Surface Go 2 + Wayfire + wlr-randr).
  *
- * Authentic Windows 8 Touch Choreography:
- *   - Right edge swipe in                 -> Windows 8 Charms Bar + Bottom-Left HUD
- *   - Left edge swipe in                  -> Windows 8 Open-Window Switcher (Hold & Drag to Snap)
+ * Ashlar OS Touch Edge Choreography:
+ *   - Right edge swipe in                 -> Ashlar Side Rail + Bottom-Left HUD
+ *   - Left edge swipe in                  -> Ashlar Open-Window Switcher (Hold & Drag to Snap)
  *   - Top edge drag straight down (>38%)  -> Close active window
  *   - Top edge drag down & veer Left      -> Snap active window Left (Wayfire crossfade)
  *   - Top edge drag down & veer Right     -> Snap active window Right (Wayfire crossfade)
  *   - Bottom edge quick swipe up          -> Toggle KeyboardPOP
- *   - Bottom edge swipe up & hold (>280ms)-> Toggle Start Screen
+ *   - Bottom edge swipe up & hold (>280ms)-> Toggle Tile Home
  *   - 3+ fingers swipe left / right       -> Live 3D window switcher (Alt+Tab / Alt+Shift+Tab)
  *
  * Portrait Game Mode Guard ($XDG_RUNTIME_DIR/ashlar-gamemode exists):
  *   - Suppresses 1-finger edge swipes so telescoping controller thumbs never misfire.
- *   - 2-finger swipe in from right edge summons Charms.
+ *   - 2-finger swipe in from right edge summons Side Rail.
  *
  * Build (baseline x86-64, safe for Pentium Gold 4425Y — NO AVX/AVX2):
  *   gcc -O2 -Wall -Wextra -march=x86-64 -mtune=generic \
@@ -154,7 +154,7 @@ static const char *classify_gesture(double sx0, double sy0, double sx, double sy
 
     if (game_mode) {
         if (max_fingers == 2 && sx0 >= (1.0 - EDGE * 1.5) && (-dx) >= EDGE_TRAVEL) {
-            return "charms";
+            return "rail";
         }
         return NULL;
     }
@@ -168,12 +168,12 @@ static const char *classify_gesture(double sx0, double sy0, double sx, double sy
 
     if (max_fingers != 1) return NULL;
 
-    /* Right edge swipe in -> Windows 8 Charms Bar */
+    /* Right edge swipe in -> Ashlar Side Rail */
     if (sx0 >= (1.0 - EDGE) && (-dx) >= EDGE_TRAVEL && adx > ady) {
-        return "charms";
+        return "rail";
     }
 
-    /* Left edge swipe in -> Windows 8 Open-Window Switcher */
+    /* Left edge swipe in -> Ashlar Open-Window Switcher */
     if (sx0 <= EDGE && dx >= EDGE_TRAVEL && adx > ady) {
         return "switcher";
     }
@@ -191,9 +191,9 @@ static const char *classify_gesture(double sx0, double sy0, double sx, double sy
         }
     }
 
-    /* Bottom edge swipe up -> KeyboardPOP (quick) or Start Screen (hold) */
+    /* Bottom edge swipe up -> KeyboardPOP (quick) or Tile Home (hold) */
     if (sy0 >= (1.0 - EDGE) && (-dy) >= EDGE_TRAVEL && ady > adx) {
-        return (dt_ms >= HOLD_MS) ? "start" : "keyboard";
+        return (dt_ms >= HOLD_MS) ? "home" : "keyboard";
     }
 
     return NULL;
@@ -251,20 +251,20 @@ static bool try_shell_ipc(const char *surface, const char *action) {
 
 static void dispatch_action(const char *action) {
     if (!action) return;
-    if (strcmp(action, "charms") == 0) {
-        if (!try_shell_ipc("charms", "toggle")) spawn_cmd("/usr/local/bin/ashlar-charms toggle");
+    if (strcmp(action, "rail") == 0) {
+        if (!try_shell_ipc("rail", "toggle")) spawn_cmd("/usr/local/bin/ashlar-rail toggle");
     } else if (strcmp(action, "switcher") == 0) {
         if (!try_shell_ipc("switcher", "toggle")) spawn_cmd("/usr/local/bin/ashlar-switcher toggle");
-    } else if (strcmp(action, "start") == 0) {
-        if (!try_shell_ipc("start", "toggle")) spawn_cmd("/usr/local/bin/ashlar-start toggle");
+    } else if (strcmp(action, "home") == 0) {
+        if (!try_shell_ipc("home", "toggle")) spawn_cmd("/usr/local/bin/ashlar-home toggle");
     } else if (strcmp(action, "keyboard") == 0) {
         spawn_cmd("/usr/local/bin/keyboardpop toggle");
     } else if (strcmp(action, "close-active") == 0) {
         spawn_cmd("/usr/local/bin/ashlar-toplevel close-active || /usr/local/bin/ashlar-ctl key alt+F4");
     } else if (strcmp(action, "snap-left") == 0) {
-        spawn_cmd("/usr/local/bin/ashlar-ctl key super+Left");
+        spawn_cmd("/usr/local/bin/ashlar-ctl snap left");
     } else if (strcmp(action, "snap-right") == 0) {
-        spawn_cmd("/usr/local/bin/ashlar-ctl key super+Right");
+        spawn_cmd("/usr/local/bin/ashlar-ctl snap right");
     } else if (strcmp(action, "next-window") == 0) {
         spawn_cmd("/usr/local/bin/ashlar-ctl key alt+Tab");
     } else if (strcmp(action, "prev-window") == 0) {

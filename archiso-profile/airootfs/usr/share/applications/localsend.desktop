@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=LocalSend
+Comment=Share files offline to nearby phones and computers over Wi-Fi
+Exec=/usr/local/bin/localsend
+Icon=network-transmit-receive
+Categories=Network;FileTransfer;
+Terminal=false

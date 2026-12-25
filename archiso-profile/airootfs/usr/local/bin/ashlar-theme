@@ -1,0 +1,396 @@
+#!/usr/bin/env python3
+"""ashlar-theme — Live Day/Night Mode & Glass Color Theme Engine for Ashlar OS.
+
+Applies:
+  - Day Mode (light content surfaces, airy crystalline glass) vs Night Mode (dark surfaces, deep smoked glass)
+  - 6 curated color themes: crystal, obsidian, emerald, amethyst, ruby, slate
+  - Translucent frosted see-through top bezels with 45-degree diagonal glass glare streaks,
+    luminous glass outer window trim, and crisp 1:1 square candy Minimize/Maximize/Ruby-Red Close buttons!
+
+Usage:
+  ashlar-theme apply [theme_id] [day|night]
+  ashlar-theme restore
+  ashlar-theme list
+"""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+HOME = Path.home()
+SETTINGS_FILE = HOME / ".config/ashlar/settings.json"
+GTK4_CSS = HOME / ".config/gtk-4.0/gtk.css"
+GTK3_CSS = HOME / ".config/gtk-3.0/gtk.css"
+GTK4_INI = HOME / ".config/gtk-4.0/settings.ini"
+GTK3_INI = HOME / ".config/gtk-3.0/settings.ini"
+
+THEMES = {
+    "crystal": {
+        "name": "Crystal Blue",
+        "start_bg": "#001f33",
+        "accent": "#0078d7",
+        "top_a": "rgba(182, 226, 255, 0.72)",
+        "top_b": "rgba(68, 134, 192, 0.72)",
+        "bot_a": "rgba(16, 52, 90, 0.80)",
+        "bot_b": "rgba(32, 88, 140, 0.76)",
+        "trim": "rgba(188, 232, 255, 0.78)",
+        "wf_active": "#1b4d7eb8",
+    },
+    "obsidian": {
+        "name": "Midnight Obsidian",
+        "start_bg": "#0f172a",
+        "accent": "#38bdf8",
+        "top_a": "rgba(148, 168, 192, 0.66)",
+        "top_b": "rgba(42, 56, 76, 0.74)",
+        "bot_a": "rgba(10, 16, 26, 0.86)",
+        "bot_b": "rgba(24, 36, 54, 0.82)",
+        "trim": "rgba(165, 196, 224, 0.68)",
+        "wf_active": "#152236c4",
+    },
+    "emerald": {
+        "name": "Emerald Aurora",
+        "start_bg": "#042f2e",
+        "accent": "#0d9488",
+        "top_a": "rgba(156, 240, 226, 0.68)",
+        "top_b": "rgba(38, 138, 128, 0.72)",
+        "bot_a": "rgba(8, 56, 54, 0.82)",
+        "bot_b": "rgba(18, 94, 88, 0.78)",
+        "trim": "rgba(160, 244, 232, 0.75)",
+        "wf_active": "#0e5a56b8",
+    },
+    "amethyst": {
+        "name": "Royal Amethyst",
+        "start_bg": "#2e1065",
+        "accent": "#7c3aed",
+        "top_a": "rgba(218, 188, 255, 0.68)",
+        "top_b": "rgba(108, 66, 178, 0.74)",
+        "bot_a": "rgba(38, 16, 82, 0.84)",
+        "bot_b": "rgba(68, 34, 128, 0.80)",
+        "trim": "rgba(220, 192, 255, 0.74)",
+        "wf_active": "#3d1d78b8",
+    },
+    "ruby": {
+        "name": "Ruby Sunset",
+        "start_bg": "#4c0519",
+        "accent": "#e11d48",
+        "top_a": "rgba(255, 186, 206, 0.68)",
+        "top_b": "rgba(168, 46, 82, 0.74)",
+        "bot_a": "rgba(68, 10, 28, 0.84)",
+        "bot_b": "rgba(116, 24, 52, 0.80)",
+        "trim": "rgba(255, 194, 212, 0.74)",
+        "wf_active": "#6e132fb8",
+    },
+    "slate": {
+        "name": "Slate Frost",
+        "start_bg": "#1e293b",
+        "accent": "#64748b",
+        "top_a": "rgba(218, 232, 246, 0.70)",
+        "top_b": "rgba(100, 118, 138, 0.72)",
+        "bot_a": "rgba(36, 48, 64, 0.80)",
+        "bot_b": "rgba(62, 78, 98, 0.78)",
+        "trim": "rgba(220, 236, 250, 0.76)",
+        "wf_active": "#384b61b8",
+    },
+}
+
+
+def load_settings() -> dict:
+    try:
+        return json.loads(SETTINGS_FILE.read_text())
+    except (OSError, json.JSONDecodeError):
+        return {"theme": "crystal", "color_mode": "night", "start_bg": "#001f33"}
+
+
+def save_settings(patch: dict) -> dict:
+    cur = load_settings()
+    cur.update(patch)
+    SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    SETTINGS_FILE.write_text(json.dumps(cur, indent=2) + "\n")
+    return cur
+
+
+def build_gtk4_css(t: dict, mode: str) -> str:
+    is_day = mode == "day"
+    win_bg = "#f3f7fb" if is_day else "#151b24"
+    win_fg = "#101c2a" if is_day else "#eef4fc"
+    card_bg = "#ffffff" if is_day else "rgba(255, 255, 255, 0.065)"
+    card_bd = "rgba(16, 28, 42, 0.12)" if is_day else "rgba(180, 220, 255, 0.14)"
+    log_bg = "#ffffff" if is_day else "#0d1219"
+    log_fg = "#101c2a" if is_day else "#d6e8ff"
+    return f"""/* Ashlar OS — See-Through 45° Glare Glass Top Bezel, Luminous Trim & 1:1 Square Candy Buttons (GTK4) */
+/* Active Theme: {t['name']} ({'Day Mode' if is_day else 'Night Mode'}) */
+
+window.csd {{
+    border: 2px solid {t['trim']};
+    border-radius: 9px;
+    box-shadow:
+        inset 0 0 0 1px rgba(255, 255, 255, 0.48),
+        0 14px 34px rgba(0, 0, 0, 0.52);
+    background-color: {win_bg};
+    color: {win_fg};
+}}
+
+window.csd:backdrop {{
+    border-color: rgba(185, 206, 224, 0.45);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.34);
+}}
+
+.card {{
+    background-color: {card_bg};
+    color: {win_fg};
+    border: 1px solid {card_bd};
+    border-radius: 10px;
+}}
+
+textview,
+textview text {{
+    background-color: {log_bg};
+    color: {log_fg};
+    border-radius: 8px;
+}}
+
+/* See-through translucent top bezel with authentic 45° diagonal crystal glass glare streaks */
+headerbar,
+window.csd > headerbar,
+headerbar.titlebar {{
+    background-image:
+        linear-gradient(
+            135deg,
+            transparent 0%,
+            transparent 12%,
+            rgba(255, 255, 255, 0.28) 18%,
+            rgba(255, 255, 255, 0.08) 23%,
+            transparent 28%,
+            transparent 52%,
+            rgba(255, 255, 255, 0.22) 59%,
+            rgba(255, 255, 255, 0.05) 65%,
+            transparent 71%,
+            transparent 100%
+        ),
+        linear-gradient(
+            180deg,
+            {t['top_a']} 0%,
+            {t['top_b']} 47%,
+            {t['bot_a']} 50%,
+            {t['bot_b']} 100%
+        );
+    background-color: transparent;
+    border-top-left-radius: 7px;
+    border-top-right-radius: 7px;
+    border-bottom: 1px solid rgba(10, 28, 48, 0.72);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.78),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.18);
+    color: #ffffff;
+    min-height: 42px;
+}}
+
+headerbar label,
+headerbar image {{
+    color: #ffffff;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
+}}
+
+headerbar:backdrop,
+window.csd:backdrop > headerbar,
+headerbar.titlebar:backdrop {{
+    background-image:
+        linear-gradient(
+            135deg,
+            transparent 16%,
+            rgba(255, 255, 255, 0.14) 22%,
+            transparent 29%,
+            transparent 58%,
+            rgba(255, 255, 255, 0.10) 64%,
+            transparent 70%
+        ),
+        linear-gradient(
+            180deg,
+            rgba(164, 184, 204, 0.62) 0%,
+            rgba(104, 126, 148, 0.62) 47%,
+            rgba(54, 72, 92, 0.72) 50%,
+            rgba(74, 96, 118, 0.70) 100%
+        );
+    color: #dce6f0;
+}}
+
+/* Vertically centered 1:1 square glossy candy Minimize, Maximize, and Ruby-Red Close jewels */
+headerbar windowcontrols {{
+    margin-top: 8px;
+    margin-bottom: 8px;
+    margin-right: 4px;
+}}
+
+headerbar windowcontrols button {{
+    min-width: 26px;
+    min-height: 26px;
+    padding: 0px;
+    margin: 0px 3px;
+    border-radius: 5px;
+    border: 1px solid rgba(200, 234, 255, 0.88);
+    color: #ffffff;
+    background-image: linear-gradient(
+        180deg,
+        #e4f4ff 0%,
+        #74b2e0 46%,
+        #194978 50%,
+        #3480be 100%
+    );
+    background-color: #194978;
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.84),
+        0 1px 3px rgba(0, 0, 0, 0.48);
+    transition: all 120ms ease-out;
+}}
+
+headerbar windowcontrols button image {{
+    -gtk-icon-size: 13px;
+    min-width: 13px;
+    min-height: 13px;
+}}
+
+headerbar windowcontrols button:hover {{
+    border-color: #def6ff;
+    background-image: linear-gradient(
+        180deg,
+        #f5fcff 0%,
+        #86d2ff 46%,
+        #1e6eb4 50%,
+        #48b4f8 100%
+    );
+    box-shadow:
+        0 0 10px rgba(96, 214, 255, 0.90),
+        inset 0 1px 0 rgba(255, 255, 255, 0.94);
+}}
+
+headerbar windowcontrols button.close {{
+    border-color: #ffc8c0;
+    background-image: linear-gradient(
+        180deg,
+        #ffd8d2 0%,
+        #ea685c 46%,
+        #a81711 50%,
+        #de382a 100%
+    );
+    background-color: #a81711;
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.84),
+        0 1px 3px rgba(0, 0, 0, 0.48);
+}}
+
+headerbar windowcontrols button.close:hover {{
+    border-color: #ffe6e1;
+    background-image: linear-gradient(
+        180deg,
+        #ffebe7 0%,
+        #ff7e70 46%,
+        #ce1c15 50%,
+        #ff4c38 100%
+    );
+    box-shadow:
+        0 0 12px rgba(255, 96, 74, 0.94),
+        inset 0 1px 0 rgba(255, 255, 255, 0.94);
+}}
+
+headerbar windowcontrols button:active {{
+    transform: scale(0.92);
+}}
+"""
+
+
+def build_gtk3_css(t: dict) -> str:
+    return f"""/* Ashlar OS — See-Through 45° Glare Glass Top Bezel & 1:1 Square Candy Buttons (GTK3) */
+
+headerbar,
+headerbar.titlebar {{
+    background-image:
+        linear-gradient(135deg, transparent 14%, rgba(255,255,255,0.26) 20%, transparent 28%, transparent 54%, rgba(255,255,255,0.20) 61%, transparent 70%),
+        linear-gradient(180deg, {t['top_a']} 0%, {t['top_b']} 47%, {t['bot_a']} 50%, {t['bot_b']} 100%);
+    background-color: transparent;
+    border-bottom: 1px solid rgba(10, 28, 48, 0.72);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.76);
+    color: #ffffff;
+    min-height: 40px;
+}}
+
+headerbar button.titlebutton {{
+    min-width: 26px;
+    min-height: 26px;
+    padding: 0px;
+    margin: 7px 3px;
+    border-radius: 5px;
+    border: 1px solid rgba(200, 234, 255, 0.88);
+    color: #ffffff;
+    background-image: linear-gradient(180deg, #e4f4ff 0%, #74b2e0 46%, #194978 50%, #3480be 100%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.84), 0 1px 3px rgba(0, 0, 0, 0.48);
+}}
+
+headerbar button.titlebutton.close {{
+    border-color: #ffc8c0;
+    background-image: linear-gradient(180deg, #ffd8d2 0%, #ea685c 46%, #a81711 50%, #de382a 100%);
+}}
+"""
+
+
+def apply_theme(theme_id: str, mode: str) -> None:
+    if theme_id not in THEMES:
+        theme_id = "crystal"
+    mode = "day" if mode == "day" else "night"
+    t = THEMES[theme_id]
+
+    save_settings({"theme": theme_id, "color_mode": mode, "start_bg": t["start_bg"], "accent": t["accent"]})
+
+    GTK4_CSS.parent.mkdir(parents=True, exist_ok=True)
+    GTK3_CSS.parent.mkdir(parents=True, exist_ok=True)
+    GTK4_CSS.write_text(build_gtk4_css(t, mode))
+    GTK3_CSS.write_text(build_gtk3_css(t))
+
+    prefer_dark = "0" if mode == "day" else "1"
+    ini_body = f"[Settings]\ngtk-application-prefer-dark-theme={prefer_dark}\ngtk-decoration-layout=menu:minimize,maximize,close\n"
+    GTK4_INI.write_text(ini_body)
+    GTK3_INI.write_text(ini_body)
+
+    scheme = "default" if mode == "day" else "prefer-dark"
+    if Path("/usr/bin/gsettings").exists():
+        subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "color-scheme", scheme], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    # Update Wayfire server-side Glass decoration color live via inotify!
+    wf_ini = HOME / ".config/wayfire.ini"
+    if wf_ini.exists():
+        hx = t["wf_active"].lstrip("#")
+        if len(hx) == 8:
+            r, g, b, a = (int(hx[i:i + 2], 16) / 255.0 for i in (0, 2, 4, 6))
+            wf_col = f"{r:.3f} {g:.3f} {b:.3f} {a:.3f}"
+        else:
+            wf_col = t["wf_active"]
+        lines = wf_ini.read_text().splitlines()
+        out = [f"active_color = {wf_col}" if l.startswith("active_color =") else l for l in lines]
+        wf_ini.write_text("\n".join(out) + "\n")
+
+    if Path("/usr/local/bin/ashlar-ctl").exists():
+        subprocess.run(["/usr/local/bin/ashlar-ctl", "reload", "css"], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def main() -> int:
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "list"
+    if cmd == "list":
+        print(json.dumps({k: {"name": v["name"], "start_bg": v["start_bg"], "accent": v["accent"]} for k, v in THEMES.items()}, indent=2))
+        return 0
+    cfg = load_settings()
+    if cmd == "restore":
+        apply_theme(cfg.get("theme", "crystal"), cfg.get("color_mode", "night"))
+        return 0
+    if cmd == "apply":
+        tid = sys.argv[2] if len(sys.argv) > 2 else cfg.get("theme", "crystal")
+        mode = sys.argv[3] if len(sys.argv) > 3 else cfg.get("color_mode", "night")
+        apply_theme(tid, mode)
+        print(f"Applied theme '{tid}' in {mode} mode.")
+        return 0
+    print("Usage: ashlar-theme <apply [theme] [day|night] | restore | list>")
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -4,7 +4,7 @@
 Handles:
 - Launching Brightguard or Ember OS Desktop in Portrait Game Mode (locks Surface Go 2
   orientation to 90° or 270° for telescoping controllers, enables Game Mode edge-gesture
-  guard, hides Vista taskbar if active, sets SDL2 Wayland + gamepad environment, and restores
+  guard, hides Prism Bar if active, sets SDL2 Wayland + gamepad environment, and restores
   everything cleanly on exit).
 - Fetching & updating native Linux x86_64 binaries directly from wilsonsamiano/emberos
   GitHub Releases (brightguard + ember-desktop).

@@ -103,8 +103,8 @@ pre{background:#11131a;border:1px solid #27272a;border-radius:10px;padding:10px;
 <h2>🎙 SleepyDive — Ashlar OS (Surface Go 2)</h2>
 <img id="screen" alt="Live screen">
 <div class="grid">
-  <button onclick="ctl('start toggle')">❖ Start</button>
-  <button onclick="ctl('charms toggle')">☰ Charms</button>
+  <button onclick="ctl('home toggle')">⊞ Home</button>
+  <button onclick="ctl('rail toggle')">☰ Side Rail</button>
   <button onclick="ctl('games launch brightguard --portrait')">⚔ Brightguard</button>
   <button onclick="ctl('blackout toggle')">🌙 Screen Off</button>
   <button onclick="ctl('rotate rotate')">↻ Rotate</button>

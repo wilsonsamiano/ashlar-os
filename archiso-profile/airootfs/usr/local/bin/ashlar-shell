@@ -2,12 +2,12 @@
 """ashlar-shell — Resident instant-wake GTK4 shell host for Ashlar OS (~38 MB RSS).
 
 Pre-initializes GTK4, libadwaita, Gtk4LayerShell, and ~/.config/ashlar/shell.css
-ONCE at session login so Windows 8 Start, Charms, Left-Edge Switcher, Vista Flip 3D,
-and Vista Aero Taskbar open in ~12-18 ms on Surface Go 2 instead of ~300 ms cold Python
+ONCE at session login so Tile Home, Side Rail, Left-Edge Switcher, Cascade 3D,
+and Prism Bar open in ~12-18 ms on Surface Go 2 instead of ~300 ms cold Python
 starts — while still destroying each Wayland layer-shell window cleanly on dismiss!
 
 Omarchy-style AI agent live hackability:
-- Watches mtime of /usr/local/bin/ashlar-{start,charms,switcher,flip3d,vista-bar} and
+- Watches mtime of /usr/local/bin/ashlar-{home,rail,switcher,cascade,prism-bar} and
   ~/.config/ashlar/shell.css automatically: edits take effect on the very next swipe!
 - `ashlar-ctl reload css` live-reloads ~/.config/ashlar/shell.css across open surfaces.
 - Every surface call is exception-isolated so a bad edit logs to ashlar-shell.log and
@@ -51,11 +51,11 @@ PID_FILE = RUNTIME / "ashlar-shell.pid"
 BIN_DIR = Path(os.environ.get("ASHLAR_BIN_DIR") or "/usr/local/bin")
 
 SURFACE_SCRIPTS = {
-    "start": "ashlar-start",
-    "charms": "ashlar-charms",
+    "home": "ashlar-home",
+    "rail": "ashlar-rail",
     "switcher": "ashlar-switcher",
-    "flip3d": "ashlar-flip3d",
-    "vista-bar": "ashlar-vista-bar",
+    "cascade": "ashlar-cascade",
+    "prism-bar": "ashlar-prism-bar",
 }
 
 
@@ -180,10 +180,10 @@ class AshlarShellDaemon(Adw.Application):
             self._close_surface(surface)
             return "ok"
 
-        if action in ("open", "devices", "search") and is_open:
-            if surface == "start" and action == "search":
+        if action in ("open", "controls", "devices", "search") and is_open:
+            if surface == "home" and action == "search":
                 self._close_surface(surface)
-            elif surface == "charms" and action == "devices":
+            elif surface == "rail" and action in ("controls", "devices"):
                 self._close_surface(surface)
             else:
                 return "ok"

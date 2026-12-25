@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ashlar-irled-setup — Builds and loads the Surface Go 2 TPS68470 IR illuminator DKMS module
-# so `faceunlock` (Windows Hello style IR Face Unlock) can illuminate your face.
+# so `faceunlock` (Surface Go 2 IR Face Unlock) can illuminate your face.
 set -euo pipefail
 
 if [[ "$EUID" -ne 0 ]]; then

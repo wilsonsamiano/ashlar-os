@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""ashlar-lock — Authentic Windows 8 Swipe-Up Lock Curtain + Surface Go 2 IR Face Unlock.
+"""ashlar-lock — Ashlar OS Swipe-Up Lock Curtain + Surface Go 2 IR Face Unlock.
 
-Windows 8 Lock Screen choreography:
-- Fullscreen Vista/Win8 dark curtain with crisp bottom-left large Clock & Date.
+Lock Curtain choreography:
+- Fullscreen dark lock curtain with crisp bottom-left large Clock & Date.
 - Swipe UP anywhere on the curtain (or press Space/Enter) -> curtain glides smoothly
   upward (`320ms`, cubic-bezier(0.1, 0.9, 0.2, 1.0)) to reveal the touch PIN keypad
   (or unlocks immediately if no PIN is configured).
 - Simultaneously runs Surface Go 2 IR Face Unlock (`faceunlock verify ashlar`) in the
-  background so looking at the tablet unlocks hands-free like Windows Hello!
+  background so looking at the tablet unlocks hands-free via IR!
 """
 
 import ctypes
@@ -114,13 +114,13 @@ class AshlarLockApp(Adw.Application):
         kc.connect("key-pressed", self._on_key)
         win.add_controller(kc)
 
-        # Windows 8 Curtain -> PIN slide-up transition
+        # Curtain -> PIN slide-up transition
         stack = Gtk.Stack()
         self.stack = stack
         stack.set_transition_type(Gtk.StackTransitionType.SLIDE_UP)
         stack.set_transition_duration(320)
 
-        # Page 1: Iconic Windows 8 Lock Curtain (bottom-left big clock + swipe up)
+        # Page 1: Swipe-Up Lock Curtain (bottom-left big clock + swipe up)
         curtain = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         curtain.set_valign(Gtk.Align.END)
         curtain.set_halign(Gtk.Align.START)
@@ -158,7 +158,7 @@ class AshlarLockApp(Adw.Application):
         curtain_wrap.add_controller(click)
         stack.add_named(curtain_wrap, "curtain")
 
-        # Page 2: Touch PIN Entry (sharp Metro square keypad)
+        # Page 2: Touch PIN Entry (sharp square keypad)
         pin_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         pin_box.set_valign(Gtk.Align.CENTER)
         pin_box.set_halign(Gtk.Align.CENTER)

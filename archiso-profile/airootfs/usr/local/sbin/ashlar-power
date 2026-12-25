@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# ashlar-power — Zero-RAM AC/Battery power optimizer for Surface Go 2 (Intel 4425Y / m3-8100Y)
+# Triggered automatically by udev on AC plug/unplug and selectable in Ashlar Settings.
+# Usage: ashlar-power <auto|battery|balanced|performance|status>
+set -u
+
+STATE_DIR="/var/lib/ashlar"
+PROFILE_FILE="$STATE_DIR/power-profile"
+mkdir -p "$STATE_DIR" 2>/dev/null || true
+
+on_ac() {
+    for ps in /sys/class/power_supply/*/online; do
+        [[ -r "$ps" ]] || continue
+        if [[ "$(cat "$ps" 2>/dev/null)" == "1" ]]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+write_sys() {
+    local path="$1" val="$2"
+    [[ -w "$path" ]] && printf '%s' "$val" > "$path" 2>/dev/null || true
+}
+
+apply_epp() {
+    local epp="$1" gov="$2"
+    for f in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+        write_sys "$f" "$gov"
+    done
+    for f in /sys/devices/system/cpu/cpu*/cpufreq/energy_performance_preference; do
+        write_sys "$f" "$epp"
+    done
+}
+
+apply_battery_savings() {
+    write_sys /sys/module/pcie_aspm/parameters/policy "powersupersave"
+    write_sys /sys/module/snd_hda_intel/parameters/power_save "1"
+    write_sys /sys/module/snd_hda_intel/parameters/power_save_controller "Y"
+    write_sys /proc/sys/kernel/nmi_watchdog "0"
+    # Runtime PM for PCI & I2C devices (skip input/HID touchscreens for instant wake)
+    for dev in /sys/bus/pci/devices/*/power/control; do
+        write_sys "$dev" "auto"
+    done
+    # Intel AX200 Wi-Fi power-save ON when on battery
+    for iface in /sys/class/net/wl*; do
+        [[ -d "$iface" ]] && iw dev "$(basename "$iface")" set power_save on 2>/dev/null || true
+    done
+}
+
+apply_ac_responsiveness() {
+    write_sys /sys/module/pcie_aspm/parameters/policy "default"
+    write_sys /sys/module/snd_hda_intel/parameters/power_save "1"
+    for iface in /sys/class/net/wl*; do
+        [[ -d "$iface" ]] && iw dev "$(basename "$iface")" set power_save off 2>/dev/null || true
+    done
+}
+
+cmd="${1:-auto}"
+case "$cmd" in
+    status)
+        cur="$(cat "$PROFILE_FILE" 2>/dev/null || echo auto)"
+        ac="battery"
+        on_ac && ac="ac"
+        epp="$(cat /sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference 2>/dev/null || echo unknown)"
+        printf '{"profile":"%s","power_source":"%s","epp":"%s"}\n' "$cur" "$ac" "$epp"
+        exit 0
+        ;;
+    battery)
+        echo "battery" > "$PROFILE_FILE" 2>/dev/null || true
+        apply_epp "power" "powersave"
+        apply_battery_savings
+        ;;
+    balanced)
+        echo "balanced" > "$PROFILE_FILE" 2>/dev/null || true
+        if on_ac; then
+            apply_epp "balance_performance" "powersave"
+            apply_ac_responsiveness
+        else
+            apply_epp "balance_power" "powersave"
+            apply_battery_savings
+        fi
+        ;;
+    performance)
+        echo "performance" > "$PROFILE_FILE" 2>/dev/null || true
+        apply_epp "performance" "performance"
+        apply_ac_responsiveness
+        ;;
+    auto)
+        saved="$(cat "$PROFILE_FILE" 2>/dev/null || echo balanced)"
+        if [[ "$saved" == "battery" ]]; then
+            apply_epp "power" "powersave"
+            apply_battery_savings
+        elif [[ "$saved" == "performance" ]]; then
+            apply_epp "performance" "performance"
+            apply_ac_responsiveness
+        else
+            if on_ac; then
+                apply_epp "balance_performance" "powersave"
+                apply_ac_responsiveness
+            else
+                apply_epp "balance_power" "powersave"
+                apply_battery_savings
+            fi
+        fi
+        ;;
+    *)
+        echo "Usage: ashlar-power <auto|battery|balanced|performance|status>" >&2
+        exit 1
+        ;;
+esac

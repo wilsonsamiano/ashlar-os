@@ -1,0 +1,6 @@
+[Default Applications]
+application/vnd.appimage=ashlar-pkg-install.desktop
+application/x-iso9660-appimage=ashlar-pkg-install.desktop
+application/vnd.flatpak.ref=ashlar-pkg-install.desktop
+application/vnd.flatpak=ashlar-pkg-install.desktop
+application/zstd=ashlar-pkg-install.desktop

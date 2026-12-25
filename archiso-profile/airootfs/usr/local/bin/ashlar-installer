@@ -57,7 +57,7 @@ class InstallerApp(Adw.Application):
         title = Gtk.Label(label="Install Ashlar OS to Surface Go 2", xalign=0)
         title.add_css_class("title-1")
         sub = Gtk.Label(
-            label="Installs linux-surface kernel, Windows 8 touch shell, KeyboardPOP, SleepyDive Voice AI, clean Brave, IR Face Unlock, and Brightguard.",
+            label="Installs linux-surface kernel, Ashlar Tile & Glass touch shell, KeyboardPOP, SleepyDive Voice AI, clean Brave, IR Face Unlock, and Brightguard.",
             xalign=0,
             wrap=True,
         )

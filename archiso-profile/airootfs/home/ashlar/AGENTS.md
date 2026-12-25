@@ -1,22 +1,22 @@
-# Ashlar OS (Surface Go 2) — Live-Hackable Agent Handbook (Omarchy-Style)
+# Ashlar OS (Surface Go 2) — Live-Hackable Agent Handbook
 
-You have **full root (`sudo`, passwordless) and live Wayland session access** on **Ashlar OS** so you can customize, tweak, restyle, or add features on the fly whenever the user asks — just like Omarchy.
+You have **full root (`sudo`, passwordless) and live Wayland session access** on **Ashlar OS** so you can customize, tweak, restyle, or add features on the fly whenever the user asks.
 
 ## Safe Live-Edit Workflow (Always Follow)
-1. **Checkpoint first** before editing system UI/themes/scripts/C code:
+1. **Checkpoint first** before editing system UI/themes/scripts/native code:
    ```bash
    ashlar-ctl snapshot "before: <short description>"
    ```
 2. **Edit any OS file directly**:
-   - **Live CSS (instant)**: edit `~/.config/ashlar/shell.css`, `~/.config/gtk-3.0/gtk.css`, or `~/.config/gtk-4.0/gtk.css`.
-   - **Wayfire compositor & Vista animations (auto-reloads on save via inotify)**: edit `~/.config/wayfire.ini` (or talk live over `$WAYFIRE_SOCKET`).
-   - **Shell surfaces (auto-reloaded by `ashlar-shell` via mtime on next open!)**: edit `/usr/local/bin/ashlar-{start,charms,switcher,flip3d,vista-bar}`.
-   - **Native baseline `x86-64` C hot-path daemons (< 1s live rebuild)**: edit `/usr/src/ashlar/ashlar-gestures.c` or `/usr/src/ashlar/ashlar-toplevel.c`, then run `ashlar-ctl rebuild`.
+   - **Themes & Live CSS (instant)**: edit `~/.config/ashlar/shell.css`, `~/.config/gtk-3.0/gtk.css`, `~/.config/gtk-4.0/gtk.css`, or run `ashlar-theme apply <crystal|obsidian|emerald|amethyst|ruby|slate> <day|night>`.
+   - **Wayfire compositor & Glass DWM animations (auto-reloads on save via inotify)**: edit `~/.config/wayfire.ini` (or talk live over `$WAYFIRE_SOCKET`).
+   - **Shell surfaces (auto-reloaded by `ashlar-shell` via `mtime` on next open)**: edit `/usr/local/bin/ashlar-{home,rail,switcher,cascade,prism-bar}`.
+   - **Native baseline `x86-64` C/C++ hot path & Wayfire animation plugin (< 3s live rebuild)**: edit `/usr/src/ashlar/{ashlar-gestures.c,ashlar-toplevel.c,ashlar-glass-anim.cpp}`, then run `ashlar-ctl rebuild`.
 3. **Apply live immediately without logging out**:
    ```bash
    ashlar-ctl reload css      # live-reload ~/.config/ashlar/shell.css (< 5 ms)
-   ashlar-ctl reload all      # hot-reloads CSS, wayfire.ini, shell, gestures, autorotate, vista-bar
-   ashlar-ctl rebuild         # recompiles /usr/src/ashlar/*.c (baseline x86-64, NO AVX) & restarts gestures
+   ashlar-ctl reload all      # hot-reloads CSS, wayfire.ini, shell, gestures, autorotate, prism-bar
+   ashlar-ctl rebuild         # recompiles /usr/src/ashlar/* (baseline x86-64, NO AVX) & restarts gestures
    ```
 4. If the user wants to undo a change:
    ```bash
@@ -24,43 +24,50 @@ You have **full root (`sudo`, passwordless) and live Wayland session access** on
    ```
 
 ## Complete Live OS File Map
-- **Windows 8 Modern Shell (Taskbar-Free, Flat Static Square Tiles, `cubic-bezier(0.1, 0.9, 0.2, 1.0)`)**:
+- **Tile Mode (Taskbar-Free, Flat Static Square Tiles, `cubic-bezier(0.1, 0.9, 0.2, 1.0)`)**:
   - Instant-Wake Resident GTK4 Shell Host (~38 MB shared, < 15 ms swipe response): `/usr/local/bin/ashlar-shell`, `/usr/local/lib/ashlar/shell_ipc.py`
-  - Live-Reloadable Shell Stylesheet (overrides all surfaces): `~/.config/ashlar/shell.css`
-  - Start Screen: `/usr/local/bin/ashlar-start` + `~/.config/ashlar/tiles.json` + `~/.config/ashlar/settings.json`
-  - Right-Edge Charms & Bottom-Left Clock/Battery/RAM HUD: `/usr/local/bin/ashlar-charms`
-  - Left-Edge Switcher (Tap = Full Screen, Hold & Drag = Side-by-Side Snap): `/usr/local/bin/ashlar-switcher`
+  - Live-Reloadable Shell Stylesheet: `~/.config/ashlar/shell.css`
+  - Tile Home: `/usr/local/bin/ashlar-home` + `~/.config/ashlar/tiles.json` + `~/.config/ashlar/settings.json`
+  - Right-Edge Side Rail & Bottom-Left Clock/Battery/RAM HUD: `/usr/local/bin/ashlar-rail`
+  - Left-Edge Switcher (Tap = Full Screen, Hold & Drag = Side-by-Side Split Snap): `/usr/local/bin/ashlar-switcher`
   - Native Baseline C Wayland Window Manager (`zwlr_foreign_toplevel_manager_v1`, < 3 ms): `/usr/src/ashlar/ashlar-toplevel.c` → `/usr/local/bin/ashlar-toplevel`
   - Native Baseline C Edge & Multi-Finger Touch Gestures (~1.5 MB RSS, 0.2 ms socket IPC): `/usr/src/ashlar/ashlar-gestures.c` → `/usr/local/bin/ashlar-gestures`
-  - Windows 8 Swipe-Up Lock Curtain + Surface Go 2 IR Face Unlock: `/usr/local/bin/ashlar-lock` & `/usr/local/bin/faceunlock`
+  - Swipe-Up Lock Curtain + Auto-Lock on Boot + Surface Go 2 IR Face Unlock: `/usr/local/bin/ashlar-lock`, `/usr/local/bin/faceunlock`
   - One-Tap LCD Blackout (audio keeps playing): `/usr/local/bin/ashlar-blackout`
-- **Windows Vista Aero Desktop Mode (Full GPU Animations + Live Kawase Blur)**:
-  - Wayfire Compositor Config (Vista `zoom` open/close, `squeezimize` minimize, `crossfade` maximize/snap, Kawase `blur`, live 3D `switcher`, `ipc`): `~/.config/wayfire.ini`
+- **Glass Desktop Mode (Translucent 45° Glare Glass + Bespoke GPU Animations + Live Kawase Blur)**:
+  - Wayfire Compositor Config (`glass-pop` gentle open/close dissolve+scale, `glass-dock` downward Prism Bar minimize/restore, `crossfade` maximize/snap, Kawase `blur`, live 3D `switcher`, `ipc`): `~/.config/wayfire.ini`
+  - Native C++ Wayfire Glass DWM Animation Plugin: `/usr/src/ashlar/ashlar-glass-anim.cpp` → `/usr/lib/wayfire/libashlar-glass-anim.so`
   - Session Autostart: `/usr/local/bin/ashlar-autostart`
-  - Mode Switcher (`enter|modern|exit|toggle`): `/usr/local/bin/ashlar-desktop`
-  - Big Glossy Vista Bottom Taskbar + 3D Glowing Pearl Orb + Flip 3D icon: `/usr/local/bin/ashlar-vista-bar`
-  - Windows Vista Flip 3D Touch Switcher: `/usr/local/bin/ashlar-flip3d`
-  - GTK3 & GTK4 Glossy Vista Aero Headerbar + 3 Square Candy Min/Max/Close Buttons: `~/.config/gtk-3.0/gtk.css`, `~/.config/gtk-4.0/gtk.css`
-  - Vista Aurora Wallpaper: `/usr/share/ashlar/vista-aurora.png`
-- **Browser, Keyboard, SleepyDive AI & Gaming**:
+  - Mode Switcher (`enter|tile|exit|toggle`): `/usr/local/bin/ashlar-desktop`
+  - Glossy Glass Bottom Bar + 3D Glowing Ashlar Jewel + Cascade 3D icon: `/usr/local/bin/ashlar-prism-bar`
+  - Cascade 3D Touch Window Switcher (clean Aurora backdrop): `/usr/local/bin/ashlar-cascade`
+  - Day/Night Mode & 6 Color Themes (45° glassy glare top bezel, luminous glass trim, 1:1 square candy buttons): `/usr/local/bin/ashlar-theme`, `~/.config/gtk-3.0/gtk.css`, `~/.config/gtk-4.0/gtk.css`
+  - Aurora Wallpaper: `/usr/share/ashlar/aurora.png`
+- **Apps, Store, Audio DSP, Power, SleepyDive AI & Gaming**:
+  - Graphical App Store (100 curated apps + Arch + `[multilib]` Steam + Flathub + graphical Updates tab): `/usr/local/bin/ashlar-store` + `~/.config/ashlar/store-catalog.json`
+  - Agent Store CLI (add/remove apps in the Store on the fly): `ashlar-store --add '{"id":"...","name":"...","category":"...","desc":"...","backend":"pacman|flatpak","pkg":"...","cmd":"...","glyph":"...","color":"#..."}'` / `ashlar-store --remove <id>` / `ashlar-store --list-catalog`
+  - Graphical Online Download Installer (`.AppImage`, `.flatpakref`, `.pkg.tar.zst`, `.tar.gz`): `/usr/local/bin/ashlar-pkg-install`
+  - Baked-in LocalSend: `/usr/local/bin/localsend`, `/opt/localsend/`
+  - Full Touch Settings Center + Night Eye Protection + Graphical OS/App Updater: `/usr/local/bin/ashlar-settings` (`--look|--display|--audio|--wifi|--power|--security|--apps|--updates`), `/usr/local/bin/ashlar-nightlight`
+  - Surface Go 2 Studio Speaker PipeWire DSP: `/etc/pipewire/pipewire.conf.d/20-surface-go2-audio.conf`
+  - Automatic AC/Battery Power Tuning (0 MB RAM): `/usr/local/sbin/ashlar-power`, `/etc/udev/rules.d/99-ashlar-power.rules`, `/etc/modprobe.d/99-ashlar-power.conf`
   - Policy-Stripped Brave (ads/Rewards/Leo/Wallet/News disabled; Sync & Passwords intact): `/etc/brave/policies/managed/ashlar-clean.json`, `/etc/brave/ashlar-flags.conf`, `/usr/local/bin/ashlar-browser`
   - KeyboardPOP (sole Wayland IME): `/usr/local/bin/keyboardpop`, `~/.config/keyboardpop/keyboardpop.conf`
   - SleepyDive On-Device Voice AI + Computer-Use MCP + Phone Web: `/usr/local/bin/sleepydive-voice`, `/usr/local/bin/sleepydive-mcp`, `/usr/local/bin/sleepydive-web`, `/usr/local/bin/ashlar-agents`
   - Brightguard & Ember OS Portrait Game Mode: `/usr/local/bin/ashlar-games`, `/usr/local/bin/ashlar-autorotate`, `/etc/udev/rules.d/60-ashlar-controllers.rules`
-  - Touch Control Panel & Unified Updater: `/usr/local/bin/ashlar-settings`, `/usr/local/sbin/ashlar-updater`
 
 ## Critical Surface Go 2 Hardware Guardrails
 - **NO AVX / AVX2 binaries**: Surface Go 2 Pentium Gold 4425Y models lack AVX/AVX2. Never add CachyOS v3/v4 repos or compile native binaries without `-march=x86-64 -mno-avx -mno-avx2 -mno-fma -mno-bmi -mno-bmi2 -mno-lzcnt` (`/usr/src/ashlar/build-native.sh` enforces this automatically via `objdump`/`readelf`).
-- **Idle RAM < 512 MB**: Keep background footprint lean (~280 MB idle with `wayfire` + `ashlar-shell` + native C `ashlar-gestures`).
-- **Keep `sleepydive-mcp` active** so visual feedback (`screen_capture`) works after every UI edit!
+- **Idle RAM < 512 MB**: Keep background footprint lean (~288 MB idle with `wayfire` + `ashlar-shell` + native C `ashlar-gestures`).
+- **Keep `sleepydive-mcp` active** so visual feedback (`screen_capture`) works after every UI edit.
 
 ## Quick `ashlar-ctl` Commands
 - `ashlar-ctl status` / `ashlar-ctl ram` / `ashlar-ctl screenshot /tmp/screen.png`
-- `ashlar-ctl start|charms|switcher|flip3d|desktop [open|close|toggle|enter|exit]`
-- `ashlar-ctl reload [all|css|wayfire|shell|gestures|autorotate|vista-bar]`
-- `ashlar-ctl rebuild` (recompiles `/usr/src/ashlar/*.c` safely for Pentium Gold 4425Y)
+- `ashlar-ctl home|rail|switcher|cascade|desktop [open|close|toggle|enter|exit]`
+- `ashlar-ctl snap <left|right|max> [target]` (direct Wayfire `$WAYFIRE_SOCKET` IPC)
+- `ashlar-ctl reload [all|css|wayfire|shell|gestures|autorotate|prism-bar]`
+- `ashlar-ctl rebuild` (recompiles `/usr/src/ashlar/*` safely for Pentium Gold 4425Y)
 - `ashlar-ctl snapshot "<note>"` / `ashlar-ctl rollback`
-- `ashlar-ctl browser url <https://...>` / `ashlar-ctl youtube search "<query>"`
-- `ashlar-ctl games launch brightguard --portrait` / `ashlar-ctl gamemode enter|exit`
-- `ashlar-ctl rotate [lock|unlock|rotate|set normal|90|180|270]`
-- `ashlar-ctl blackout` / `ashlar-ctl lock` / `ashlar-ctl volume set <0-100>` / `ashlar-ctl brightness set <5-100>`
+- `ashlar-theme apply <crystal|obsidian|emerald|amethyst|ruby|slate> <day|night>`
+- `ashlar-nightlight <on|auto|off> [kelvin]` / `sudo ashlar-power <battery|balanced|performance|auto>`
+- `ashlar-store --add '<json>'` / `ashlar-store --updates` / `ashlar-settings --updates`

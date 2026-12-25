@@ -1,0 +1,789 @@
+#!/usr/bin/env python3
+"""ashlar-store — Touch-First Graphical App Store for Ashlar OS (100+ Popular Apps, Agent-Editable, Graphical Updates).
+
+Zero terminal commands required:
+- Pre-populated with 100 popular apps in ~/.config/ashlar/store-catalog.json (agent-editable!)
+- Agent CLI so AI agents can add/edit/remove apps on the fly:
+    ashlar-store --add '{"id":"...","name":"...","category":"...","desc":"...","backend":"pacman|flatpak","pkg":"...","cmd":"...","glyph":"...","color":"#..."}'
+    ashlar-store --remove <id>
+    ashlar-store --list-catalog
+    ashlar-store --install <id>
+    ashlar-store --updates
+- 3 touch-first tabs: Browse (100+ Apps) | Installed | Updates (graphical check + one-tap Update All)
+- Live search across catalog + Arch repositories ([core]/[extra]/[multilib]) + Flathub
+- "Install Downloaded File..." button opening ashlar-pkg-install for .AppImage / .flatpakref / .pkg.tar.zst / .tar.gz
+"""
+
+import json
+import os
+import shlex
+import shutil
+import subprocess
+import sys
+import threading
+from pathlib import Path
+
+HOME = Path.home()
+CATALOG_FILE = HOME / ".config/ashlar/store-catalog.json"
+TILES_FILE = HOME / ".config/ashlar/tiles.json"
+
+CATEGORIES = (
+    "All",
+    "Essentials",
+    "Gaming",
+    "Media",
+    "Productivity",
+    "Creative",
+    "Communication",
+    "Dev & AI",
+    "Utilities",
+)
+
+FALLBACK_CATALOG = [
+    {"id": "localsend", "name": "LocalSend", "category": "Essentials", "desc": "Offline Wi-Fi file sharing with iPhone, Android & PC (baked in)", "backend": "flatpak", "pkg": "org.localsend.localsend_app", "cmd": "/usr/local/bin/localsend", "glyph": "📡", "color": "#008299"},
+    {"id": "steam", "name": "Steam", "category": "Gaming", "desc": "PC game library, Proton compatibility & Steam Input (via multilib)", "backend": "pacman", "pkg": "steam lib32-vulkan-intel lib32-mesa", "cmd": "steam", "glyph": "🎮", "color": "#1b2838"},
+    {"id": "pcsx2", "name": "PCSX2", "category": "Gaming", "desc": "PlayStation 2 emulator (Vulkan backend)", "backend": "flatpak", "pkg": "net.pcsx2.PCSX2", "cmd": "flatpak run net.pcsx2.PCSX2", "glyph": "🕹", "color": "#094ab2"},
+    {"id": "vlc", "name": "VLC Media Player", "category": "Media", "desc": "Play any video or audio format locally or over network", "backend": "pacman", "pkg": "vlc", "cmd": "vlc", "glyph": "🎬", "color": "#da532c"},
+    {"id": "spotify", "name": "Spotify", "category": "Media", "desc": "Music & podcast streaming client", "backend": "flatpak", "pkg": "com.spotify.Client", "cmd": "flatpak run com.spotify.Client", "glyph": "🎵", "color": "#00a300"},
+    {"id": "libreoffice", "name": "LibreOffice", "category": "Productivity", "desc": "Full office suite (Documents, Spreadsheets, Presentations)", "backend": "pacman", "pkg": "libreoffice-fresh", "cmd": "libreoffice", "glyph": "📄", "color": "#2d89ef"},
+]
+
+TOUCH_CSS = """
+button.touch-pill { min-height: 40px; padding: 6px 14px; font-weight: 600; }
+button.touch-act { min-height: 42px; padding: 6px 16px; font-weight: 600; }
+searchentry.touch-search { min-height: 44px; font-size: 14px; }
+.store-badge { padding: 3px 10px; border-radius: 99px; font-size: 11px; font-weight: 700; background: alpha(currentColor, 0.12); }
+"""
+
+
+def load_catalog() -> list[dict]:
+    if CATALOG_FILE.exists():
+        try:
+            data = json.loads(CATALOG_FILE.read_text())
+            if isinstance(data, list) and data:
+                return data
+        except Exception:
+            pass
+    return list(FALLBACK_CATALOG)
+
+
+def save_catalog(items: list[dict]) -> None:
+    CATALOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    CATALOG_FILE.write_text(json.dumps(items, indent=2) + "\n")
+
+
+def cli_add_app(raw_json: str) -> int:
+    try:
+        entry = json.loads(raw_json)
+    except json.JSONDecodeError as exc:
+        print(f"ashlar-store --add: invalid JSON: {exc}", file=sys.stderr)
+        return 1
+    required = ("id", "name", "backend", "pkg")
+    missing = [k for k in required if not entry.get(k)]
+    if missing:
+        print(f"ashlar-store --add: missing required keys: {', '.join(missing)}", file=sys.stderr)
+        return 1
+    normalized = {
+        "id": str(entry["id"]).strip(),
+        "name": str(entry["name"]).strip(),
+        "category": str(entry.get("category") or "Utilities").strip(),
+        "desc": str(entry.get("desc") or f"{entry['name']} application").strip(),
+        "backend": str(entry["backend"]).strip().lower(),
+        "pkg": str(entry["pkg"]).strip(),
+        "cmd": str(entry.get("cmd") or (f"flatpak run {entry['pkg']}" if entry["backend"] == "flatpak" else entry["pkg"].split()[0])).strip(),
+        "glyph": str(entry.get("glyph") or "📦"),
+        "color": str(entry.get("color") or "#0078d7"),
+    }
+    catalog = load_catalog()
+    updated = False
+    for i, item in enumerate(catalog):
+        if item.get("id") == normalized["id"]:
+            catalog[i] = normalized
+            updated = True
+            break
+    if not updated:
+        catalog.insert(0, normalized)
+    save_catalog(catalog)
+    print(f"{'Updated' if updated else 'Added'} '{normalized['name']}' ({normalized['id']}) in {CATALOG_FILE} ({len(catalog)} total apps).")
+    return 0
+
+
+def cli_remove_app(app_id: str) -> int:
+    catalog = load_catalog()
+    new_cat = [it for it in catalog if it.get("id") != app_id]
+    if len(new_cat) == len(catalog):
+        print(f"ashlar-store --remove: '{app_id}' not found.", file=sys.stderr)
+        return 1
+    save_catalog(new_cat)
+    print(f"Removed '{app_id}' from {CATALOG_FILE} ({len(new_cat)} remaining apps).")
+    return 0
+
+
+def get_installed_sets() -> tuple[set[str], set[str]]:
+    pacman_set: set[str] = set()
+    flatpak_set: set[str] = set()
+    if shutil.which("pacman"):
+        try:
+            out = subprocess.check_output(["pacman", "-Qq"], text=True, stderr=subprocess.DEVNULL, timeout=5)
+            pacman_set = set(out.splitlines())
+        except Exception:
+            pass
+    if shutil.which("flatpak"):
+        try:
+            out = subprocess.check_output(["flatpak", "list", "--columns=application"], text=True, stderr=subprocess.DEVNULL, timeout=5)
+            flatpak_set = {line.strip() for line in out.splitlines() if line.strip()}
+        except Exception:
+            pass
+    return pacman_set, flatpak_set
+
+
+def item_is_installed(item: dict, pacman_set: set[str], flatpak_set: set[str]) -> bool:
+    if item.get("id") == "localsend" and Path("/opt/localsend/localsend_app").exists():
+        return True
+    backend = item.get("backend", "pacman")
+    first = str(item.get("pkg", "")).split()[0] if item.get("pkg") else ""
+    if not first:
+        return False
+    if backend == "pacman":
+        return first in pacman_set
+    if backend == "flatpak":
+        return first in flatpak_set
+    return False
+
+
+def ensure_flathub() -> None:
+    if not shutil.which("flatpak"):
+        return
+    try:
+        subprocess.run(
+            ["flatpak", "remote-add", "--if-not-exists", "--user", "flathub", "https://flathub.org/repo/flathub.flatpakrepo"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+            timeout=15,
+        )
+    except Exception:
+        pass
+
+
+def pin_to_home(app_id: str, title: str, glyph: str, color: str, cmd: str) -> None:
+    tiles = []
+    if TILES_FILE.exists():
+        try:
+            tiles = json.loads(TILES_FILE.read_text())
+        except Exception:
+            tiles = []
+    if not any(t.get("id") == app_id for t in tiles):
+        tiles.append({"id": app_id, "title": title[:16], "glyph": glyph, "color": color, "cmd": cmd})
+        TILES_FILE.parent.mkdir(parents=True, exist_ok=True)
+        TILES_FILE.write_text(json.dumps(tiles, indent=2) + "\n")
+
+
+if __name__ == "__main__" and len(sys.argv) >= 2 and sys.argv[1] in ("--add", "--remove", "--list-catalog"):
+    arg = sys.argv[1]
+    if arg == "--add" and len(sys.argv) >= 3:
+        raise SystemExit(cli_add_app(sys.argv[2]))
+    if arg == "--remove" and len(sys.argv) >= 3:
+        raise SystemExit(cli_remove_app(sys.argv[2]))
+    if arg == "--list-catalog":
+        cat = load_catalog()
+        print(json.dumps({"count": len(cat), "apps": cat}, indent=2))
+        raise SystemExit(0)
+
+import gi  # noqa: E402
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
+
+
+class AshlarStoreApp(Adw.Application):
+    def __init__(self, auto_install: str | None = None, initial_tab: str = "browse"):
+        super().__init__(application_id="com.ashlar.Store")
+        self.auto_install = auto_install
+        self.initial_tab = initial_tab
+        self.catalog: list[dict] = load_catalog()
+        self.pacman_set: set[str] = set()
+        self.flatpak_set: set[str] = set()
+        self.active_cat = "All"
+        self.active_tab = initial_tab
+        self.busy = False
+
+        self.status_lbl: Gtk.Label | None = None
+        self.progress: Gtk.ProgressBar | None = None
+        self.list_box: Gtk.Box | None = None
+        self.updates_box: Gtk.Box | None = None
+        self.updates_log_buf: Gtk.TextBuffer | None = None
+        self.search_entry: Gtk.SearchEntry | None = None
+        self.view_stack: Gtk.Stack | None = None
+        self.cat_buttons: dict[str, Gtk.Button] = {}
+        self.tab_buttons: dict[str, Gtk.Button] = {}
+        self.browse_count_lbl: Gtk.Label | None = None
+
+    def _apply_css(self):
+        prov = Gtk.CssProvider()
+        prov.load_from_data(TOUCH_CSS.encode())
+        disp = Gdk.Display.get_default()
+        if disp:
+            Gtk.StyleContext.add_provider_for_display(disp, prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+    def _refresh_installed(self):
+        self.pacman_set, self.flatpak_set = get_installed_sets()
+
+    def do_activate(self):
+        self._apply_css()
+        self._refresh_installed()
+
+        win = Adw.ApplicationWindow(application=self, title="Ashlar App Store")
+        win.set_default_size(940, 660)
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        hdr = Adw.HeaderBar()
+
+        btn_file = Gtk.Button(label="📦 Install File…")
+        btn_file.set_tooltip_text("Install a downloaded .AppImage, .flatpakref, .pkg.tar.zst, or .tar.gz graphically")
+        btn_file.connect("clicked", self._pick_local_installer)
+        hdr.pack_start(btn_file)
+
+        # Clean centered touch tab bar in header
+        tab_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        tab_bar.add_css_class("linked")
+        for tid, label in (("browse", f"🛒 Store ({len(self.catalog)})"), ("installed", "✓ Installed"), ("updates", "⬇ Updates")):
+            tb = Gtk.Button(label=label)
+            tb.connect("clicked", lambda _w, x=tid: self._switch_tab(x))
+            self.tab_buttons[tid] = tb
+            tab_bar.append(tb)
+        hdr.set_title_widget(tab_bar)
+
+        btn_reload = Gtk.Button(label="↻ Reload")
+        btn_reload.set_tooltip_text("Reload catalog (picks up apps added by AI agents)")
+        btn_reload.connect("clicked", lambda *_: self._reload_catalog())
+        hdr.pack_end(btn_reload)
+        root.append(hdr)
+
+        # Global live progress + status strip
+        top_status = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        top_status.set_margin_top(10)
+        top_status.set_margin_bottom(4)
+        top_status.set_margin_start(18)
+        top_status.set_margin_end(18)
+
+        self.progress = Gtk.ProgressBar()
+        self.progress.set_visible(False)
+        top_status.append(self.progress)
+
+        self.status_lbl = Gtk.Label(
+            label=f"{len(self.catalog)} popular apps ready — tap any app to install, update, or pin graphically. AI agents can add more anytime.",
+            xalign=0,
+            wrap=True,
+        )
+        self.status_lbl.add_css_class("dim-label")
+        top_status.append(self.status_lbl)
+        root.append(top_status)
+
+        # Main tab stack
+        self.view_stack = Gtk.Stack()
+        self.view_stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        self.view_stack.set_transition_duration(150)
+        self.view_stack.set_vexpand(True)
+
+        self.view_stack.add_named(self._build_browse_page(), "browse")
+        self.view_stack.add_named(self._build_updates_page(), "updates")
+        root.append(self.view_stack)
+
+        win.set_content(root)
+        self._switch_tab(self.initial_tab)
+        win.present()
+
+        threading.Thread(target=ensure_flathub, daemon=True).start()
+        if self.auto_install:
+            for item in self.catalog:
+                if item.get("id") == self.auto_install:
+                    GLib.idle_add(self._install_app, item)
+                    break
+
+    def _build_browse_page(self) -> Gtk.Widget:
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        page.set_margin_top(8)
+        page.set_margin_bottom(14)
+        page.set_margin_start(18)
+        page.set_margin_end(18)
+
+        search_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.search_entry = Gtk.SearchEntry(placeholder_text="Filter 100+ popular apps or search Arch & Flathub online…")
+        self.search_entry.add_css_class("touch-search")
+        self.search_entry.set_hexpand(True)
+        self.search_entry.connect("search-changed", lambda *_: self._render_catalog())
+        self.search_entry.connect("activate", lambda *_: self._search_online())
+
+        b_search = Gtk.Button(label="🔍 Search Online")
+        b_search.add_css_class("suggested-action")
+        b_search.add_css_class("touch-act")
+        b_search.connect("clicked", lambda *_: self._search_online())
+        search_row.append(self.search_entry)
+        search_row.append(b_search)
+        page.append(search_row)
+
+        # Horizontally scrollable category pills so all 9 fit effortlessly on 1280x853
+        cat_scroll = Gtk.ScrolledWindow()
+        cat_scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.NEVER)
+        cat_scroll.set_propagate_natural_height(True)
+        cats = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        for cat in CATEGORIES:
+            b = Gtk.Button(label=cat)
+            b.add_css_class("touch-pill")
+            b.connect("clicked", lambda _w, c=cat: self._select_cat(c))
+            self.cat_buttons[cat] = b
+            cats.append(b)
+        cat_scroll.set_child(cats)
+        page.append(cat_scroll)
+
+        self.browse_count_lbl = Gtk.Label(label="", xalign=0, css_classes=["dim-label"])
+        page.append(self.browse_count_lbl)
+
+        scroll = Gtk.ScrolledWindow(vexpand=True)
+        self.list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        scroll.set_child(self.list_box)
+        page.append(scroll)
+        return page
+
+    def _build_updates_page(self) -> Gtk.Widget:
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        page.set_margin_top(10)
+        page.set_margin_bottom(16)
+        page.set_margin_start(18)
+        page.set_margin_end(18)
+
+        hdr_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        title_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        title_col.set_hexpand(True)
+        title_col.append(Gtk.Label(label="Graphical App & System Updates", xalign=0, css_classes=["title-2"]))
+        title_col.append(Gtk.Label(label="Checks Arch packages, Flatpak apps, Brave, LocalSend, Brightguard & Ember OS — zero terminal required.", xalign=0, wrap=True, css_classes=["dim-label"]))
+        hdr_row.append(title_col)
+
+        b_chk = Gtk.Button(label="🔍 Check for Updates")
+        b_chk.add_css_class("touch-act")
+        b_chk.connect("clicked", lambda *_: self._check_updates())
+        hdr_row.append(b_chk)
+
+        b_all = Gtk.Button(label="⬇ Update All")
+        b_all.add_css_class("suggested-action")
+        b_all.add_css_class("touch-act")
+        b_all.connect("clicked", lambda *_: self._run_update_all())
+        hdr_row.append(b_all)
+        page.append(hdr_row)
+
+        upd_scroll = Gtk.ScrolledWindow(vexpand=True)
+        self.updates_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.updates_box.append(self._make_info_banner("Tap 'Check for Updates' to scan installed apps, or tap 'Update All' to update everything at once."))
+        upd_scroll.set_child(self.updates_box)
+        page.append(upd_scroll)
+
+        page.append(Gtk.Label(label="Live Update Activity Log", xalign=0, css_classes=["heading"]))
+        log_scroll = Gtk.ScrolledWindow()
+        log_scroll.set_min_content_height(130)
+        tv = Gtk.TextView(editable=False, monospace=True, wrap_mode=Gtk.WrapMode.WORD_CHAR)
+        self.updates_log_buf = tv.get_buffer()
+        self.updates_log_buf.set_text("Ready. No terminal window needed.\n")
+        log_scroll.set_child(tv)
+        page.append(log_scroll)
+        return page
+
+    def _make_info_banner(self, text: str) -> Gtk.Widget:
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        box.add_css_class("card")
+        lbl = Gtk.Label(label=text, xalign=0, wrap=True)
+        lbl.set_margin_top(14)
+        lbl.set_margin_bottom(14)
+        lbl.set_margin_start(16)
+        lbl.set_margin_end(16)
+        box.append(lbl)
+        return box
+
+    def _switch_tab(self, tab: str):
+        self.active_tab = tab
+        for tid, btn in self.tab_buttons.items():
+            if tid == tab:
+                btn.add_css_class("suggested-action")
+            else:
+                btn.remove_css_class("suggested-action")
+        assert self.view_stack is not None
+        if tab == "updates":
+            self.view_stack.set_visible_child_name("updates")
+        else:
+            self.view_stack.set_visible_child_name("browse")
+            self._render_catalog()
+
+    def _reload_catalog(self):
+        self.catalog = load_catalog()
+        self._refresh_installed()
+        if "browse" in self.tab_buttons:
+            self.tab_buttons["browse"].set_label(f"🛒 Store ({len(self.catalog)})")
+        self._render_catalog()
+        self._set_status(f"Reloaded catalog: {len(self.catalog)} apps loaded from ~/.config/ashlar/store-catalog.json.")
+
+    def _set_status(self, text: str, busy: bool | None = None):
+        if self.status_lbl:
+            self.status_lbl.set_text(text)
+        if busy is not None:
+            self.busy = busy
+            if self.progress:
+                self.progress.set_visible(busy)
+                if busy:
+                    GLib.timeout_add(120, self._pulse)
+
+    def _append_update_log(self, line: str):
+        if not self.updates_log_buf:
+            return
+        end = self.updates_log_buf.get_end_iter()
+        self.updates_log_buf.insert(end, line.rstrip() + "\n")
+
+    def _pulse(self) -> bool:
+        if self.busy and self.progress:
+            self.progress.pulse()
+            return True
+        return False
+
+    def _select_cat(self, cat: str):
+        self.active_cat = cat
+        self._render_catalog()
+
+    def _render_catalog(self):
+        assert self.list_box is not None
+        for cname, btn in self.cat_buttons.items():
+            if cname == self.active_cat:
+                btn.add_css_class("suggested-action")
+            else:
+                btn.remove_css_class("suggested-action")
+
+        while c := self.list_box.get_first_child():
+            self.list_box.remove(c)
+
+        q = (self.search_entry.get_text() if self.search_entry else "").strip().lower()
+        only_installed = self.active_tab == "installed"
+
+        shown = 0
+        for item in self.catalog:
+            if self.active_cat != "All" and item.get("category") != self.active_cat:
+                continue
+            installed = item_is_installed(item, self.pacman_set, self.flatpak_set)
+            if only_installed and not installed:
+                continue
+            if q:
+                hay = f"{item.get('name', '')} {item.get('desc', '')} {item.get('category', '')} {item.get('pkg', '')}".lower()
+                if q not in hay:
+                    continue
+            self.list_box.append(self._make_card(item, installed))
+            shown += 1
+
+        if self.browse_count_lbl:
+            mode_txt = "Installed catalog apps" if only_installed else f"Showing {shown} of {len(self.catalog)} curated popular apps"
+            if self.active_cat != "All":
+                mode_txt += f" in {self.active_cat}"
+            self.browse_count_lbl.set_text(mode_txt)
+
+        if shown == 0:
+            msg = "No matching apps in the local catalog. Tap 'Search Online' to query Arch & Flathub." if not only_installed else "No apps from this category are installed yet — switch to Store to install with one tap."
+            self.list_box.append(self._make_info_banner(msg))
+
+    def _make_card(self, item: dict, installed: bool) -> Gtk.Widget:
+        app_id = item.get("id", "")
+        name = item.get("name", app_id)
+        cat = item.get("category", "App")
+        desc = item.get("desc", "")
+        backend = item.get("backend", "pacman")
+        launch_cmd = item.get("cmd", app_id)
+        glyph = item.get("glyph", "📦")
+        color = item.get("color", "#0078d7")
+
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
+        row.add_css_class("card")
+
+        ic = Gtk.Label(label=glyph)
+        ic.set_margin_start(14)
+        ic.set_margin_top(12)
+        ic.set_margin_bottom(12)
+        ic.add_css_class("title-1")
+        row.append(ic)
+
+        info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        info.set_hexpand(True)
+        info.set_valign(Gtk.Align.CENTER)
+        info.set_margin_top(10)
+        info.set_margin_bottom(10)
+
+        head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        head.append(Gtk.Label(label=name, xalign=0, css_classes=["heading"]))
+        badge = Gtk.Label(label=f"{cat} · {'Flathub' if backend == 'flatpak' else 'Arch'}")
+        badge.add_css_class("store-badge")
+        head.append(badge)
+        info.append(head)
+        info.append(Gtk.Label(label=desc, xalign=0, wrap=True, css_classes=["dim-label"]))
+        row.append(info)
+
+        acts = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        acts.set_valign(Gtk.Align.CENTER)
+        acts.set_margin_end(14)
+
+        if installed:
+            b_open = Gtk.Button(label="Launch")
+            b_open.add_css_class("suggested-action")
+            b_open.add_css_class("touch-act")
+            b_open.connect("clicked", lambda *_: subprocess.Popen(["/bin/bash", "-lc", launch_cmd], start_new_session=True))
+            acts.append(b_open)
+
+            b_pin = Gtk.Button(label="Pin")
+            b_pin.add_css_class("touch-act")
+            b_pin.connect("clicked", lambda *_: (pin_to_home(app_id, name, glyph, color, launch_cmd), self._set_status(f"Pinned {name} to Tile Home!")))
+            acts.append(b_pin)
+
+            if app_id != "localsend":
+                b_rm = Gtk.Button(label="Remove")
+                b_rm.add_css_class("destructive-action")
+                b_rm.add_css_class("touch-act")
+                b_rm.connect("clicked", lambda *_: self._remove_app(item))
+                acts.append(b_rm)
+        else:
+            b_inst = Gtk.Button(label="Install")
+            b_inst.add_css_class("suggested-action")
+            b_inst.add_css_class("touch-act")
+            b_inst.connect("clicked", lambda *_: self._install_app(item))
+            acts.append(b_inst)
+
+        row.append(acts)
+        return row
+
+    def _install_app(self, item: dict):
+        if self.busy:
+            return
+        app_id = item.get("id", "")
+        name = item.get("name", app_id)
+        backend = item.get("backend", "pacman")
+        pkg = item.get("pkg", app_id)
+        launch_cmd = item.get("cmd", app_id)
+        glyph = item.get("glyph", "📦")
+        color = item.get("color", "#0078d7")
+        self._set_status(f"Installing {name}…", busy=True)
+
+        def worker():
+            if backend == "pacman":
+                if not shutil.which("pacman"):
+                    msg = "pacman is unavailable in this environment."
+                    GLib.idle_add(lambda: self._set_status(msg, busy=False))
+                    return
+                cmd = ["sudo", "pacman", "-S", "--needed", "--noconfirm", *pkg.split()]
+            else:
+                if not shutil.which("flatpak"):
+                    msg = "Flatpak is not installed yet — install 'flatpak' first."
+                    GLib.idle_add(lambda: self._set_status(msg, busy=False))
+                    return
+                ensure_flathub()
+                cmd = ["flatpak", "install", "--user", "-y", "flathub", pkg]
+            res = subprocess.run(cmd, capture_output=True, text=True)
+            if res.returncode == 0:
+                pin_to_home(app_id, name, glyph, color, launch_cmd)
+                msg = f"Installed {name} and pinned to Tile Home!"
+            else:
+                err = (res.stderr or res.stdout or "Install failed").strip().splitlines()[-1:]
+                msg = f"Install failed for {name}: {' '.join(err)}"
+            self._refresh_installed()
+            GLib.idle_add(lambda: (self._set_status(msg, busy=False), self._render_catalog()))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _remove_app(self, item: dict):
+        if self.busy:
+            return
+        name = item.get("name", "")
+        backend = item.get("backend", "pacman")
+        first = str(item.get("pkg", "")).split()[0]
+        self._set_status(f"Removing {name}…", busy=True)
+
+        def worker():
+            cmd = ["sudo", "pacman", "-Rns", "--noconfirm", first] if backend == "pacman" else ["flatpak", "uninstall", "--user", "-y", first]
+            try:
+                res = subprocess.run(cmd, capture_output=True, text=True)
+                msg = f"Removed {name}." if res.returncode == 0 else f"Could not remove {name}."
+            except OSError as exc:
+                msg = f"Could not remove {name}: {exc}"
+            self._refresh_installed()
+            GLib.idle_add(lambda: (self._set_status(msg, busy=False), self._render_catalog()))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _search_online(self):
+        q = (self.search_entry.get_text() if self.search_entry else "").strip()
+        if not q:
+            self._render_catalog()
+            return
+        self._set_status(f"Searching Arch & Flathub online for '{q}'…", busy=True)
+
+        def worker():
+            results: list[dict] = []
+            if shutil.which("flatpak"):
+                ensure_flathub()
+                try:
+                    fp = subprocess.run(["flatpak", "search", "--columns=name,application,description", q], capture_output=True, text=True, timeout=20)
+                    if fp.returncode == 0:
+                        for line in fp.stdout.splitlines()[:15]:
+                            parts = [p.strip() for p in line.split("\t")]
+                            if len(parts) >= 2 and parts[1]:
+                                name, appid = parts[0], parts[1]
+                                desc = parts[2] if len(parts) > 2 else "Flathub application"
+                                results.append({"id": appid.lower(), "name": name, "category": "Flathub", "desc": desc, "backend": "flatpak", "pkg": appid, "cmd": f"flatpak run {shlex.quote(appid)}", "glyph": "📦", "color": "#0078d7"})
+                except Exception:
+                    pass
+            if shutil.which("pacman"):
+                try:
+                    pm = subprocess.run(["pacman", "-Ss", q], capture_output=True, text=True, timeout=15)
+                    if pm.returncode == 0:
+                        lines = pm.stdout.splitlines()
+                        for i in range(0, min(len(lines) - 1, 30), 2):
+                            hdr_line = lines[i].strip()
+                            desc_line = lines[i + 1].strip() if i + 1 < len(lines) else ""
+                            if "/" in hdr_line:
+                                pkg = hdr_line.split("/", 1)[1].split()[0]
+                                results.append({"id": pkg, "name": pkg, "category": "Arch Repo", "desc": desc_line, "backend": "pacman", "pkg": pkg, "cmd": pkg, "glyph": "⚙", "color": "#2d89ef"})
+                except Exception:
+                    pass
+
+            self._refresh_installed()
+
+            def render():
+                assert self.list_box is not None
+                while c := self.list_box.get_first_child():
+                    self.list_box.remove(c)
+                if not results:
+                    self.list_box.append(self._make_info_banner(f"No online results for '{q}'. Try another keyword or tap 'Install File…'."))
+                else:
+                    for it in results:
+                        self.list_box.append(self._make_card(it, item_is_installed(it, self.pacman_set, self.flatpak_set)))
+                self._set_status(f"Found {len(results)} online results for '{q}'.", busy=False)
+
+            GLib.idle_add(render)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _check_updates(self):
+        if self.busy:
+            return
+        self._set_status("Checking Arch repos, Flathub apps, Brave & Ashlar OS for updates…", busy=True)
+        GLib.idle_add(self._append_update_log, "→ Scanning installed Arch packages & Flatpak apps…")
+
+        def worker():
+            pending: list[tuple[str, str, str]] = []  # (name, detail, source)
+            if shutil.which("pacman"):
+                try:
+                    res = subprocess.run(["pacman", "-Qu"], capture_output=True, text=True, timeout=20)
+                    for line in res.stdout.splitlines():
+                        if line.strip():
+                            parts = line.split()
+                            pending.append((parts[0], " ".join(parts[1:]), "Arch Repo"))
+                except Exception:
+                    pass
+            if shutil.which("flatpak"):
+                try:
+                    res = subprocess.run(["flatpak", "remote-ls", "--updates", "--columns=name,application,version"], capture_output=True, text=True, timeout=25)
+                    for line in res.stdout.splitlines():
+                        parts = [p.strip() for p in line.split("\t")]
+                        if parts and parts[0]:
+                            pending.append((parts[0], parts[2] if len(parts) > 2 else "Update available", "Flathub"))
+                except Exception:
+                    pass
+
+            def render():
+                assert self.updates_box is not None
+                while c := self.updates_box.get_first_child():
+                    self.updates_box.remove(c)
+                if not pending:
+                    self.updates_box.append(self._make_info_banner("✓ All installed Arch & Flatpak apps are up to date! You can still tap 'Update All' to refresh Brave, Brightguard & Ember OS."))
+                    self._append_update_log("✓ Scan finished: 0 pending package updates.")
+                    self._set_status("Everything looks up to date!", busy=False)
+                else:
+                    for name, detail, src in pending[:50]:
+                        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+                        row.add_css_class("card")
+                        col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+                        col.set_hexpand(True)
+                        col.set_margin_top(10)
+                        col.set_margin_bottom(10)
+                        col.set_margin_start(14)
+                        col.append(Gtk.Label(label=f"{name}  ({src})", xalign=0, css_classes=["heading"]))
+                        col.append(Gtk.Label(label=detail, xalign=0, css_classes=["dim-label"]))
+                        row.append(col)
+                        self.updates_box.append(row)
+                    self._append_update_log(f"Found {len(pending)} available updates. Tap 'Update All' to install.")
+                    self._set_status(f"{len(pending)} updates ready to install!", busy=False)
+
+            GLib.idle_add(render)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _run_update_all(self):
+        if self.busy:
+            return
+        self._switch_tab("updates")
+        self._set_status("Updating Ashlar OS, Arch packages, Flatpak apps, Brave & Games…", busy=True)
+        GLib.idle_add(self._append_update_log, "→ Starting full graphical update (Ashlar OS + Arch + Flatpak + Brave + Games)…")
+
+        def worker():
+            cmds: list[tuple[str, list[str]]] = []
+            if Path("/usr/local/sbin/ashlar-updater").exists():
+                cmds.append(("Ashlar OS Unified Updater", ["sudo", "/usr/local/sbin/ashlar-updater", "apply"]))
+            if shutil.which("flatpak"):
+                cmds.append(("Flathub Apps", ["flatpak", "update", "--user", "-y"]))
+            ok = True
+            for label, cmd in cmds:
+                GLib.idle_add(self._append_update_log, f"==> Running {label}…")
+                try:
+                    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                    assert proc.stdout is not None
+                    for line in proc.stdout:
+                        if line.strip():
+                            GLib.idle_add(self._append_update_log, line.rstrip())
+                    proc.wait()
+                    if proc.returncode != 0:
+                        ok = False
+                except OSError as exc:
+                    ok = False
+                    GLib.idle_add(self._append_update_log, f"[warn] {label}: {exc}")
+            self._refresh_installed()
+            msg = "All OS & App Store updates applied!" if ok else "Update finished with warnings — see log below."
+            GLib.idle_add(lambda: (self._append_update_log(f"✓ {msg}"), self._set_status(msg, busy=False)))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _pick_local_installer(self, _btn):
+        dlg = Gtk.FileDialog(title="Select downloaded app (.AppImage, .flatpakref, .pkg.tar.zst, .tar.gz)")
+
+        def on_done(d, res):
+            try:
+                f = d.open_finish(res)
+                if f and f.get_path():
+                    subprocess.Popen(["/usr/local/bin/ashlar-pkg-install", f.get_path()], start_new_session=True)
+            except Exception:
+                pass
+
+        dlg.open(self.get_active_window(), None, on_done)
+
+
+def main() -> int:
+    if len(sys.argv) >= 2:
+        arg = sys.argv[1]
+        if arg == "--add" and len(sys.argv) >= 3:
+            return cli_add_app(sys.argv[2])
+        if arg == "--remove" and len(sys.argv) >= 3:
+            return cli_remove_app(sys.argv[2])
+        if arg == "--list-catalog":
+            cat = load_catalog()
+            print(json.dumps({"count": len(cat), "apps": cat}, indent=2))
+            return 0
+        if arg == "--updates":
+            return AshlarStoreApp(initial_tab="updates").run([])
+        if arg == "--install" and len(sys.argv) >= 3:
+            return AshlarStoreApp(auto_install=sys.argv[2]).run([])
+    return AshlarStoreApp().run([])
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

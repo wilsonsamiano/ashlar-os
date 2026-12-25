@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Ashlar App Store
+Comment=Browse and install apps, games, emulators, and updates graphically
+Exec=/usr/local/bin/ashlar-store
+Icon=system-software-install
+Categories=System;PackageManager;
+Terminal=false

@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+# ashlar-nightlight — Night Eye Protection (blue-light filter via wlsunset) for Ashlar OS.
+# Usage:
+#   ashlar-nightlight on [temp_K]     Enable warm eye-protection immediately (default 3400K)
+#   ashlar-nightlight off             Disable eye-protection
+#   ashlar-nightlight auto [temp_K]   Automatic sunset-to-sunrise eye protection (19:00–07:00)
+#   ashlar-nightlight restore         Apply saved setting on session boot
+#   ashlar-nightlight status          Print JSON state
+set -u
+
+SETTINGS="$HOME/.config/ashlar/settings.json"
+
+read_cfg() {
+    python3 -c '
+import json, pathlib
+p = pathlib.Path("'"$SETTINGS"'")
+d = {}
+if p.exists():
+    try: d = json.loads(p.read_text())
+    except Exception: pass
+print(d.get("night_light_mode", "off"), int(d.get("night_light_temp", 3400)))
+' 2>/dev/null || echo "off 3400"
+}
+
+save_cfg() {
+    python3 -c '
+import json, pathlib, sys
+p = pathlib.Path("'"$SETTINGS"'")
+p.parent.mkdir(parents=True, exist_ok=True)
+d = {}
+if p.exists():
+    try: d = json.loads(p.read_text())
+    except Exception: pass
+d["night_light_mode"] = sys.argv[1]
+d["night_light_temp"] = int(sys.argv[2])
+p.write_text(json.dumps(d, indent=2) + "\n")
+' "$1" "$2" 2>/dev/null || true
+}
+
+stop_wlsunset() {
+    pkill -x wlsunset 2>/dev/null || true
+}
+
+start_on() {
+    local temp="${1:-3400}"
+    stop_wlsunset
+    # Clamp safe warm Kelvin range (2500K..5500K)
+    (( temp < 2500 )) && temp=2500
+    (( temp > 5500 )) && temp=5500
+    if command -v wlsunset >/dev/null 2>&1; then
+        # Always-on warm tint: high = temp + 1, low = temp
+        wlsunset -t "$temp" -T "$((temp + 1))" >/dev/null 2>&1 &
+    fi
+}
+
+start_auto() {
+    local temp="${1:-3400}"
+    stop_wlsunset
+    (( temp < 2500 )) && temp=2500
+    (( temp > 5500 )) && temp=5500
+    if command -v wlsunset >/dev/null 2>&1; then
+        # Gentle sunset 19:00 -> sunrise 07:00 automatic eye protection
+        wlsunset -t "$temp" -T 6500 -S 07:00 -s 19:00 -d 1800 >/dev/null 2>&1 &
+    fi
+}
+
+read -r cur_mode cur_temp < <(read_cfg)
+cmd="${1:-status}"
+temp_arg="${2:-$cur_temp}"
+
+case "$cmd" in
+    on)
+        save_cfg "on" "$temp_arg"
+        start_on "$temp_arg"
+        ;;
+    auto)
+        save_cfg "auto" "$temp_arg"
+        start_auto "$temp_arg"
+        ;;
+    off)
+        save_cfg "off" "$cur_temp"
+        stop_wlsunset
+        ;;
+    restore)
+        if [[ "$cur_mode" == "on" ]]; then
+            start_on "$cur_temp"
+        elif [[ "$cur_mode" == "auto" ]]; then
+            start_auto "$cur_temp"
+        fi
+        ;;
+    status)
+        running="false"
+        pgrep -x wlsunset >/dev/null 2>&1 && running="true"
+        printf '{"mode":"%s","temp":%s,"active":%s}\n' "$cur_mode" "$cur_temp" "$running"
+        ;;
+    *)
+        echo "Usage: ashlar-nightlight <on [temp_K]|auto [temp_K]|off|restore|status>" >&2
+        exit 1
+        ;;
+esac

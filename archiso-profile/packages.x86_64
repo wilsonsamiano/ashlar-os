@@ -5,6 +5,8 @@ iptsd
 dkms
 gcc
 make
+pkgconf
+glm
 mkinitcpio
 mkinitcpio-archiso
 intel-ucode
@@ -99,3 +101,8 @@ curl
 nodejs
 npm
 foot
+flatpak
+fuse2
+xdg-utils
+desktop-file-utils
+libayatana-appindicator

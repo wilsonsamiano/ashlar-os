@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Launch baked-in LocalSend (staged in /opt/localsend by fetch-assets.sh)
+set -u
+if [[ -x /opt/localsend/localsend_app ]]; then
+    exec /opt/localsend/localsend_app "$@"
+elif command -v flatpak >/dev/null 2>&1 && flatpak info org.localsend.localsend_app >/dev/null 2>&1; then
+    exec flatpak run org.localsend.localsend_app "$@"
+else
+    notify-send -t 4000 "LocalSend" "Installing LocalSend from Ashlar App Store..." 2>/dev/null || true
+    exec /usr/local/bin/ashlar-store --install localsend
+fi

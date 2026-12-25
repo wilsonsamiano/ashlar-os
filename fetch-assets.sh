@@ -137,6 +137,33 @@ else
     echo "    WARNING: No Ember OS Desktop tarball found; ashlar-games can install it on first launch."
 fi
 
+echo "==> [6/6] Fetching LocalSend (official Linux x86_64 release)..."
+if [[ ! -x "$AIROOTFS/opt/localsend/localsend_app" ]]; then
+    LS_URL="$(gh_curl "https://api.github.com/repos/localsend/localsend/releases/latest" | python3 -c '
+import json, sys
+for a in json.load(sys.stdin).get("assets", []):
+    n = a.get("name", "")
+    if n.startswith("LocalSend-") and n.endswith("-linux-x86-64.tar.gz"):
+        print(a["browser_download_url"]); break
+' || true)"
+    if [[ -n "$LS_URL" ]]; then
+        LS_TGZ="$CACHE_DIR/$(basename "$LS_URL")"
+        if [[ ! -s "$LS_TGZ" ]]; then
+            echo "    Downloading $(basename "$LS_URL")..."
+            curl -fsSL "$LS_URL" -o "$LS_TGZ"
+        fi
+        rm -rf "$AIROOTFS/opt/localsend"
+        mkdir -p "$AIROOTFS/opt/localsend"
+        tar -xzf "$LS_TGZ" -C "$AIROOTFS/opt/localsend"
+        chmod 755 "$AIROOTFS/opt/localsend/localsend_app" 2>/dev/null || true
+        echo "    Installed LocalSend into airootfs/opt/localsend/"
+    else
+        echo "    WARNING: LocalSend Linux tarball not found; Ashlar App Store can install it on first launch."
+    fi
+else
+    echo "    LocalSend already staged in airootfs/opt/localsend/"
+fi
+
 if [[ "$WITH_VOICE_MODELS" -eq 1 ]]; then
     echo "==> [Bonus] Pre-staging local SleepyDive Voice models (Whisper tiny.en-q5_1 + Piper)..."
     VDIR="$AIROOTFS/usr/share/ashlar/voice-models"

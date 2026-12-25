@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
-"""ashlar-settings — Touch-first Control Panel for Ashlar OS (Surface Go 2).
+"""ashlar-settings — Full Touch-First Settings Center for Ashlar OS (Surface Go 2).
 
-Tabs:
-  --wifi     Wi-Fi & Bluetooth (including telescoping BT controllers)
-  --look     Windows 8 Start Screen Background, Vista Desktop Mode & Portrait Game Mode angle
-  --security Surface Go 2 IR Face Unlock (OV7251 + TPS68470) & Lock Screen PIN
-  --agents   SleepyDive Voice Engine + AI Subscriptions (Claude, Antigravity, Grok, Gemini, Codex, OpenCode) + Tailscale
-  --games    Brightguard & Ember OS launcher / updater
-  --system   Live RAM meter, Unified OS Updater, Power
+Sidebar Sections:
+  --look      Appearance & Themes (Day/Night Mode, 6 Glass Color Themes, Tile/Glass Desktop Mode, Portrait Game Angle)
+  --display   Display & Night Eye Protection (Brightness, Warmth slider 2700K-5500K, Auto Sunset schedule, Auto-Rotate)
+  --audio     Sound & Surface Go 2 Studio Speaker DSP Enhancement + Volume/Mute
+  --wifi      Wi-Fi, Bluetooth (controllers/headphones), LocalSend & Tailscale
+  --power     Battery Status & Power Profiles (Battery Saver / Balanced Auto / Performance)
+  --security  Surface Go 2 IR Face Unlock, Touch PIN & Auto-Lock on Boot
+  --apps      App Store, Downloaded App Installer, SleepyDive AI Subscriptions, Brightguard, Ember OS & Steam
+  --system    Live RAM Meter, Unified Updater, Power Actions
 """
 
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -22,19 +25,41 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, GLib, Gtk  # noqa: E402
+from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
 
 HOME = Path.home()
 SETTINGS_FILE = HOME / ".config/ashlar/settings.json"
 PIN_FILE = HOME / ".config/ashlar/pin.sha256"
 FACE_FILE = Path("/etc/keyboardpop/face/ashlar")
 
+TOUCH_CSS = """
+.settings-content button { min-height: 42px; }
+stacksidebar row { min-height: 44px; padding: 4px 10px; font-weight: 500; }
+"""
+
+THEMES = [
+    ("crystal", "Crystal Blue", "#001f33"),
+    ("obsidian", "Midnight Obsidian", "#0f172a"),
+    ("emerald", "Emerald Aurora", "#042f2e"),
+    ("amethyst", "Royal Amethyst", "#2e1065"),
+    ("ruby", "Ruby Sunset", "#4c0519"),
+    ("slate", "Slate Frost", "#1e293b"),
+]
+
 
 def load_settings() -> dict:
     try:
         return json.loads(SETTINGS_FILE.read_text())
     except (OSError, json.JSONDecodeError):
-        return {"start_bg": "#001f33", "portrait_game_transform": "90"}
+        return {
+            "theme": "crystal",
+            "color_mode": "night",
+            "start_bg": "#001f33",
+            "night_light_mode": "off",
+            "night_light_temp": 3400,
+            "portrait_game_transform": "90",
+            "speaker_dsp": True,
+        }
 
 
 def save_settings(patch: dict) -> None:
@@ -51,6 +76,10 @@ def run_out(cmd: list[str], timeout: int = 8) -> str:
         return str(exc)
 
 
+def spawn_bg(cmd: list[str]) -> None:
+    subprocess.Popen(cmd, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def spawn_term(cmd: str) -> None:
     subprocess.Popen(
         ["foot", "-e", "/bin/bash", "-lc", f"{cmd}; echo; read -n1 -r -p 'Press any key to close...'"],
@@ -58,301 +87,602 @@ def spawn_term(cmd: str) -> None:
     )
 
 
+def get_battery_summary() -> str:
+    for bat in sorted(Path("/sys/class/power_supply").glob("BAT*")):
+        try:
+            cap = (bat / "capacity").read_text().strip()
+            st = (bat / "status").read_text().strip()
+            return f"{cap}% ({st})"
+        except OSError:
+            continue
+    return "AC Power"
+
+
+def get_ram_summary() -> str:
+    try:
+        mem = {}
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            parts = line.split()
+            if len(parts) >= 2:
+                mem[parts[0].rstrip(":")] = int(parts[1])
+        tot = mem.get("MemTotal", 0) // 1024
+        used = tot - (mem.get("MemAvailable", 0) // 1024)
+        return f"{used} MB / {tot} MB used"
+    except OSError:
+        return "Unknown"
+
+
 class AshlarSettingsApp(Adw.Application):
-    def __init__(self, initial_tab: str = "wifi"):
+    def __init__(self, initial_tab: str = "look"):
         super().__init__(application_id="com.ashlar.Settings")
         self.initial_tab = initial_tab
+        self.cfg = load_settings()
+        self._upd_busy = False
 
     def do_activate(self):
-        win = Adw.ApplicationWindow(application=self, title="Ashlar OS Settings")
-        win.set_default_size(820, 620)
+        prov = Gtk.CssProvider()
+        prov.load_from_data(TOUCH_CSS.encode())
+        disp = Gdk.Display.get_default()
+        if disp:
+            Gtk.StyleContext.add_provider_for_display(disp, prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+        win = Adw.ApplicationWindow(application=self, title="Ashlar Settings")
+        win.set_default_size(940, 640)
 
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         hdr = Adw.HeaderBar()
-        switcher = Adw.ViewSwitcher()
-        stack = Adw.ViewStack()
-        switcher.set_stack(stack)
-        hdr.set_title_widget(switcher)
+        hdr.set_title_widget(Gtk.Label(label="Ashlar OS Settings", css_classes=["heading"]))
         root.append(hdr)
 
-        stack.add_titled_with_icon(self._page_wifi(), "wifi", "Wi-Fi & BT", "network-wireless-symbolic")
-        stack.add_titled_with_icon(self._page_look(), "look", "Tiles & Display", "preferences-desktop-display-symbolic")
-        stack.add_titled_with_icon(self._page_security(), "security", "Face Unlock", "system-lock-screen-symbolic")
-        stack.add_titled_with_icon(self._page_agents(), "agents", "SleepyDive AI", "audio-input-microphone-symbolic")
-        stack.add_titled_with_icon(self._page_games(), "games", "Gaming", "input-gaming-symbolic")
-        stack.add_titled_with_icon(self._page_system(), "system", "System", "emblem-system-symbolic")
-        stack.set_visible_child_name(self.initial_tab)
+        body = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        body.set_vexpand(True)
 
-        root.append(stack)
+        stack = Gtk.Stack()
+        stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        stack.set_transition_duration(160)
+        stack.set_hexpand(True)
+        stack.set_vexpand(True)
+
+        pages = [
+            ("look", "🎨  Appearance & Themes", self._page_look()),
+            ("display", "🌙  Display & Eye Care", self._page_display()),
+            ("audio", "🔊  Sound & Speaker DSP", self._page_audio()),
+            ("wifi", "📶  Network & LocalSend", self._page_wifi()),
+            ("power", "🔋  Battery & Power", self._page_power()),
+            ("security", "👁  Face Unlock & PIN", self._page_security()),
+            ("apps", "📦  Apps, AI & Gaming", self._page_apps()),
+            ("system", "⚙  System & Updates", self._page_system()),
+        ]
+        for pid, title, widget in pages:
+            sc = Gtk.ScrolledWindow()
+            sc.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+            sc.set_child(widget)
+            stack.add_titled(sc, pid, title)
+
+        sidebar = Gtk.StackSidebar()
+        sidebar.set_stack(stack)
+        sidebar.set_size_request(205, -1)
+
+        body.append(sidebar)
+        body.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
+        body.append(stack)
+        root.append(body)
+
+        if stack.get_child_by_name(self.initial_tab):
+            stack.set_visible_child_name(self.initial_tab)
+
         win.set_content(root)
         win.present()
 
-    def _scroll_box(self) -> tuple[Gtk.ScrolledWindow, Gtk.Box]:
-        sw = Gtk.ScrolledWindow()
-        sw.set_vexpand(True)
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
-        box.set_margin_top(18)
-        box.set_margin_bottom(18)
-        box.set_margin_start(22)
-        box.set_margin_end(22)
-        sw.set_child(box)
-        return sw, box
+    def _box(self) -> Gtk.Box:
+        b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        b.add_css_class("settings-content")
+        b.set_margin_top(20)
+        b.set_margin_bottom(24)
+        b.set_margin_start(24)
+        b.set_margin_end(24)
+        return b
 
+    # 1) Appearance, Day/Night Mode & 6 Color Themes
+    def _page_look(self) -> Gtk.Widget:
+        box = self._box()
+        cur_theme = self.cfg.get("theme", "crystal")
+        cur_mode = self.cfg.get("color_mode", "night")
+
+        box.append(Gtk.Label(label="Day Mode & Night Mode", xalign=0, css_classes=["title-2"]))
+        box.append(Gtk.Label(label="Switch between bright daytime surfaces and dark nighttime glass across the whole OS.", xalign=0, wrap=True, css_classes=["dim-label"]))
+
+        mode_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        b_day = Gtk.Button(label="☀ Day Mode (Light)")
+        b_night = Gtk.Button(label="🌙 Night Mode (Dark)")
+        if cur_mode == "day":
+            b_day.add_css_class("suggested-action")
+        else:
+            b_night.add_css_class("suggested-action")
+        b_day.set_hexpand(True)
+        b_night.set_hexpand(True)
+
+        lbl_status = Gtk.Label(label=f"Active: {cur_theme.title()} ({cur_mode.title()} Mode)", xalign=0, css_classes=["dim-label"])
+
+        def set_theme_mode(tid=None, mode=None):
+            self.cfg = load_settings()
+            t = tid or self.cfg.get("theme", "crystal")
+            m = mode or self.cfg.get("color_mode", "night")
+            subprocess.run(["/usr/local/bin/ashlar-theme", "apply", t, m], check=False)
+            lbl_status.set_text(f"Applied {t.title()} ({m.title()} Mode) — live across Tile Home & Glass Desktop!")
+            if m == "day":
+                b_day.add_css_class("suggested-action")
+                b_night.remove_css_class("suggested-action")
+            else:
+                b_night.add_css_class("suggested-action")
+                b_day.remove_css_class("suggested-action")
+
+        b_day.connect("clicked", lambda *_: set_theme_mode(mode="day"))
+        b_night.connect("clicked", lambda *_: set_theme_mode(mode="night"))
+        mode_row.append(b_day)
+        mode_row.append(b_night)
+        box.append(mode_row)
+
+        box.append(Gtk.Label(label="Color Themes (Glass Trim & Tile Home)", xalign=0, css_classes=["title-2"]))
+        grid = Gtk.Grid(column_spacing=8, row_spacing=8)
+        for i, (tid, name, _hex) in enumerate(THEMES):
+            btn = Gtk.Button(label=name)
+            btn.set_hexpand(True)
+            if tid == cur_theme:
+                btn.add_css_class("suggested-action")
+            btn.connect("clicked", lambda _w, x=tid: set_theme_mode(tid=x))
+            grid.attach(btn, i % 3, i // 3, 1, 1)
+        box.append(grid)
+        box.append(lbl_status)
+
+        box.append(Gtk.Separator())
+        box.append(Gtk.Label(label="Workspace Mode", xalign=0, css_classes=["title-2"]))
+        w_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        b_desk = Gtk.Button(label="❖ Enter Glass Desktop Mode")
+        b_desk.add_css_class("suggested-action")
+        b_desk.set_hexpand(True)
+        b_desk.connect("clicked", lambda *_: spawn_bg(["/usr/local/bin/ashlar-desktop", "enter"]))
+        b_tile = Gtk.Button(label="⊞ Return to Taskbar-Free Tile Mode")
+        b_tile.set_hexpand(True)
+        b_tile.connect("clicked", lambda *_: spawn_bg(["/usr/local/bin/ashlar-desktop", "tile"]))
+        w_row.append(b_desk)
+        w_row.append(b_tile)
+        box.append(w_row)
+
+        box.append(Gtk.Label(label="Portrait Game Mode Orientation (Telescoping Controller)", xalign=0, css_classes=["title-3"]))
+        p_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        for deg, lbl in (("90", "90° (USB-C / Right Side Down)"), ("270", "270° (Left Side Down)")):
+            pb = Gtk.Button(label=lbl)
+            pb.set_hexpand(True)
+            pb.connect("clicked", lambda _w, d=deg: (save_settings({"portrait_game_transform": d}), lbl_status.set_text(f"Portrait Game Mode locked angle set to {d}°")))
+            p_row.append(pb)
+        box.append(p_row)
+        return box
+
+    # 2) Display & Night Eye Protection (wlsunset)
+    def _page_display(self) -> Gtk.Widget:
+        box = self._box()
+        box.append(Gtk.Label(label="Night Eye Protection (Blue-Light Filter)", xalign=0, css_classes=["title-2"]))
+        box.append(Gtk.Label(label="Filters harsh blue light in the evening for comfortable reading and gaming in bed.", xalign=0, wrap=True, css_classes=["dim-label"]))
+
+        cur_temp = int(self.cfg.get("night_light_temp", 3400))
+        lbl_nl = Gtk.Label(label=f"Warmth: {cur_temp} K  (Mode: {self.cfg.get('night_light_mode', 'off').upper()})", xalign=0)
+
+        scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 2600, 5400, 100)
+        scale.set_value(cur_temp)
+        scale.set_hexpand(True)
+
+        nl_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        for mode, lbl in (("off", "Off"), ("on", "🌙 Enable Now"), ("auto", "🌇 Auto Night (7pm–7am)")):
+            b = Gtk.Button(label=lbl)
+            b.set_hexpand(True)
+            if self.cfg.get("night_light_mode", "off") == mode:
+                b.add_css_class("suggested-action")
+            b.connect("clicked", lambda _w, m=mode: (
+                spawn_bg(["/usr/local/bin/ashlar-nightlight", m, str(int(scale.get_value()))]),
+                lbl_nl.set_text(f"Warmth: {int(scale.get_value())} K  (Mode: {m.upper()})"),
+            ))
+            nl_row.append(b)
+        box.append(nl_row)
+        box.append(lbl_nl)
+        box.append(scale)
+
+        scale.connect("value-changed", lambda sc: (
+            save_settings({"night_light_temp": int(sc.get_value())}),
+            lbl_nl.set_text(f"Warmth: {int(sc.get_value())} K"),
+        ))
+
+        box.append(Gtk.Separator())
+        box.append(Gtk.Label(label="Screen Brightness & Rotation", xalign=0, css_classes=["title-2"]))
+        b_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 5, 100, 5)
+        b_scale.set_value(70)
+        b_scale.connect("value-changed", lambda sc: spawn_bg(["brightnessctl", "set", f"{int(sc.get_value())}%"]))
+        box.append(b_scale)
+
+        r_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        b_rot = Gtk.Button(label="↻ Rotate 90°")
+        b_rot.set_hexpand(True)
+        b_rot.connect("clicked", lambda *_: spawn_bg(["/usr/local/bin/ashlar-autorotate", "rotate"]))
+        b_lock = Gtk.Button(label="🔒 Toggle Rotation Lock")
+        b_lock.set_hexpand(True)
+        b_lock.connect("clicked", lambda *_: spawn_bg(["/usr/local/bin/ashlar-autorotate", "lock"]))
+        r_row.append(b_rot)
+        r_row.append(b_lock)
+        box.append(r_row)
+        return box
+
+    # 3) Sound & Surface Go 2 Studio Speaker DSP
+    def _page_audio(self) -> Gtk.Widget:
+        box = self._box()
+        box.append(Gtk.Label(label="Surface Go 2 Studio Speaker Tuning", xalign=0, css_classes=["title-2"]))
+        box.append(Gtk.Label(
+            label="PipeWire multiband DSP (+5.5 dB warm bass, 92 Hz rattle filter, vocal clarity & high-end sparkle) tuned specifically for Surface Go 2 front-firing speakers.",
+            xalign=0, wrap=True, css_classes=["dim-label"],
+        ))
+
+        lbl_dsp = Gtk.Label(label="Speaker Enhancement: Active (ashlar_surface_eq)", xalign=0)
+        dsp_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        b_on = Gtk.Button(label="✨ Enhanced Studio Speakers (Recommended)")
+        b_on.add_css_class("suggested-action")
+        b_on.set_hexpand(True)
+        b_off = Gtk.Button(label="Raw Flat Output")
+        b_off.set_hexpand(True)
+
+        def set_dsp(enabled: bool):
+            save_settings({"speaker_dsp": enabled})
+            if enabled:
+                spawn_bg(["/bin/bash", "-lc", "ID=$(wpctl status | awk '/ashlar_surface_eq/{print $2; exit}' | tr -d '.*'); [[ -n \"$ID\" ]] && wpctl set-default \"$ID\""])
+                lbl_dsp.set_text("Speaker Enhancement: ON (Studio DSP active)")
+            else:
+                spawn_bg(["/bin/bash", "-lc", "ID=$(wpctl status | awk '/Built-in Audio|ALC298/{print $2; exit}' | tr -d '.*'); [[ -n \"$ID\" ]] && wpctl set-default \"$ID\""])
+                lbl_dsp.set_text("Speaker Enhancement: OFF (Raw hardware output)")
+
+        b_on.connect("clicked", lambda *_: set_dsp(True))
+        b_off.connect("clicked", lambda *_: set_dsp(False))
+        dsp_row.append(b_on)
+        dsp_row.append(b_off)
+        box.append(dsp_row)
+        box.append(lbl_dsp)
+
+        box.append(Gtk.Separator())
+        box.append(Gtk.Label(label="Master Volume", xalign=0, css_classes=["title-2"]))
+        v_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 5)
+        v_scale.set_value(55)
+        v_scale.connect("value-changed", lambda sc: spawn_bg(["/bin/bash", "-lc", f"wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 && wpctl set-volume @DEFAULT_AUDIO_SINK@ {int(sc.get_value())}%"]))
+        box.append(v_scale)
+        b_mute = Gtk.Button(label="🔇 Toggle Mute")
+        b_mute.connect("clicked", lambda *_: spawn_bg(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]))
+        box.append(b_mute)
+        return box
+
+    # 4) Wi-Fi, Bluetooth & LocalSend
     def _page_wifi(self) -> Gtk.Widget:
-        sw, box = self._scroll_box()
+        box = self._box()
         box.append(Gtk.Label(label="Wi-Fi Networks", xalign=0, css_classes=["title-2"]))
+        status = Gtk.Label(label="Tap Scan to discover nearby Wi-Fi networks.", xalign=0, wrap=True, css_classes=["dim-label"])
+        pw_entry = Gtk.PasswordEntry(placeholder_text="Wi-Fi password (if needed)")
+        pw_entry.set_show_peek_icon(True)
+        net_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
 
-        ssid_entry = Gtk.Entry(placeholder_text="Network Name (SSID)")
-        pass_entry = Gtk.PasswordEntry()
-        pass_entry.set_property("placeholder-text", "Wi-Fi Password")
-        status_lbl = Gtk.Label(label="", xalign=0, wrap=True)
-
-        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        b_scan = Gtk.Button(label="↻ Scan Wi-Fi")
-        b_conn = Gtk.Button(label="Connect")
-        b_conn.add_css_class("suggested-action")
-        row.append(b_scan)
-        row.append(b_conn)
-
-        net_list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-
-        def refresh_wifi(*_):
-            while c := net_list.get_first_child():
-                net_list.remove(c)
-            out = run_out(["nmcli", "-t", "-f", "IN-USE,SIGNAL,SSID", "dev", "wifi", "list", "--rescan", "yes"])
+        def scan_wifi(*_):
+            status.set_text("Scanning Wi-Fi…")
+            while c := net_box.get_first_child():
+                net_box.remove(c)
+            out = run_out(["nmcli", "-t", "-f", "SSID,SIGNAL,SECURITY,ACTIVE", "dev", "wifi", "list", "--rescan", "yes"])
             seen = set()
             for line in out.splitlines():
-                parts = line.split(":", 2)
-                if len(parts) < 3 or not parts[2] or parts[2] in seen:
+                parts = line.split(":")
+                if len(parts) < 4 or not parts[0] or parts[0] in seen:
                     continue
-                seen.add(parts[2])
-                active, sig, ssid = parts[0], parts[1], parts[2]
-                b = Gtk.Button(label=f"{'✓ ' if active == '*' else ''}{ssid}  ({sig}%)")
-                b.connect("clicked", lambda _w, s=ssid: ssid_entry.set_text(s))
-                net_list.append(b)
+                seen.add(parts[0])
+                ssid, sig, sec, active = parts[0], parts[1], parts[2], parts[3] == "yes"
+                b = Gtk.Button(label=f"{'✓ ' if active else ''}{ssid}   ({sig}%  {sec or 'Open'})")
+                if active:
+                    b.add_css_class("suggested-action")
+                b.connect("clicked", lambda _w, s=ssid: connect_wifi(s))
+                net_box.append(b)
+            status.set_text("Tap a network above to connect.")
 
-        def do_connect(*_):
-            ssid = ssid_entry.get_text().strip()
-            pw = pass_entry.get_text()
-            if not ssid:
-                return
-            status_lbl.set_text(f"Connecting to {ssid}…")
-            def w():
-                cmd = ["nmcli", "dev", "wifi", "connect", ssid] + (["password", pw] if pw else [])
-                out = run_out(cmd, timeout=25)
-                GLib.idle_add(status_lbl.set_text, out)
-            threading.Thread(target=w, daemon=True).start()
+        def connect_wifi(ssid: str):
+            pw = pw_entry.get_text().strip()
+            cmd = ["nmcli", "dev", "wifi", "connect", ssid]
+            if pw:
+                cmd += ["password", pw]
+            res = run_out(cmd, timeout=20)
+            status.set_text(res or f"Connected to {ssid}")
 
-        b_scan.connect("clicked", refresh_wifi)
-        b_conn.connect("clicked", do_connect)
+        b_scan = Gtk.Button(label="↻ Scan Wi-Fi Networks")
+        b_scan.add_css_class("suggested-action")
+        b_scan.connect("clicked", scan_wifi)
+        box.append(b_scan)
+        box.append(pw_entry)
+        box.append(net_box)
+        box.append(status)
 
-        box.append(ssid_entry)
-        box.append(pass_entry)
+        box.append(Gtk.Separator())
+        box.append(Gtk.Label(label="LocalSend & Bluetooth", xalign=0, css_classes=["title-2"]))
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        b_ls = Gtk.Button(label="📡 Open LocalSend (Share Files)")
+        b_ls.add_css_class("suggested-action")
+        b_ls.set_hexpand(True)
+        b_ls.connect("clicked", lambda *_: spawn_bg(["/usr/local/bin/localsend"]))
+        b_bt = Gtk.Button(label="🎧 Pair Bluetooth Device")
+        b_bt.set_hexpand(True)
+        b_bt.connect("clicked", lambda *_: spawn_term("bluetoothctl power on && echo 'Scanning for controllers & headphones...' && bluetoothctl scan on"))
+        row.append(b_ls)
+        row.append(b_bt)
         box.append(row)
-        box.append(status_lbl)
-        box.append(net_list)
+        return box
 
-        box.append(Gtk.Separator())
-        box.append(Gtk.Label(label="Bluetooth & Telescoping Controllers", xalign=0, css_classes=["title-2"]))
-        b_bt = Gtk.Button(label="Open Bluetooth Pairing Terminal (bluetoothctl)")
-        b_bt.connect("clicked", lambda *_: spawn_term("bluetoothctl power on; bluetoothctl"))
-        box.append(b_bt)
-
-        GLib.idle_add(refresh_wifi)
-        return sw
-
-    def _page_look(self) -> Gtk.Widget:
-        sw, box = self._scroll_box()
-        cfg = load_settings()
-        box.append(Gtk.Label(label="Windows 8 Start Screen — Static Flat Square Tiles", xalign=0, css_classes=["title-2"]))
-        box.append(Gtk.Label(label="Choose your Windows 8 Start background color:", xalign=0, wrap=True))
-
-        bg_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        for color, label in (
-            ("#001f33", "Win8 Teal"),
-            ("#111827", "Midnight"),
-            ("#1b0f2e", "Purple"),
-            ("#2b0a1a", "Crimson"),
-            ("#0c291b", "Forest"),
-        ):
-            b = Gtk.Button(label=label)
+    # 5) Battery & AC/Battery Power Optimizer
+    def _page_power(self) -> Gtk.Widget:
+        box = self._box()
+        box.append(Gtk.Label(label="Battery & Energy Efficiency", xalign=0, css_classes=["title-2"]))
+        box.append(Gtk.Label(label=f"Current Battery: {get_battery_summary()}", xalign=0, css_classes=["heading"]))
+        box.append(Gtk.Label(
+            label="Balanced Auto automatically switches Intel CPU EPP, PCIe ASPM, audio codec power-save, and AX200 Wi-Fi power-save whenever you unplug.",
+            xalign=0, wrap=True, css_classes=["dim-label"],
+        ))
+        lbl = Gtk.Label(label=run_out(["/usr/local/sbin/ashlar-power", "status"]), xalign=0)
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        for prof, title in (("battery", "🌿 Battery Saver"), ("balanced", "⚡ Balanced (Auto)"), ("performance", "🚀 Performance")):
+            b = Gtk.Button(label=title)
             b.set_hexpand(True)
-            if cfg.get("start_bg", "#001f33") == color:
-                b.add_css_class("suggested-action")
-            b.connect("clicked", lambda _w, c=color, n=label: (save_settings({"start_bg": c}), subprocess.Popen(["notify-send", "Start Background Saved", f"Applied {n}. Open Start to see it."])))
-            bg_row.append(b)
-        box.append(bg_row)
+            b.connect("clicked", lambda _w, p=prof: (
+                subprocess.run(["sudo", "/usr/local/sbin/ashlar-power", p], check=False),
+                lbl.set_text(run_out(["/usr/local/sbin/ashlar-power", "status"])),
+            ))
+            row.append(b)
+        box.append(row)
+        box.append(lbl)
+        return box
 
-        box.append(Gtk.Separator())
-        box.append(Gtk.Label(label="Windows Vista Aero Desktop Mode", xalign=0, css_classes=["title-2"]))
-        box.append(Gtk.Label(label="Desktop Mode uses the glowing Vista Pearl Orb, big glossy bottom taskbar, Vista Aurora wallpaper, and square candylike Minimize/Maximize/Close window buttons.", xalign=0, wrap=True))
-        desk_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        b_enter = Gtk.Button(label="🪟 Enter Vista Desktop Mode")
-        b_enter.add_css_class("suggested-action")
-        b_enter.set_hexpand(True)
-        b_enter.connect("clicked", lambda *_: subprocess.Popen(["/usr/local/bin/ashlar-desktop", "enter"]))
-        b_modern = Gtk.Button(label="❖ Return to Taskbar-Free Win8 Mode")
-        b_modern.set_hexpand(True)
-        b_modern.connect("clicked", lambda *_: subprocess.Popen(["/usr/local/bin/ashlar-desktop", "exit"]))
-        desk_row.append(b_enter)
-        desk_row.append(b_modern)
-        box.append(desk_row)
-
-        box.append(Gtk.Separator())
-        box.append(Gtk.Label(label="Portrait Game Mode Orientation (Telescoping Controller)", xalign=0, css_classes=["title-2"]))
-        box.append(Gtk.Label(label="Pick which way Portrait locks when launching Brightguard or Ember OS:", xalign=0, wrap=True))
-        rot_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        for tr, label in (("90", "90° (USB-C / Right Side Down)"), ("270", "270° (Left Side Down)")):
-            b = Gtk.Button(label=label)
-            b.set_hexpand(True)
-            b.connect("clicked", lambda _w, t=tr: (save_settings({"portrait_game_transform": t}), subprocess.Popen(["notify-send", "Portrait Game Angle", f"Saved {t}°"])))
-            rot_row.append(b)
-        box.append(rot_row)
-        return sw
-
+    # 6) Security, IR Face Unlock & Auto-Lock on Boot
     def _page_security(self) -> Gtk.Widget:
-        sw, box = self._scroll_box()
-        box.append(Gtk.Label(label="Surface Go 2 IR Face Unlock (Windows Hello Style)", xalign=0, css_classes=["title-2"]))
-        enrolled = FACE_FILE.exists()
-        lbl_f = Gtk.Label(
-            label="Status: Face enrolled ✓" if enrolled else "Status: Not enrolled yet. Build the IR LED driver once, then enroll.",
-            xalign=0,
-            wrap=True,
-        )
-        box.append(lbl_f)
-
-        for label, cmd in (
-            ("1. Build & Load Surface Go 2 IR LED Driver (DKMS)", "sudo /usr/local/sbin/ashlar-irled-setup"),
-            ("2. Enroll My Face (Look at Top IR Camera)", "sudo /usr/local/bin/faceunlock enroll ashlar"),
-            ("3. Test IR Camera & Illuminator", "sudo /usr/local/bin/faceunlock test"),
-            ("Remove Enrolled Face", "sudo /usr/local/bin/faceunlock remove ashlar"),
-        ):
-            b = Gtk.Button(label=label)
-            b.connect("clicked", lambda _w, c=cmd: spawn_term(c))
-            box.append(b)
+        box = self._box()
+        box.append(Gtk.Label(label="Surface Go 2 IR Face Unlock", xalign=0, css_classes=["title-2"]))
+        box.append(Gtk.Label(
+            label="Uses the Surface Go 2 infrared camera (OV7251 + TPS68470 IR LED). Once enrolled, Ashlar OS automatically locks on boot and unlocks hands-free when you look at the screen!",
+            xalign=0, wrap=True, css_classes=["dim-label"],
+        ))
+        f_status = Gtk.Label(label="Status: Enrolled ✓" if FACE_FILE.exists() else "Status: Not enrolled yet", xalign=0)
+        f_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        b_enr = Gtk.Button(label="👁 Enroll My Face")
+        b_enr.add_css_class("suggested-action")
+        b_enr.connect("clicked", lambda *_: spawn_term("sudo /usr/local/bin/faceunlock enroll ashlar"))
+        b_tst = Gtk.Button(label="Test IR Verify")
+        b_tst.connect("clicked", lambda *_: spawn_term("sudo /usr/local/bin/faceunlock verify ashlar && echo 'MATCHED!' || echo 'NO MATCH'"))
+        b_del = Gtk.Button(label="Remove Face")
+        b_del.add_css_class("destructive-action")
+        b_del.connect("clicked", lambda *_: (subprocess.run(["sudo", "/usr/local/bin/faceunlock", "remove", "ashlar"], check=False), f_status.set_text("Status: Removed")))
+        for w in (b_enr, b_tst, b_del):
+            f_row.append(w)
+        box.append(f_status)
+        box.append(f_row)
 
         box.append(Gtk.Separator())
         box.append(Gtk.Label(label="Touch Lock Screen PIN", xalign=0, css_classes=["title-2"]))
-        pin_entry = Gtk.PasswordEntry()
-        pin_entry.set_property("placeholder-text", "Enter numeric PIN (leave blank to clear)")
-        pin_lbl = Gtk.Label(label="", xalign=0)
+        pin_entry = Gtk.PasswordEntry(placeholder_text="Enter 4–12 digit PIN")
+        pin_status = Gtk.Label(label="PIN set ✓" if PIN_FILE.exists() else "No PIN set (unlocks on swipe)", xalign=0)
+        p_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        b_save = Gtk.Button(label="Save PIN")
+        b_save.add_css_class("suggested-action")
 
         def save_pin(*_):
             val = pin_entry.get_text().strip()
-            PIN_FILE.parent.mkdir(parents=True, exist_ok=True)
-            if not val:
-                PIN_FILE.unlink(missing_ok=True)
-                pin_lbl.set_text("PIN cleared (lock screen unlocks with Face or single tap).")
-            elif not val.isdigit():
-                pin_lbl.set_text("PIN must be digits only (0-9) for the touch keypad.")
-            else:
-                PIN_FILE.write_text(hashlib.sha256(val.encode("utf-8")).hexdigest() + "\n")
-                os.chmod(PIN_FILE, 0o600)
+            if len(val) >= 4:
+                PIN_FILE.parent.mkdir(parents=True, exist_ok=True)
+                PIN_FILE.write_text(hashlib.sha256(val.encode()).hexdigest() + "\n")
                 pin_entry.set_text("")
-                pin_lbl.set_text("Lock PIN saved!")
+                pin_status.set_text("PIN saved ✓ (Auto-lock on boot enabled)")
 
-        b_pin = Gtk.Button(label="Save / Clear PIN")
-        b_pin.add_css_class("suggested-action")
-        b_pin.connect("clicked", save_pin)
+        b_clr = Gtk.Button(label="Clear PIN")
+        b_clr.connect("clicked", lambda *_: (PIN_FILE.unlink(missing_ok=True), pin_status.set_text("PIN cleared")))
+        b_save.connect("clicked", save_pin)
+        p_row.append(b_save)
+        p_row.append(b_clr)
         box.append(pin_entry)
-        box.append(b_pin)
-        box.append(pin_lbl)
-        return sw
+        box.append(p_row)
+        box.append(pin_status)
+        return box
 
-    def _page_agents(self) -> Gtk.Widget:
-        sw, box = self._scroll_box()
-        box.append(Gtk.Label(label="SleepyDive On-Device Voice & AI Subscriptions", xalign=0, css_classes=["title-2"]))
-
-        b_voice = Gtk.Button(label="⬇ Install / Update Local Voice Engine (Whisper tiny.en + Piper TTS)")
-        b_voice.add_css_class("suggested-action")
-        b_voice.connect("clicked", lambda *_: spawn_term("/usr/local/bin/ashlar-agents setup-voice"))
-        box.append(b_voice)
-
-        for aid, name in (
-            ("claude", "Claude Code (claude)"),
-            ("agy", "Google Antigravity (agy)"),
-            ("grok", "Grok CLI (grok)"),
-            ("gemini", "Gemini CLI (gemini)"),
-            ("codex", "OpenAI Codex CLI (codex)"),
-            ("opencode", "OpenCode (opencode)"),
-        ):
-            r = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-            lbl = Gtk.Label(label=name, xalign=0)
-            lbl.set_hexpand(True)
-            b_inst = Gtk.Button(label="Install")
-            b_inst.connect("clicked", lambda _w, a=aid: spawn_term(f"/usr/local/bin/ashlar-agents install {a}"))
-            b_login = Gtk.Button(label="Sign In")
-            b_login.connect("clicked", lambda _w, a=aid: spawn_term(a))
-            r.append(lbl)
-            r.append(b_inst)
-            r.append(b_login)
-            box.append(r)
+    # 7) Apps, SleepyDive AI & Gaming
+    def _page_apps(self) -> Gtk.Widget:
+        box = self._box()
+        box.append(Gtk.Label(label="Apps & Graphical Store", xalign=0, css_classes=["title-2"]))
+        a_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        b_store = Gtk.Button(label="🛒 Open Ashlar App Store")
+        b_store.add_css_class("suggested-action")
+        b_store.set_hexpand(True)
+        b_store.connect("clicked", lambda *_: spawn_bg(["/usr/local/bin/ashlar-store"]))
+        b_steam = Gtk.Button(label="🎮 Install Steam (multilib)")
+        b_steam.set_hexpand(True)
+        b_steam.connect("clicked", lambda *_: spawn_bg(["/usr/local/bin/ashlar-store", "--install", "steam"]))
+        a_row.append(b_store)
+        a_row.append(b_steam)
+        box.append(a_row)
 
         box.append(Gtk.Separator())
-        box.append(Gtk.Label(label="Tailscale & Phone Remote Dashboard", xalign=0, css_classes=["title-2"]))
-        ts_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        b_ts = Gtk.Button(label="Connect Tailscale")
-        b_ts.connect("clicked", lambda *_: spawn_term("sudo tailscale up --qr"))
-        b_web = Gtk.Button(label="Start SleepyDive Phone Web (:8765)")
-        b_web.connect("clicked", lambda *_: spawn_term("/usr/local/bin/ashlar-agents start-web && echo Token: $(cat ~/.config/sleepydive/token 2>/dev/null)"))
-        ts_row.append(b_ts)
-        ts_row.append(b_web)
-        box.append(ts_row)
-        return sw
-
-    def _page_games(self) -> Gtk.Widget:
-        sw, box = self._scroll_box()
         box.append(Gtk.Label(label="Brightguard & Ember OS", xalign=0, css_classes=["title-2"]))
-        box.append(Gtk.Label(label="Launch Brightguard or Ember OS in Portrait Game Mode (locks rotation & guards edge gestures for telescoping controllers).", xalign=0, wrap=True))
-
-        for label, cmd in (
-            ("⚔ Launch Brightguard (Portrait Game Mode)", "/usr/local/bin/ashlar-games launch brightguard --portrait"),
-            ("⚔ Launch Brightguard (Landscape)", "/usr/local/bin/ashlar-games launch brightguard --landscape"),
-            ("🎮 Launch Ember OS (Portrait Game Mode)", "/usr/local/bin/ashlar-games launch ember --portrait"),
-            ("🎮 Launch Ember OS (Landscape)", "/usr/local/bin/ashlar-games launch ember --landscape"),
+        g_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        for lbl, cmd in (
+            ("⚔ Brightguard (Portrait)", ["/usr/local/bin/ashlar-games", "launch", "brightguard", "--portrait"]),
+            ("🎮 Ember OS (Portrait)", ["/usr/local/bin/ashlar-games", "launch", "ember", "--portrait"]),
         ):
-            b = Gtk.Button(label=label)
-            b.connect("clicked", lambda _w, c=cmd: subprocess.Popen(["/bin/bash", "-lc", c], start_new_session=True))
-            box.append(b)
+            b = Gtk.Button(label=lbl)
+            b.set_hexpand(True)
+            b.connect("clicked", lambda _w, c=cmd: spawn_bg(c))
+            g_row.append(b)
+        box.append(g_row)
 
-        b_upd = Gtk.Button(label="⬇ Download / Update Brightguard & Ember OS from GitHub")
-        b_upd.add_css_class("suggested-action")
-        b_upd.connect("clicked", lambda *_: spawn_term("/usr/local/bin/ashlar-games update"))
-        box.append(b_upd)
-        return sw
+        box.append(Gtk.Separator())
+        box.append(Gtk.Label(label="SleepyDive Voice AI & Subscriptions", xalign=0, css_classes=["title-2"]))
+        v_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        for lbl, cmd in (
+            ("🎙 Open SleepyDive", ["/usr/local/bin/sleepydive-voice", "open"]),
+            ("🤖 Sign In AI Agents", ["foot", "-e", "/bin/bash", "-lc", "/usr/local/bin/ashlar-agents status; echo; read -n1 -r -p 'Press any key...'"]),
+        ):
+            b = Gtk.Button(label=lbl)
+            b.set_hexpand(True)
+            b.connect("clicked", lambda _w, c=cmd: spawn_bg(c))
+            v_row.append(b)
+        box.append(v_row)
+        return box
 
+    # 8) System & Graphical Updater (Zero Terminal)
     def _page_system(self) -> Gtk.Widget:
-        sw, box = self._scroll_box()
-        box.append(Gtk.Label(label="Ashlar OS — Surface Go 2 Edition", xalign=0, css_classes=["title-2"]))
+        box = self._box()
         ver = Path("/etc/ashlar-version").read_text().strip() if Path("/etc/ashlar-version").exists() else "dev"
-        ram_raw = run_out(["/usr/local/bin/ashlar-ctl", "ram"])
-        box.append(Gtk.Label(label=f"Version: {ver}   |   RAM: {ram_raw}", xalign=0, wrap=True))
+        box.append(Gtk.Label(label=f"Ashlar OS {ver} — Surface Go 2", xalign=0, css_classes=["title-2"]))
+        box.append(Gtk.Label(label=f"Live Memory: {get_ram_summary()}", xalign=0, css_classes=["heading"]))
 
-        b_upd = Gtk.Button(label="⬆ Update Everything (Arch + linux-surface + Brave + Brightguard + Ember OS)")
+        box.append(Gtk.Separator())
+        box.append(Gtk.Label(label="Graphical System & App Updates", xalign=0, css_classes=["title-2"]))
+        box.append(Gtk.Label(
+            label="Update Ashlar OS, Arch packages, Flatpak apps, Brave, Brightguard & Ember OS graphically — no terminal needed.",
+            xalign=0, wrap=True, css_classes=["dim-label"],
+        ))
+
+        upd_status = Gtk.Label(label="Ready — tap Check for Updates or Install All Updates.", xalign=0, wrap=True)
+        upd_bar = Gtk.ProgressBar()
+        upd_bar.set_visible(False)
+
+        log_scroll = Gtk.ScrolledWindow()
+        log_scroll.set_min_content_height(150)
+        log_tv = Gtk.TextView(editable=False, monospace=True, wrap_mode=Gtk.WrapMode.WORD_CHAR)
+        log_buf = log_tv.get_buffer()
+        log_buf.set_text("Updater ready.\n")
+        log_scroll.set_child(log_tv)
+
+        def append_log(text: str):
+            end = log_buf.get_end_iter()
+            log_buf.insert(end, text.rstrip() + "\n")
+
+        def pulse_bar() -> bool:
+            if self._upd_busy:
+                upd_bar.pulse()
+                return True
+            return False
+
+        def set_busy(busy: bool, msg: str):
+            self._upd_busy = busy
+            upd_status.set_text(msg)
+            upd_bar.set_visible(busy)
+            if busy:
+                GLib.timeout_add(120, pulse_bar)
+
+        def check_updates(*_):
+            if self._upd_busy:
+                return
+            set_busy(True, "Checking Arch repos & Flathub for updates…")
+            append_log("→ Checking for available updates…")
+
+            def worker():
+                found: list[str] = []
+                if shutil.which("pacman"):
+                    try:
+                        res = subprocess.run(["pacman", "-Qu"], capture_output=True, text=True, timeout=20)
+                        for line in res.stdout.splitlines():
+                            if line.strip():
+                                found.append(f"[Arch] {line.strip()}")
+                    except Exception:
+                        pass
+                if shutil.which("flatpak"):
+                    try:
+                        res = subprocess.run(["flatpak", "remote-ls", "--updates", "--columns=name,version"], capture_output=True, text=True, timeout=25)
+                        for line in res.stdout.splitlines():
+                            if line.strip():
+                                found.append(f"[Flatpak] {line.strip()}")
+                    except Exception:
+                        pass
+
+                def done():
+                    if found:
+                        for line in found[:40]:
+                            append_log(f"  • {line}")
+                        set_busy(False, f"{len(found)} updates available — tap 'Install All Updates' below!")
+                    else:
+                        append_log("✓ No pending Arch or Flatpak updates found.")
+                        set_busy(False, "System is up to date! You can still tap 'Install All Updates' to refresh Brave & Games.")
+
+                GLib.idle_add(done)
+
+            threading.Thread(target=worker, daemon=True).start()
+
+        def apply_updates(*_):
+            if self._upd_busy:
+                return
+            set_busy(True, "Installing all Ashlar OS & App updates…")
+            append_log("→ Starting full graphical system & app update…")
+
+            def worker():
+                steps: list[tuple[str, list[str]]] = []
+                if Path("/usr/local/sbin/ashlar-updater").exists():
+                    steps.append(("Ashlar OS Unified Updater", ["sudo", "/usr/local/sbin/ashlar-updater", "apply"]))
+                if shutil.which("flatpak"):
+                    steps.append(("Flathub App Updates", ["flatpak", "update", "--user", "-y"]))
+                ok = True
+                for name, cmd in steps:
+                    GLib.idle_add(append_log, f"==> Running {name}…")
+                    try:
+                        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                        assert proc.stdout is not None
+                        for line in proc.stdout:
+                            if line.strip():
+                                GLib.idle_add(append_log, line.rstrip())
+                        proc.wait()
+                        if proc.returncode != 0:
+                            ok = False
+                    except OSError as exc:
+                        ok = False
+                        GLib.idle_add(append_log, f"[warn] {name}: {exc}")
+                msg = "All Ashlar OS & App updates completed!" if ok else "Update finished with warnings — see log below."
+                GLib.idle_add(lambda: (append_log(f"✓ {msg}"), set_busy(False, msg)))
+
+            threading.Thread(target=worker, daemon=True).start()
+
+        u_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        b_chk = Gtk.Button(label="🔍 Check for Updates")
+        b_chk.set_hexpand(True)
+        b_chk.connect("clicked", check_updates)
+        b_upd = Gtk.Button(label="⬇ Install All Updates")
         b_upd.add_css_class("suggested-action")
-        b_upd.connect("clicked", lambda *_: spawn_term("sudo /usr/local/sbin/ashlar-updater apply"))
-        box.append(b_upd)
+        b_upd.set_hexpand(True)
+        b_upd.connect("clicked", apply_updates)
+        b_store_upd = Gtk.Button(label="🛒 App Store Updates")
+        b_store_upd.connect("clicked", lambda *_: spawn_bg(["/usr/local/bin/ashlar-store", "--updates"]))
+        u_row.append(b_chk)
+        u_row.append(b_upd)
+        u_row.append(b_store_upd)
 
-        pwr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        b_reb = Gtk.Button(label="↻ Reboot")
-        b_reb.set_hexpand(True)
-        b_reb.connect("clicked", lambda *_: subprocess.Popen(["systemctl", "reboot"]))
-        b_off = Gtk.Button(label="⏻ Power Off")
-        b_off.add_css_class("destructive-action")
-        b_off.set_hexpand(True)
-        b_off.connect("clicked", lambda *_: subprocess.Popen(["systemctl", "poweroff"]))
-        pwr.append(b_reb)
-        pwr.append(b_off)
-        box.append(pwr)
-        return sw
+        box.append(u_row)
+        box.append(upd_bar)
+        box.append(upd_status)
+        box.append(log_scroll)
+
+        box.append(Gtk.Separator())
+        p_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        for lbl, cmd, danger in (("🔒 Lock", ["/usr/local/bin/ashlar-lock"], False), ("↻ Reboot", ["systemctl", "reboot"], False), ("⏻ Power Off", ["systemctl", "poweroff"], True)):
+            b = Gtk.Button(label=lbl)
+            b.set_hexpand(True)
+            if danger:
+                b.add_css_class("destructive-action")
+            b.connect("clicked", lambda _w, c=cmd: spawn_bg(c))
+            p_row.append(b)
+        box.append(p_row)
+        return box
 
 
 def main() -> int:
-    tab = "wifi"
+    tab = "look"
     if len(sys.argv) > 1:
-        arg = sys.argv[1].lstrip("-")
-        if arg in ("wifi", "look", "security", "agents", "games", "system"):
+        arg = sys.argv[1].lstrip("-").lower()
+        if arg in ("look", "display", "audio", "wifi", "power", "security", "apps", "system"):
             tab = arg
+        elif arg in ("updates", "update"):
+            tab = "system"
+        elif arg in ("agents", "games"):
+            tab = "apps"
     return AshlarSettingsApp(initial_tab=tab).run([])
 
 

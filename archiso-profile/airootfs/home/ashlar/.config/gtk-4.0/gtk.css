@@ -1,105 +1,178 @@
-/* Ashlar OS — Windows Vista Aero Glass Titlebar + 3 Square Candylike Min/Max/Close Buttons (GTK4) */
+/* Ashlar OS — See-Through 45° Glare Glass Top Bezel, Luminous Trim & 1:1 Square Candy Buttons (GTK4) */
+/* Active Theme: Crystal Blue (Night Mode) */
 
+window.csd {
+    border: 2px solid rgba(188, 232, 255, 0.78);
+    border-radius: 9px;
+    box-shadow:
+        inset 0 0 0 1px rgba(255, 255, 255, 0.48),
+        0 14px 34px rgba(0, 0, 0, 0.52);
+    background-color: #151b24;
+    color: #eef4fc;
+}
+
+window.csd:backdrop {
+    border-color: rgba(185, 206, 224, 0.45);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.34);
+}
+
+.card {
+    background-color: rgba(255, 255, 255, 0.065);
+    color: #eef4fc;
+    border: 1px solid rgba(180, 220, 255, 0.14);
+    border-radius: 10px;
+}
+
+textview,
+textview text {
+    background-color: #0d1219;
+    color: #d6e8ff;
+    border-radius: 8px;
+}
+
+/* See-through translucent top bezel with authentic 45° diagonal crystal glass glare streaks */
 headerbar,
 window.csd > headerbar,
 headerbar.titlebar {
-    /* 2-band glossy Windows Vista Aero Glass titlebar */
-    background-image: linear-gradient(
-        180deg,
-        rgba(176, 220, 250, 0.92) 0%,
-        rgba(74, 138, 192, 0.92) 47%,
-        rgba(18, 54, 92, 0.96) 50%,
-        rgba(34, 88, 138, 0.94) 100%
-    );
-    background-color: #163d66;
-    border-bottom: 1px solid rgba(12, 34, 58, 0.85);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.68);
+    background-image:
+        linear-gradient(
+            135deg,
+            transparent 0%,
+            transparent 12%,
+            rgba(255, 255, 255, 0.28) 18%,
+            rgba(255, 255, 255, 0.08) 23%,
+            transparent 28%,
+            transparent 52%,
+            rgba(255, 255, 255, 0.22) 59%,
+            rgba(255, 255, 255, 0.05) 65%,
+            transparent 71%,
+            transparent 100%
+        ),
+        linear-gradient(
+            180deg,
+            rgba(182, 226, 255, 0.72) 0%,
+            rgba(68, 134, 192, 0.72) 47%,
+            rgba(16, 52, 90, 0.80) 50%,
+            rgba(32, 88, 140, 0.76) 100%
+        );
+    background-color: transparent;
+    border-top-left-radius: 7px;
+    border-top-right-radius: 7px;
+    border-bottom: 1px solid rgba(10, 28, 48, 0.72);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.78),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.18);
     color: #ffffff;
-    min-height: 40px;
+    min-height: 42px;
 }
 
 headerbar label,
 headerbar image {
     color: #ffffff;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
 }
 
 headerbar:backdrop,
 window.csd:backdrop > headerbar,
 headerbar.titlebar:backdrop {
-    background-image: linear-gradient(
-        180deg,
-        rgba(164, 184, 204, 0.78) 0%,
-        rgba(104, 126, 148, 0.78) 47%,
-        rgba(64, 84, 104, 0.84) 50%,
-        rgba(84, 108, 132, 0.82) 100%
-    );
+    background-image:
+        linear-gradient(
+            135deg,
+            transparent 16%,
+            rgba(255, 255, 255, 0.14) 22%,
+            transparent 29%,
+            transparent 58%,
+            rgba(255, 255, 255, 0.10) 64%,
+            transparent 70%
+        ),
+        linear-gradient(
+            180deg,
+            rgba(164, 184, 204, 0.62) 0%,
+            rgba(104, 126, 148, 0.62) 47%,
+            rgba(54, 72, 92, 0.72) 50%,
+            rgba(74, 96, 118, 0.70) 100%
+        );
     color: #dce6f0;
 }
 
-/* Three Square Candylike Vista Minimize, Maximize, and Ruby-Red Close Buttons */
+/* Vertically centered 1:1 square glossy candy Minimize, Maximize, and Ruby-Red Close jewels */
+headerbar windowcontrols {
+    margin-top: 8px;
+    margin-bottom: 8px;
+    margin-right: 4px;
+}
+
 headerbar windowcontrols button {
-    min-width: 34px;
+    min-width: 26px;
     min-height: 26px;
-    padding: 0;
-    margin: 0 2px;
-    border-radius: 4px;
-    border: 1px solid rgba(186, 226, 252, 0.82);
+    padding: 0px;
+    margin: 0px 3px;
+    border-radius: 5px;
+    border: 1px solid rgba(200, 234, 255, 0.88);
     color: #ffffff;
-    background: linear-gradient(
+    background-image: linear-gradient(
         180deg,
-        #dff2ff 0%,
-        #72aedc 46%,
+        #e4f4ff 0%,
+        #74b2e0 46%,
         #194978 50%,
-        #327bb8 100%
+        #3480be 100%
     );
+    background-color: #194978;
     box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.78),
-        0 1px 2px rgba(0, 0, 0, 0.42);
+        inset 0 1px 0 rgba(255, 255, 255, 0.84),
+        0 1px 3px rgba(0, 0, 0, 0.48);
     transition: all 120ms ease-out;
 }
 
+headerbar windowcontrols button image {
+    -gtk-icon-size: 13px;
+    min-width: 13px;
+    min-height: 13px;
+}
+
 headerbar windowcontrols button:hover {
-    border-color: #d6f3ff;
-    background: linear-gradient(
+    border-color: #def6ff;
+    background-image: linear-gradient(
         180deg,
-        #f2fbff 0%,
-        #82ceff 46%,
-        #1e6bb0 50%,
-        #44b0f6 100%
+        #f5fcff 0%,
+        #86d2ff 46%,
+        #1e6eb4 50%,
+        #48b4f8 100%
     );
     box-shadow:
-        0 0 10px rgba(96, 214, 255, 0.85),
-        inset 0 1px 0 rgba(255, 255, 255, 0.92);
+        0 0 10px rgba(96, 214, 255, 0.90),
+        inset 0 1px 0 rgba(255, 255, 255, 0.94);
 }
 
 headerbar windowcontrols button.close {
-    border-color: #ffc2ba;
-    background: linear-gradient(
+    border-color: #ffc8c0;
+    background-image: linear-gradient(
         180deg,
-        #ffd4ce 0%,
-        #e8665a 46%,
+        #ffd8d2 0%,
+        #ea685c 46%,
         #a81711 50%,
-        #dc3628 100%
+        #de382a 100%
     );
+    background-color: #a81711;
     box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.78),
-        0 1px 2px rgba(0, 0, 0, 0.45);
+        inset 0 1px 0 rgba(255, 255, 255, 0.84),
+        0 1px 3px rgba(0, 0, 0, 0.48);
 }
 
 headerbar windowcontrols button.close:hover {
-    border-color: #ffe2dd;
-    background: linear-gradient(
+    border-color: #ffe6e1;
+    background-image: linear-gradient(
         180deg,
-        #ffe7e2 0%,
-        #ff7b6c 46%,
-        #cc1b14 50%,
-        #ff4a36 100%
+        #ffebe7 0%,
+        #ff7e70 46%,
+        #ce1c15 50%,
+        #ff4c38 100%
     );
     box-shadow:
-        0 0 12px rgba(255, 96, 74, 0.92),
-        inset 0 1px 0 rgba(255, 255, 255, 0.92);
+        0 0 12px rgba(255, 96, 74, 0.94),
+        inset 0 1px 0 rgba(255, 255, 255, 0.94);
 }
 
 headerbar windowcontrols button:active {
-    transform: scale(0.94);
+    transform: scale(0.92);
 }

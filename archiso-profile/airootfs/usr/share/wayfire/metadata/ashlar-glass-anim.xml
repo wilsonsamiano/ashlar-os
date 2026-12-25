@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<wayfire>
+  <plugin name="ashlar-glass-anim">
+    <_short>Ashlar Glass Animations</_short>
+    <_long>Authentic subtle dissolve-and-scale open/close and downward Prism Bar minimize/restore animations for Ashlar OS.</_long>
+    <category>Effects</category>
+  </plugin>
+</wayfire>

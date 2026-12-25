@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Ashlar OS (Surface Go 2) Wayfire autostart — taskbar-free Windows 8 Modern Mode on boot (~270 MB idle).
+# Ashlar OS (Surface Go 2) Wayfire autostart — taskbar-free Tile Mode on boot (~288 MB idle).
 
 # Propagate Wayland environment for portals & user services
 dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP WAYFIRE_SOCKET >/dev/null 2>&1 || true
 
-# Windows Vista Aurora wallpaper (revealed in Desktop Mode & behind translucent Aero glass)
-if [[ -f /usr/share/ashlar/vista-aurora.png ]]; then
-    swaybg -i /usr/share/ashlar/vista-aurora.png -m fill >/dev/null 2>&1 &
+# Aurora wallpaper (revealed in Glass Desktop Mode & behind translucent Glass surfaces)
+if [[ -f /usr/share/ashlar/aurora.png ]]; then
+    swaybg -i /usr/share/ashlar/aurora.png -m fill >/dev/null 2>&1 &
 else
     swaybg -c '#001f33' >/dev/null 2>&1 &
 fi
 
-# Dark scheme + classic Vista minimize/maximize/close button layout for GTK apps
+# Dark scheme + classic minimize/maximize/close button layout for GTK apps
 gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark' >/dev/null 2>&1 || true
 gsettings set org.gnome.desktop.wm.preferences button-layout 'menu:minimize,maximize,close' >/dev/null 2>&1 || true
 
@@ -26,10 +26,16 @@ gsettings set org.gnome.desktop.wm.preferences button-layout 'menu:minimize,maxi
     fi
 ) >/dev/null 2>&1 &
 
-# Sane starting volume (55%, unmuted) once PipeWire is ready
+# Apply AC/Battery power profile + restore Night Eye Protection if configured
+sudo -n /usr/local/sbin/ashlar-power auto >/dev/null 2>&1 &
+/usr/local/bin/ashlar-nightlight restore >/dev/null 2>&1 &
+
+# Sane starting volume (55%, unmuted) + default Surface Go 2 Enhanced Speakers DSP once PipeWire is ready
 (
     for _ in $(seq 1 15); do
         if wpctl get-volume @DEFAULT_AUDIO_SINK@ >/dev/null 2>&1; then
+            EQ_ID="$(wpctl status 2>/dev/null | awk '/ashlar_surface_eq/{print $2; exit}' | tr -d '.*')"
+            [[ -n "$EQ_ID" ]] && wpctl set-default "$EQ_ID" 2>/dev/null || true
             wpctl set-mute @DEFAULT_AUDIO_SINK@ 0
             wpctl set-volume @DEFAULT_AUDIO_SINK@ 0.55
             break
@@ -51,19 +57,22 @@ mako --background-color '#0c1f33ee' --text-color '#eef6ff' --border-color '#5cb8
 # Resident instant-wake GTK4 shell host (~38 MB shared, < 15 ms swipe response + live CSS reload)
 /usr/local/bin/ashlar-shell >"${XDG_RUNTIME_DIR:-/tmp}/ashlar-shell.log" 2>&1 &
 
-# Windows 8 touch edge & multi-finger gestures (native baseline C, ~1.5 MB RSS)
+# Touch edge & multi-finger gestures (native baseline C, ~1.5 MB RSS)
 /usr/local/bin/ashlar-gestures >"${XDG_RUNTIME_DIR:-/tmp}/gestures.log" 2>&1 &
 
-# Boot directly into the Windows 8 static square tile Start Screen (no top taskbar!)
+# Boot directly into Ashlar Tile Home (and auto-lock with IR Face Unlock / PIN if enrolled!)
 (
     for _ in $(seq 1 20); do
         [[ -S "${XDG_RUNTIME_DIR:-/run/user/1000}/ashlar-shell.sock" ]] && break
         sleep 0.1
     done
-    /usr/local/bin/ashlar-start open
+    /usr/local/bin/ashlar-home open
+    if [[ -f /etc/keyboardpop/face/ashlar || -s "$HOME/.config/ashlar/pin.sha256" ]]; then
+        /usr/local/bin/ashlar-lock &
+    fi
 ) >/dev/null 2>&1 &
 
-# On first boot without Wi-Fi, gently open Wi-Fi Settings after Start loads
+# On first boot without Wi-Fi, gently open Wi-Fi Settings after Home loads
 (
     sleep 3.5
     if command -v nmcli >/dev/null 2>&1; then

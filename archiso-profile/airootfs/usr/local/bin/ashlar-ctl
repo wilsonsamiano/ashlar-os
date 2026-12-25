@@ -181,9 +181,89 @@ def send_key(combo: str) -> None:
     subprocess.run(args, env=live_env(), check=False)
 
 
+def wf_socket_path(env: dict) -> str | None:
+    sock = env.get("WAYFIRE_SOCKET")
+    if sock and Path(sock).exists():
+        return sock
+    rt = Path(env.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+    cands = sorted(rt.glob("wayfire-wayland-*.socket"))
+    return str(cands[0]) if cands else None
+
+
+def wf_ipc(method: str, data: dict | None = None, env: dict | None = None) -> dict:
+    """Direct JSON IPC over $WAYFIRE_SOCKET (4-byte LE length prefix + JSON)."""
+    e = env or live_env()
+    sp = wf_socket_path(e)
+    if not sp:
+        return {}
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(2.0)
+    try:
+        s.connect(sp)
+        req = json.dumps({"method": method, "data": data or {}}).encode("utf-8")
+        s.sendall(struct.pack("<I", len(req)) + req)
+        hdr = _read_exact(s, 4)
+        (rlen,) = struct.unpack("<I", hdr)
+        body = _read_exact(s, rlen)
+        return json.loads(body.decode("utf-8", errors="replace"))
+    except (OSError, ValueError, ConnectionError):
+        return {}
+    finally:
+        s.close()
+
+
+def wf_snap(side: str, target_query: str | None = None, env: dict | None = None) -> bool:
+    """Snap active (or queried) view to left half, right half, or maximized via Wayfire IPC."""
+    e = env or live_env()
+    out_resp = wf_ipc("window-rules/get-focused-output", {}, e)
+    info = out_resp.get("info") if isinstance(out_resp, dict) else None
+    if not info:
+        return False
+    oid = info.get("id")
+    wa = info.get("workarea") or info.get("geometry") or {}
+    wx, wy = int(wa.get("x", 0)), int(wa.get("y", 0))
+    ww, wh = int(wa.get("width", 1280)), int(wa.get("height", 853))
+
+    views_raw = wf_ipc("window-rules/list-views", {}, e)
+    views = views_raw if isinstance(views_raw, list) else views_raw.get("views", [])
+    tops = [v for v in views if v.get("type") == "toplevel" and v.get("mapped", True)]
+    if not tops:
+        return False
+
+    chosen = None
+    if target_query:
+        q = target_query.lower()
+        for v in tops:
+            if q in str(v.get("app-id", "")).lower() or q in str(v.get("title", "")).lower():
+                chosen = v
+                break
+    if not chosen:
+        for v in tops:
+            if v.get("activated"):
+                chosen = v
+                break
+    if not chosen:
+        chosen = tops[0]
+
+    vid = chosen["id"]
+    half = ww // 2
+    if side == "left":
+        geom = {"x": wx, "y": wy, "width": half, "height": wh}
+    elif side == "right":
+        geom = {"x": wx + half, "y": wy, "width": ww - half, "height": wh}
+    else:
+        geom = {"x": wx, "y": wy, "width": ww, "height": wh}
+
+    wf_ipc("wm-actions/set-minimized", {"view_id": vid, "state": False}, e)
+    wf_ipc("wm-actions/set-fullscreen", {"view_id": vid, "state": False}, e)
+    wf_ipc("window-rules/configure-view", {"id": vid, "output_id": oid, "geometry": geom}, e)
+    wf_ipc("window-rules/focus-view", {"id": vid}, e)
+    return True
+
+
 def main() -> int:
     if len(sys.argv) < 2:
-        print("Usage: ashlar-ctl <status|ram|screen-size|screenshot|click|doubleclick|move|scroll|type|key|start|charms|switcher|lock|blackout|rotate|gamemode|volume|brightness|browser|youtube|games|keyboard|update|power>")
+        print("Usage: ashlar-ctl <status|ram|screen-size|screenshot|click|doubleclick|move|scroll|type|key|home|rail|switcher|cascade|desktop|snap|lock|blackout|rotate|gamemode|volume|brightness|browser|youtube|games|keyboard|update|power>")
         return 1
 
     cmd = sys.argv[1]
@@ -244,7 +324,13 @@ def main() -> int:
         send_key(args[0] if args else "Return")
         return 0
 
-    if cmd in ("start", "charms", "switcher", "flip3d", "desktop"):
+    if cmd == "snap":
+        side = args[0] if args else "left"
+        target = args[1] if len(args) > 1 else None
+        ok = wf_snap(side, target, env)
+        return 0 if ok else 1
+
+    if cmd in ("home", "rail", "switcher", "cascade", "desktop"):
         sub = args[0] if args else "toggle"
         subprocess.Popen([f"/usr/local/bin/ashlar-{cmd}", sub, *args[1:]], env=env, start_new_session=True)
         return 0
@@ -272,19 +358,19 @@ def main() -> int:
         if target in ("all", "autorotate"):
             subprocess.run(["pkill", "-f", "/usr/local/bin/ashlar-autorotate"], check=False)
             subprocess.Popen(["/usr/local/bin/ashlar-autorotate"], env=env, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        if target in ("all", "vista-bar"):
+        if target in ("all", "prism-bar"):
             if (Path(env["XDG_RUNTIME_DIR"]) / "ashlar-desktop-mode").exists():
-                subprocess.run(["/usr/local/bin/ashlar-vista-bar", "close"], env=env, check=False)
-                subprocess.Popen(["/usr/local/bin/ashlar-vista-bar", "open"], env=env, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                subprocess.run(["/usr/local/bin/ashlar-prism-bar", "close"], env=env, check=False)
+                subprocess.Popen(["/usr/local/bin/ashlar-prism-bar", "open"], env=env, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         print(f"Reloaded {target}")
         return 0
 
     if cmd == "rebuild":
-        rc = subprocess.run(["sudo", "/usr/src/ashlar/build-native.sh", "/usr/src/ashlar", "/usr/local/bin"], check=False).returncode
+        rc = subprocess.run(["sudo", "/usr/src/ashlar/build-native.sh", "/usr/src/ashlar", "/usr/local/bin", "/usr/lib/wayfire"], check=False).returncode
         if rc == 0:
             subprocess.run(["pkill", "-x", "ashlar-gestures"], check=False)
             subprocess.Popen(["/usr/local/bin/ashlar-gestures"], env=env, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            print("Rebuilt native C utilities (baseline x86-64) and restarted ashlar-gestures!")
+            print("Rebuilt native C/C++ utilities & Wayfire Glass animation plugin (baseline x86-64)!")
         return rc
 
     if cmd == "snapshot":

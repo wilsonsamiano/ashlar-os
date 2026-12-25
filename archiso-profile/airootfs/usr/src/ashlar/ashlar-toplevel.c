@@ -348,10 +348,10 @@ static void act_unmaximize(WlClient *c, uint32_t tid) {
 static void send_snap_key(const char *side) {
     const char *ctl = getenv("ASHLAR_CTL_BIN");
     if (!ctl || !ctl[0]) ctl = "/usr/local/bin/ashlar-ctl";
-    const char *key = (strcmp(side, "left") == 0) ? "super+Left" : "super+Right";
+    const char *dir = (strcmp(side, "left") == 0) ? "left" : "right";
     pid_t pid = fork();
     if (pid == 0) {
-        execl(ctl, ctl, "key", key, (char *)NULL);
+        execl(ctl, ctl, "snap", dir, (char *)NULL);
         _exit(127);
     } else if (pid > 0) {
         int st = 0;

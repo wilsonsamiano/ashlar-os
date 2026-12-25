@@ -6,5 +6,8 @@
   "voice_speak_replies": true,
   "voice_whisper_model": "tiny.en-q5_1",
   "nightlight_enabled": false,
-  "nightlight_temp": 3400
+  "nightlight_temp": 3400,
+  "theme": "crystal",
+  "color_mode": "night",
+  "accent": "#0078d7"
 }

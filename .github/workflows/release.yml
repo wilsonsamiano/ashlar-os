@@ -34,7 +34,7 @@ jobs:
               sed -i "/^\[options\]/a DisableSandbox" /etc/pacman.conf
               pacman-key --init
               pacman-key --populate archlinux
-              pacman -Syu --noconfirm archiso curl unzip python tar gnupg gcc binutils
+              pacman -Syu --noconfirm archiso curl unzip python tar gnupg gcc binutils wayfire glm pkgconf
               ./build.sh
               cd out
               sha256sum ashlar-os-*.iso > SHA256SUMS.txt

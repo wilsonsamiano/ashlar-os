@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""ashlar-switcher — Authentic Windows 8 Left-Edge App Switcher with Hold-and-Drag Snap.
+"""ashlar-switcher — Ashlar OS Left-Edge Open-Window Switcher with Hold-and-Drag Split Snap.
 
 Summoned by swiping in from the left edge (or Super+Tab).
-Uses a full-screen transparent layer-shell surface with the dark Windows 8 switcher strip
+Uses a full-screen transparent layer-shell surface with the dark left-edge switcher strip
 on the left edge so touch capture is NEVER lost during a drag:
 
 - TAP an open window card            -> Opens that app FULL SCREEN (maximized).
@@ -157,7 +157,7 @@ class AshlarSwitcherApp(Adw.Application):
         .sw-transparent {
             background-color: transparent;
         }
-        .win8-strip {
+        .switcher-strip {
             background-color: rgba(17, 17, 17, 0.96);
             border-right: 1px solid rgba(255,255,255,0.14);
             color: #ffffff;
@@ -165,7 +165,7 @@ class AshlarSwitcherApp(Adw.Application):
             transform: translateX(-248px);
             transition: transform 240ms cubic-bezier(0.1, 0.9, 0.2, 1.0), opacity 120ms linear;
         }
-        .win8-strip-in {
+        .switcher-strip-in {
             opacity: 1;
             transform: translateX(0px);
         }
@@ -219,7 +219,7 @@ class AshlarSwitcherApp(Adw.Application):
         .sw-foot-btn:active { transform: scale(0.95); }
         .sw-foot-desktop { background: #0078d7; }
 
-        /* Full-screen Windows 8 Drop-to-Snap Zones with classic black center Snap Divider */
+        /* Full-screen Drop-to-Snap Zones with crisp black center Snap Divider */
         .snap-zone {
             background-color: rgba(0, 31, 51, 0.44);
             border: 3px dashed rgba(255, 255, 255, 0.25);
@@ -287,7 +287,7 @@ class AshlarSwitcherApp(Adw.Application):
 
         strip = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         self.strip = strip
-        strip.add_css_class("win8-strip")
+        strip.add_css_class("switcher-strip")
         strip.set_hexpand(False)
         strip.set_halign(Gtk.Align.START)
         strip.set_size_request(STRIP_WIDTH, -1)
@@ -327,16 +327,16 @@ class AshlarSwitcherApp(Adw.Application):
         strip_inner.append(scroll)
 
         foot = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        b_desk = Gtk.Button(label="🪟 Desktop")
+        b_desk = Gtk.Button(label="❖ Desktop")
         b_desk.add_css_class("sw-foot-btn")
         b_desk.add_css_class("sw-foot-desktop")
         b_desk.set_hexpand(True)
         b_desk.connect("clicked", lambda *_: (spawn("/usr/local/bin/ashlar-desktop enter"), self.dismiss()))
 
-        b_start = Gtk.Button(label="❖ Start")
+        b_start = Gtk.Button(label="⊞ Home")
         b_start.add_css_class("sw-foot-btn")
         b_start.set_hexpand(True)
-        b_start.connect("clicked", lambda *_: (spawn("/usr/local/bin/ashlar-start open"), self.dismiss()))
+        b_start.connect("clicked", lambda *_: (spawn("/usr/local/bin/ashlar-home open"), self.dismiss()))
 
         foot.append(b_desk)
         foot.append(b_start)
@@ -402,7 +402,7 @@ class AshlarSwitcherApp(Adw.Application):
         self._populate()
         win.set_child(overlay)
         win.present()
-        GLib.idle_add(lambda: (strip.add_css_class("win8-strip-in"), False)[1])
+        GLib.idle_add(lambda: (strip.add_css_class("switcher-strip-in"), False)[1])
 
     def _populate(self):
         assert self.list_box is not None

@@ -1,0 +1,261 @@
+#!/usr/bin/env python3
+"""ashlar-pkg-install — Graphical One-Tap Installer for Downloaded Linux Apps.
+
+Opens automatically whenever the user taps a downloaded app in Brave or Files:
+  - .AppImage         -> installs into ~/.local/share/Applications/, marks +x, creates launcher & pins to Home
+  - .flatpakref/.flatpak -> installs graphically via Flatpak
+  - .pkg.tar.zst/.xz  -> installs graphically via pacman -U
+  - .tar.gz/.tar.xz/.zip -> extracts into ~/.local/share/ashlar-apps/<name>, finds executable, creates launcher
+"""
+
+import json
+import os
+import re
+import shlex
+import shutil
+import stat
+import subprocess
+import sys
+import threading
+from pathlib import Path
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, GLib, Gtk  # noqa: E402
+
+HOME = Path.home()
+APPS_DIR = HOME / ".local/share/Applications"
+BUNDLE_DIR = HOME / ".local/share/ashlar-apps"
+DESKTOP_DIR = HOME / ".local/share/applications"
+TILES_FILE = HOME / ".config/ashlar/tiles.json"
+
+
+def detect_kind(path: Path) -> str:
+    low = path.name.lower()
+    if low.endswith(".appimage"):
+        return "appimage"
+    if low.endswith(".flatpakref") or low.endswith(".flatpak"):
+        return "flatpak"
+    if low.endswith(".pkg.tar.zst") or low.endswith(".pkg.tar.xz") or low.endswith(".pkg.tar.gz"):
+        return "pacman"
+    if low.endswith((".tar.gz", ".tgz", ".tar.xz", ".tar.bz2", ".zip")):
+        return "archive"
+    if low.endswith(".deb") or low.endswith(".rpm"):
+        return "foreign"
+    return "unknown"
+
+
+def clean_app_name(path: Path) -> str:
+    stem = re.sub(r"(\.pkg\.tar\.\w+|\.tar\.\w+|\.AppImage|\.flatpakref|\.flatpak|\.zip|\.tgz)$", "", path.name, flags=re.I)
+    stem = re.sub(r"[-_]?v?\d+(\.\d+)*([-_](linux|x86_64|x86-64|amd64).*)?$", "", stem, flags=re.I)
+    return stem.replace("-", " ").replace("_", " ").strip().title() or path.stem
+
+
+def register_launcher(app_id: str, title: str, exec_cmd: str, pin: bool) -> None:
+    DESKTOP_DIR.mkdir(parents=True, exist_ok=True)
+    df = DESKTOP_DIR / f"ashlar-user-{app_id}.desktop"
+    df.write_text(
+        f"[Desktop Entry]\nType=Application\nName={title}\nExec={exec_cmd}\nIcon=application-x-executable\nTerminal=false\n"
+    )
+    subprocess.run(["update-desktop-database", str(DESKTOP_DIR)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    if pin:
+        tiles = []
+        if TILES_FILE.exists():
+            try:
+                tiles = json.loads(TILES_FILE.read_text())
+            except Exception:
+                tiles = []
+        if not any(t.get("id") == app_id for t in tiles):
+            tiles.append({"id": app_id, "title": title[:16], "glyph": title[:1].upper(), "color": "#0078d7", "cmd": exec_cmd})
+            TILES_FILE.parent.mkdir(parents=True, exist_ok=True)
+            TILES_FILE.write_text(json.dumps(tiles, indent=2) + "\n")
+
+
+class AshlarPkgInstallerApp(Adw.Application):
+    def __init__(self, target_path: Path):
+        super().__init__(application_id="com.ashlar.PkgInstall")
+        self.target = target_path.resolve()
+        self.kind = detect_kind(self.target)
+        self.app_name = clean_app_name(self.target)
+        self.launch_cmd: str | None = None
+        self.pin_chk: Gtk.CheckButton | None = None
+        self.status_lbl: Gtk.Label | None = None
+        self.bar: Gtk.ProgressBar | None = None
+        self.btn_install: Gtk.Button | None = None
+        self.btn_launch: Gtk.Button | None = None
+        self.busy = False
+
+    def do_activate(self):
+        win = Adw.ApplicationWindow(application=self, title="Ashlar App Installer")
+        win.set_default_size(560, 360)
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        root.append(Adw.HeaderBar())
+
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        box.set_margin_top(22)
+        box.set_margin_bottom(22)
+        box.set_margin_start(24)
+        box.set_margin_end(24)
+
+        kind_labels = {
+            "appimage": "Linux AppImage Application",
+            "flatpak": "Flatpak Package",
+            "pacman": "Arch Linux Package",
+            "archive": "Compressed Linux App Bundle",
+            "foreign": "Debian/Fedora Package (use App Store or AppImage instead)",
+            "unknown": "Downloaded File",
+        }
+
+        box.append(Gtk.Label(label=f"📦 Install {self.app_name}?", xalign=0, css_classes=["title-2"]))
+        box.append(Gtk.Label(label=f"File: {self.target.name}\nType: {kind_labels[self.kind]}", xalign=0, wrap=True, css_classes=["dim-label"]))
+
+        self.pin_chk = Gtk.CheckButton(label="Pin app tile to Ashlar Tile Home")
+        self.pin_chk.set_active(True)
+        box.append(self.pin_chk)
+
+        self.bar = Gtk.ProgressBar()
+        self.bar.set_visible(False)
+        box.append(self.bar)
+
+        self.status_lbl = Gtk.Label(
+            label="Tap Install below — no terminal needed." if self.kind != "foreign"
+            else "Tip: .deb/.rpm files are for Ubuntu/Fedora. Download the Linux .AppImage or search in Ashlar App Store!",
+            xalign=0,
+            wrap=True,
+        )
+        box.append(self.status_lbl)
+
+        btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        btns.set_halign(Gtk.Align.END)
+
+        b_close = Gtk.Button(label="Close")
+        b_close.connect("clicked", lambda *_: self.quit())
+        btns.append(b_close)
+
+        if self.kind == "foreign":
+            b_store = Gtk.Button(label="Open Ashlar App Store")
+            b_store.add_css_class("suggested-action")
+            b_store.connect("clicked", lambda *_: (subprocess.Popen(["/usr/local/bin/ashlar-store"], start_new_session=True), self.quit()))
+            btns.append(b_store)
+        else:
+            self.btn_install = Gtk.Button(label="⬇ Install App")
+            self.btn_install.add_css_class("suggested-action")
+            self.btn_install.connect("clicked", lambda *_: self._start_install())
+            btns.append(self.btn_install)
+
+        self.btn_launch = Gtk.Button(label="▶ Launch Now")
+        self.btn_launch.add_css_class("suggested-action")
+        self.btn_launch.set_visible(False)
+        self.btn_launch.connect("clicked", lambda *_: (subprocess.Popen(["/bin/bash", "-lc", self.launch_cmd], start_new_session=True) if self.launch_cmd else None, self.quit()))
+        btns.append(self.btn_launch)
+
+        box.append(btns)
+        root.append(box)
+        win.set_content(root)
+        win.present()
+
+    def _pulse(self) -> bool:
+        if self.busy and self.bar:
+            self.bar.pulse()
+            return True
+        return False
+
+    def _start_install(self):
+        if self.busy:
+            return
+        self.busy = True
+        pin = bool(self.pin_chk and self.pin_chk.get_active())
+        if self.btn_install:
+            self.btn_install.set_sensitive(False)
+        if self.bar:
+            self.bar.set_visible(True)
+            GLib.timeout_add(120, self._pulse)
+        if self.status_lbl:
+            self.status_lbl.set_text(f"Installing {self.app_name}…")
+
+        def worker():
+            app_id = re.sub(r"[^a-z0-9]+", "-", self.app_name.lower()).strip("-") or "app"
+            ok = False
+            msg = ""
+            launch = None
+            try:
+                if self.kind == "appimage":
+                    APPS_DIR.mkdir(parents=True, exist_ok=True)
+                    dst = APPS_DIR / self.target.name
+                    if self.target != dst:
+                        shutil.copy2(self.target, dst)
+                    dst.chmod(dst.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+                    launch = shlex.quote(str(dst))
+                    register_launcher(app_id, self.app_name, launch, pin)
+                    ok = True
+                    msg = f"{self.app_name} installed to Apps!"
+                elif self.kind == "flatpak":
+                    subprocess.run(["flatpak", "remote-add", "--if-not-exists", "--user", "flathub", "https://flathub.org/repo/flathub.flatpakrepo"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+                    r = subprocess.run(["flatpak", "install", "--user", "-y", str(self.target)], capture_output=True, text=True)
+                    ok = r.returncode == 0
+                    msg = f"{self.app_name} installed via Flatpak!" if ok else (r.stderr or r.stdout or "Flatpak install failed")[-220:]
+                elif self.kind == "pacman":
+                    r = subprocess.run(["sudo", "pacman", "-U", "--noconfirm", str(self.target)], capture_output=True, text=True)
+                    ok = r.returncode == 0
+                    msg = f"{self.app_name} installed to system!" if ok else (r.stderr or r.stdout or "Package install failed")[-220:]
+                elif self.kind == "archive":
+                    dest = BUNDLE_DIR / app_id
+                    shutil.rmtree(dest, ignore_errors=True)
+                    dest.mkdir(parents=True, exist_ok=True)
+                    if self.target.name.lower().endswith(".zip"):
+                        subprocess.run(["unzip", "-q", "-o", str(self.target), "-d", str(dest)], check=True)
+                    else:
+                        subprocess.run(["tar", "-xf", str(self.target), "-C", str(dest)], check=True)
+                    # Find first executable ELF or script inside extracted bundle
+                    exe = None
+                    for cand in sorted(dest.rglob("*")):
+                        if cand.is_file() and os.access(cand, os.X_OK) and not cand.name.endswith((".so", ".dll", ".a")):
+                            exe = cand
+                            break
+                    if exe:
+                        launch = shlex.quote(str(exe))
+                        register_launcher(app_id, self.app_name, launch, pin)
+                        ok = True
+                        msg = f"Extracted & registered {self.app_name} ({exe.name})!"
+                    else:
+                        ok = True
+                        msg = f"Extracted to {dest} (no single runnable binary detected)."
+                else:
+                    msg = "Unsupported file type. Use .AppImage, .flatpakref, .pkg.tar.zst, or Ashlar App Store."
+            except Exception as exc:
+                msg = f"Install error: {exc}"
+
+            def done():
+                self.busy = False
+                if self.bar:
+                    self.bar.set_visible(False)
+                if self.status_lbl:
+                    self.status_lbl.set_text(msg)
+                if ok and launch:
+                    self.launch_cmd = launch
+                    if self.btn_launch:
+                        self.btn_launch.set_visible(True)
+                elif self.btn_install:
+                    self.btn_install.set_sensitive(True)
+
+            GLib.idle_add(done)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+
+def main() -> int:
+    if len(sys.argv) < 2:
+        # No argument -> open App Store instead!
+        os.execv("/usr/local/bin/ashlar-store", ["/usr/local/bin/ashlar-store"])
+    target = Path(sys.argv[1])
+    if not target.exists():
+        print(f"File not found: {target}", file=sys.stderr)
+        return 1
+    return AshlarPkgInstallerApp(target).run([])
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

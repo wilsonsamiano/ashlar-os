@@ -39,6 +39,9 @@ jobs:
           bash -n build.sh
           bash -n fetch-assets.sh
           bash -n test-vm.sh
+          bash -n update.sh
+          bash -n archiso-profile/airootfs/usr/local/sbin/ashlar-updater
+          bash -n archiso-profile/airootfs/usr/local/sbin/ashlar-self-update
           bash -n archiso-profile/airootfs/usr/local/sbin/ashlar-install-backend
           # profiledef.sh uses mkarchiso associative arrays; syntax-check by sourcing in bash.
           bash -c 'declare -A file_permissions; source archiso-profile/profiledef.sh; test -n "$iso_name"'

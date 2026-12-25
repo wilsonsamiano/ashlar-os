@@ -3,14 +3,11 @@
 #   - Arch [core]/[extra] + [linux-surface] packages
 #   - Brave Browser official Linux x86_64 release
 #   - Brightguard + Ember OS Desktop from wilsonsamiano/emberos
-#   - Ashlar OS release check against wilsonsamiano/ashlar-os
+#   - Ashlar OS itself, in place, through ashlar-self-update
 set -euo pipefail
 
 STATE_DIR="/var/lib/ashlar"
 STATUS_FILE="$STATE_DIR/update-status.json"
-CONF_FILE="/etc/ashlar-update.conf"
-REPO="wilsonsamiano/ashlar-os"
-[[ -f "$CONF_FILE" ]] && source "$CONF_FILE"
 mkdir -p "$STATE_DIR"
 
 cmd="${1:-check}"
@@ -76,6 +73,9 @@ list_package_updates() {
 }
 
 case "$cmd" in
+    os)
+        /usr/local/sbin/ashlar-self-update
+        ;;
     prepare)
         prepare_pacman
         ;;
@@ -91,19 +91,9 @@ case "$cmd" in
         ;;
     check)
         cur_ver="$(cat /etc/ashlar-version 2>/dev/null || echo v0.0.0)"
-        latest="$(curl -fsSL "https://api.github.com/repos/${REPO}/releases?per_page=5" 2>/dev/null | python3 -c '
-import json, sys
-try:
-    rels = json.load(sys.stdin)
-    print(rels[0]["tag_name"] if rels else "")
-except Exception:
-    print("")
-' || echo "")"
         avail="false"
-        if [[ -n "$latest" && "$latest" != "$cur_ver" ]]; then
-            avail="true"
-        fi
-        printf '{"current":"%s","latest":"%s","updates_available":%s}\n' "$cur_ver" "${latest:-$cur_ver}" "$avail" > "$STATUS_FILE"
+        if [[ "$(/usr/local/sbin/ashlar-self-update --check)" == "update" ]]; then avail="true"; fi
+        printf '{"current":"%s","updates_available":%s}\n' "$cur_ver" "$avail" > "$STATUS_FILE"
         cat "$STATUS_FILE"
         ;;
     brave)
@@ -126,16 +116,11 @@ except Exception:
         su - ashlar -c "/usr/local/bin/ashlar-games update" || true
         echo "==> Cleaning pacman cache..."
         pacman -Sc --noconfirm || true
-        # Ashlar OS itself is not a package, so a new release is still pending after this.
         "$0" check >/dev/null || true
-        if grep -q '"updates_available":true' "$STATUS_FILE" 2>/dev/null; then
-            echo "==> A new Ashlar OS release is out: https://github.com/${REPO}/releases"
-            echo "    Flash it to USB, boot it, and choose 'Offline Upgrade Existing' in Install Ashlar."
-        fi
         echo "==> Package, browser and game updates applied!"
         ;;
     *)
-        echo "Usage: ashlar-updater <check|list|prepare|install <package...>|apply|brave>" >&2
+        echo "Usage: ashlar-updater <os|check|list|prepare|install <package...>|apply|brave>" >&2
         exit 1
         ;;
 esac

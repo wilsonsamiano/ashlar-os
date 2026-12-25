@@ -948,11 +948,12 @@ class AshlarSettingsApp(Adw.Application):
         box.append(Gtk.Separator())
         box.append(Gtk.Label(label="Graphical System & App Updates", xalign=0, css_classes=["title-2"]))
         box.append(Gtk.Label(
-            label="Update Ashlar OS, Arch packages, Flatpak apps, Brave, Brightguard & Ember OS graphically — no terminal needed.",
+            label="Update AshlarOS brings in the newest fixes. It is a small download and leaves your files alone. "
+                  "Update All also updates every app and system package, which can be a large download.",
             xalign=0, wrap=True, css_classes=["dim-label"],
         ))
 
-        upd_status = Gtk.Label(label="Ready — tap Check for Updates or Install All Updates.", xalign=0, wrap=True)
+        upd_status = Gtk.Label(label="Tap Check Updates to see what is new.", xalign=0, wrap=True)
         upd_bar = Gtk.ProgressBar()
         upd_bar.set_visible(False)
 
@@ -983,16 +984,23 @@ class AshlarSettingsApp(Adw.Application):
         def check_updates(*_):
             if self._upd_busy:
                 return
-            set_busy(True, "Checking Arch repos & Flathub for updates…")
+            set_busy(True, "Checking for updates…")
             append_log("→ Checking for available updates…")
 
             def worker():
                 found: list[str] = []
                 failed = False
+                try:
+                    res = subprocess.run(["/usr/local/sbin/ashlar-self-update", "--check"], capture_output=True, text=True, timeout=30)
+                    if res.stdout.strip() == "update":
+                        found.append("[AshlarOS] New version — tap Update AshlarOS")
+                    failed = res.stdout.strip() == "unknown"
+                except Exception:
+                    pass
                 if shutil.which("pacman"):
                     try:
                         res = subprocess.run(["sudo", "/usr/local/sbin/ashlar-updater", "list"], capture_output=True, text=True, timeout=90)
-                        failed = res.returncode != 0
+                        failed = failed or res.returncode != 0
                         for line in res.stdout.splitlines():
                             if line.strip():
                                 found.append(f"[Arch] {line.strip()}")
@@ -1011,33 +1019,34 @@ class AshlarSettingsApp(Adw.Application):
                     if found:
                         for line in found[:40]:
                             append_log(f"  • {line}")
-                        set_busy(False, f"{len(found)} updates available — tap 'Install All Updates' below!")
+                        set_busy(False, f"{len(found)} update{'s' if len(found) != 1 else ''} available.")
                     elif failed:
                         append_log("✗ Could not reach the package servers.")
                         set_busy(False, "Update check failed. Check Wi-Fi, then try again.")
                     else:
-                        append_log("✓ No pending Arch or Flatpak updates found.")
-                        set_busy(False, "System is up to date! You can still tap 'Install All Updates' to refresh Brave & Games.")
+                        append_log("✓ Nothing to update.")
+                        set_busy(False, "Everything is up to date. Update All can still refresh Brave and the games.")
 
                 GLib.idle_add(done)
 
             threading.Thread(target=worker, daemon=True).start()
 
-        def apply_updates(*_):
+        def apply_updates(only_os: bool):
             if self._upd_busy:
                 return
-            set_busy(True, "Installing all Ashlar OS & App updates…")
-            append_log("→ Starting full graphical system & app update…")
+            set_busy(True, "Updating AshlarOS…" if only_os else "Installing all updates…")
+            append_log("→ Starting the update…")
 
             def worker():
                 steps: list[tuple[str, list[str]]] = []
-                if Path("/usr/local/sbin/ashlar-updater").exists():
-                    steps.append(("Ashlar OS Unified Updater", ["sudo", "/usr/local/sbin/ashlar-updater", "apply"]))
-                if shutil.which("flatpak"):
+                steps.append(("AshlarOS", ["sudo", "/usr/local/sbin/ashlar-updater", "os"]))
+                if not only_os:
+                    steps.append(("system packages, Brave and games", ["sudo", "/usr/local/sbin/ashlar-updater", "apply"]))
+                if not only_os and shutil.which("flatpak"):
                     steps.append(("Flathub App Updates", ["flatpak", "update", "--user", "-y"]))
                 ok = True
                 for name, cmd in steps:
-                    GLib.idle_add(append_log, f"==> Running {name}…")
+                    GLib.idle_add(append_log, f"==> Updating {name}…")
                     try:
                         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
                         assert proc.stdout is not None
@@ -1050,8 +1059,8 @@ class AshlarSettingsApp(Adw.Application):
                     except OSError as exc:
                         ok = False
                         GLib.idle_add(append_log, f"[warn] {name}: {exc}")
-                msg = "All Ashlar OS & App updates completed!" if ok else "Update finished with warnings — see log below."
-                GLib.idle_add(lambda: (append_log(f"✓ {msg}"), set_busy(False, msg)))
+                msg = "Updated. Restart the tablet to finish." if ok else "Something did not update. The details are below."
+                GLib.idle_add(lambda: (append_log(msg), set_busy(False, msg), b_restart.set_visible(ok))[0])
 
             threading.Thread(target=worker, daemon=True).start()
 
@@ -1060,18 +1069,26 @@ class AshlarSettingsApp(Adw.Application):
         b_chk.set_hexpand(True)
         b_chk.connect("clicked", check_updates)
         b_upd = Gtk.Button(label="⬇ Update All")
-        b_upd.add_css_class("suggested-action")
         b_upd.set_hexpand(True)
-        b_upd.connect("clicked", apply_updates)
+        b_upd.connect("clicked", lambda *_: apply_updates(False))
+        b_os = Gtk.Button(label="⬇ Update AshlarOS")
+        b_os.add_css_class("suggested-action")
+        b_os.connect("clicked", lambda *_: apply_updates(True))
+        b_restart = Gtk.Button(label="Restart now")
+        b_restart.add_css_class("suggested-action")
+        b_restart.set_visible(False)
+        b_restart.connect("clicked", lambda *_: spawn_bg(["systemctl", "reboot"]))
         b_store_upd = Gtk.Button(label="🛒 Store Updates")
         b_store_upd.connect("clicked", lambda *_: spawn_bg(["/usr/local/bin/ashlar-store", "--updates"]))
         u_row.append(b_chk)
         u_row.append(b_upd)
         u_row.append(b_store_upd)
 
+        box.append(b_os)
         box.append(u_row)
         box.append(upd_bar)
         box.append(upd_status)
+        box.append(b_restart)
         box.append(log_scroll)
 
         box.append(Gtk.Separator())

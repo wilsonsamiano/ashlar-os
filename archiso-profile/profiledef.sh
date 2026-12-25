@@ -26,7 +26,8 @@ bootstrap_tarball_compression=('zstd' '-c' '-T0' '--auto-threads=logical' '--lon
 file_permissions=(
   ["/etc/sudoers.d"]="0:0:0750"
   ["/etc/sudoers.d/ashlar"]="0:0:0440"
-  ["/etc/polkit-1/rules.d"]="0:0:0750"
+  # polkitd does not run as root, so it must be able to read this
+  ["/etc/polkit-1/rules.d"]="0:0:0755"
   ["/etc/polkit-1/rules.d/50-ashlar-nm.rules"]="0:0:0644"
   ["/etc/profile.d/ashlar-agents.sh"]="0:0:0644"
   ["/etc/brave/policies/managed/ashlar-clean.json"]="0:0:0644"
@@ -99,6 +100,7 @@ file_permissions=(
   ["/usr/local/bin/faceunlock"]="0:0:0755"
   ["/usr/local/sbin/ashlar-install-backend"]="0:0:0755"
   ["/usr/local/sbin/ashlar-updater"]="0:0:0755"
+  ["/usr/local/sbin/ashlar-self-update"]="0:0:0755"
   ["/usr/local/sbin/ashlar-timesync"]="0:0:0755"
   ["/usr/local/sbin/ashlar-irled-setup"]="0:0:0755"
   ["/usr/local/sbin/ashlar-power"]="0:0:0755"

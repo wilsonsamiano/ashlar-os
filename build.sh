@@ -70,6 +70,16 @@ chmod 755 \
     "$PROFILE_DIR/airootfs/usr/local/bin/"* \
     "$PROFILE_DIR/airootfs/usr/local/sbin/"*
 
+# Record what this ISO was built from, so that the installed system knows when there is something newer.
+COMMIT="${ASHLAR_COMMIT:-$(git -C "$SCRIPT_DIR" rev-parse HEAD 2>/dev/null || true)}"
+if [[ -n "$COMMIT" ]]; then
+    mkdir -p "$PROFILE_DIR/airootfs/var/lib/ashlar"
+    echo "$COMMIT" > "$PROFILE_DIR/airootfs/var/lib/ashlar/commit"
+fi
+if [[ -n "${ASHLAR_BRANCH:-}" ]]; then
+    sed -i "/^BRANCH=/d; \$a BRANCH=$ASHLAR_BRANCH" "$PROFILE_DIR/airootfs/etc/ashlar-update.conf"
+fi
+
 echo "==> Cleaning previous work directory..."
 rm -rf "$WORK_DIR"
 mkdir -p "$OUT_DIR"

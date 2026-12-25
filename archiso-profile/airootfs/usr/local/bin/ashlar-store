@@ -802,7 +802,8 @@ class AshlarStoreApp(Adw.Application):
         def worker():
             cmds: list[tuple[str, list[str]]] = []
             if Path("/usr/local/sbin/ashlar-updater").exists():
-                cmds.append(("Ashlar OS Unified Updater", ["sudo", "/usr/local/sbin/ashlar-updater", "apply"]))
+                cmds.append(("AshlarOS", ["sudo", UPDATER, "os"]))
+                cmds.append(("system packages, Brave and games", ["sudo", UPDATER, "apply"]))
             if shutil.which("flatpak"):
                 cmds.append(("Flathub Apps", ["flatpak", "update", "--user", "-y"]))
             ok = True

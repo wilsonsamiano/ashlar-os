@@ -38,10 +38,14 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ASHLAR_ISO_VERSION: ${{ steps.version.outputs.iso_version }}
+          ASHLAR_COMMIT: ${{ github.sha }}
+          ASHLAR_BRANCH: ${{ github.ref_type == 'branch' && github.ref_name || 'main' }}
         run: |
           docker run --rm --privileged \
             -e GH_TOKEN \
             -e ASHLAR_ISO_VERSION \
+            -e ASHLAR_COMMIT \
+            -e ASHLAR_BRANCH \
             -v "${GITHUB_WORKSPACE}:/repo" \
             -w /repo \
             archlinux:latest \

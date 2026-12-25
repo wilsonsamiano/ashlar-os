@@ -135,7 +135,7 @@ EOF
             echo "$ucode_line"
         fi
         echo "initrd   /initramfs-linux-surface.img"
-        echo "options  root=PARTUUID=${partuuid} rw quiet loglevel=3 vt.global_cursor_default=0"
+        echo "options  root=PARTUUID=${partuuid} rw quiet splash loglevel=3 rd.udev.log_level=3 vt.global_cursor_default=0"
     } > "$esp/loader/entries/ashlar.conf"
 }
 
@@ -259,7 +259,7 @@ configure_boot() {
 MODULES=(i915 nvme mmc_block sdhci_pci)
 BINARIES=()
 FILES=()
-HOOKS=(base systemd autodetect microcode modconf kms keyboard sd-vconsole block filesystems fsck)
+HOOKS=(base systemd autodetect microcode modconf kms plymouth keyboard sd-vconsole block filesystems fsck)
 COMPRESSION="zstd"
 EOF
 

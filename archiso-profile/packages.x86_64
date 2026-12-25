@@ -9,6 +9,7 @@ pkgconf
 glm
 mkinitcpio
 mkinitcpio-archiso
+plymouth
 intel-ucode
 linux-firmware-intel
 linux-firmware-atheros

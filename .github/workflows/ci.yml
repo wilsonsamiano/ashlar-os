@@ -22,6 +22,9 @@ jobs:
       - name: Run installer UEFI bootability checks
         run: python3 tests/test_install_boot.py -v
 
+      - name: Run boot splash wiring checks
+        run: python3 tests/test_boot_splash.py -v
+
       - name: Syntax-check Ashlar shell surfaces and native sources
         run: |
           python3 -m py_compile \
@@ -31,7 +34,8 @@ jobs:
             archiso-profile/airootfs/usr/local/bin/ashlar-installer \
             archiso-profile/airootfs/usr/local/lib/ashlar/cascade_anim.py \
             archiso-profile/airootfs/usr/local/lib/ashlar/shell_ipc.py \
-            tests/test_install_boot.py
+            tests/test_install_boot.py \
+            scripts/generate-boot-splash.py
           bash -n build.sh
           bash -n fetch-assets.sh
           bash -n test-vm.sh

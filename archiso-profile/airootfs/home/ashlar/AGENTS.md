@@ -10,8 +10,9 @@ You have **full root (`sudo`, passwordless) and live Wayland session access** on
 2. **Edit any OS file directly** (all UI, gestures, themes, window rules, and browser policies are plain-text Python/Bash/XML/SVG/JSON — no compile step!).
 3. **Apply live immediately without logging out**:
    ```bash
-   ashlar-ctl reload all      # reloads labwc theme/rc.xml, gestures, autorotate, vista-bar
+   ashlar-ctl reload all      # hot-reloads wayfire.ini, gestures, autorotate, vista-bar
    ```
+   *(Note: Wayfire also watches `~/.config/wayfire.ini` directly via inotify and exposes live JSON IPC on `$WAYFIRE_SOCKET`!)*
 4. If the user wants to undo a change:
    ```bash
    ashlar-ctl rollback
@@ -26,13 +27,14 @@ You have **full root (`sudo`, passwordless) and live Wayland session access** on
   - Edge & Multi-Finger Touch Gestures (Top Drag-to-Close/Snap, Left/Right/Bottom, Game Mode guard): `/usr/local/bin/ashlar-gestures`
   - Windows 8 Swipe-Up Lock Curtain + Surface Go 2 IR Face Unlock: `/usr/local/bin/ashlar-lock` & `/usr/local/bin/faceunlock`
   - One-Tap LCD Blackout (audio keeps playing): `/usr/local/bin/ashlar-blackout`
-- **Windows Vista Aero Desktop Mode**:
+- **Windows Vista Aero Desktop Mode (Full GPU Animations + Live Kawase Blur)**:
+  - Wayfire Compositor Config (Vista `zoom` open/close, `squeezimize` minimize, `crossfade` maximize/snap, Kawase `blur`, live 3D `switcher`, `ipc`): `~/.config/wayfire.ini`
+  - Session Autostart: `/usr/local/bin/ashlar-autostart`
   - Mode Switcher (`enter|modern|exit|toggle`): `/usr/local/bin/ashlar-desktop`
   - Big Glossy Vista Bottom Taskbar + 3D Glowing Pearl Orb + Flip 3D icon: `/usr/local/bin/ashlar-vista-bar`
-  - Windows Vista Flip 3D Window Switcher: `/usr/local/bin/ashlar-flip3d`
-  - Vista Aero `labwc` Theme & 16 Square Candy SVG Titlebar Buttons: `/usr/share/themes/VistaAero/labwc/` (`themerc`, `iconify-*.svg`, `max-*.svg`, `close-*.svg`)
+  - Windows Vista Flip 3D Touch Switcher: `/usr/local/bin/ashlar-flip3d`
+  - GTK3 & GTK4 Glossy Vista Aero Headerbar + 3 Square Candy Min/Max/Close Buttons: `~/.config/gtk-3.0/gtk.css`, `~/.config/gtk-4.0/gtk.css`
   - Vista Aurora Wallpaper: `/usr/share/ashlar/vista-aurora.png`
-  - Compositor Config & Window Rules: `~/.config/labwc/rc.xml` & `~/.config/labwc/autostart`
 - **Browser, Keyboard, SleepyDive AI & Gaming**:
   - Policy-Stripped Brave (ads/Rewards/Leo/Wallet/News disabled; Sync & Passwords intact): `/etc/brave/policies/managed/ashlar-clean.json`, `/etc/brave/ashlar-flags.conf`, `/usr/local/bin/ashlar-browser`
   - KeyboardPOP (sole Wayland IME): `/usr/local/bin/keyboardpop`, `~/.config/keyboardpop/keyboardpop.conf`

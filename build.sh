@@ -54,8 +54,7 @@ fi
 # Ensure executables have 0755 permissions on disk before mkarchiso
 chmod 755 \
     "$PROFILE_DIR/airootfs/usr/local/bin/"* \
-    "$PROFILE_DIR/airootfs/usr/local/sbin/"* \
-    "$PROFILE_DIR/airootfs/home/ashlar/.config/labwc/autostart"
+    "$PROFILE_DIR/airootfs/usr/local/sbin/"*
 
 echo "==> Cleaning previous work directory..."
 rm -rf "$WORK_DIR"

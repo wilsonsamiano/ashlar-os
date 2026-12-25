@@ -12,14 +12,17 @@ A lightweight (**~240 MB RAM on idle** — well under 512 MB), multipurpose, **W
   - **Windows 8 Left-Edge Open-Window Switcher (`ashlar-switcher` + `ashlar-toplevel`)**: swipe in from the left edge to see all live Wayland open windows. **Tap** a window to open it full screen; **touch-and-hold then drag** it across the screen to the Left or Right side of the Windows 8 black center snap divider to snap **two open apps side by side**.
   - **Windows 8 Right-Edge Charms (`ashlar-charms`)**: staggered slide-in Charms strip (Search, SleepyDive, Start, Desktop, Devices, Settings) + simultaneous bottom-left Clock / Date / Wi-Fi / Battery / live RAM HUD.
   - **Windows 8 Swipe-Up Lock Curtain + Surface Go 2 IR Face Unlock (`ashlar-lock` + `faceunlock`)**: Windows Hello style IR unlock via OV7251 + `tps68470-irled` DKMS, plus a swipe-up touch PIN keypad.
-- **Authentic Windows Vista Aero Desktop Mode (`ashlar-desktop`)**
-  - Tap the **Desktop** tile on Start (or `Super+D` / Charms → Desktop) to enter Desktop Mode:
-    - **Windows Vista Aurora** wallpaper (`1920×1280`).
-    - **Big glossy dark smoky-blue Aero Glass bottom taskbar (`ashlar-vista-bar`)** with the **3D glowing Vista Pearl Orb**, live glossy window pills, glassy system tray, 2-line Vista clock, and far-right **Show Desktop** glass sliver.
-    - **Windows Vista Flip 3D (`ashlar-flip3d`)**: classic cascading diagonal 3D Aero glass window stack launched from the **Flip 3D** icon beside the Orb (or `Super+Tab` in Desktop Mode).
-    - **Native `VistaAero` `labwc` window frames**: two-band `SplitVertical` glossy Aero Glass titlebars + **three square candylike Minimize, Maximize/Restore, and glowing Ruby-Red Close SVG buttons**.
+- **Authentic Windows Vista Aero Desktop Mode (`ashlar-desktop` + `wayfire`)**
+  - Tap the **Desktop** tile on Start (or `Super+D` / Charms → Desktop) to enter Desktop Mode with full **GPU-accelerated Windows Vista DWM animations & live Aero glass**:
+    - **Launch & Close Animations**: Smooth Vista scale + fade (`[animate]` `open_animation = zoom`, `close_animation = zoom`, `280ms circle`).
+    - **Minimize & Restore Animations**: Smooth animated glide/squeeze into the bottom Vista taskbar (`[animate]` `minimize_animation = squeezimize`).
+    - **Maximize, Restore & Side-by-Side Snap Animations**: Silky GPU crossfade-and-scale interpolation (`[grid]` `crossfade`, `260ms circle`).
+    - **Real Live Frosted Aero Glass Blur**: Kawase GPU blur (`[blur]`) behind the big glossy Vista bottom taskbar, Flip 3D, and translucent Aero window frames.
+    - **Big glossy Vista bottom taskbar (`ashlar-vista-bar`)**: **3D glowing Vista Pearl Orb**, **Flip 3D** Quick Launch button, live window pills, glassy tray, 2-line Vista clock, and far-right **Show Desktop** glass sliver over the **Windows Vista Aurora** wallpaper.
+    - **Windows Vista Flip 3D (`ashlar-flip3d` + Wayfire 3D GPU `switcher`)**: Touch-driven cascading Aero Flip 3D stack (`Super+Tab` in Desktop Mode / Orb quick launch) plus real-time 3D angled live GPU window thumbnails on `Alt+Tab`.
+    - **Three Square Candylike Minimize, Maximize & Ruby-Red Close Buttons**: Styled in `~/.config/gtk-3.0/gtk.css` & `~/.config/gtk-4.0/gtk.css` with 2-band Aero glass titlebars, plus Kawase-blurred Wayfire `[decoration]` frames.
 - **Omarchy-Style Live-Hackable by Your AI Agents**
-  - Passwordless `sudo`, pre-registered **Computer-Use MCP (`sleepydive-mcp`)** for Claude Code, Antigravity, and Gemini CLI, plain-text live-editable UI/themes/gestures, complete OS map in `~/AGENTS.md`, **`ashlar-ctl reload`** (instant live reload without logging out), and **`ashlar-ctl snapshot` / `ashlar-ctl rollback`** for safe on-the-fly experimentation.
+  - Passwordless `sudo`, pre-registered **Computer-Use MCP (`sleepydive-mcp`)** for Claude Code, Antigravity, and Gemini CLI, plain-text live-editable UI/themes/gestures, Wayfire automatic `wayfire.ini` hot-reload + live JSON IPC (`$WAYFIRE_SOCKET`), complete OS map in `~/AGENTS.md`, **`ashlar-ctl reload`**, and **`ashlar-ctl snapshot` / `ashlar-ctl rollback`**.
 - **Upgraded On-Device SleepyDive Voice AI (`sleepydive-voice`)**
   - Local `whisper.cpp` (baseline `x86-64`, no AVX2) + `piper` neural TTS (`espeak-ng` fallback) talking directly to your own **Claude Code**, **Antigravity (`agy`)**, **Grok**, **Gemini CLI**, **Codex**, or **OpenCode** subscriptions, plus the `:8765` phone companion dashboard.
 - **Policy-Stripped Brave Browser (`ashlar-browser`)**
@@ -34,10 +37,10 @@ A lightweight (**~240 MB RAM on idle** — well under 512 MB), multipurpose, **W
 | Component | Idle RAM |
 |---|---|
 | `linux-surface` + systemd + NM + PipeWire + `iptsd` + `tailscaled` | ~130 MB |
-| `labwc` (`VistaAero`) + `swaybg` + `mako` + `ydotoold` | ~50 MB |
+| `wayfire` (Vista animations + Kawase blur) + `swaybg` + `mako` + `ydotoold` | ~70 MB |
 | `keyboardpop hide` (sole Wayland IME) | ~45 MB |
 | `ashlar-gestures` + `ashlar-autorotate` | ~18 MB |
-| **Total OS Idle (Modern Mode)** | **~243 MB** |
+| **Total OS Idle (Modern Mode)** | **~263 MB** |
 
 Start, Charms, Switcher, Flip 3D, Vista Taskbar, Lock Screen, SleepyDive Voice, Whisper, Piper, Brave, Brightguard, and Ember OS all run **on demand** and exit cleanly when dismissed.
 

@@ -1,0 +1,97 @@
+/* Ashlar OS — Windows Vista Aero Glass Titlebar + 3 Square Candylike Min/Max/Close Buttons (GTK4) */
+
+window.csd > headerbar,
+headerbar.titlebar {
+    /* 2-band glossy Windows Vista Aero Glass titlebar */
+    background: linear-gradient(
+        180deg,
+        rgba(168, 214, 246, 0.88) 0%,
+        rgba(72, 134, 188, 0.86) 47%,
+        rgba(18, 54, 92, 0.92) 50%,
+        rgba(34, 88, 138, 0.90) 100%
+    );
+    border-bottom: 1px solid rgba(12, 34, 58, 0.75);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+    color: #ffffff;
+    min-height: 38px;
+}
+
+window.csd:backdrop > headerbar,
+headerbar.titlebar:backdrop {
+    background: linear-gradient(
+        180deg,
+        rgba(164, 184, 204, 0.72) 0%,
+        rgba(104, 126, 148, 0.72) 47%,
+        rgba(64, 84, 104, 0.78) 50%,
+        rgba(84, 108, 132, 0.76) 100%
+    );
+    color: #dce6f0;
+}
+
+/* Three Square Candylike Vista Minimize, Maximize, and Ruby-Red Close Buttons */
+headerbar windowcontrols button {
+    min-width: 34px;
+    min-height: 26px;
+    padding: 0;
+    margin: 0 2px;
+    border-radius: 4px;
+    border: 1px solid rgba(186, 226, 252, 0.82);
+    color: #ffffff;
+    background: linear-gradient(
+        180deg,
+        #dff2ff 0%,
+        #72aedc 46%,
+        #194978 50%,
+        #327bb8 100%
+    );
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.78),
+        0 1px 2px rgba(0, 0, 0, 0.42);
+    transition: all 120ms ease-out;
+}
+
+headerbar windowcontrols button:hover {
+    border-color: #d6f3ff;
+    background: linear-gradient(
+        180deg,
+        #f2fbff 0%,
+        #82ceff 46%,
+        #1e6bb0 50%,
+        #44b0f6 100%
+    );
+    box-shadow:
+        0 0 10px rgba(96, 214, 255, 0.85),
+        inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
+
+headerbar windowcontrols button.close {
+    border-color: #ffc2ba;
+    background: linear-gradient(
+        180deg,
+        #ffd4ce 0%,
+        #e8665a 46%,
+        #a81711 50%,
+        #dc3628 100%
+    );
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.78),
+        0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+headerbar windowcontrols button.close:hover {
+    border-color: #ffe2dd;
+    background: linear-gradient(
+        180deg,
+        #ffe7e2 0%,
+        #ff7b6c 46%,
+        #cc1b14 50%,
+        #ff4a36 100%
+    );
+    box-shadow:
+        0 0 12px rgba(255, 96, 74, 0.92),
+        inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
+
+headerbar windowcontrols button:active {
+    transform: scale(0.94);
+}

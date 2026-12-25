@@ -2,8 +2,8 @@
 set -u
 
 export XDG_SESSION_TYPE=wayland
-export XDG_CURRENT_DESKTOP=wlroots
-export XDG_SESSION_DESKTOP=labwc
+export XDG_CURRENT_DESKTOP=wayfire
+export XDG_SESSION_DESKTOP=wayfire
 export MOZ_ENABLE_WAYLAND=1
 export QT_QPA_PLATFORM=wayland
 export GDK_BACKEND=wayland
@@ -20,10 +20,10 @@ if [[ -z "${XDG_RUNTIME_DIR:-}" ]]; then
     chmod 700 "$XDG_RUNTIME_DIR"
 fi
 
-rm -f "$XDG_RUNTIME_DIR/ashlar-exiting" "$XDG_RUNTIME_DIR/ashlar-gamemode"
+rm -f "$XDG_RUNTIME_DIR/ashlar-exiting" "$XDG_RUNTIME_DIR/ashlar-gamemode" "$XDG_RUNTIME_DIR/ashlar-desktop-mode"
 
 if [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
-    exec labwc
+    exec wayfire
 else
-    exec dbus-run-session -- labwc
+    exec dbus-run-session -- wayfire
 fi

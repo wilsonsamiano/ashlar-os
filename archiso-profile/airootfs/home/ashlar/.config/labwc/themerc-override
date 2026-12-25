@@ -1,7 +1,0 @@
-window.active.title.bg.color: #141923
-window.active.label.text.color: #f4f6fa
-window.inactive.title.bg.color: #0d1017
-window.inactive.label.text.color: #8b95a5
-window.active.border.color: #2563eb
-window.inactive.border.color: #1e2533
-border.width: 1

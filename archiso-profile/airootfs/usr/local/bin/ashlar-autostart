@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
-# Ashlar OS (Surface Go 2) labwc autostart — NO top taskbar (~240 MB idle RAM!).
+# Ashlar OS (Surface Go 2) Wayfire autostart — taskbar-free Windows 8 Modern Mode on boot (~270 MB idle).
 
-# Windows Vista Aurora wallpaper (revealed in Desktop Mode)
+# Propagate Wayland environment for portals & user services
+dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP WAYFIRE_SOCKET >/dev/null 2>&1 || true
+
+# Windows Vista Aurora wallpaper (revealed in Desktop Mode & behind translucent Aero glass)
 if [[ -f /usr/share/ashlar/vista-aurora.png ]]; then
     swaybg -i /usr/share/ashlar/vista-aurora.png -m fill >/dev/null 2>&1 &
 else
     swaybg -c '#001f33' >/dev/null 2>&1 &
 fi
 
-# Prefer dark scheme for Modern apps & browser
+# Dark scheme + classic Vista minimize/maximize/close button layout for GTK apps
 gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark' >/dev/null 2>&1 || true
+gsettings set org.gnome.desktop.wm.preferences button-layout 'menu:minimize,maximize,close' >/dev/null 2>&1 || true
 
 # Scale Surface Go 2 10.5" 1920x1280 display (eDP-1) to 1.5x (1280x853 logical).
 # Leaves QEMU Virtual-1 or external monitors at 1.0x.
@@ -44,7 +48,7 @@ mako --background-color '#0c1f33ee' --text-color '#eef6ff' --border-color '#5cb8
 # Surface Go 2 accelerometer auto-rotation (wlr-randr)
 /usr/local/bin/ashlar-autorotate >"${XDG_RUNTIME_DIR:-/tmp}/autorotate.log" 2>&1 &
 
-# Windows 8 touch edge & multi-finger gestures (top-down close, left switcher, right charms)
+# Windows 8 touch edge & multi-finger gestures (top-down close/snap, left switcher, right charms)
 /usr/local/bin/ashlar-gestures >"${XDG_RUNTIME_DIR:-/tmp}/gestures.log" 2>&1 &
 
 # Boot directly into the Windows 8 static square tile Start Screen (no top taskbar!)

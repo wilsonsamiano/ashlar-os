@@ -47,7 +47,7 @@ v4l-utils
 python-opencv
 python-numpy
 greetd
-labwc
+wayfire
 wlr-randr
 swaybg
 wlsunset

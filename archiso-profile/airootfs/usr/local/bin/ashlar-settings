@@ -3,7 +3,7 @@
 
 Tabs:
   --wifi     Wi-Fi & Bluetooth (including telescoping BT controllers)
-  --look     Static Square Tile Style (Flat / Glass Frame / Liquid Glass) & Portrait Game Mode angle
+  --look     Windows 8 Start Screen Background, Vista Desktop Mode & Portrait Game Mode angle
   --security Surface Go 2 IR Face Unlock (OV7251 + TPS68470) & Lock Screen PIN
   --agents   SleepyDive Voice Engine + AI Subscriptions (Claude, Antigravity, Grok, Gemini, Codex, OpenCode) + Tailscale
   --games    Brightguard & Ember OS launcher / updater
@@ -34,7 +34,7 @@ def load_settings() -> dict:
     try:
         return json.loads(SETTINGS_FILE.read_text())
     except (OSError, json.JSONDecodeError):
-        return {"style": "glass-frame", "accent": "#2563eb", "portrait_game_transform": "90"}
+        return {"start_bg": "#001f33", "portrait_game_transform": "90"}
 
 
 def save_settings(patch: dict) -> None:

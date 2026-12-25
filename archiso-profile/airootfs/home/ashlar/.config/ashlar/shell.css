@@ -1,0 +1,19 @@
+/* Ashlar OS — Live-Reloadable Shell Stylesheet (~/.config/ashlar/shell.css)
+ *
+ * Loaded at STYLE_PROVIDER_PRIORITY_USER on top of every Ashlar OS GTK4 surface
+ * (Windows 8 Start Screen, Charms Bar, Left-Edge Switcher, Vista Aero Taskbar,
+ * Vista Flip 3D, and Swipe-Up Lock Curtain).
+ *
+ * AI agents and users can edit this file on the fly and apply changes immediately:
+ *   ashlar-ctl reload css
+ * (or simply swipe open any surface — ashlar-shell watches mtime automatically!)
+ *
+ * Uncomment or add rules below to override any built-in surface style live:
+ *
+ *   .win8-start-bg  { background-color: #001f33; }
+ *   .win8-tile      { border-radius: 0px; }
+ *   .charms-bar     { background-color: #111111; }
+ *   .win8-strip     { background-color: rgba(17, 17, 17, 0.96); }
+ *   .vista-taskbar  { border-top: 1px solid rgba(215, 238, 255, 0.78); }
+ *   .vista-orb      { box-shadow: 0 0 16px rgba(72, 198, 255, 0.95); }
+ */

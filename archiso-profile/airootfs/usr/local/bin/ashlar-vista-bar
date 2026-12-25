@@ -21,6 +21,14 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, "/usr/local/lib/ashlar")
+import shell_ipc  # noqa: E402
+
+if __name__ == "__main__":
+    _act = sys.argv[1] if len(sys.argv) > 1 else "open"
+    if shell_ipc.send_shell_cmd("vista-bar", _act, *sys.argv[2:]):
+        raise SystemExit(0)
+
 for _lib in ("libgtk4-layer-shell.so.0", "libgtk4-layer-shell.so"):
     try:
         ctypes.CDLL(_lib, mode=ctypes.RTLD_GLOBAL)
@@ -91,8 +99,15 @@ def list_windows() -> list[dict]:
 
 
 class VistaTaskbarApp(Adw.Application):
-    def __init__(self):
+    _css_provider = None
+
+    def __init__(self, host_app=None, on_closed=None):
         super().__init__(application_id="com.ashlar.VistaBar")
+        self._host_app = host_app
+        self._on_closed = on_closed
+        self._windows: list[Gtk.Window] = []
+        self._refresh_tid: int | None = None
+        self._dismissed = False
         self.win: Gtk.ApplicationWindow | None = None
         self.tasks_box: Gtk.Box | None = None
         self.lbl_clock: Gtk.Label | None = None
@@ -100,8 +115,31 @@ class VistaTaskbarApp(Adw.Application):
         self.btn_upd: Gtk.Button | None = None
         self._last_sig = ""
 
+    def dismiss(self):
+        if self._dismissed:
+            return
+        self._dismissed = True
+        if self._refresh_tid is not None:
+            try:
+                GLib.source_remove(self._refresh_tid)
+            except Exception:
+                pass
+            self._refresh_tid = None
+        if self._host_app is not None:
+            for w in self._windows:
+                try:
+                    w.destroy()
+                except Exception:
+                    pass
+            self._windows.clear()
+            if self._on_closed:
+                self._on_closed()
+        else:
+            self.quit()
+
     def do_activate(self):
-        PID_FILE.write_text(str(os.getpid()))
+        if self._host_app is None:
+            PID_FILE.write_text(str(os.getpid()))
         css = """
         .vista-taskbar {
             /* Authentic Windows Vista dark smoky Aero Glass 2-band reflection */
@@ -234,13 +272,17 @@ class VistaTaskbarApp(Adw.Application):
             font-weight: 700;
         }
         """
-        provider = Gtk.CssProvider()
-        provider.load_from_data(css.encode("utf-8"))
-        Gtk.StyleContext.add_provider_for_display(
-            Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
-        )
+        if VistaTaskbarApp._css_provider is None:
+            provider = Gtk.CssProvider()
+            provider.load_from_data(css.encode("utf-8"))
+            Gtk.StyleContext.add_provider_for_display(
+                Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+            )
+            VistaTaskbarApp._css_provider = provider
+        shell_ipc.apply_user_css()
 
-        win = Gtk.ApplicationWindow(application=self, title="Vista Aero Taskbar")
+        win = Gtk.ApplicationWindow(application=self._host_app or self, title="Vista Aero Taskbar")
+        self._windows.append(win)
         self.win = win
         win.add_css_class("vista-taskbar")
 
@@ -372,10 +414,12 @@ class VistaTaskbarApp(Adw.Application):
         win.set_child(row)
 
         self._refresh()
-        GLib.timeout_add(1500, self._refresh)
+        self._refresh_tid = GLib.timeout_add(1500, self._refresh)
         win.present()
 
     def _refresh(self) -> bool:
+        if self._dismissed:
+            return False
         if self.win:
             self.win.set_visible(not GAMEMODE_FILE.exists())
         now = datetime.datetime.now()
@@ -436,6 +480,12 @@ class VistaTaskbarApp(Adw.Application):
             spawn(f"/usr/local/bin/ashlar-toplevel minimize {wid}")
         else:
             spawn(f"/usr/local/bin/ashlar-toplevel activate {wid}")
+
+
+def open_in_shell(host_app, _action: str, _args: list[str], on_closed=None):
+    ctrl = VistaTaskbarApp(host_app=host_app, on_closed=on_closed)
+    ctrl.do_activate()
+    return ctrl
 
 
 def main() -> int:

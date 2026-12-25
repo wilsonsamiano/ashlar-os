@@ -22,7 +22,9 @@ A lightweight (**~240 MB RAM on idle** — well under 512 MB), multipurpose, **W
     - **Windows Vista Flip 3D (`ashlar-flip3d` + Wayfire 3D GPU `switcher`)**: Touch-driven cascading Aero Flip 3D stack (`Super+Tab` in Desktop Mode / Orb quick launch) plus real-time 3D angled live GPU window thumbnails on `Alt+Tab`.
     - **Three Square Candylike Minimize, Maximize & Ruby-Red Close Buttons**: Styled in `~/.config/gtk-3.0/gtk.css` & `~/.config/gtk-4.0/gtk.css` with 2-band Aero glass titlebars, plus Kawase-blurred Wayfire `[decoration]` frames.
 - **Omarchy-Style Live-Hackable by Your AI Agents**
-  - Passwordless `sudo`, pre-registered **Computer-Use MCP (`sleepydive-mcp`)** for Claude Code, Antigravity, and Gemini CLI, plain-text live-editable UI/themes/gestures, Wayfire automatic `wayfire.ini` hot-reload + live JSON IPC (`$WAYFIRE_SOCKET`), complete OS map in `~/AGENTS.md`, **`ashlar-ctl reload`**, and **`ashlar-ctl snapshot` / `ashlar-ctl rollback`**.
+  - Passwordless `sudo`, pre-registered **Computer-Use MCP (`sleepydive-mcp`)** for Claude Code, Antigravity, and Gemini CLI, live-reloadable **`~/.config/ashlar/shell.css`**, auto-reloading `ashlar-shell` UI scripts, Wayfire automatic `wayfire.ini` hot-reload + live JSON IPC (`$WAYFIRE_SOCKET`), `< 1s` baseline `x86-64` C hot-path rebuilds (`ashlar-ctl rebuild`), complete OS map in `~/AGENTS.md`, **`ashlar-ctl reload`**, and **`ashlar-ctl snapshot` / `ashlar-ctl rollback`**.
+- **Native Baseline `x86-64` C Hot Path + Instant-Wake Shell**
+  - Touch gesture daemon (`/usr/src/ashlar/ashlar-gestures.c`, ~1.5 MB RSS) and zero-dependency Wayland window manager (`/usr/src/ashlar/ashlar-toplevel.c`, ~3 ms) compiled with strict baseline `-march=x86-64 -mno-avx -mno-avx2` (safe for both Pentium Gold 4425Y and Core m3-8100Y) talking over a 0.2 ms Unix socket directly to the pre-warmed `ashlar-shell` GTK4 host for **~12–18 ms** swipe-to-paint responsiveness.
 - **Upgraded On-Device SleepyDive Voice AI (`sleepydive-voice`)**
   - Local `whisper.cpp` (baseline `x86-64`, no AVX2) + `piper` neural TTS (`espeak-ng` fallback) talking directly to your own **Claude Code**, **Antigravity (`agy`)**, **Grok**, **Gemini CLI**, **Codex**, or **OpenCode** subscriptions, plus the `:8765` phone companion dashboard.
 - **Policy-Stripped Brave Browser (`ashlar-browser`)**
@@ -36,13 +38,14 @@ A lightweight (**~240 MB RAM on idle** — well under 512 MB), multipurpose, **W
 
 | Component | Idle RAM |
 |---|---|
-| `linux-surface` + systemd + NM + PipeWire + `iptsd` + `tailscaled` | ~130 MB |
+| `linux-surface` + systemd + NM + PipeWire + `iptsd@` + `tailscaled` | ~130 MB |
 | `wayfire` (Vista animations + Kawase blur) + `swaybg` + `mako` + `ydotoold` | ~70 MB |
-| `keyboardpop hide` (sole Wayland IME) | ~45 MB |
-| `ashlar-gestures` + `ashlar-autorotate` | ~18 MB |
-| **Total OS Idle (Modern Mode)** | **~263 MB** |
+| `ashlar-shell` (pre-warmed instant-wake GTK4 host + live CSS) | ~38 MB |
+| `keyboardpop hide` (sole Wayland IME) | ~40 MB |
+| `ashlar-gestures` (native C: ~1.5 MB) + `ashlar-autorotate` | ~10 MB |
+| **Total OS Idle (Modern Mode)** | **~288 MB** |
 
-Start, Charms, Switcher, Flip 3D, Vista Taskbar, Lock Screen, SleepyDive Voice, Whisper, Piper, Brave, Brightguard, and Ember OS all run **on demand** and exit cleanly when dismissed.
+Start, Charms, Switcher, Flip 3D, and Vista Taskbar surfaces are cleanly destroyed on dismiss; Lock Screen, SleepyDive Voice, Whisper, Piper, Brave, Brightguard, and Ember OS all run **on demand** and exit cleanly when closed.
 
 ---
 

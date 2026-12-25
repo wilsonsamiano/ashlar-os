@@ -18,6 +18,14 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, "/usr/local/lib/ashlar")
+import shell_ipc  # noqa: E402
+
+if __name__ == "__main__":
+    _act = sys.argv[1] if len(sys.argv) > 1 else "toggle"
+    if shell_ipc.send_shell_cmd("charms", _act, *sys.argv[2:]):
+        raise SystemExit(0)
+
 for _lib in ("libgtk4-layer-shell.so.0", "libgtk4-layer-shell.so"):
     try:
         ctypes.CDLL(_lib, mode=ctypes.RTLD_GLOBAL)
@@ -119,18 +127,43 @@ def get_brightness_pct() -> float:
 
 
 class AshlarCharmsApp(Adw.Application):
-    def __init__(self, start_devices: bool = False):
+    _css_provider = None
+
+    def __init__(self, start_devices: bool = False, host_app=None, on_closed=None):
         super().__init__(application_id="com.ashlar.Charms")
+        self._host_app = host_app
+        self._on_closed = on_closed
+        self._windows: list[Gtk.Window] = []
+        self._dismissed = False
         self.start_devices = start_devices
         self.bar_box: Gtk.Widget | None = None
         self.hud_box: Gtk.Widget | None = None
 
+    def dismiss(self):
+        if self._dismissed:
+            return
+        self._dismissed = True
+        if self._host_app is not None:
+            for w in self._windows:
+                try:
+                    w.destroy()
+                except Exception:
+                    pass
+            self._windows.clear()
+            if self._on_closed:
+                self._on_closed()
+        else:
+            self.quit()
+
     def do_activate(self):
-        PID_FILE.write_text(str(os.getpid()))
+        if self._host_app is None:
+            PID_FILE.write_text(str(os.getpid()))
         self._apply_css()
 
         # 1) Bottom-Left Windows 8 Clock & Status HUD (sharp Metro rectangle)
-        hud = Gtk.ApplicationWindow(application=self, title="Ashlar Charms HUD")
+        app_target = self._host_app or self
+        hud = Gtk.ApplicationWindow(application=app_target, title="Ashlar Charms HUD")
+        self._windows.append(hud)
         hud.add_css_class("charms-transparent")
         Gtk4LayerShell.init_for_window(hud)
         Gtk4LayerShell.set_namespace(hud, "ashlar-charms-hud")
@@ -159,7 +192,8 @@ class AshlarCharmsApp(Adw.Application):
         hud.set_child(hud_box)
 
         # 2) Right-Edge Charms Bar (pure Windows 8 matte-black strip)
-        bar = Gtk.ApplicationWindow(application=self, title="Ashlar Charms")
+        bar = Gtk.ApplicationWindow(application=app_target, title="Ashlar Charms")
+        self._windows.append(bar)
         bar.add_css_class("charms-transparent")
         Gtk4LayerShell.init_for_window(bar)
         Gtk4LayerShell.set_namespace(bar, "ashlar-charms")
@@ -202,10 +236,11 @@ class AshlarCharmsApp(Adw.Application):
             self.bar_box.add_css_class("charms-bar-out")
         if self.hud_box:
             self.hud_box.remove_css_class("charms-hud-in")
-        GLib.timeout_add(140, lambda: (self.quit(), False)[1])
+        GLib.timeout_add(140, lambda: (self.dismiss(), False)[1])
 
     def _apply_css(self):
-        css = """
+        if AshlarCharmsApp._css_provider is None:
+            css = """
         @keyframes charmSlideIn {
             from { opacity: 0; transform: translateX(34px); }
             to   { opacity: 1; transform: translateX(0px); }
@@ -281,11 +316,13 @@ class AshlarCharmsApp(Adw.Application):
         .danger-btn { background: #991b1b; border-color: #ef4444; }
         .install-btn { background: #00a300; border-color: #22c55e; }
         """
-        provider = Gtk.CssProvider()
-        provider.load_from_data(css.encode("utf-8"))
-        Gtk.StyleContext.add_provider_for_display(
-            Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
-        )
+            provider = Gtk.CssProvider()
+            provider.load_from_data(css.encode("utf-8"))
+            Gtk.StyleContext.add_provider_for_display(
+                Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+            )
+            AshlarCharmsApp._css_provider = provider
+        shell_ipc.apply_user_css()
 
     def _charm_button(self, idx: int, icon: str, label: str, callback) -> Gtk.Button:
         btn = Gtk.Button()
@@ -435,6 +472,12 @@ class AshlarCharmsApp(Adw.Application):
             self._dismiss()
             return True
         return False
+
+
+def open_in_shell(host_app, action: str, _args: list[str], on_closed=None):
+    ctrl = AshlarCharmsApp(start_devices=(action == "devices"), host_app=host_app, on_closed=on_closed)
+    ctrl.do_activate()
+    return ctrl
 
 
 def main() -> int:

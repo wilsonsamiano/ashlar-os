@@ -22,6 +22,14 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, "/usr/local/lib/ashlar")
+import shell_ipc  # noqa: E402
+
+if __name__ == "__main__":
+    _act = sys.argv[1] if len(sys.argv) > 1 else "toggle"
+    if shell_ipc.send_shell_cmd("start", _act, *sys.argv[2:]):
+        raise SystemExit(0)
+
 for _lib in ("libgtk4-layer-shell.so.0", "libgtk4-layer-shell.so"):
     try:
         ctypes.CDLL(_lib, mode=ctypes.RTLD_GLOBAL)
@@ -143,8 +151,14 @@ def launch_command(cmd: str) -> None:
 
 
 class AshlarStartApp(Adw.Application):
-    def __init__(self, start_search: bool = False):
+    _css_provider = None
+
+    def __init__(self, start_search: bool = False, host_app=None, on_closed=None):
         super().__init__(application_id="com.ashlar.Start")
+        self._host_app = host_app
+        self._on_closed = on_closed
+        self._windows: list[Gtk.Window] = []
+        self._dismissed = False
         self.start_search = start_search
         self.settings = load_settings()
         self.tiles = load_tiles()
@@ -153,11 +167,29 @@ class AshlarStartApp(Adw.Application):
         self.all_apps: list[dict] = []
         self.root_box: Gtk.Box | None = None
 
+    def dismiss(self):
+        if self._dismissed:
+            return
+        self._dismissed = True
+        if self._host_app is not None:
+            for w in self._windows:
+                try:
+                    w.destroy()
+                except Exception:
+                    pass
+            self._windows.clear()
+            if self._on_closed:
+                self._on_closed()
+        else:
+            self.quit()
+
     def do_activate(self):
-        PID_FILE.write_text(str(os.getpid()))
+        if self._host_app is None:
+            PID_FILE.write_text(str(os.getpid()))
         self._apply_css()
 
-        win = Gtk.ApplicationWindow(application=self, title="Start")
+        win = Gtk.ApplicationWindow(application=self._host_app or self, title="Start")
+        self._windows.append(win)
         win.add_css_class("win8-start-bg")
 
         Gtk4LayerShell.init_for_window(win)
@@ -297,9 +329,9 @@ class AshlarStartApp(Adw.Application):
         if self.root_box:
             self.root_box.remove_css_class("win8-stage-in")
             self.root_box.add_css_class("win8-stage-out")
-            GLib.timeout_add(145, lambda: (self.quit(), False)[1])
+            GLib.timeout_add(145, lambda: (self.dismiss(), False)[1])
         else:
-            self.quit()
+            self.dismiss()
 
     def _focus_search(self):
         self.search_entry.grab_focus()
@@ -435,11 +467,13 @@ class AshlarStartApp(Adw.Application):
             color: rgba(255,255,255,0.62);
         }}
         """
-        provider = Gtk.CssProvider()
-        provider.load_from_data(css.encode("utf-8"))
-        Gtk.StyleContext.add_provider_for_display(
-            Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
-        )
+        if AshlarStartApp._css_provider is None:
+            AshlarStartApp._css_provider = Gtk.CssProvider()
+            Gtk.StyleContext.add_provider_for_display(
+                Gdk.Display.get_default(), AshlarStartApp._css_provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+            )
+        AshlarStartApp._css_provider.load_from_data(css.encode("utf-8"))
+        shell_ipc.apply_user_css()
 
     def _on_key_pressed(self, _ctrl, keyval, _keycode, _state):
         if keyval == Gdk.KEY_Escape:
@@ -585,6 +619,12 @@ class AshlarStartApp(Adw.Application):
         save_tiles(self.tiles)
         self._rebuild_tiles()
         self._rebuild_all_apps()
+
+
+def open_in_shell(host_app, action: str, _args: list[str], on_closed=None):
+    ctrl = AshlarStartApp(start_search=(action == "search"), host_app=host_app, on_closed=on_closed)
+    ctrl.do_activate()
+    return ctrl
 
 
 def main() -> int:

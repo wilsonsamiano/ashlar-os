@@ -20,6 +20,14 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, "/usr/local/lib/ashlar")
+import shell_ipc  # noqa: E402
+
+if __name__ == "__main__":
+    _act = sys.argv[1] if len(sys.argv) > 1 else "toggle"
+    if shell_ipc.send_shell_cmd("switcher", _act, *sys.argv[2:]):
+        raise SystemExit(0)
+
 for _lib in ("libgtk4-layer-shell.so.0", "libgtk4-layer-shell.so"):
     try:
         ctypes.CDLL(_lib, mode=ctypes.RTLD_GLOBAL)
@@ -97,8 +105,14 @@ def icon_for(app_id: str, title: str) -> str:
 
 
 class AshlarSwitcherApp(Adw.Application):
-    def __init__(self):
+    _css_provider = None
+
+    def __init__(self, host_app=None, on_closed=None):
         super().__init__(application_id="com.ashlar.Switcher")
+        self._host_app = host_app
+        self._on_closed = on_closed
+        self._windows: list[Gtk.Window] = []
+        self._dismissed = False
         self.win: Gtk.ApplicationWindow | None = None
         self.list_box: Gtk.Box | None = None
         self.zone_row: Gtk.Box | None = None
@@ -119,8 +133,26 @@ class AshlarSwitcherApp(Adw.Application):
         self.drag_cur_y: float = 0.0
         self.selected_side: str | None = None
 
+    def dismiss(self):
+        if self._dismissed:
+            return
+        self._dismissed = True
+        self._cancel_hold_timer()
+        if self._host_app is not None:
+            for w in self._windows:
+                try:
+                    w.destroy()
+                except Exception:
+                    pass
+            self._windows.clear()
+            if self._on_closed:
+                self._on_closed()
+        else:
+            self.quit()
+
     def do_activate(self):
-        PID_FILE.write_text(str(os.getpid()))
+        if self._host_app is None:
+            PID_FILE.write_text(str(os.getpid()))
         css = """
         .sw-transparent {
             background-color: transparent;
@@ -218,13 +250,17 @@ class AshlarSwitcherApp(Adw.Application):
             border: 2px solid #7dd3fc;
         }
         """
-        provider = Gtk.CssProvider()
-        provider.load_from_data(css.encode("utf-8"))
-        Gtk.StyleContext.add_provider_for_display(
-            Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
-        )
+        if AshlarSwitcherApp._css_provider is None:
+            provider = Gtk.CssProvider()
+            provider.load_from_data(css.encode("utf-8"))
+            Gtk.StyleContext.add_provider_for_display(
+                Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+            )
+            AshlarSwitcherApp._css_provider = provider
+        shell_ipc.apply_user_css()
 
-        win = Gtk.ApplicationWindow(application=self, title="Switch Apps")
+        win = Gtk.ApplicationWindow(application=self._host_app or self, title="Switch Apps")
+        self._windows.append(win)
         self.win = win
         win.add_css_class("sw-transparent")
 
@@ -241,7 +277,7 @@ class AshlarSwitcherApp(Adw.Application):
         Gtk4LayerShell.set_keyboard_mode(win, Gtk4LayerShell.KeyboardMode.EXCLUSIVE)
 
         kc = Gtk.EventControllerKey()
-        kc.connect("key-pressed", lambda _c, k, *_: (self.quit(), True)[1] if k == Gdk.KEY_Escape else False)
+        kc.connect("key-pressed", lambda _c, k, *_: (self.dismiss(), True)[1] if k == Gdk.KEY_Escape else False)
         win.add_controller(kc)
 
         overlay = Gtk.Overlay()
@@ -269,7 +305,7 @@ class AshlarSwitcherApp(Adw.Application):
         ttl.set_hexpand(True)
         b_x = Gtk.Button(label="✕")
         b_x.add_css_class("flat")
-        b_x.connect("clicked", lambda *_: self.quit())
+        b_x.connect("clicked", lambda *_: self.dismiss())
         hdr.append(ttl)
         hdr.append(b_x)
         strip_inner.append(hdr)
@@ -290,12 +326,12 @@ class AshlarSwitcherApp(Adw.Application):
         b_desk.add_css_class("sw-foot-btn")
         b_desk.add_css_class("sw-foot-desktop")
         b_desk.set_hexpand(True)
-        b_desk.connect("clicked", lambda *_: (spawn("/usr/local/bin/ashlar-desktop enter"), self.quit()))
+        b_desk.connect("clicked", lambda *_: (spawn("/usr/local/bin/ashlar-desktop enter"), self.dismiss()))
 
         b_start = Gtk.Button(label="❖ Start")
         b_start.add_css_class("sw-foot-btn")
         b_start.set_hexpand(True)
-        b_start.connect("clicked", lambda *_: (spawn("/usr/local/bin/ashlar-start open"), self.quit()))
+        b_start.connect("clicked", lambda *_: (spawn("/usr/local/bin/ashlar-start open"), self.dismiss()))
 
         foot.append(b_desk)
         foot.append(b_start)
@@ -308,7 +344,7 @@ class AshlarSwitcherApp(Adw.Application):
         backdrop.set_hexpand(True)
         backdrop.set_vexpand(True)
         dismiss_click = Gtk.GestureClick()
-        dismiss_click.connect("released", lambda *_: None if self.drag_armed else self.quit())
+        dismiss_click.connect("released", lambda *_: None if self.drag_armed else self.dismiss())
         backdrop.add_controller(dismiss_click)
         base_row.append(backdrop)
 
@@ -509,13 +545,19 @@ class AshlarSwitcherApp(Adw.Application):
             self._update_drop_highlight(final_x)
             if self.selected_side in ("left", "right"):
                 spawn(f"sleep 0.08 && /usr/local/bin/ashlar-toplevel snap-pair {wid} {self.selected_side}")
-                self.quit()
+                self.dismiss()
             return
 
         # Short tap (not held/dragged) -> open window FULL SCREEN!
         if abs(offset_x) < 22 and abs(offset_y) < 22:
             spawn(f"sleep 0.08 && /usr/local/bin/ashlar-toplevel fullscreen {wid}")
-            self.quit()
+            self.dismiss()
+
+
+def open_in_shell(host_app, _action: str, _args: list[str], on_closed=None):
+    ctrl = AshlarSwitcherApp(host_app=host_app, on_closed=on_closed)
+    ctrl.do_activate()
+    return ctrl
 
 
 def main() -> int:

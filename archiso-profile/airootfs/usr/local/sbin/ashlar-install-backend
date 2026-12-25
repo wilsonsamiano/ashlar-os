@@ -81,11 +81,17 @@ configure_boot() {
         cp "/usr/lib/modules/${KVER}/vmlinuz" /mnt/boot/vmlinuz-linux-surface
     elif [[ -f "/boot/vmlinuz-linux-surface" ]]; then
         cp /boot/vmlinuz-linux-surface /mnt/boot/vmlinuz-linux-surface
+    elif [[ -f "/run/archiso/bootmnt/arch/boot/x86_64/vmlinuz-linux-surface" ]]; then
+        cp /run/archiso/bootmnt/arch/boot/x86_64/vmlinuz-linux-surface /mnt/boot/vmlinuz-linux-surface
     else
         echo "ERROR: Could not locate linux-surface kernel image!" >&2
         exit 1
     fi
-    [[ -f /boot/intel-ucode.img ]] && cp /boot/intel-ucode.img /mnt/boot/intel-ucode.img
+    if [[ -f /boot/intel-ucode.img ]]; then
+        cp /boot/intel-ucode.img /mnt/boot/intel-ucode.img
+    elif [[ -f /run/archiso/bootmnt/arch/boot/intel-ucode.img ]]; then
+        cp /run/archiso/bootmnt/arch/boot/intel-ucode.img /mnt/boot/intel-ucode.img
+    fi
 
     cat > /mnt/etc/mkinitcpio.conf <<'EOF'
 MODULES=(i915 nvme mmc_block sdhci_pci)
@@ -118,7 +124,9 @@ EOF
     arch-chroot /mnt mkinitcpio -p linux-surface
 
     progress 92 "Installing systemd-boot..."
-    arch-chroot /mnt bootctl update 2>/dev/null || arch-chroot /mnt bootctl install --no-variables
+    arch-chroot /mnt bootctl update 2>/dev/null \
+        || arch-chroot /mnt bootctl install 2>/dev/null \
+        || arch-chroot /mnt bootctl install --no-variables
 
     ROOT_PARTUUID="$(blkid -s PARTUUID -o value "$ROOT_PART")"
     mkdir -p /mnt/boot/loader/entries
@@ -129,13 +137,12 @@ console-mode keep
 editor no
 beep off
 EOF
-    cat > /mnt/boot/loader/entries/ashlar.conf <<EOF
-title    Ashlar OS (Surface Go 2)
-linux    /vmlinuz-linux-surface
-initrd   /intel-ucode.img
-initrd   /initramfs-linux-surface.img
-options  root=PARTUUID=${ROOT_PARTUUID} rw quiet loglevel=3 vt.global_cursor_default=0
-EOF
+    {
+        echo "title    Ashlar OS (Surface Go 2)"
+        echo "linux    /vmlinuz-linux-surface"
+        echo "initrd   /initramfs-linux-surface.img"
+        echo "options  root=PARTUUID=${ROOT_PARTUUID} rw quiet loglevel=3 vt.global_cursor_default=0"
+    } > /mnt/boot/loader/entries/ashlar.conf
 
     chown -R 1000:1000 /mnt/home/ashlar
 }
@@ -197,7 +204,8 @@ parted -s "$DISK" mkpart "EFI" fat32 1MiB 513MiB
 parted -s "$DISK" set 1 esp on
 parted -s "$DISK" mkpart "ASHLAR_ROOT" ext4 513MiB 100%
 partprobe "$DISK" || true
-sleep 1.5
+udevadm settle --timeout=10 2>/dev/null || true
+sleep 1
 
 progress 20 "Formatting EFI (FAT32) and Root (ext4)..."
 mkfs.fat -F 32 -n ASHLAR_EFI "$EFI_PART"

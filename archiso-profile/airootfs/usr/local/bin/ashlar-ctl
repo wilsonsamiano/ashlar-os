@@ -251,12 +251,23 @@ def main() -> int:
 
     if cmd == "reload":
         target = args[0] if args else "all"
+        if target in ("all", "css"):
+            sys.path.insert(0, "/usr/local/lib/ashlar")
+            try:
+                import shell_ipc as _shell_ipc
+                os.environ["XDG_RUNTIME_DIR"] = env["XDG_RUNTIME_DIR"]
+                _shell_ipc.send_shell_cmd("css", "reload")
+            except Exception:
+                pass
         if target in ("all", "wayfire"):
             wf_cfg = Path(env.get("HOME", "/home/ashlar")) / ".config/wayfire.ini"
             if wf_cfg.exists():
                 wf_cfg.touch()  # Wayfire auto-reloads wayfire.ini via inotify immediately!
+        if target in ("all", "shell"):
+            subprocess.run(["pkill", "-f", "/usr/local/bin/ashlar-shell"], check=False)
+            subprocess.Popen(["/usr/local/bin/ashlar-shell"], env=env, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if target in ("all", "gestures"):
-            subprocess.run(["pkill", "-f", "/usr/local/bin/ashlar-gestures"], check=False)
+            subprocess.run(["pkill", "-x", "ashlar-gestures"], check=False)
             subprocess.Popen(["/usr/local/bin/ashlar-gestures"], env=env, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if target in ("all", "autorotate"):
             subprocess.run(["pkill", "-f", "/usr/local/bin/ashlar-autorotate"], check=False)
@@ -268,6 +279,14 @@ def main() -> int:
         print(f"Reloaded {target}")
         return 0
 
+    if cmd == "rebuild":
+        rc = subprocess.run(["sudo", "/usr/src/ashlar/build-native.sh", "/usr/src/ashlar", "/usr/local/bin"], check=False).returncode
+        if rc == 0:
+            subprocess.run(["pkill", "-x", "ashlar-gestures"], check=False)
+            subprocess.Popen(["/usr/local/bin/ashlar-gestures"], env=env, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            print("Rebuilt native C utilities (baseline x86-64) and restarted ashlar-gestures!")
+        return rc
+
     if cmd == "snapshot":
         import time as _time
         home_dir = env.get("HOME", "/home/ashlar")
@@ -276,6 +295,8 @@ def main() -> int:
         snap_dir.mkdir(parents=True, exist_ok=True)
         for src in (
             "/usr/local/bin",
+            "/usr/local/lib/ashlar",
+            "/usr/src/ashlar",
             f"{home_dir}/.config/wayfire.ini",
             f"{home_dir}/.config/gtk-3.0",
             f"{home_dir}/.config/gtk-4.0",
@@ -306,6 +327,12 @@ def main() -> int:
         s_bin = snap_dir / "usr/local/bin"
         if s_bin.exists():
             subprocess.run(["sudo", "cp", "-a", f"{s_bin}/.", "/usr/local/bin/"], check=False)
+        s_lib = snap_dir / "usr/local/lib/ashlar"
+        if s_lib.exists():
+            subprocess.run(["sudo", "cp", "-a", f"{s_lib}/.", "/usr/local/lib/ashlar/"], check=False)
+        s_src = snap_dir / "usr/src/ashlar"
+        if s_src.exists():
+            subprocess.run(["sudo", "cp", "-a", f"{s_src}/.", "/usr/src/ashlar/"], check=False)
         home_rel = home_dir.lstrip("/")
         wf_bak = snap_dir / home_rel / ".config/wayfire.ini"
         if wf_bak.exists():

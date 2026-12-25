@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ashlar-autorotate — Surface Go 2 accelerometer auto-rotation for labwc (wlr-randr).
+# ashlar-autorotate — Surface Go 2 accelerometer auto-rotation for Wayfire (wlr-randr).
 # Ported from Omarchy-KeyboardPOP/tablet/autorotate and extended with Portrait Game Mode.
 #
 # Usage:
@@ -122,6 +122,7 @@ case "${1:-}" in
         fi
         touch "$GAMEMODE" "$LOCK"
         echo "locked" > "$STATE/status"
+        /usr/local/bin/ashlar-vista-bar close >/dev/null 2>&1 || true
         apply "$tr"
         notify-send -t 2000 "Portrait Game Mode" "Rotation locked ($tr°). 2-finger right-edge swipe for Charms." 2>/dev/null || true
         exit 0
@@ -136,6 +137,9 @@ case "${1:-}" in
                 echo "unlocked" > "$STATE/status"
             fi
             [[ -n "${prev_t:-}" ]] && apply "$prev_t"
+        fi
+        if [[ -e "$RUNTIME/ashlar-desktop-mode" ]]; then
+            /usr/local/bin/ashlar-vista-bar open >/dev/null 2>&1 &
         fi
         notify-send -t 1500 "Game Mode ended" "Rotation & edge gestures restored." 2>/dev/null || true
         exit 0

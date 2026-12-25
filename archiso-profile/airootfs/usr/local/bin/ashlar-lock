@@ -91,6 +91,10 @@ class AshlarLockApp(Adw.Application):
         Gtk.StyleContext.add_provider_for_display(
             Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
         )
+        import sys as _sys
+        _sys.path.insert(0, "/usr/local/lib/ashlar")
+        import shell_ipc as _shell_ipc
+        _shell_ipc.apply_user_css()
 
         win = Gtk.ApplicationWindow(application=self, title="Ashlar Lock")
         win.add_css_class("lock-bg")

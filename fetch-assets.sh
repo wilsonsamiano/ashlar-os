@@ -40,6 +40,10 @@ curl -fsSL "https://raw.githubusercontent.com/linux-surface/linux-surface/master
 
 echo "==> [2/5] Fetching Surface Go 2 IR Face Unlock models (yunet.onnx, sface.onnx)..."
 LOCAL_FACE="$SCRIPT_DIR/../Omarchy-KeyboardPOP/tablet/face"
+declare -A ZOO_URLS=(
+    ["yunet.onnx"]="https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx"
+    ["sface.onnx"]="https://github.com/opencv/opencv_zoo/raw/main/models/face_recognition_sface/face_recognition_sface_2021dec.onnx"
+)
 for model in yunet.onnx sface.onnx; do
     dst="$AIROOTFS/usr/share/keyboardpop/face/$model"
     if [[ -s "$dst" ]]; then
@@ -48,8 +52,8 @@ for model in yunet.onnx sface.onnx; do
         cp "$LOCAL_FACE/$model" "$dst"
         echo "    Copied from local Omarchy-KeyboardPOP: $model"
     else
-        curl -fsSL "https://raw.githubusercontent.com/wilsonsamiano/Omarchy-KeyboardPOP/main/tablet/face/$model" \
-            -o "$dst"
+        curl -fsSL "https://raw.githubusercontent.com/wilsonsamiano/Omarchy-KeyboardPOP/master/tablet/face/$model" -o "$dst" \
+            || curl -fsSL "${ZOO_URLS[$model]}" -o "$dst"
         echo "    Downloaded: $model"
     fi
 done

@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""Bootloader install and post-install UEFI verification checks."""
+
+from __future__ import annotations
+
+import stat
+import subprocess
+import tempfile
+import textwrap
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+BACKEND = ROOT / "archiso-profile/airootfs/usr/local/sbin/ashlar-install-backend"
+PACKAGES = ROOT / "archiso-profile/packages.x86_64"
+INSTALLER = ROOT / "archiso-profile/airootfs/usr/local/bin/ashlar-installer"
+
+
+def _run_bash(script: str, check: bool = False) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["bash", "-c", script],
+        check=check,
+        text=True,
+        capture_output=True,
+    )
+
+
+def _write_efi(path: Path, payload: bytes = b"fake-sd-boot") -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"MZ" + payload)
+
+
+def _populate_bootable_esp(esp: Path, partuuid: str = "11111111-2222-3333-4444-555555555555") -> None:
+    _write_efi(esp / "EFI/BOOT/BOOTX64.EFI")
+    _write_efi(esp / "EFI/systemd/systemd-bootx64.efi")
+    _write_efi(esp / "EFI/Microsoft/Boot/bootmgfw.efi")
+    (esp / "vmlinuz-linux-surface").write_bytes(b"kernel")
+    (esp / "initramfs-linux-surface.img").write_bytes(b"initramfs")
+    (esp / "loader/entries").mkdir(parents=True, exist_ok=True)
+    (esp / "loader/loader.conf").write_text(
+        "default ashlar.conf\ntimeout 1\nconsole-mode keep\neditor no\nbeep off\n",
+        encoding="utf-8",
+    )
+    (esp / "loader/entries/ashlar.conf").write_text(
+        textwrap.dedent(
+            f"""\
+            title    Ashlar OS (Surface Go 2)
+            linux    /vmlinuz-linux-surface
+            initrd   /initramfs-linux-surface.img
+            options  root=PARTUUID={partuuid} rw quiet loglevel=3 vt.global_cursor_default=0
+            """
+        ),
+        encoding="utf-8",
+    )
+
+
+class InstallBootSourceTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.src = BACKEND.read_text(encoding="utf-8")
+        cls.packages = PACKAGES.read_text(encoding="utf-8").splitlines()
+
+    def test_backend_is_executable_bash(self):
+        mode = BACKEND.stat().st_mode
+        self.assertTrue(mode & stat.S_IXUSR)
+        subprocess.run(["bash", "-n", str(BACKEND)], check=True)
+
+    def test_fresh_install_does_not_rely_on_bootctl_update(self):
+        self.assertNotIn("bootctl update", self.src)
+        self.assertNotIn("bootctl update 2>/dev/null", self.src)
+        self.assertIn("bootctl --root=\"$ROOT_MNT\" --esp-path=\"$ESP_MNT\" install", self.src)
+        self.assertNotIn("arch-chroot /mnt bootctl", self.src)
+        self.assertNotIn("arch-chroot \"$ROOT_MNT\" bootctl", self.src)
+
+    def test_surface_fallback_paths_are_installed(self):
+        self.assertIn("EFI/BOOT/BOOTX64.EFI", self.src)
+        self.assertIn("EFI/systemd/systemd-bootx64.efi", self.src)
+        self.assertIn("EFI/Microsoft/Boot/bootmgfw.efi", self.src)
+
+    def test_success_requires_boot_verification(self):
+        self.assertIn("verify_installed_boot", self.src)
+        self.assertIn("verify_esp_partition", self.src)
+        self.assertIn('progress 100 "Ashlar OS installed!', self.src)
+        verify_at = self.src.index('verify_installed_boot "$ESP_MNT"')
+        success_at = self.src.rindex('progress 100 "Ashlar OS installed!')
+        self.assertLess(verify_at, success_at)
+
+    def test_live_iso_ships_efibootmgr(self):
+        self.assertIn("efibootmgr", self.packages)
+        self.assertIn("dosfstools", self.packages)
+        self.assertIn("parted", self.packages)
+
+    def test_gui_reports_backend_failure(self):
+        installer = INSTALLER.read_text(encoding="utf-8")
+        self.assertIn("Install failed:", installer)
+        self.assertIn("rc == 0", installer)
+
+
+class InstallBootHelperTests(unittest.TestCase):
+    def test_install_and_verify_bootable_esp(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            src = tmp_path / "systemd-bootx64.efi"
+            esp = tmp_path / "esp"
+            _write_efi(src, b"systemd-boot-payload")
+            script = f"""
+            set -euo pipefail
+            source "{BACKEND}"
+            install_systemd_boot_files "{src}" "{esp}"
+            mkdir -p "{esp}"
+            printf 'kernel' > "{esp}/vmlinuz-linux-surface"
+            printf 'initramfs' > "{esp}/initramfs-linux-surface.img"
+            printf 'ucode' > "{esp}/intel-ucode.img"
+            write_loader_config "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" "{esp}"
+            verify_installed_boot "{esp}"
+            grep -q 'root=PARTUUID=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee' "{esp}/loader/entries/ashlar.conf"
+            grep -q 'initrd   /intel-ucode.img' "{esp}/loader/entries/ashlar.conf"
+            """
+            result = _run_bash(script)
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            self.assertTrue((esp / "EFI/BOOT/BOOTX64.EFI").is_file())
+            self.assertTrue((esp / "EFI/Microsoft/Boot/bootmgfw.efi").is_file())
+
+    def test_verify_fails_when_fallback_loader_is_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            esp = Path(tmp) / "esp"
+            _populate_bootable_esp(esp)
+            (esp / "EFI/BOOT/BOOTX64.EFI").unlink()
+            result = _run_bash(
+                f'source "{BACKEND}"; verify_installed_boot "{esp}"'
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("UEFI fallback bootloader", result.stderr)
+
+    def test_verify_fails_when_surface_windows_path_is_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            esp = Path(tmp) / "esp"
+            _populate_bootable_esp(esp)
+            (esp / "EFI/Microsoft/Boot/bootmgfw.efi").unlink()
+            result = _run_bash(
+                f'source "{BACKEND}"; verify_installed_boot "{esp}"'
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Surface firmware bootloader path", result.stderr)
+
+    def test_verify_fails_when_partuuid_is_empty(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            esp = Path(tmp) / "esp"
+            _populate_bootable_esp(esp, partuuid="")
+            result = _run_bash(
+                f'source "{BACKEND}"; verify_installed_boot "{esp}"'
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("PARTUUID", result.stderr)
+
+    def test_write_loader_config_rejects_empty_partuuid(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            esp = Path(tmp) / "esp"
+            result = _run_bash(
+                f'source "{BACKEND}"; write_loader_config "" "{esp}"'
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("PARTUUID is empty", result.stderr)
+
+    def test_non_efi_payload_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            esp = Path(tmp) / "esp"
+            _populate_bootable_esp(esp)
+            (esp / "EFI/BOOT/BOOTX64.EFI").write_bytes(b"not-an-efi-binary")
+            result = _run_bash(
+                f'source "{BACKEND}"; verify_installed_boot "{esp}"'
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("not a UEFI executable", result.stderr)
+
+    def test_sourcing_backend_does_not_require_root_or_disk(self):
+        result = _run_bash(f'source "{BACKEND}"; declare -F verify_installed_boot >/dev/null')
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

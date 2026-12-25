@@ -19,17 +19,23 @@ jobs:
       - name: Run Settings support-link checks
         run: python3 tests/test_settings_support.py -v
 
+      - name: Run installer UEFI bootability checks
+        run: python3 tests/test_install_boot.py -v
+
       - name: Syntax-check Ashlar shell surfaces and native sources
         run: |
           python3 -m py_compile \
             archiso-profile/airootfs/usr/local/bin/ashlar-cascade \
             archiso-profile/airootfs/usr/local/bin/ashlar-shell \
             archiso-profile/airootfs/usr/local/bin/ashlar-settings \
+            archiso-profile/airootfs/usr/local/bin/ashlar-installer \
             archiso-profile/airootfs/usr/local/lib/ashlar/cascade_anim.py \
-            archiso-profile/airootfs/usr/local/lib/ashlar/shell_ipc.py
+            archiso-profile/airootfs/usr/local/lib/ashlar/shell_ipc.py \
+            tests/test_install_boot.py
           bash -n build.sh
           bash -n fetch-assets.sh
           bash -n test-vm.sh
+          bash -n archiso-profile/airootfs/usr/local/sbin/ashlar-install-backend
           # profiledef.sh uses mkarchiso associative arrays; syntax-check by sourcing in bash.
           bash -c 'declare -A file_permissions; source archiso-profile/profiledef.sh; test -n "$iso_name"'
           gcc -fsyntax-only -Wall -Wextra -Werror -march=x86-64 -mno-avx -mno-avx2 \

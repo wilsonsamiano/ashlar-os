@@ -51,11 +51,11 @@ SETTINGS_FILE = HOME / ".config/ashlar/settings.json"
 STATE_DIR = HOME / ".local/state/sleepydive"
 HISTORY_FILE = STATE_DIR / "history.jsonl"
 VOICE_DATA = HOME / ".local/share/sleepydive"
-SYS_VOICE_DATA = Path("/usr/share/ashlar/voice-models")
+SYS_VOICE_DATA = Path("/usr/share/ashlar/voice")  # comes with the ISO
 
 AGENT_PATH = (
     f"{HOME}/.local/bin:{HOME}/.antigravity/bin:{HOME}/.grok/bin:"
-    f"{HOME}/.opencode/bin:{HOME}/.npm-global/bin:{VOICE_DATA}/bin:/usr/local/bin:/usr/bin:/bin"
+    f"{HOME}/.opencode/bin:{HOME}/.npm-global/bin:{VOICE_DATA}/bin:{SYS_VOICE_DATA}/bin:/usr/local/bin:/usr/bin:/bin"
 )
 
 AGENTS = [
@@ -112,7 +112,7 @@ def find_whisper_bin() -> str:
 
 
 def find_whisper_model() -> Path | None:
-    for base in (VOICE_DATA / "models", SYS_VOICE_DATA):
+    for base in (VOICE_DATA / "models", SYS_VOICE_DATA / "models"):
         for fname in ("ggml-tiny.en-q5_1.bin", "ggml-tiny.en.bin", "ggml-base.en-q5_1.bin"):
             cand = base / fname
             if cand.exists() and cand.stat().st_size > 1_000_000:
@@ -123,7 +123,7 @@ def find_whisper_model() -> Path | None:
 def find_piper() -> tuple[str, Path | None]:
     pbin = shutil.which("piper", path=AGENT_PATH) or ""
     model = None
-    for base in (VOICE_DATA / "models", SYS_VOICE_DATA):
+    for base in (VOICE_DATA / "models", SYS_VOICE_DATA / "models"):
         cand = base / "en_US-lessac-medium.onnx"
         if cand.exists() and cand.stat().st_size > 1_000_000:
             model = cand
@@ -297,6 +297,9 @@ class SleepyDiveVoiceApp(Adw.Application):
         self.agent_ids = []
         selected_idx = 0
         preferred = self.settings.get("voice_agent", "claude")
+        ready = [aid for aid, _name, _fn in AGENTS if shutil.which(aid, path=AGENT_PATH)]
+        if ready and preferred not in ready:
+            preferred = ready[0]
         for idx, (aid, name, _fn) in enumerate(AGENTS):
             installed = bool(shutil.which(aid, path=AGENT_PATH))
             model.append(f"{name}" + ("" if installed else " (install)"))
@@ -331,12 +334,12 @@ class SleepyDiveVoiceApp(Adw.Application):
 
         # Voice engine install banner if whisper-cli or model missing
         self.setup_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        b_setup = Gtk.Button(label="⬇ Install On-Device Voice Engine (Whisper + Piper ~95 MB)")
+        b_setup = Gtk.Button(label="⬇ Set up voice (125 MB download, once)")
         b_setup.add_css_class("sd-btn")
         b_setup.set_hexpand(True)
         b_setup.connect("clicked", self._on_setup_voice)
         self.setup_box.append(b_setup)
-        self.setup_box.set_visible(not (find_whisper_bin() and find_whisper_model()))
+        self.setup_box.set_visible(not (find_whisper_bin() and find_whisper_model() and all(find_piper())))
         root.append(self.setup_box)
 
         # Controls row: Mic + Text Entry + Send
@@ -412,18 +415,21 @@ class SleepyDiveVoiceApp(Adw.Application):
 
     def _on_setup_voice(self, btn):
         btn.set_sensitive(False)
-        self.lbl_status.set_text("Installing local whisper.cpp + Piper neural voice…")
+        self.lbl_status.set_text("Setting up voice…")
 
         def worker():
-            res = subprocess.run(
+            proc = subprocess.Popen(
                 ["/usr/local/bin/ashlar-agents", "setup-voice"],
                 env=tool_env(),
-                capture_output=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
                 text=True,
-                check=False,
             )
-            ok = res.returncode == 0
-            msg = "Local voice engine ready! Tap 🎙 to talk." if ok else f"Setup failed: {(res.stderr or res.stdout)[-180:]}"
+            for line in proc.stdout:
+                if line.startswith("==> "):
+                    GLib.idle_add(self.lbl_status.set_text, line[4:].strip())
+            ok = proc.wait() == 0
+            msg = "Voice is ready. Tap 🎙 to talk." if ok else "Voice setup stopped. Check the Wi-Fi and tap the button again to continue."
             GLib.idle_add(self._finish_setup, ok, msg, btn)
 
         threading.Thread(target=worker, daemon=True).start()
@@ -440,7 +446,7 @@ class SleepyDiveVoiceApp(Adw.Application):
             return
         if not self.recording:
             if not (find_whisper_bin() and find_whisper_model()):
-                self.lbl_status.set_text("Tap 'Install On-Device Voice Engine' above first (or type below).")
+                self.lbl_status.set_text("Tap Set up voice first, or type below.")
                 return
             fd, path = tempfile.mkstemp(prefix="sleepydive-", suffix=".wav")
             os.close(fd)
@@ -482,7 +488,7 @@ class SleepyDiveVoiceApp(Adw.Application):
                 capture_output=True,
                 text=True,
                 env=tool_env(),
-                timeout=30,
+                timeout=120,
                 check=False,
             )
             transcript = " ".join(
@@ -513,7 +519,11 @@ class SleepyDiveVoiceApp(Adw.Application):
         aid = self._selected_agent()
         if not shutil.which(aid, path=AGENT_PATH):
             self.busy = False
-            self.lbl_status.set_text(f"'{aid}' isn't installed yet. Tap 'Manage Subscriptions' to install & sign in.")
+            name = dict((a, n) for a, n, _f in AGENTS)[aid]
+            self.lbl_status.set_text(f"Opening a window to install {name} and sign in. Then ask again.")
+            self.entry.set_text(user_text)
+            subprocess.Popen(["foot", "-e", "/usr/local/bin/ashlar-agents", "signin", aid],
+                             env=tool_env(), start_new_session=True)
             return False
 
         self.busy = True

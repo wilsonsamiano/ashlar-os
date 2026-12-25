@@ -55,7 +55,7 @@ jobs:
               pacman-key --init
               pacman-key --populate archlinux
               pacman -Syu --noconfirm archlinux-keyring
-              pacman -Syu --noconfirm archiso curl unzip python tar gnupg gcc binutils file which wayfire glm pkgconf
+              pacman -Syu --noconfirm archiso curl unzip python tar gnupg gcc binutils file which wayfire glm pkgconf cmake make
               ./build.sh
               cd out
               iso="$(ls -1 ashlar-os-*.iso | head -n 1)"

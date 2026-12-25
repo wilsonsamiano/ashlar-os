@@ -11,7 +11,7 @@ if [[ "$EUID" -ne 0 ]]; then
     exit 1
 fi
 
-for cmd in pacman gcc g++ python3 curl unzip tar file readelf objdump; do
+for cmd in pacman gcc g++ cmake python3 curl unzip tar file readelf objdump; do
     if ! command -v "$cmd" >/dev/null 2>&1; then
         echo "ERROR: required build tool '$cmd' is missing." >&2
         exit 1
@@ -47,7 +47,7 @@ fi
     "$PROFILE_DIR/airootfs/usr/lib/wayfire"
 
 # Safety guard: ensure no ELF binaries in airootfs/usr/local require x86-64-v2/v3/v4 ISA level.
-for bin_dir in "$PROFILE_DIR/airootfs/usr/local/bin" "$PROFILE_DIR/airootfs/usr/local/sbin"; do
+for bin_dir in "$PROFILE_DIR/airootfs/usr/local/bin" "$PROFILE_DIR/airootfs/usr/local/sbin" "$PROFILE_DIR/airootfs/usr/share/ashlar/voice"; do
     [[ -d "$bin_dir" ]] || continue
     while IFS= read -r -d '' f; do
         if file -b "$f" | grep -q '^ELF '; then

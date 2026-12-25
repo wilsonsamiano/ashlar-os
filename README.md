@@ -55,14 +55,21 @@ A lightweight (**~288 MB RAM on idle** — well under 512 MB), multipurpose, **t
 
 ## Build & Install
 
+### Update an installed AshlarOS
+Open **Settings → System & Updates → Update AshlarOS** (a few MB). On versions without that button, run once:
+```bash
+curl -fsSL https://raw.githubusercontent.com/wilsonsamiano/ashlar-os/main/update.sh | sudo bash
+```
+`sudo ashlar-self-update --undo` puts the previous version back.
+
 ### Option A: Automated Build via GitHub Actions
 Run **Actions → Build & Release Ashlar OS ISO → Run workflow** to download a one-off ISO artifact, or push a `v*` tag (for example `v0.1.0-alpha.1`) to publish a GitHub Release with the installable ISO and `SHA256SUMS.txt`. Alpha/beta/rc tags are marked as GitHub prereleases.
 
 ### Option B: Local Build on Arch Linux
 ```bash
 sudo ./build.sh
-# Optional: pre-bundle Whisper tiny.en + Piper voice models (~95 MB) into the ISO:
-sudo ./build.sh --with-voice-models
+# Leave out the SleepyDive voice engine (~120 MB); the tablet can download it later:
+sudo ./build.sh --without-voice
 ```
 
 Flash `out/ashlar-os-*.iso` to USB (`dd`), disable Secure Boot in Surface Go 2 UEFI (**Volume Up + Power**), boot USB, connect Wi-Fi, sign into **Brave Sync** for your passwords, and tap **Install Ashlar** on Tile Home (or Side Rail → Controls) to install onto your 128 GB SSD.

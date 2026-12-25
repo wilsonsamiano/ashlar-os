@@ -26,7 +26,7 @@ A lightweight (**~288 MB RAM on idle** — well under 512 MB), multipurpose, **t
   - **LocalSend (`localsend`)**: baked directly into the OS for offline Wi-Fi file sharing with iPhone, Android, macOS, and Linux.
 - **Full Touch Settings Center (`ashlar-settings`)**
   - **Day Mode / Night Mode** + **6 Glass Color Themes** (Crystal Blue, Midnight Obsidian, Emerald Aurora, Royal Amethyst, Ruby Sunset, Slate Frost).
-  - **Night Eye Protection (`ashlar-nightlight`)**: blue-light filter via `wlsunset` with manual warmth slider (`2600K–5400K`) and automatic 7pm–7am sunset schedule.
+  - **Night Eye Protection (`ashlar-nightlight`) & Smooth Auto-Brightness (`ashlar-autobrightness`)**: blue-light filter via `wlsunset` (`2600K–5400K` + auto sunset) plus a native C (~1.1 MB) Surface Go 2 ambient-light-sensor daemon with a 2.5s hand-wave filter and continuous 60 Hz 4-second raw-PWM smoothstep easing (zero visible stepping or flickering).
   - **Graphical OS & App Updater (`ashlar-settings --updates`)**: check and apply Ashlar OS, Arch, Flatpak, Brave, and Game updates right inside Settings with a live progress bar and activity log (zero terminal).
   - **Surface Go 2 Studio Speaker DSP (`20-surface-go2-audio.conf`)**: PipeWire multiband EQ (+5.5 dB warm bass, 92 Hz rattle filter, vocal clarity & sparkle) with zero extra daemon RAM.
   - **Zero-RAM AC/Battery Power Optimizer (`ashlar-power`)**: automatic `intel_pstate` EPP, PCIe ASPM, i915 PSR/FBC, audio codec power-save, and AX200 Wi-Fi power-save on battery.

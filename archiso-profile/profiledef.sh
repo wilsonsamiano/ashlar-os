@@ -61,6 +61,7 @@ file_permissions=(
   ["/usr/local/bin/ashlar-lock"]="0:0:0755"
   ["/usr/local/bin/ashlar-blackout"]="0:0:0755"
   ["/usr/local/bin/ashlar-autorotate"]="0:0:0755"
+  ["/usr/local/bin/ashlar-autobrightness"]="0:0:0755"
   ["/usr/local/bin/ashlar-browser"]="0:0:0755"
   ["/usr/local/bin/ashlar-games"]="0:0:0755"
   ["/usr/local/bin/ashlar-settings"]="0:0:0755"

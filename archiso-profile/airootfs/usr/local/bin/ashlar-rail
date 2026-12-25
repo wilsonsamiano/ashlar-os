@@ -326,14 +326,19 @@ class AshlarRailApp(Adw.Application):
             AshlarRailApp._css_provider = provider
         shell_ipc.apply_user_css()
 
-    def _rail_button(self, idx: int, icon: str, label: str, callback) -> Gtk.Button:
+    def _rail_button(self, idx: int, icon_svg: str, fallback: str, label: str, callback) -> Gtk.Button:
         btn = Gtk.Button()
         btn.add_css_class("rail-btn")
         btn.add_css_class(f"rail-item-{min(idx, 5)}")
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         box.set_valign(Gtk.Align.CENTER)
-        ic = Gtk.Label(label=icon)
-        ic.add_css_class("rail-icon")
+        svg_path = Path("/usr/share/ashlar/icons") / icon_svg
+        if svg_path.exists():
+            ic = Gtk.Image.new_from_file(str(svg_path))
+            ic.set_pixel_size(30)
+        else:
+            ic = Gtk.Label(label=fallback)
+            ic.add_css_class("rail-icon")
         tx = Gtk.Label(label=label)
         tx.add_css_class("rail-text")
         box.append(ic)
@@ -351,15 +356,15 @@ class AshlarRailApp(Adw.Application):
         box.set_margin_bottom(16)
 
         items = [
-            ("🔍", "Search", lambda *_: self._dismiss("/usr/local/bin/ashlar-home search")),
-            ("🎙", "SleepyDive", lambda *_: self._dismiss("/usr/local/bin/sleepydive-voice open")),
-            ("❖", "Home", lambda *_: self._dismiss("/usr/local/bin/ashlar-home toggle")),
-            ("❖", "Desktop", lambda *_: self._dismiss("/usr/local/bin/ashlar-desktop toggle")),
-            ("📱", "Controls", lambda *_: self.stack.set_visible_child_name("devices")),
-            ("⚙", "Settings", lambda *_: self._dismiss("/usr/local/bin/ashlar-settings")),
+            ("rail-search.svg", "⌕", "Search", lambda *_: self._dismiss("/usr/local/bin/ashlar-home search")),
+            ("rail-voice.svg", "◉", "SleepyDive", lambda *_: self._dismiss("/usr/local/bin/sleepydive-voice open")),
+            ("ashlar-mono.svg", "▤", "Home", lambda *_: self._dismiss("/usr/local/bin/ashlar-home toggle")),
+            ("rail-desktop.svg", "◫", "Desktop", lambda *_: self._dismiss("/usr/local/bin/ashlar-desktop toggle")),
+            ("rail-controls.svg", "≡", "Controls", lambda *_: self.stack.set_visible_child_name("devices")),
+            ("rail-settings.svg", "⬡", "Settings", lambda *_: self._dismiss("/usr/local/bin/ashlar-settings")),
         ]
-        for idx, (ic, lbl, cb) in enumerate(items):
-            box.append(self._rail_button(idx, ic, lbl, cb))
+        for idx, (svg, fb, lbl, cb) in enumerate(items):
+            box.append(self._rail_button(idx, svg, fb, lbl, cb))
         return box
 
     def _build_devices_pane(self) -> Gtk.Widget:

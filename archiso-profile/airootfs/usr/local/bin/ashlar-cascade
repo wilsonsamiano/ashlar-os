@@ -87,7 +87,7 @@ def get_flip_items() -> list[dict]:
 def glyph_for(app_id: str, title: str) -> str:
     s = f"{app_id} {title}".lower()
     if "desktop" in s:
-        return "❖"
+        return "◫"
     if "brave" in s or "youtube" in s:
         return "🌐"
     if "brightguard" in s:
@@ -175,39 +175,55 @@ class AshlarCascadeApp(Adw.Application):
             box-shadow: 0 26px 56px rgba(0, 0, 0, 0.82), 0 0 28px rgba(96, 214, 255, 0.65);
         }
         .flip-titlebar {
-            background: linear-gradient(
+            background-image:
+                linear-gradient(135deg, transparent 14%, rgba(255,255,255,0.28) 20%, transparent 28%, transparent 56%, rgba(255,255,255,0.20) 63%, transparent 72%),
+                linear-gradient(
                 180deg,
-                #9bd2f5 0%,
-                #4783b8 48%,
-                #13385e 50%,
-                #22588c 100%
+                rgba(155, 210, 245, 0.78) 0%,
+                rgba(71, 131, 184, 0.76) 48%,
+                rgba(19, 56, 94, 0.84) 50%,
+                rgba(34, 88, 140, 0.80) 100%
             );
-            border-bottom: 1px solid rgba(14, 38, 66, 0.6);
+            border-bottom: 1px solid rgba(14, 38, 66, 0.56);
             border-top-left-radius: 6px;
             border-top-right-radius: 6px;
-            padding: 6px 10px;
+            padding: 0px 0px 0px 10px;
+            min-height: 28px;
             color: #ffffff;
         }
         .flip-win-title {
-            font-size: 13px;
+            font-size: 12px;
             font-weight: 700;
             color: #ffffff;
             text-shadow: 0 1px 2px rgba(0,0,0,0.75);
         }
-        /* Miniature square candy jewels on each Cascade 3D card */
+        /* Top-right corner-flush miniature candy cluster on each Cascade 3D card */
         .candy-mini {
-            min-width: 20px;
-            min-height: 20px;
-            border-radius: 4px;
-            border: 1px solid rgba(210, 238, 255, 0.78);
+            min-width: 22px;
+            min-height: 18px;
+            border-radius: 0px;
+            border-top: none;
+            border-bottom: 1px solid rgba(210, 238, 255, 0.80);
+            border-left: 1px solid rgba(210, 238, 255, 0.76);
+            border-right: 1px solid rgba(10, 28, 48, 0.55);
             background: linear-gradient(180deg, #d7eefc 0%, #68a4d6 48%, #1a4c7c 50%, #2f75b0 100%);
             color: #ffffff;
-            font-size: 10px;
+            font-size: 9.5px;
             font-weight: 700;
             padding: 0;
+            margin-top: 0;
+            margin-bottom: 8px;
+        }
+        .candy-mini-first {
+            border-bottom-left-radius: 4px;
         }
         .candy-mini-close {
-            border-color: #ffc2ba;
+            min-width: 26px;
+            border-left: none;
+            border-right: none;
+            border-top-right-radius: 6px;
+            border-bottom-right-radius: 4px;
+            border-bottom-color: #ffc2ba;
             background: linear-gradient(180deg, #ffd2cc 0%, #e46357 48%, #a61610 50%, #d63528 100%);
         }
         .flip-body-glyph {
@@ -376,17 +392,20 @@ class AshlarCascadeApp(Adw.Application):
             card.set_size_request(card_w, card_h)
             card.set_opacity(max(0.45, 1.0 - depth * 0.14))
 
-            # Miniature Glossy Glass Titlebar + 3 Square Candy Buttons
-            tbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+            # Miniature Glossy Glass Titlebar + Top-Right Corner-Flush Candy Cluster
+            tbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
             tbar.add_css_class("flip-titlebar")
             t_lbl = Gtk.Label(label=(item.get("title") or item.get("app_id") or "Window")[:28], xalign=0)
             t_lbl.add_css_class("flip-win-title")
             t_lbl.set_hexpand(True)
             t_lbl.set_ellipsize(3)
+            t_lbl.set_valign(Gtk.Align.CENTER)
             tbar.append(t_lbl)
-            for sym, is_close in (("—", False), ("□", False), ("✕", True)):
+            for b_i, (sym, is_close) in enumerate((("—", False), ("□", False), ("✕", True))):
                 gem = Gtk.Label(label=sym)
                 gem.add_css_class("candy-mini")
+                if b_i == 0:
+                    gem.add_css_class("candy-mini-first")
                 if is_close:
                     gem.add_css_class("candy-mini-close")
                 tbar.append(gem)

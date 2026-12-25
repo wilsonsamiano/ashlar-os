@@ -135,6 +135,7 @@ class AshlarSettingsApp(Adw.Application):
         root.append(hdr)
 
         body = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        body.add_css_class("ashlar-body")
         body.set_vexpand(True)
 
         stack = Gtk.Stack()
@@ -238,7 +239,7 @@ class AshlarSettingsApp(Adw.Application):
         box.append(Gtk.Separator())
         box.append(Gtk.Label(label="Workspace Mode", xalign=0, css_classes=["title-2"]))
         w_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        b_desk = Gtk.Button(label="❖ Enter Glass Desktop Mode")
+        b_desk = Gtk.Button(label="◫ Enter Glass Desktop Mode")
         b_desk.add_css_class("suggested-action")
         b_desk.set_hexpand(True)
         b_desk.connect("clicked", lambda *_: spawn_bg(["/usr/local/bin/ashlar-desktop", "enter"]))
@@ -293,7 +294,38 @@ class AshlarSettingsApp(Adw.Application):
         ))
 
         box.append(Gtk.Separator())
-        box.append(Gtk.Label(label="Screen Brightness & Rotation", xalign=0, css_classes=["title-2"]))
+        box.append(Gtk.Label(label="Screen Brightness & Smooth Auto-Brightness", xalign=0, css_classes=["title-2"]))
+        box.append(Gtk.Label(
+            label="Uses the Surface Go 2 ambient light sensor with a 2.5s hand-wave filter and 4-second continuous 60 Hz fade (zero stepping or flicker).",
+            xalign=0, wrap=True, css_classes=["dim-label"],
+        ))
+        ab_on = bool(self.cfg.get("auto_brightness", True))
+        ab_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        b_ab_on = Gtk.Button(label="☀ Smooth Auto-Brightness: ON")
+        b_ab_off = Gtk.Button(label="Manual Only")
+        b_ab_on.set_hexpand(True)
+        b_ab_off.set_hexpand(True)
+        if ab_on:
+            b_ab_on.add_css_class("suggested-action")
+        else:
+            b_ab_off.add_css_class("suggested-action")
+
+        def set_ab(enabled: bool):
+            save_settings({"auto_brightness": enabled})
+            if enabled:
+                b_ab_on.add_css_class("suggested-action")
+                b_ab_off.remove_css_class("suggested-action")
+                spawn_bg(["/bin/bash", "-lc", "pgrep -x ashlar-autobrightness >/dev/null || /usr/local/bin/ashlar-autobrightness &"])
+            else:
+                b_ab_off.add_css_class("suggested-action")
+                b_ab_on.remove_css_class("suggested-action")
+
+        b_ab_on.connect("clicked", lambda *_: set_ab(True))
+        b_ab_off.connect("clicked", lambda *_: set_ab(False))
+        ab_row.append(b_ab_on)
+        ab_row.append(b_ab_off)
+        box.append(ab_row)
+
         b_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 5, 100, 5)
         b_scale.set_value(70)
         b_scale.connect("value-changed", lambda sc: spawn_bg(["brightnessctl", "set", f"{int(sc.get_value())}%"]))

@@ -31,7 +31,7 @@ verify_baseline_isa() {
 
 mkdir -p "$OUT_DIR"
 
-for name in ashlar-gestures ashlar-toplevel; do
+for name in ashlar-gestures ashlar-toplevel ashlar-autobrightness; do
     src="$SRC_DIR/${name}.c"
     dst="$OUT_DIR/${name}"
     [[ -f "$src" ]] || { echo "ERROR: Missing $src" >&2; exit 1; }

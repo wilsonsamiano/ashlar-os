@@ -1,2 +1,4 @@
 # Automatically switch Surface Go 2 CPU/PCIe/Wi-Fi power profile on AC plug/unplug (0 MB RAM)
 SUBSYSTEM=="power_supply", ATTR{type}=="Mains", ACTION=="change", RUN+="/usr/local/sbin/ashlar-power auto"
+# Allow unprivileged smooth Auto-Brightness daemon (ashlar in video group) to write raw high-res PWM steps
+ACTION=="add", SUBSYSTEM=="backlight", RUN+="/bin/chgrp video /sys/class/backlight/%k/brightness", RUN+="/bin/chmod g+w /sys/class/backlight/%k/brightness"

@@ -31,67 +31,67 @@ THEMES = {
         "name": "Crystal Blue",
         "start_bg": "#001f33",
         "accent": "#0078d7",
-        "top_a": "rgba(182, 226, 255, 0.72)",
-        "top_b": "rgba(68, 134, 192, 0.72)",
-        "bot_a": "rgba(16, 52, 90, 0.80)",
-        "bot_b": "rgba(32, 88, 140, 0.76)",
-        "trim": "rgba(188, 232, 255, 0.78)",
-        "wf_active": "#1b4d7eb8",
+        "top_a": "rgba(198, 232, 255, 0.54)",
+        "top_b": "rgba(66, 134, 194, 0.48)",
+        "bot_a": "rgba(12, 50, 88, 0.60)",
+        "bot_b": "rgba(28, 92, 148, 0.54)",
+        "trim": "rgba(188, 232, 255, 0.80)",
+        "wf_active": "#1b4d7e9e",
     },
     "obsidian": {
         "name": "Midnight Obsidian",
         "start_bg": "#0f172a",
         "accent": "#38bdf8",
-        "top_a": "rgba(148, 168, 192, 0.66)",
-        "top_b": "rgba(42, 56, 76, 0.74)",
-        "bot_a": "rgba(10, 16, 26, 0.86)",
-        "bot_b": "rgba(24, 36, 54, 0.82)",
-        "trim": "rgba(165, 196, 224, 0.68)",
-        "wf_active": "#152236c4",
+        "top_a": "rgba(148, 168, 192, 0.44)",
+        "top_b": "rgba(42, 56, 76, 0.50)",
+        "bot_a": "rgba(10, 16, 26, 0.64)",
+        "bot_b": "rgba(24, 36, 54, 0.58)",
+        "trim": "rgba(165, 196, 224, 0.70)",
+        "wf_active": "#1522369e",
     },
     "emerald": {
         "name": "Emerald Aurora",
         "start_bg": "#042f2e",
         "accent": "#0d9488",
-        "top_a": "rgba(156, 240, 226, 0.68)",
-        "top_b": "rgba(38, 138, 128, 0.72)",
-        "bot_a": "rgba(8, 56, 54, 0.82)",
-        "bot_b": "rgba(18, 94, 88, 0.78)",
-        "trim": "rgba(160, 244, 232, 0.75)",
-        "wf_active": "#0e5a56b8",
+        "top_a": "rgba(156, 240, 226, 0.52)",
+        "top_b": "rgba(38, 138, 128, 0.48)",
+        "bot_a": "rgba(8, 56, 54, 0.60)",
+        "bot_b": "rgba(18, 94, 88, 0.54)",
+        "trim": "rgba(160, 244, 232, 0.78)",
+        "wf_active": "#0e5a569e",
     },
     "amethyst": {
         "name": "Royal Amethyst",
         "start_bg": "#2e1065",
         "accent": "#7c3aed",
-        "top_a": "rgba(218, 188, 255, 0.68)",
-        "top_b": "rgba(108, 66, 178, 0.74)",
-        "bot_a": "rgba(38, 16, 82, 0.84)",
-        "bot_b": "rgba(68, 34, 128, 0.80)",
-        "trim": "rgba(220, 192, 255, 0.74)",
-        "wf_active": "#3d1d78b8",
+        "top_a": "rgba(218, 188, 255, 0.52)",
+        "top_b": "rgba(108, 66, 178, 0.48)",
+        "bot_a": "rgba(38, 16, 82, 0.60)",
+        "bot_b": "rgba(68, 34, 128, 0.54)",
+        "trim": "rgba(220, 192, 255, 0.76)",
+        "wf_active": "#3d1d789e",
     },
     "ruby": {
         "name": "Ruby Sunset",
         "start_bg": "#4c0519",
         "accent": "#e11d48",
-        "top_a": "rgba(255, 186, 206, 0.68)",
-        "top_b": "rgba(168, 46, 82, 0.74)",
-        "bot_a": "rgba(68, 10, 28, 0.84)",
-        "bot_b": "rgba(116, 24, 52, 0.80)",
-        "trim": "rgba(255, 194, 212, 0.74)",
-        "wf_active": "#6e132fb8",
+        "top_a": "rgba(255, 186, 206, 0.52)",
+        "top_b": "rgba(168, 46, 82, 0.48)",
+        "bot_a": "rgba(68, 10, 28, 0.60)",
+        "bot_b": "rgba(116, 24, 52, 0.54)",
+        "trim": "rgba(255, 194, 212, 0.76)",
+        "wf_active": "#6e132f9e",
     },
     "slate": {
         "name": "Slate Frost",
         "start_bg": "#1e293b",
         "accent": "#64748b",
-        "top_a": "rgba(218, 232, 246, 0.70)",
-        "top_b": "rgba(100, 118, 138, 0.72)",
-        "bot_a": "rgba(36, 48, 64, 0.80)",
-        "bot_b": "rgba(62, 78, 98, 0.78)",
-        "trim": "rgba(220, 236, 250, 0.76)",
-        "wf_active": "#384b61b8",
+        "top_a": "rgba(218, 232, 246, 0.50)",
+        "top_b": "rgba(100, 118, 138, 0.48)",
+        "bot_a": "rgba(36, 48, 64, 0.58)",
+        "bot_b": "rgba(62, 78, 98, 0.54)",
+        "trim": "rgba(220, 236, 250, 0.78)",
+        "wf_active": "#384b619e",
     },
 }
 
@@ -119,22 +119,41 @@ def build_gtk4_css(t: dict, mode: str) -> str:
     card_bd = "rgba(16, 28, 42, 0.12)" if is_day else "rgba(180, 220, 255, 0.14)"
     log_bg = "#ffffff" if is_day else "#0d1219"
     log_fg = "#101c2a" if is_day else "#d6e8ff"
-    return f"""/* Ashlar OS — See-Through 45° Glare Glass Top Bezel, Luminous Trim & 1:1 Square Candy Buttons (GTK4) */
+    return f"""/* Ashlar OS — Slim Translucent 45° Glare Glass Top Bezel, Luminous Trim & Corner-Flush Candy Buttons (GTK4) */
 /* Active Theme: {t['name']} ({'Day Mode' if is_day else 'Night Mode'}) */
 
+/* Transparent CSD shell so the wallpaper and windows shine right through the slim frosted glass bezel */
 window.csd {{
     border: 2px solid {t['trim']};
     border-radius: 9px;
     box-shadow:
-        inset 0 0 0 1px rgba(255, 255, 255, 0.48),
-        0 14px 34px rgba(0, 0, 0, 0.52);
-    background-color: {win_bg};
+        inset 0 0 0 1px rgba(255, 255, 255, 0.46),
+        0 14px 34px rgba(0, 0, 0, 0.50);
+    background-color: transparent;
     color: {win_fg};
+}}
+
+window.csd.maximized {{
+    border-radius: 0px;
+    border-width: 0px;
 }}
 
 window.csd:backdrop {{
     border-color: rgba(185, 206, 224, 0.45);
     box-shadow: 0 8px 20px rgba(0, 0, 0, 0.34);
+}}
+
+/* Solid/frosted application body below the translucent glass top bezel */
+.ashlar-body,
+window.csd > box > :not(headerbar),
+window.csd > widget > :not(headerbar) {{
+    background-color: {win_bg};
+    color: {win_fg};
+}}
+
+.ashlar-body {{
+    border-bottom-left-radius: 7px;
+    border-bottom-right-radius: 7px;
 }}
 
 .card {{
@@ -151,7 +170,7 @@ textview text {{
     border-radius: 8px;
 }}
 
-/* See-through translucent top bezel with authentic 45° diagonal crystal glass glare streaks */
+/* Slim (34px) genuinely see-through translucent top bezel with 45° diagonal crystal glass glare */
 headerbar,
 window.csd > headerbar,
 headerbar.titlebar {{
@@ -159,14 +178,14 @@ headerbar.titlebar {{
         linear-gradient(
             135deg,
             transparent 0%,
-            transparent 12%,
-            rgba(255, 255, 255, 0.28) 18%,
-            rgba(255, 255, 255, 0.08) 23%,
-            transparent 28%,
-            transparent 52%,
-            rgba(255, 255, 255, 0.22) 59%,
-            rgba(255, 255, 255, 0.05) 65%,
-            transparent 71%,
+            transparent 11%,
+            rgba(255, 255, 255, 0.30) 17%,
+            rgba(255, 255, 255, 0.09) 22%,
+            transparent 27%,
+            transparent 50%,
+            rgba(255, 255, 255, 0.24) 57%,
+            rgba(255, 255, 255, 0.06) 63%,
+            transparent 69%,
             transparent 100%
         ),
         linear-gradient(
@@ -179,18 +198,39 @@ headerbar.titlebar {{
     background-color: transparent;
     border-top-left-radius: 7px;
     border-top-right-radius: 7px;
-    border-bottom: 1px solid rgba(10, 28, 48, 0.72);
+    border-bottom: 1px solid rgba(10, 28, 48, 0.56);
     box-shadow:
         inset 0 1px 0 rgba(255, 255, 255, 0.78),
-        inset 0 -1px 0 rgba(255, 255, 255, 0.18);
+        inset 0 -1px 0 rgba(255, 255, 255, 0.16);
     color: #ffffff;
-    min-height: 42px;
+    min-height: 34px;
+    padding: 0px 0px 0px 8px;
+}}
+
+window.csd.maximized headerbar,
+window.csd.maximized headerbar.titlebar {{
+    border-top-left-radius: 0px;
+    border-top-right-radius: 0px;
+}}
+
+headerbar > windowhandle > box {{
+    padding: 0px;
+    margin: 0px;
+}}
+
+/* Keep in-header action/tab buttons compact so the glass panel stays slim */
+headerbar button:not(.close):not(.maximize):not(.minimize) {{
+    min-height: 24px;
+    padding: 2px 10px;
+    margin-top: 4px;
+    margin-bottom: 4px;
+    font-size: 12px;
 }}
 
 headerbar label,
 headerbar image {{
     color: #ffffff;
-    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.72);
 }}
 
 headerbar:backdrop,
@@ -200,36 +240,45 @@ headerbar.titlebar:backdrop {{
         linear-gradient(
             135deg,
             transparent 16%,
-            rgba(255, 255, 255, 0.14) 22%,
+            rgba(255, 255, 255, 0.16) 22%,
             transparent 29%,
             transparent 58%,
-            rgba(255, 255, 255, 0.10) 64%,
+            rgba(255, 255, 255, 0.12) 64%,
             transparent 70%
         ),
         linear-gradient(
             180deg,
-            rgba(164, 184, 204, 0.62) 0%,
-            rgba(104, 126, 148, 0.62) 47%,
-            rgba(54, 72, 92, 0.72) 50%,
-            rgba(74, 96, 118, 0.70) 100%
+            rgba(164, 184, 204, 0.42) 0%,
+            rgba(104, 126, 148, 0.42) 47%,
+            rgba(54, 72, 92, 0.52) 50%,
+            rgba(74, 96, 118, 0.50) 100%
         );
     color: #dce6f0;
 }}
 
-/* Vertically centered 1:1 square glossy candy Minimize, Maximize, and Ruby-Red Close jewels */
+/* Fitts's Law Top-Right Corner-Flush Glossy Candy Cluster (Minimize, Maximize, Ruby-Red Close)
+ * Molded seamlessly into the very top-right tip of the glass bezel so a quick wrist flick
+ * to the top-right corner always lands squarely on Close.
+ */
 headerbar windowcontrols {{
-    margin-top: 8px;
-    margin-bottom: 8px;
-    margin-right: 4px;
+    margin: 0px;
+    padding: 0px;
+    border-spacing: 0px;
 }}
 
-headerbar windowcontrols button {{
-    min-width: 26px;
-    min-height: 26px;
+headerbar windowcontrols > button {{
+    min-width: 28px;
+    min-height: 24px;
     padding: 0px;
-    margin: 0px 3px;
-    border-radius: 5px;
-    border: 1px solid rgba(200, 234, 255, 0.88);
+    margin-top: 0px;
+    margin-bottom: 8px;
+    margin-left: 0px;
+    margin-right: 0px;
+    border-top: none;
+    border-bottom: 1px solid rgba(200, 234, 255, 0.84);
+    border-left: 1px solid rgba(200, 234, 255, 0.78);
+    border-right: 1px solid rgba(10, 28, 48, 0.55);
+    border-radius: 0px;
     color: #ffffff;
     background-image: linear-gradient(
         180deg,
@@ -240,18 +289,26 @@ headerbar windowcontrols button {{
     );
     background-color: #194978;
     box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.84),
-        0 1px 3px rgba(0, 0, 0, 0.48);
-    transition: all 120ms ease-out;
+        inset 0 1px 0 rgba(255, 255, 255, 0.80),
+        0 1px 3px rgba(0, 0, 0, 0.42);
+    transition: all 110ms ease-out;
 }}
 
-headerbar windowcontrols button image {{
-    -gtk-icon-size: 13px;
-    min-width: 13px;
-    min-height: 13px;
+headerbar windowcontrols > button.minimize {{
+    border-bottom-left-radius: 5px;
 }}
 
-headerbar windowcontrols button:hover {{
+headerbar windowcontrols > button.maximize {{
+    border-left: none;
+}}
+
+headerbar windowcontrols > button image {{
+    -gtk-icon-size: 12px;
+    min-width: 12px;
+    min-height: 12px;
+}}
+
+headerbar windowcontrols > button:hover {{
     border-color: #def6ff;
     background-image: linear-gradient(
         180deg,
@@ -265,8 +322,13 @@ headerbar windowcontrols button:hover {{
         inset 0 1px 0 rgba(255, 255, 255, 0.94);
 }}
 
-headerbar windowcontrols button.close {{
-    border-color: #ffc8c0;
+headerbar windowcontrols > button.close {{
+    min-width: 34px;
+    border-left: none;
+    border-right: none;
+    border-top-right-radius: 7px;
+    border-bottom-right-radius: 5px;
+    border-bottom-color: #ffc8c0;
     background-image: linear-gradient(
         180deg,
         #ffd8d2 0%,
@@ -277,11 +339,15 @@ headerbar windowcontrols button.close {{
     background-color: #a81711;
     box-shadow:
         inset 0 1px 0 rgba(255, 255, 255, 0.84),
-        0 1px 3px rgba(0, 0, 0, 0.48);
+        0 1px 3px rgba(0, 0, 0, 0.46);
 }}
 
-headerbar windowcontrols button.close:hover {{
-    border-color: #ffe6e1;
+window.csd.maximized headerbar windowcontrols > button.close {{
+    border-top-right-radius: 0px;
+}}
+
+headerbar windowcontrols > button.close:hover {{
+    border-bottom-color: #ffe6e1;
     background-image: linear-gradient(
         180deg,
         #ffebe7 0%,
@@ -294,41 +360,54 @@ headerbar windowcontrols button.close:hover {{
         inset 0 1px 0 rgba(255, 255, 255, 0.94);
 }}
 
-headerbar windowcontrols button:active {{
-    transform: scale(0.92);
+headerbar windowcontrols > button:active {{
+    opacity: 0.88;
 }}
 """
 
 
 def build_gtk3_css(t: dict) -> str:
-    return f"""/* Ashlar OS — See-Through 45° Glare Glass Top Bezel & 1:1 Square Candy Buttons (GTK3) */
+    return f"""/* Ashlar OS — Slim Translucent 45° Glare Glass Top Bezel & Corner-Flush Candy Buttons (GTK3) */
 
 headerbar,
 headerbar.titlebar {{
     background-image:
-        linear-gradient(135deg, transparent 14%, rgba(255,255,255,0.26) 20%, transparent 28%, transparent 54%, rgba(255,255,255,0.20) 61%, transparent 70%),
+        linear-gradient(135deg, transparent 14%, rgba(255,255,255,0.28) 20%, transparent 28%, transparent 54%, rgba(255,255,255,0.22) 61%, transparent 70%),
         linear-gradient(180deg, {t['top_a']} 0%, {t['top_b']} 47%, {t['bot_a']} 50%, {t['bot_b']} 100%);
     background-color: transparent;
-    border-bottom: 1px solid rgba(10, 28, 48, 0.72);
+    border-bottom: 1px solid rgba(10, 28, 48, 0.56);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.76);
     color: #ffffff;
-    min-height: 40px;
+    min-height: 34px;
+    padding: 0px 0px 0px 8px;
 }}
 
 headerbar button.titlebutton {{
-    min-width: 26px;
-    min-height: 26px;
+    min-width: 28px;
+    min-height: 24px;
     padding: 0px;
-    margin: 7px 3px;
-    border-radius: 5px;
-    border: 1px solid rgba(200, 234, 255, 0.88);
+    margin: 0px 0px 8px 0px;
+    border-radius: 0px;
+    border-top: none;
+    border-bottom: 1px solid rgba(200, 234, 255, 0.84);
+    border-left: 1px solid rgba(200, 234, 255, 0.78);
+    border-right: 1px solid rgba(10, 28, 48, 0.55);
     color: #ffffff;
     background-image: linear-gradient(180deg, #e4f4ff 0%, #74b2e0 46%, #194978 50%, #3480be 100%);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.84), 0 1px 3px rgba(0, 0, 0, 0.48);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.82), 0 1px 3px rgba(0, 0, 0, 0.44);
+}}
+
+headerbar button.titlebutton.minimize {{
+    border-bottom-left-radius: 5px;
 }}
 
 headerbar button.titlebutton.close {{
-    border-color: #ffc8c0;
+    min-width: 34px;
+    border-left: none;
+    border-right: none;
+    border-top-right-radius: 7px;
+    border-bottom-right-radius: 5px;
+    border-bottom-color: #ffc8c0;
     background-image: linear-gradient(180deg, #ffd8d2 0%, #ea685c 46%, #a81711 50%, #de382a 100%);
 }}
 """

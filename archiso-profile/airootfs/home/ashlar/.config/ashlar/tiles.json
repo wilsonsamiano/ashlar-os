@@ -1,5 +1,5 @@
 [
-  {"id": "desktop", "title": "Desktop", "glyph": "❖", "color": "#0078d7", "cmd": "/usr/local/bin/ashlar-desktop enter"},
+  {"id": "desktop", "title": "Desktop", "glyph": "◫", "icon": "/usr/share/ashlar/icons/rail-desktop.svg", "color": "#0078d7", "cmd": "/usr/local/bin/ashlar-desktop enter"},
   {"id": "brave", "title": "Brave", "glyph": "🌐", "color": "#da532c", "cmd": "/usr/local/bin/ashlar-desktop tile /usr/local/bin/ashlar-browser"},
   {"id": "youtube", "title": "YouTube", "glyph": "▶", "color": "#b91d47", "cmd": "/usr/local/bin/ashlar-desktop tile /usr/local/bin/ashlar-browser --app=https://www.youtube.com"},
   {"id": "store", "title": "App Store", "glyph": "🛒", "color": "#00a300", "cmd": "/usr/local/bin/ashlar-desktop enter /usr/local/bin/ashlar-store"},

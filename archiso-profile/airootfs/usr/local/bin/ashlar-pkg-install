@@ -95,6 +95,8 @@ class AshlarPkgInstallerApp(Adw.Application):
         root.append(Adw.HeaderBar())
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        box.add_css_class("ashlar-body")
+        box.set_vexpand(True)
         box.set_margin_top(22)
         box.set_margin_bottom(22)
         box.set_margin_start(24)

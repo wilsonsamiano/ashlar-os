@@ -48,7 +48,7 @@ You have **full root (`sudo`, passwordless) and live Wayland session access** on
   - Agent Store CLI (add/remove apps in the Store on the fly): `ashlar-store --add '{"id":"...","name":"...","category":"...","desc":"...","backend":"pacman|flatpak","pkg":"...","cmd":"...","glyph":"...","color":"#..."}'` / `ashlar-store --remove <id>` / `ashlar-store --list-catalog`
   - Graphical Online Download Installer (`.AppImage`, `.flatpakref`, `.pkg.tar.zst`, `.tar.gz`): `/usr/local/bin/ashlar-pkg-install`
   - Baked-in LocalSend: `/usr/local/bin/localsend`, `/opt/localsend/`
-  - Full Touch Settings Center + Night Eye Protection + Graphical OS/App Updater: `/usr/local/bin/ashlar-settings` (`--look|--display|--audio|--wifi|--power|--security|--apps|--updates`), `/usr/local/bin/ashlar-nightlight`
+  - Full Touch Settings Center + Night Eye Protection + Smooth Anti-Flicker Auto-Brightness + Graphical OS/App Updater: `/usr/local/bin/ashlar-settings` (`--look|--display|--audio|--wifi|--power|--security|--apps|--updates`), `/usr/local/bin/ashlar-nightlight`, `/usr/src/ashlar/ashlar-autobrightness.c` → `/usr/local/bin/ashlar-autobrightness`
   - Surface Go 2 Studio Speaker PipeWire DSP: `/etc/pipewire/pipewire.conf.d/20-surface-go2-audio.conf`
   - Automatic AC/Battery Power Tuning (0 MB RAM): `/usr/local/sbin/ashlar-power`, `/etc/udev/rules.d/99-ashlar-power.rules`, `/etc/modprobe.d/99-ashlar-power.conf`
   - Policy-Stripped Brave (ads/Rewards/Leo/Wallet/News disabled; Sync & Passwords intact): `/etc/brave/policies/managed/ashlar-clean.json`, `/etc/brave/ashlar-flags.conf`, `/usr/local/bin/ashlar-browser`

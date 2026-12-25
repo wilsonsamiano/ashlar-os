@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <!-- Unique Ashlar Side Rail Search: faceted prism lens + pinpoint spark -->
+  <polygon points="14,4 22.5,8.8 22.5,18.2 14,23 5.5,18.2 5.5,8.8" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round"/>
+  <circle cx="14" cy="13.5" r="2.2" fill="#FFFFFF"/>
+  <line x1="20.6" y1="20.1" x2="27.5" y2="27" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round"/>
+</svg>

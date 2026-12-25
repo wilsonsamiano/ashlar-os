@@ -261,6 +261,11 @@ class AshlarStoreApp(Adw.Application):
         hdr.pack_end(btn_reload)
         root.append(hdr)
 
+        # Content body below the translucent glass headerbar
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        body.add_css_class("ashlar-body")
+        body.set_vexpand(True)
+
         # Global live progress + status strip
         top_status = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         top_status.set_margin_top(10)
@@ -279,7 +284,7 @@ class AshlarStoreApp(Adw.Application):
         )
         self.status_lbl.add_css_class("dim-label")
         top_status.append(self.status_lbl)
-        root.append(top_status)
+        body.append(top_status)
 
         # Main tab stack
         self.view_stack = Gtk.Stack()
@@ -289,7 +294,8 @@ class AshlarStoreApp(Adw.Application):
 
         self.view_stack.add_named(self._build_browse_page(), "browse")
         self.view_stack.add_named(self._build_updates_page(), "updates")
-        root.append(self.view_stack)
+        body.append(self.view_stack)
+        root.append(body)
 
         win.set_content(root)
         self._switch_tab(self.initial_tab)

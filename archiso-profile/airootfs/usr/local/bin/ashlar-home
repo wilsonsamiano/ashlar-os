@@ -52,7 +52,7 @@ SETTINGS_FILE = CONF_DIR / "settings.json"
 IS_LIVE_USB = Path("/run/archiso/bootmnt").exists()
 
 DEFAULT_TILES = [
-    {"id": "desktop", "title": "Desktop", "glyph": "❖", "color": "#0078d7", "cmd": "/usr/local/bin/ashlar-desktop enter"},
+    {"id": "desktop", "title": "Desktop", "glyph": "◫", "icon": "/usr/share/ashlar/icons/rail-desktop.svg", "color": "#0078d7", "cmd": "/usr/local/bin/ashlar-desktop enter"},
     {"id": "brave", "title": "Brave", "glyph": "🌐", "color": "#da532c", "cmd": "/usr/local/bin/ashlar-desktop tile /usr/local/bin/ashlar-browser"},
     {"id": "youtube", "title": "YouTube", "glyph": "▶", "color": "#b91d47", "cmd": "/usr/local/bin/ashlar-desktop tile /usr/local/bin/ashlar-browser --app=https://www.youtube.com"},
     {"id": "sleepydive", "title": "SleepyDive", "glyph": "🎙", "color": "#603cba", "cmd": "/usr/local/bin/sleepydive-voice open"},
@@ -216,8 +216,13 @@ class AshlarHomeApp(Adw.Application):
         root.set_margin_start(44)
         root.set_margin_end(44)
 
-        # Ashlar Tile Home Header: ultra-light "Ashlar" left; User + Power + Search right
+        # Ashlar Tile Home Header: Ashlar stone emblem + "Ashlar" left; User + Power + Search right
         header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        logo_svg = Path("/usr/share/ashlar/icons/ashlar-logo.svg")
+        if logo_svg.exists():
+            brand_ic = Gtk.Image.new_from_file(str(logo_svg))
+            brand_ic.set_pixel_size(34)
+            header.append(brand_ic)
         self.lbl_heading = Gtk.Label(label="Apps" if self.showing_all else "Ashlar")
         self.lbl_heading.add_css_class("ashlar-title")
         self.lbl_heading.set_xalign(0)
@@ -545,8 +550,13 @@ class AshlarHomeApp(Adw.Application):
                     bar.append(eb)
                 inner.append(bar)
 
-            glyph = Gtk.Label(label=tile.get("glyph", "▪"))
-            glyph.add_css_class("tile-glyph")
+            icon_path = tile.get("icon")
+            if icon_path and Path(icon_path).exists():
+                glyph = Gtk.Image.new_from_file(icon_path)
+                glyph.set_pixel_size(46)
+            else:
+                glyph = Gtk.Label(label=tile.get("glyph", "▪"))
+                glyph.add_css_class("tile-glyph")
             glyph.set_vexpand(True)
             glyph.set_valign(Gtk.Align.CENTER)
             inner.append(glyph)

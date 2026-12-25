@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <!-- Unique Ashlar Side Rail Desktop: translucent glass window pane over Prism horizon -->
+  <rect x="4" y="5" width="24" height="17" rx="2.5" fill="none" stroke="#FFFFFF" stroke-width="2"/>
+  <line x1="4" y1="10" x2="28" y2="10" stroke="#FFFFFF" stroke-width="1.6" stroke-opacity="0.8"/>
+  <line x1="10" y1="13" x2="14" y2="17" stroke="#FFFFFF" stroke-width="1.4" stroke-opacity="0.55" stroke-linecap="round"/>
+  <line x1="15" y1="13" x2="17.5" y2="15.5" stroke="#FFFFFF" stroke-width="1.4" stroke-opacity="0.4" stroke-linecap="round"/>
+  <rect x="4" y="25" width="24" height="3" rx="1.5" fill="#FFFFFF" fill-opacity="0.92"/>
+</svg>

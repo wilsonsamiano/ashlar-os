@@ -327,7 +327,7 @@ class AshlarSwitcherApp(Adw.Application):
         strip_inner.append(scroll)
 
         foot = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        b_desk = Gtk.Button(label="❖ Desktop")
+        b_desk = Gtk.Button(label="◫ Desktop")
         b_desk.add_css_class("sw-foot-btn")
         b_desk.add_css_class("sw-foot-desktop")
         b_desk.set_hexpand(True)

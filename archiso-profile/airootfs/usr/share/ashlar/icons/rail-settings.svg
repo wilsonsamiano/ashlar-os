@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <!-- Unique Ashlar Side Rail Settings: machined architectural hex stone aperture -->
+  <polygon points="16,3.5 27,9.8 27,22.2 16,28.5 5,22.2 5,9.8" fill="none" stroke="#FFFFFF" stroke-width="2.1" stroke-linejoin="round"/>
+  <circle cx="16" cy="16" r="4.8" fill="none" stroke="#FFFFFF" stroke-width="2"/>
+  <circle cx="16" cy="16" r="1.6" fill="#FFFFFF"/>
+</svg>

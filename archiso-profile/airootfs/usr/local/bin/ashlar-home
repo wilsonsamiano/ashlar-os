@@ -569,6 +569,7 @@ class AshlarHomeApp(Adw.Application):
             "small":  (1, 1, 32, "S"),
             "medium": (2, 2, 52, "M"),
             "wide":   (4, 2, 58, "W"),
+            "tall":   (3, 4, 68, "T"),
             "large":  (4, 4, 82, "L"),
         }
         occupied: set[tuple[int, int]] = set()
@@ -598,49 +599,85 @@ class AshlarHomeApp(Adw.Application):
             btn.add_css_class(f"tile-size-{sz_key}")
             btn.add_css_class(f"tile-band-{min(col // 2, 5)}")
             btn.set_size_request(w_px, h_px)
+
+            cover_path = tile.get("cover")
+            has_cover = bool(cover_path and Path(cover_path).exists())
             bg = tile.get("color", "#0078d7")
             p = Gtk.CssProvider()
-            p.load_from_data(f"button {{ background-color: {bg}; background-image: none; }}".encode("utf-8"))
+            if has_cover:
+                p.load_from_data(
+                    f'button {{ background-color: {bg}; background-image: url("file://{cover_path}"); '
+                    f'background-size: cover; background-position: center; background-repeat: no-repeat; padding: 0px; }}'.encode("utf-8")
+                )
+            else:
+                p.load_from_data(f"button {{ background-color: {bg}; background-image: none; }}".encode("utf-8"))
             btn.get_style_context().add_provider(p, Gtk.STYLE_PROVIDER_PRIORITY_USER)
 
-            inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4 if sz_key != "small" else 0)
-            inner.set_valign(Gtk.Align.FILL)
-            inner.set_vexpand(True)
-
-            if self.edit_mode and tile.get("id") != "__live_install__":
+            def _make_edit_bar(tile_idx: int, cur_sz: str, cur_badge: str) -> Gtk.Box:
                 bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=3)
                 bar.set_halign(Gtk.Align.END)
+                bar.set_valign(Gtk.Align.START)
                 controls = (
-                    ("◀", "Move earlier", lambda *_, i=idx: self._move_tile(i, -1)),
-                    ("▶", "Move later", lambda *_, i=idx: self._move_tile(i, 1)),
-                    (f"⤢{sz_badge}", "Resize tile (Small / Medium / Wide / Large)", lambda *_, i=idx: self._cycle_tile_size(i)),
-                    ("✕", "Unpin tile", lambda *_, i=idx: self._remove_tile(i)),
+                    ("◀", "Move earlier", lambda *_, i=tile_idx: self._move_tile(i, -1)),
+                    ("▶", "Move later", lambda *_, i=tile_idx: self._move_tile(i, 1)),
+                    (f"⤢{cur_badge}", "Resize tile (Small / Medium / Wide / Tall / Large)", lambda *_, i=tile_idx: self._cycle_tile_size(i)),
+                    ("✕", "Unpin tile", lambda *_, i=tile_idx: self._remove_tile(i)),
                 )
                 for lbl_txt, tip, fn in controls:
-                    if sz_key == "small" and lbl_txt in ("◀", "▶"):
+                    if cur_sz == "small" and lbl_txt in ("◀", "▶"):
                         continue
                     eb = Gtk.Button(label=lbl_txt)
                     eb.set_tooltip_text(tip)
                     eb.add_css_class("tile-edit-btn")
                     eb.connect("clicked", fn)
                     bar.append(eb)
-                inner.append(bar)
+                return bar
 
-            glyph = self._resolve_tile_icon(tile, icon_px)
-            glyph.set_vexpand(True)
-            glyph.set_valign(Gtk.Align.CENTER)
-            inner.append(glyph)
-
-            if sz_key != "small":
-                lbl = Gtk.Label(label=tile.get("title", "App"))
-                lbl.add_css_class("tile-label")
-                lbl.set_xalign(0)
-                lbl.set_ellipsize(3)
-                inner.append(lbl)
+            if has_cover:
+                inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+                inner.set_valign(Gtk.Align.FILL)
+                inner.set_vexpand(True)
+                inner.set_hexpand(True)
+                if self.edit_mode and tile.get("id") != "__live_install__":
+                    eb = _make_edit_bar(idx, sz_key, sz_badge)
+                    eb.set_margin_top(6)
+                    eb.set_margin_end(6)
+                    inner.append(eb)
+                spacer = Gtk.Box()
+                spacer.set_vexpand(True)
+                inner.append(spacer)
+                if sz_key != "small" and not tile.get("hide_label"):
+                    lbl = Gtk.Label(label=tile.get("title", "App"))
+                    lbl.add_css_class("tile-label")
+                    lbl.set_halign(Gtk.Align.START)
+                    lbl.set_valign(Gtk.Align.END)
+                    lbl.set_margin_start(10)
+                    lbl.set_margin_bottom(8)
+                    inner.append(lbl)
+                btn.set_child(inner)
             else:
-                btn.set_tooltip_text(tile.get("title", "App"))
+                inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4 if sz_key != "small" else 0)
+                inner.set_valign(Gtk.Align.FILL)
+                inner.set_vexpand(True)
 
-            btn.set_child(inner)
+                if self.edit_mode and tile.get("id") != "__live_install__":
+                    inner.append(_make_edit_bar(idx, sz_key, sz_badge))
+
+                glyph = self._resolve_tile_icon(tile, icon_px)
+                glyph.set_vexpand(True)
+                glyph.set_valign(Gtk.Align.CENTER)
+                inner.append(glyph)
+
+                if sz_key != "small":
+                    lbl = Gtk.Label(label=tile.get("title", "App"))
+                    lbl.add_css_class("tile-label")
+                    lbl.set_xalign(0)
+                    lbl.set_ellipsize(3)
+                    inner.append(lbl)
+                else:
+                    btn.set_tooltip_text(tile.get("title", "App"))
+                btn.set_child(inner)
+
             if not self.edit_mode:
                 btn.connect("clicked", lambda _w, c=tile["cmd"]: self._launch_and_close(c))
                 # Touch-and-hold any tile for 500ms to enter Arrange & Resize mode!
@@ -658,7 +695,7 @@ class AshlarHomeApp(Adw.Application):
         )
 
     def _cycle_tile_size(self, idx: int):
-        order = ("small", "medium", "wide", "large")
+        order = ("small", "medium", "wide", "tall", "large")
         if 0 <= idx < len(self.tiles):
             cur = str(self.tiles[idx].get("size", "medium")).lower()
             nxt = order[(order.index(cur) + 1) % len(order)] if cur in order else "medium"

@@ -370,6 +370,7 @@ class AshlarStoreApp(Adw.Application):
         page.append(self.browse_count_lbl)
 
         scroll = Gtk.ScrolledWindow(vexpand=True)
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         scroll.set_child(self.list_box)
         page.append(scroll)

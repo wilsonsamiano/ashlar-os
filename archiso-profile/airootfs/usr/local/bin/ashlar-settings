@@ -25,7 +25,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
+from gi.repository import Adw, Gdk, GLib, GObject, Gtk  # noqa: E402
 
 HOME = Path.home()
 SETTINGS_FILE = HOME / ".config/ashlar/settings.json"
@@ -33,17 +33,24 @@ PIN_FILE = HOME / ".config/ashlar/pin.sha256"
 FACE_FILE = Path("/etc/keyboardpop/face/ashlar")
 
 TOUCH_CSS = """
-.settings-content button { min-height: 42px; }
+.settings-content button { min-height: 40px; }
 stacksidebar row { min-height: 44px; padding: 4px 10px; font-weight: 500; }
+.theme-dot { min-width: 12px; min-height: 12px; border-radius: 99px; border: 1.5px solid rgba(255,255,255,0.75); }
+.dot-crystal { background-color: #0078d7; }
+.dot-obsidian { background-color: #38bdf8; }
+.dot-emerald { background-color: #0d9488; }
+.dot-amethyst { background-color: #7c3aed; }
+.dot-ruby { background-color: #e11d48; }
+.dot-slate { background-color: #64748b; }
 """
 
 THEMES = [
-    ("crystal", "Crystal Blue", "#001f33"),
-    ("obsidian", "Midnight Obsidian", "#0f172a"),
-    ("emerald", "Emerald Aurora", "#042f2e"),
-    ("amethyst", "Royal Amethyst", "#2e1065"),
-    ("ruby", "Ruby Sunset", "#4c0519"),
-    ("slate", "Slate Frost", "#1e293b"),
+    ("crystal", "Crystal Blue", "#0078d7"),
+    ("obsidian", "Midnight Obsidian", "#38bdf8"),
+    ("emerald", "Dark Emerald", "#0d9488"),
+    ("amethyst", "Royal Amethyst", "#7c3aed"),
+    ("ruby", "Ruby Sunset", "#e11d48"),
+    ("slate", "Slate Frost", "#64748b"),
 ]
 
 
@@ -55,6 +62,7 @@ def load_settings() -> dict:
             "theme": "crystal",
             "color_mode": "night",
             "start_bg": "#001f33",
+            "custom_hex": "#0d9488",
             "night_light_mode": "off",
             "night_light_temp": 3400,
             "portrait_game_transform": "90",
@@ -119,7 +127,12 @@ class AshlarSettingsApp(Adw.Application):
         self.cfg = load_settings()
         self._upd_busy = False
 
+    def _sync_color_scheme(self, mode: str) -> None:
+        sm = Adw.StyleManager.get_default()
+        sm.set_color_scheme(Adw.ColorScheme.FORCE_LIGHT if mode == "day" else Adw.ColorScheme.FORCE_DARK)
+
     def do_activate(self):
+        self._sync_color_scheme(self.cfg.get("color_mode", "night"))
         prov = Gtk.CssProvider()
         prov.load_from_data(TOUCH_CSS.encode())
         disp = Gdk.Display.get_default()
@@ -128,15 +141,39 @@ class AshlarSettingsApp(Adw.Application):
 
         win = Adw.ApplicationWindow(application=self, title="Ashlar Settings")
         win.set_default_size(940, 640)
+        win.set_size_request(360, 420)
 
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         hdr = Adw.HeaderBar()
+        sidebar_btn = Gtk.ToggleButton(icon_name="open-menu-symbolic")
+        sidebar_btn.set_tooltip_text("Toggle Settings Sections")
+        hdr.pack_start(sidebar_btn)
         hdr.set_title_widget(Gtk.Label(label="Ashlar OS Settings", css_classes=["heading"]))
         root.append(hdr)
 
-        body = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
-        body.add_css_class("ashlar-body")
-        body.set_vexpand(True)
+        split_view = Adw.OverlaySplitView()
+        split_view.add_css_class("ashlar-body")
+        split_view.set_vexpand(True)
+        split_view.set_min_sidebar_width(205)
+        split_view.set_max_sidebar_width(225)
+
+        split_view.bind_property(
+            "show-sidebar",
+            sidebar_btn,
+            "active",
+            GObject.BindingFlags.BIDIRECTIONAL | GObject.BindingFlags.SYNC_CREATE,
+        )
+        split_view.bind_property(
+            "collapsed",
+            sidebar_btn,
+            "visible",
+            GObject.BindingFlags.SYNC_CREATE,
+        )
+
+        # Auto-collapse sidebar into a touch-friendly drawer whenever snapped 50/50 (<= 740px wide)
+        bp = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 740sp"))
+        bp.add_setter(split_view, "collapsed", True)
+        win.add_breakpoint(bp)
 
         stack = Gtk.Stack()
         stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
@@ -156,11 +193,10 @@ class AshlarSettingsApp(Adw.Application):
         ]
         nav_list = Gtk.ListBox()
         nav_list.add_css_class("navigation-sidebar")
-        nav_list.set_size_request(215, -1)
         nav_rows: dict[str, Gtk.ListBoxRow] = {}
         for pid, svg_name, title, widget in pages:
             sc = Gtk.ScrolledWindow()
-            sc.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+            sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
             sc.set_child(widget)
             stack.add_titled(sc, pid, title)
 
@@ -182,12 +218,21 @@ class AshlarSettingsApp(Adw.Application):
             nav_list.append(r)
             nav_rows[pid] = r
 
-        nav_list.connect("row-selected", lambda _lb, row: row and stack.set_visible_child_name(row._page_id))
+        def on_nav_selected(_lb, row):
+            if row:
+                stack.set_visible_child_name(row._page_id)
+                if split_view.get_collapsed():
+                    split_view.set_show_sidebar(False)
 
-        body.append(nav_list)
-        body.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
-        body.append(stack)
-        root.append(body)
+        nav_list.connect("row-selected", on_nav_selected)
+
+        nav_scroll = Gtk.ScrolledWindow()
+        nav_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        nav_scroll.set_child(nav_list)
+
+        split_view.set_sidebar(nav_scroll)
+        split_view.set_content(stack)
+        root.append(split_view)
 
         init_row = nav_rows.get(self.initial_tab) or nav_rows["look"]
         nav_list.select_row(init_row)
@@ -197,26 +242,27 @@ class AshlarSettingsApp(Adw.Application):
         win.present()
 
     def _box(self) -> Gtk.Box:
-        b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        b = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         b.add_css_class("settings-content")
-        b.set_margin_top(20)
-        b.set_margin_bottom(24)
-        b.set_margin_start(24)
-        b.set_margin_end(24)
+        b.set_margin_top(18)
+        b.set_margin_bottom(22)
+        b.set_margin_start(18)
+        b.set_margin_end(18)
         return b
 
-    # 1) Appearance, Day/Night Mode & 6 Color Themes
+    # 1) Appearance, Day/Night Mode, 6 Curated Themes & Custom Any-Color Picker
     def _page_look(self) -> Gtk.Widget:
         box = self._box()
         cur_theme = self.cfg.get("theme", "crystal")
         cur_mode = self.cfg.get("color_mode", "night")
+        cur_custom = self.cfg.get("custom_hex", "#0d9488")
 
         box.append(Gtk.Label(label="Day Mode & Night Mode", xalign=0, css_classes=["title-2"]))
         box.append(Gtk.Label(label="Switch between bright daytime surfaces and dark nighttime glass across the whole OS.", xalign=0, wrap=True, css_classes=["dim-label"]))
 
-        mode_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        b_day = Gtk.Button(label="☀ Day Mode (Light)")
-        b_night = Gtk.Button(label="🌙 Night Mode (Dark)")
+        mode_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        b_day = Gtk.Button(label="☀ Day Mode")
+        b_night = Gtk.Button(label="🌙 Night Mode")
         if cur_mode == "day":
             b_day.add_css_class("suggested-action")
         else:
@@ -224,20 +270,41 @@ class AshlarSettingsApp(Adw.Application):
         b_day.set_hexpand(True)
         b_night.set_hexpand(True)
 
-        lbl_status = Gtk.Label(label=f"Active: {cur_theme.title()} ({cur_mode.title()} Mode)", xalign=0, css_classes=["dim-label"])
+        lbl_status = Gtk.Label(
+            label=f"Active: {cur_theme.title()}{' (' + cur_custom.upper() + ')' if cur_theme == 'custom' else ''} · {cur_mode.title()} Mode",
+            xalign=0,
+            wrap=True,
+            css_classes=["dim-label"],
+        )
 
-        def set_theme_mode(tid=None, mode=None):
-            self.cfg = load_settings()
-            t = tid or self.cfg.get("theme", "crystal")
-            m = mode or self.cfg.get("color_mode", "night")
-            subprocess.run(["/usr/local/bin/ashlar-theme", "apply", t, m], check=False)
-            lbl_status.set_text(f"Applied {t.title()} ({m.title()} Mode) — live across Tile Home & Glass Desktop!")
-            if m == "day":
+        theme_btns: dict[str, Gtk.Button] = {}
+
+        def refresh_highlights(active_tid: str, active_mode: str):
+            self._sync_color_scheme(active_mode)
+            for tid, btn in theme_btns.items():
+                if tid == active_tid:
+                    btn.add_css_class("suggested-action")
+                else:
+                    btn.remove_css_class("suggested-action")
+            if active_mode == "day":
                 b_day.add_css_class("suggested-action")
                 b_night.remove_css_class("suggested-action")
             else:
                 b_night.add_css_class("suggested-action")
                 b_day.remove_css_class("suggested-action")
+
+        def set_theme_mode(tid=None, mode=None):
+            self.cfg = load_settings()
+            t = tid or self.cfg.get("theme", "crystal")
+            m = mode or self.cfg.get("color_mode", "night")
+            if t == "custom":
+                hx = self.cfg.get("custom_hex", "#0d9488")
+                subprocess.run(["/usr/local/bin/ashlar-theme", "custom", hx, m], check=False)
+                lbl_status.set_text(f"Applied Custom ({hx.upper()}) in {m.title()} Mode — live across Tile Home & Glass Desktop!")
+            else:
+                subprocess.run(["/usr/local/bin/ashlar-theme", "apply", t, m], check=False)
+                lbl_status.set_text(f"Applied {t.title()} ({m.title()} Mode) — live across Tile Home & Glass Desktop!")
+            refresh_highlights(t, m)
 
         b_day.connect("clicked", lambda *_: set_theme_mode(mode="day"))
         b_night.connect("clicked", lambda *_: set_theme_mode(mode="night"))
@@ -246,34 +313,113 @@ class AshlarSettingsApp(Adw.Application):
         box.append(mode_row)
 
         box.append(Gtk.Label(label="Color Themes (Glass Trim & Tile Home)", xalign=0, css_classes=["title-2"]))
-        grid = Gtk.Grid(column_spacing=8, row_spacing=8)
-        for i, (tid, name, _hex) in enumerate(THEMES):
-            btn = Gtk.Button(label=name)
-            btn.set_hexpand(True)
+        flow = Gtk.FlowBox()
+        flow.set_selection_mode(Gtk.SelectionMode.NONE)
+        flow.set_homogeneous(True)
+        flow.set_min_children_per_line(2)
+        flow.set_max_children_per_line(3)
+        flow.set_column_spacing(8)
+        flow.set_row_spacing(8)
+
+        for tid, name, _swatch_hex in THEMES:
+            btn = Gtk.Button()
+            btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            btn_box.set_halign(Gtk.Align.CENTER)
+            btn_box.set_valign(Gtk.Align.CENTER)
+            dot = Gtk.Box()
+            dot.add_css_class("theme-dot")
+            dot.add_css_class(f"dot-{tid}")
+            dot.set_halign(Gtk.Align.CENTER)
+            dot.set_valign(Gtk.Align.CENTER)
+            dot.set_size_request(12, 12)
+            btn_box.append(dot)
+            btn_box.append(Gtk.Label(label=name))
+            btn.set_child(btn_box)
             if tid == cur_theme:
                 btn.add_css_class("suggested-action")
             btn.connect("clicked", lambda _w, x=tid: set_theme_mode(tid=x))
-            grid.attach(btn, i % 3, i // 3, 1, 1)
-        box.append(grid)
+            theme_btns[tid] = btn
+            flow.append(btn)
+        box.append(flow)
+
+        # Custom Any-Color Picker row
+        custom_card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        custom_card.add_css_class("card")
+        custom_card.set_margin_top(2)
+        c_inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        c_inner.set_margin_top(10)
+        c_inner.set_margin_bottom(10)
+        c_inner.set_margin_start(12)
+        c_inner.set_margin_end(12)
+        c_inner.set_hexpand(True)
+
+        c_lbl = Gtk.Label(label="Custom Color:", xalign=0, css_classes=["heading"])
+        c_inner.append(c_lbl)
+
+        rgba = Gdk.RGBA()
+        if not rgba.parse(cur_custom):
+            rgba.parse("#0d9488")
+        cdlg = Gtk.ColorDialog(with_alpha=False)
+        cbtn = Gtk.ColorDialogButton(dialog=cdlg)
+        cbtn.set_rgba(rgba)
+        c_inner.append(cbtn)
+
+        hex_entry = Gtk.Entry()
+        hex_entry.set_text(cur_custom.upper())
+        hex_entry.set_max_length(7)
+        hex_entry.set_width_chars(8)
+        hex_entry.set_hexpand(True)
+        c_inner.append(hex_entry)
+
+        def on_rgba_changed(_btn, _pspec):
+            col = cbtn.get_rgba()
+            hx = f"#{int(col.red * 255):02X}{int(col.green * 255):02X}{int(col.blue * 255):02X}"
+            if hex_entry.get_text().upper() != hx:
+                hex_entry.set_text(hx)
+
+        cbtn.connect("notify::rgba", on_rgba_changed)
+
+        def apply_custom_color(*_):
+            raw = hex_entry.get_text().strip()
+            if not raw.startswith("#"):
+                raw = "#" + raw
+            parsed = Gdk.RGBA()
+            if not parsed.parse(raw):
+                lbl_status.set_text("Enter a valid hex color like #0D9488 or pick one with the swatch.")
+                return
+            cbtn.set_rgba(parsed)
+            self.cfg = load_settings()
+            m = self.cfg.get("color_mode", "night")
+            subprocess.run(["/usr/local/bin/ashlar-theme", "custom", raw, m], check=False)
+            lbl_status.set_text(f"Applied Custom ({raw.upper()}) in {m.title()} Mode — live across Tile Home & Glass Desktop!")
+            refresh_highlights("custom", m)
+
+        b_apply_custom = Gtk.Button(label="Apply Color")
+        b_apply_custom.add_css_class("suggested-action")
+        b_apply_custom.connect("clicked", apply_custom_color)
+        hex_entry.connect("activate", apply_custom_color)
+        c_inner.append(b_apply_custom)
+        custom_card.append(c_inner)
+        box.append(custom_card)
         box.append(lbl_status)
 
         box.append(Gtk.Separator())
         box.append(Gtk.Label(label="Workspace Mode", xalign=0, css_classes=["title-2"]))
-        w_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        b_desk = Gtk.Button(label="◫ Enter Glass Desktop Mode")
+        w_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        b_desk = Gtk.Button(label="◫ Glass Desktop")
         b_desk.add_css_class("suggested-action")
         b_desk.set_hexpand(True)
         b_desk.connect("clicked", lambda *_: spawn_bg(["/usr/local/bin/ashlar-desktop", "enter"]))
-        b_tile = Gtk.Button(label="⊞ Return to Taskbar-Free Tile Mode")
+        b_tile = Gtk.Button(label="⊞ Tile Mode")
         b_tile.set_hexpand(True)
         b_tile.connect("clicked", lambda *_: spawn_bg(["/usr/local/bin/ashlar-desktop", "tile"]))
         w_row.append(b_desk)
         w_row.append(b_tile)
         box.append(w_row)
 
-        box.append(Gtk.Label(label="Portrait Game Mode Orientation (Telescoping Controller)", xalign=0, css_classes=["title-3"]))
-        p_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        for deg, lbl in (("90", "90° (USB-C / Right Side Down)"), ("270", "270° (Left Side Down)")):
+        box.append(Gtk.Label(label="Portrait Game Orientation (Controller)", xalign=0, css_classes=["title-3"]))
+        p_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        for deg, lbl in (("90", "90° (USB-C Down)"), ("270", "270° (Left Down)")):
             pb = Gtk.Button(label=lbl)
             pb.set_hexpand(True)
             pb.connect("clicked", lambda _w, d=deg: (save_settings({"portrait_game_transform": d}), lbl_status.set_text(f"Portrait Game Mode locked angle set to {d}°")))
@@ -695,14 +841,14 @@ class AshlarSettingsApp(Adw.Application):
             threading.Thread(target=worker, daemon=True).start()
 
         u_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        b_chk = Gtk.Button(label="🔍 Check for Updates")
+        b_chk = Gtk.Button(label="🔍 Check Updates")
         b_chk.set_hexpand(True)
         b_chk.connect("clicked", check_updates)
-        b_upd = Gtk.Button(label="⬇ Install All Updates")
+        b_upd = Gtk.Button(label="⬇ Update All")
         b_upd.add_css_class("suggested-action")
         b_upd.set_hexpand(True)
         b_upd.connect("clicked", apply_updates)
-        b_store_upd = Gtk.Button(label="🛒 App Store Updates")
+        b_store_upd = Gtk.Button(label="🛒 Store Updates")
         b_store_upd.connect("clicked", lambda *_: spawn_bg(["/usr/local/bin/ashlar-store", "--updates"]))
         u_row.append(b_chk)
         u_row.append(b_upd)

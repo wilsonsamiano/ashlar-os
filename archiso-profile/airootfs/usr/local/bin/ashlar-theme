@@ -13,8 +13,10 @@ Usage:
   ashlar-theme list
 """
 
+import colorsys
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -50,7 +52,7 @@ THEMES = {
         "wf_active": "#1522369e",
     },
     "emerald": {
-        "name": "Emerald Aurora",
+        "name": "Dark Emerald",
         "start_bg": "#042f2e",
         "accent": "#0d9488",
         "top_a": "rgba(156, 240, 226, 0.52)",
@@ -94,6 +96,33 @@ THEMES = {
         "wf_active": "#384b619e",
     },
 }
+
+
+def build_custom_theme(hex_color: str) -> dict:
+    m = re.match(r"^#?([0-9a-fA-F]{6})$", hex_color.strip())
+    hx = m.group(1).lower() if m else "0d9488"
+    r, g, b = (int(hx[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
+    h, _l, s = colorsys.rgb_to_hls(r, g, b)
+
+    def hls_rgba(light: float, sat_mul: float, alpha: float) -> str:
+        rr, gg, bb = colorsys.hls_to_rgb(h, max(0.04, min(0.95, light)), max(0.0, min(1.0, s * sat_mul)))
+        return f"rgba({int(rr * 255)}, {int(gg * 255)}, {int(bb * 255)}, {alpha:.2f})"
+
+    def hls_hex(light: float, sat_mul: float) -> str:
+        rr, gg, bb = colorsys.hls_to_rgb(h, max(0.04, min(0.95, light)), max(0.0, min(1.0, s * sat_mul)))
+        return f"#{int(rr * 255):02x}{int(gg * 255):02x}{int(bb * 255):02x}"
+
+    return {
+        "name": f"Custom (#{hx.upper()})",
+        "start_bg": hls_hex(0.11, 0.92),
+        "accent": f"#{hx}",
+        "top_a": hls_rgba(0.84, 0.80, 0.54),
+        "top_b": hls_rgba(0.46, 0.85, 0.48),
+        "bot_a": hls_rgba(0.16, 0.92, 0.62),
+        "bot_b": hls_rgba(0.28, 0.88, 0.56),
+        "trim": hls_rgba(0.84, 0.75, 0.80),
+        "wf_active": hls_hex(0.24, 0.88) + "9e",
+    }
 
 
 def load_settings() -> dict:
@@ -413,13 +442,31 @@ headerbar button.titlebutton.close {{
 """
 
 
-def apply_theme(theme_id: str, mode: str) -> None:
-    if theme_id not in THEMES:
-        theme_id = "crystal"
+def apply_theme(theme_id: str, mode: str, custom_hex: str | None = None) -> None:
+    cfg = load_settings()
     mode = "day" if mode == "day" else "night"
-    t = THEMES[theme_id]
+    if theme_id == "custom":
+        hx = custom_hex or cfg.get("custom_hex") or "#0d9488"
+        t = build_custom_theme(hx)
+        patch = {
+            "theme": "custom",
+            "custom_hex": t["accent"],
+            "color_mode": mode,
+            "start_bg": t["start_bg"],
+            "accent": t["accent"],
+        }
+    else:
+        if theme_id not in THEMES:
+            theme_id = "crystal"
+        t = THEMES[theme_id]
+        patch = {
+            "theme": theme_id,
+            "color_mode": mode,
+            "start_bg": t["start_bg"],
+            "accent": t["accent"],
+        }
 
-    save_settings({"theme": theme_id, "color_mode": mode, "start_bg": t["start_bg"], "accent": t["accent"]})
+    save_settings(patch)
 
     GTK4_CSS.parent.mkdir(parents=True, exist_ok=True)
     GTK3_CSS.parent.mkdir(parents=True, exist_ok=True)
@@ -486,7 +533,13 @@ def main() -> int:
         return 0
     cfg = load_settings()
     if cmd == "restore":
-        apply_theme(cfg.get("theme", "crystal"), cfg.get("color_mode", "night"))
+        apply_theme(cfg.get("theme", "crystal"), cfg.get("color_mode", "night"), cfg.get("custom_hex"))
+        return 0
+    if cmd == "custom":
+        hx = sys.argv[2] if len(sys.argv) > 2 else cfg.get("custom_hex", "#0d9488")
+        mode = sys.argv[3] if len(sys.argv) > 3 else cfg.get("color_mode", "night")
+        apply_theme("custom", mode, custom_hex=hx)
+        print(f"Applied custom color '{hx}' in {mode} mode.")
         return 0
     if cmd == "apply":
         tid = sys.argv[2] if len(sys.argv) > 2 else cfg.get("theme", "crystal")
@@ -494,7 +547,7 @@ def main() -> int:
         apply_theme(tid, mode)
         print(f"Applied theme '{tid}' in {mode} mode.")
         return 0
-    print("Usage: ashlar-theme <apply [theme] [day|night] | restore | list>")
+    print("Usage: ashlar-theme <apply [theme] [day|night] | custom <#RRGGBB> [day|night] | restore | list>")
     return 1
 
 

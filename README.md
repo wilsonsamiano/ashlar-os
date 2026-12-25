@@ -10,7 +10,7 @@ A lightweight (**~288 MB RAM on idle** — well under 512 MB), multipurpose, **t
   - **Zero top taskbar**: the top edge is 100% clear for **drag down from top edge to close** (straight down) or **split-snap** (drag down and veer left/right via native Wayfire `$WAYFIRE_SOCKET` IPC).
   - **Pure flat static 1:1 square tiles (`ashlar-home`)**: sharp corners, fluid `cubic-bezier(0.1, 0.9, 0.2, 1.0)` staggered band entrance, tactile `80ms` press depression, and bottom-left circular `↓` A–Z All Apps slide.
   - **Left-Edge Open-Window Switcher (`ashlar-switcher` + native C `ashlar-toplevel`)**: swipe in from the left edge to view live Wayland open windows. **Tap** opens full screen; **touch-and-hold then drag** to Left or Right across the black snap divider snaps **two apps side by side**.
-  - **Right-Edge Side Rail (`ashlar-rail`)**: sleek 108 px matte-black rail (Search, SleepyDive, Home, Desktop, Controls, Settings) + simultaneous bottom-left Clock / Date / Wi-Fi / Battery / live RAM HUD.
+  - **Right-Edge Side Rail (`ashlar-rail`)**: sleek 108 px matte-black rail (Search, Airborne, Home, Desktop, Controls, Settings) + simultaneous bottom-left Clock / Date / Wi-Fi / Battery / live RAM HUD.
   - **Swipe-Up Lock Curtain + Auto-Lock on Boot + IR Face Unlock (`ashlar-lock` + `faceunlock`)**: hands-free IR facial recognition via OV7251 + `tps68470-irled` DKMS plus a built-in touch PIN keypad.
 - **Luminous Glass Desktop Mode (`ashlar-desktop` + `wayfire` + `libashlar-glass-anim.so`)**
   - **Bespoke C++ GPU Window Animations (`ashlar-glass-anim.cpp`)**:
@@ -35,8 +35,8 @@ A lightweight (**~288 MB RAM on idle** — well under 512 MB), multipurpose, **t
   - Dark `#001f33` field, dressed-stone emblem, and a light three-dot pulse from initramfs through systemd until `greetd` / Wayfire takes over — so a long `quiet` boot never looks frozen. Debug boot stays verbose.
 - **Native Baseline `x86-64` C/C++ Hot Path + Instant-Wake Shell**
   - `ashlar-gestures` (~1.5 MB RSS, 0.2 ms Unix socket IPC), `ashlar-toplevel` (~3 ms), and `libashlar-glass-anim.so` compiled strictly with `-march=x86-64 -mno-avx -mno-avx2` (safe for both Pentium Gold 4425Y and Core m3-8100Y) paired with the pre-warmed `ashlar-shell` GTK4 host (~12–18 ms swipe response).
-- **Policy-Stripped Brave, SleepyDive Voice AI & Portrait Gaming**
-  - Clean Brave (`/etc/brave/policies/managed/ashlar-clean.json` strips ads/Rewards/Wallet/VPN/Leo/News while keeping **Brave Sync & Password Manager**), on-device **SleepyDive Voice AI** + `sleepydive-mcp` for your AI subscriptions, and **Brightguard & Ember OS** in Portrait Game Mode (with `[multilib]` ready for Steam on demand).
+- **Policy-Stripped Brave, Airborne Voice AI & Portrait Gaming**
+  - Clean Brave (`/etc/brave/policies/managed/ashlar-clean.json` strips ads/Rewards/Wallet/VPN/Leo/News while keeping **Brave Sync & Password Manager**), on-device **Airborne Voice AI** + `airborne-mcp` for your AI subscriptions, and **Brightguard & Ember OS** in Portrait Game Mode (with `[multilib]` ready for Steam on demand).
 
 ---
 
@@ -68,7 +68,7 @@ Run **Actions → Build & Release Ashlar OS ISO → Run workflow** to download a
 ### Option B: Local Build on Arch Linux
 ```bash
 sudo ./build.sh
-# Leave out the SleepyDive voice engine (~120 MB); the tablet can download it later:
+# Leave out the Airborne voice engine (~120 MB); the tablet can download it later:
 sudo ./build.sh --without-voice
 ```
 

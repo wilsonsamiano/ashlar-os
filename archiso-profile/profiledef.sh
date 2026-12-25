@@ -88,9 +88,9 @@ file_permissions=(
   ["/usr/local/bin/ashlar-installer"]="0:0:0755"
   ["/usr/local/bin/ashlar-ctl"]="0:0:0755"
   ["/usr/local/bin/ashlar-agents"]="0:0:0755"
-  ["/usr/local/bin/sleepydive-voice"]="0:0:0755"
-  ["/usr/local/bin/sleepydive-mcp"]="0:0:0755"
-  ["/usr/local/bin/sleepydive-web"]="0:0:0755"
+  ["/usr/local/bin/airborne-voice"]="0:0:0755"
+  ["/usr/local/bin/airborne-mcp"]="0:0:0755"
+  ["/usr/local/bin/airborne-web"]="0:0:0755"
   # mkarchiso drops every mode bit that is not listed here. A trailing slash is recursive.
   ["/opt/brave-bin/"]="0:0:0755"
   ["/opt/emberos/"]="0:0:0755"

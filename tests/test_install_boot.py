@@ -254,6 +254,29 @@ class UpgradeKeepsFilesTests(unittest.TestCase):
             backups = list((disk / home / ".config/ashlar").glob("before-upgrade-*/**/wayfire.ini"))
             self.assertEqual([b.read_text() for b in backups], ["my edits"])
 
+    def test_voice_assistant_gets_its_new_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            disk = Path(tmp)
+            home = disk / "home/ashlar"
+            old = {
+                disk / "usr/local/bin/sleepydive-voice": "old",
+                home / ".config/ashlar/tiles.json": '[{"id": "sleepydive", "title": "SleepyDive"}, {"id": "mine"}]',
+                home / ".local/state/sleepydive/history.jsonl": "talk",
+            }
+            for path, text in old.items():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text)
+            script = f'source "{BACKEND}"; rename_voice_assistant "{disk}" .config/ashlar/before-upgrade-1'
+            for _ in range(2):
+                result = _run_bash(script)
+                self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            self.assertFalse((disk / "usr/local/bin/sleepydive-voice").exists())
+            self.assertEqual(
+                (home / ".config/ashlar/tiles.json").read_text(),
+                '[{"id": "airborne", "title": "Airborne"}, {"id": "mine"}]',
+            )
+            self.assertEqual((home / ".local/state/airborne/history.jsonl").read_text(), "talk")
+
 
 if __name__ == "__main__":
     unittest.main()

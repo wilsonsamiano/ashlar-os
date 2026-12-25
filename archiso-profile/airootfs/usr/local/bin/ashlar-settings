@@ -8,7 +8,7 @@ Sidebar Sections:
   --wifi      Wi-Fi, Bluetooth (controllers/headphones), LocalSend & Tailscale
   --power     Battery Status & Power Profiles (Battery Saver / Balanced Auto / Performance)
   --security  Surface Go 2 IR Face Unlock, Touch PIN & Auto-Lock on Boot
-  --apps      App Store, Downloaded App Installer, SleepyDive AI Subscriptions, Brightguard, Ember OS & Steam
+  --apps      App Store, Downloaded App Installer, Airborne AI Subscriptions, Brightguard, Ember OS & Steam
   --system    Live RAM Meter, Unified Updater, About & Support, Power Actions
 """
 
@@ -860,7 +860,7 @@ class AshlarSettingsApp(Adw.Application):
         box.append(pin_status)
         return box
 
-    # 7) Apps, SleepyDive AI & Gaming
+    # 7) Apps, Airborne AI & Gaming
     def _page_apps(self) -> Gtk.Widget:
         box = self._box()
         box.append(Gtk.Label(label="Apps & Graphical Store", xalign=0, css_classes=["title-2"]))
@@ -890,10 +890,10 @@ class AshlarSettingsApp(Adw.Application):
         box.append(g_row)
 
         box.append(Gtk.Separator())
-        box.append(Gtk.Label(label="SleepyDive Voice AI & Subscriptions", xalign=0, css_classes=["title-2"]))
+        box.append(Gtk.Label(label="Airborne Voice AI & Subscriptions", xalign=0, css_classes=["title-2"]))
         v_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         for lbl, cmd in (
-            ("🎙 Open SleepyDive", ["/usr/local/bin/sleepydive-voice", "open"]),
+            ("🎙 Open Airborne", ["/usr/local/bin/airborne-voice", "open"]),
         ):
             b = Gtk.Button(label=lbl)
             b.set_hexpand(True)

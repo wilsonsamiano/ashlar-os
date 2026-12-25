@@ -43,7 +43,7 @@ You have **full root (`sudo`, passwordless) and live Wayland session access** on
   - Cascade 3D Touch Window Switcher (clean Aurora backdrop): `/usr/local/bin/ashlar-cascade`
   - Day/Night Mode & 6 Color Themes (45° glassy glare top bezel, luminous glass trim, 1:1 square candy buttons): `/usr/local/bin/ashlar-theme`, `~/.config/gtk-3.0/gtk.css`, `~/.config/gtk-4.0/gtk.css`
   - Aurora Wallpaper: `/usr/share/ashlar/aurora.png`
-- **Apps, Store, Audio DSP, Power, SleepyDive AI & Gaming**:
+- **Apps, Store, Audio DSP, Power, Airborne AI & Gaming**:
   - Graphical App Store (100 curated apps + Arch + `[multilib]` Steam + Flathub + graphical Updates tab): `/usr/local/bin/ashlar-store` + `~/.config/ashlar/store-catalog.json`
   - Agent Store CLI (add/remove apps in the Store on the fly): `ashlar-store --add '{"id":"...","name":"...","category":"...","desc":"...","backend":"pacman|flatpak","pkg":"...","cmd":"...","glyph":"...","color":"#..."}'` / `ashlar-store --remove <id>` / `ashlar-store --list-catalog`
   - Graphical Online Download Installer (`.AppImage`, `.flatpakref`, `.pkg.tar.zst`, `.tar.gz`): `/usr/local/bin/ashlar-pkg-install`
@@ -53,13 +53,13 @@ You have **full root (`sudo`, passwordless) and live Wayland session access** on
   - Automatic AC/Battery Power Tuning (0 MB RAM): `/usr/local/sbin/ashlar-power`, `/etc/udev/rules.d/99-ashlar-power.rules`, `/etc/modprobe.d/99-ashlar-power.conf`
   - Policy-Stripped Brave (ads/Rewards/Leo/Wallet/News disabled; Sync & Passwords intact): `/etc/brave/policies/managed/ashlar-clean.json`, `/etc/brave/ashlar-flags.conf`, `/usr/local/bin/ashlar-browser`
   - KeyboardPOP (sole Wayland IME): `/usr/local/bin/keyboardpop`, `~/.config/keyboardpop/keyboardpop.conf`
-  - SleepyDive On-Device Voice AI + Computer-Use MCP + Phone Web: `/usr/local/bin/sleepydive-voice`, `/usr/local/bin/sleepydive-mcp`, `/usr/local/bin/sleepydive-web`, `/usr/local/bin/ashlar-agents`
+  - Airborne On-Device Voice AI + Computer-Use MCP + Phone Web: `/usr/local/bin/airborne-voice`, `/usr/local/bin/airborne-mcp`, `/usr/local/bin/airborne-web`, `/usr/local/bin/ashlar-agents`
   - Brightguard & Ember OS Portrait Game Mode: `/usr/local/bin/ashlar-games`, `/usr/local/bin/ashlar-autorotate`, `/etc/udev/rules.d/60-ashlar-controllers.rules`
 
 ## Critical Surface Go 2 Hardware Guardrails
 - **NO AVX / AVX2 binaries**: Surface Go 2 Pentium Gold 4425Y models lack AVX/AVX2. Never add CachyOS v3/v4 repos or compile native binaries without `-march=x86-64 -mno-avx -mno-avx2 -mno-fma -mno-bmi -mno-bmi2 -mno-lzcnt` (`/usr/src/ashlar/build-native.sh` enforces this automatically via `objdump`/`readelf`).
 - **Idle RAM < 512 MB**: Keep background footprint lean (~288 MB idle with `wayfire` + `ashlar-shell` + native C `ashlar-gestures`).
-- **Keep `sleepydive-mcp` active** so visual feedback (`screen_capture`) works after every UI edit.
+- **Keep `airborne-mcp` active** so visual feedback (`screen_capture`) works after every UI edit.
 
 ## Quick `ashlar-ctl` Commands
 - `ashlar-ctl status` / `ashlar-ctl ram` / `ashlar-ctl screenshot /tmp/screen.png`

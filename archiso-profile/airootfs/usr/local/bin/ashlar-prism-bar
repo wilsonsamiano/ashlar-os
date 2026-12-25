@@ -8,7 +8,7 @@ Features:
 - 50px smoky-blue translucent Glass bar with crisp 2-band mid-reflection gloss line.
 - 3D glowing Ashlar Jewel on the left (opens the Start menu).
 - Live open-window glossy glass pills from `ashlar-toplevel list` (tap to focus/minimize, hold to snap/close).
-- Glassy system tray (SleepyDive, KeyboardPOP, Screen Off, Live USB Install, Battery, 2-line Clock)
+- Glassy system tray (Airborne, KeyboardPOP, Screen Off, Live USB Install, Battery, 2-line Clock)
   plus the classic far-right glass Show Desktop sliver.
 """
 
@@ -348,7 +348,7 @@ class AshlarPrismBarApp(Adw.Application):
             ("sys-files.svg", "📁", "Files", "thunar"),
             ("brave", "🌐", "Brave", "/usr/local/bin/ashlar-browser"),
             ("sys-terminal.svg", "❯_", "Terminal", "foot"),
-            ("rail-voice.svg", "🎙", "SleepyDive Voice AI", "/usr/local/bin/sleepydive-voice toggle"),
+            ("rail-voice.svg", "🎙", "Airborne Voice AI", "/usr/local/bin/airborne-voice toggle"),
         ):
             row.append(_bar_icon_btn(spec, fb, tip, cmd, px=18))
 

@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=SleepyDive Voice AI
+Name=Airborne Voice AI
 Comment=On-device Voice AI connected to your AI subscriptions
-Exec=/usr/local/bin/sleepydive-voice open
+Exec=/usr/local/bin/airborne-voice open
 Icon=audio-input-microphone
 Terminal=false
 Categories=Utility;

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sleepydive-voice — On-device Voice AI Assistant for Ashlar OS (Surface Go 2).
+"""airborne-voice — On-device Voice AI Assistant for Ashlar OS (Surface Go 2).
 
 Talk directly to your existing AI subscriptions (Claude Code, Antigravity `agy`,
 Grok, Gemini CLI, Codex, OpenCode) on-device:
@@ -7,12 +7,12 @@ Grok, Gemini CLI, Codex, OpenCode) on-device:
   tiny.en-q5_1, baseline x86_64 safe, ~32 MB model, 0 MB idle RAM).
 - Local Text-to-Speech: `piper` neural voice (`en_US-lessac-medium`) -> `pw-play`,
   with instant fallback to `espeak-ng` so voice replies always work.
-- Persistent rolling conversation context (`~/.local/state/sleepydive/history.jsonl`).
-- Agents have full OS & Computer-Use control via `ashlar-ctl` and `sleepydive-mcp`.
+- Persistent rolling conversation context (`~/.local/state/airborne/history.jsonl`).
+- Agents have full OS & Computer-Use control via `ashlar-ctl` and `airborne-mcp`.
 - Exits cleanly when closed (0 MB idle RAM).
 
 Usage:
-    sleepydive-voice [open|close|toggle]
+    airborne-voice [open|close|toggle]
 """
 
 import ctypes
@@ -46,11 +46,11 @@ from gi.repository import Adw, Gdk, GLib, Gtk, Gtk4LayerShell  # noqa: E402
 
 HOME = Path.home()
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
-PID_FILE = RUNTIME / "sleepydive-voice.pid"
+PID_FILE = RUNTIME / "airborne-voice.pid"
 SETTINGS_FILE = HOME / ".config/ashlar/settings.json"
-STATE_DIR = HOME / ".local/state/sleepydive"
+STATE_DIR = HOME / ".local/state/airborne"
 HISTORY_FILE = STATE_DIR / "history.jsonl"
-VOICE_DATA = HOME / ".local/share/sleepydive"
+VOICE_DATA = HOME / ".local/share/airborne"
 SYS_VOICE_DATA = Path("/usr/share/ashlar/voice")  # comes with the ISO
 
 AGENT_PATH = (
@@ -154,9 +154,9 @@ def append_history(role: str, text: str, agent: str = "") -> None:
 def build_agent_prompt(user_text: str) -> str:
     hist = load_history(limit=6)
     lines = [
-        "You are SleepyDive, the on-device voice AI assistant on Ashlar OS (Surface Go 2).",
+        "You are Airborne, the on-device voice AI assistant on Ashlar OS (Surface Go 2).",
         "Keep spoken replies concise, friendly, and clear (1-3 sentences unless asked for detail).",
-        "You have full OS control via `ashlar-ctl` (and sleepydive-mcp) if the user asks to open apps, "
+        "You have full OS control via `ashlar-ctl` (and airborne-mcp) if the user asks to open apps, "
         "play YouTube/Brave, launch Brightguard in Portrait Game Mode, change volume/brightness, lock, or run tasks.",
     ]
     if hist:
@@ -208,9 +208,9 @@ def speak_text(text: str) -> None:
         )
 
 
-class SleepyDiveVoiceApp(Adw.Application):
+class AirborneVoiceApp(Adw.Application):
     def __init__(self):
-        super().__init__(application_id="com.ashlar.SleepyDive")
+        super().__init__(application_id="com.ashlar.Airborne")
         self.settings = load_settings()
         self.recording = False
         self.rec_proc: subprocess.Popen | None = None
@@ -265,10 +265,10 @@ class SleepyDiveVoiceApp(Adw.Application):
 
         shell_ipc.apply_user_css()
 
-        win = Gtk.ApplicationWindow(application=self, title="SleepyDive AI")
+        win = Gtk.ApplicationWindow(application=self, title="Airborne AI")
         win.add_css_class("sd-card")
         Gtk4LayerShell.init_for_window(win)
-        Gtk4LayerShell.set_namespace(win, "sleepydive-voice")
+        Gtk4LayerShell.set_namespace(win, "airborne-voice")
         Gtk4LayerShell.set_layer(win, Gtk4LayerShell.Layer.OVERLAY)
         Gtk4LayerShell.set_anchor(win, Gtk4LayerShell.Edge.BOTTOM, True)
         Gtk4LayerShell.set_margin(win, Gtk4LayerShell.Edge.BOTTOM, 28)
@@ -287,7 +287,7 @@ class SleepyDiveVoiceApp(Adw.Application):
 
         # Header
         hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        lbl = Gtk.Label(label="🎙 SleepyDive On-Device AI", xalign=0)
+        lbl = Gtk.Label(label="🎙 Airborne On-Device AI", xalign=0)
         lbl.add_css_class("sd-title")
         lbl.set_hexpand(True)
         hdr.append(lbl)
@@ -404,7 +404,7 @@ class SleepyDiveVoiceApp(Adw.Application):
             return
         chunks = []
         for item in hist:
-            who = "You" if item.get("role") == "user" else f"SleepyDive ({item.get('agent', 'ai')})"
+            who = "You" if item.get("role") == "user" else f"Airborne ({item.get('agent', 'ai')})"
             chunks.append(f"{who}: {item.get('text', '')}")
         self.buf.set_text("\n\n".join(chunks) + "\n")
 
@@ -448,7 +448,7 @@ class SleepyDiveVoiceApp(Adw.Application):
             if not (find_whisper_bin() and find_whisper_model()):
                 self.lbl_status.set_text("Tap Set up voice first, or type below.")
                 return
-            fd, path = tempfile.mkstemp(prefix="sleepydive-", suffix=".wav")
+            fd, path = tempfile.mkstemp(prefix="airborne-", suffix=".wav")
             os.close(fd)
             self.rec_wav = Path(path)
             self.rec_proc = subprocess.Popen(
@@ -585,7 +585,7 @@ def main() -> int:
 
     signal.signal(signal.SIGTERM, lambda *_: os._exit(0))
     try:
-        return SleepyDiveVoiceApp().run([])
+        return AirborneVoiceApp().run([])
     finally:
         PID_FILE.unlink(missing_ok=True)
 

@@ -104,7 +104,7 @@ def icon_for(app_id: str, title: str) -> str:
         return "❯_"
     if "setting" in s:
         return "⚙"
-    if "sleepydive" in s:
+    if "airborne" in s:
         return "🎙"
     return "▢"
 

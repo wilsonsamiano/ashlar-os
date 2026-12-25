@@ -367,7 +367,7 @@ class AshlarRailApp(Adw.Application):
 
         items = [
             ("rail-search.svg", "⌕", "Search", lambda *_: self._dismiss("/usr/local/bin/ashlar-home search")),
-            ("rail-voice.svg", "◉", "SleepyDive", lambda *_: self._dismiss("/usr/local/bin/sleepydive-voice open")),
+            ("rail-voice.svg", "◉", "Airborne", lambda *_: self._dismiss("/usr/local/bin/airborne-voice open")),
             ("ashlar-mono.svg", "▤", "Home", lambda *_: self._dismiss("/usr/local/bin/ashlar-home toggle")),
             ("rail-desktop.svg", "◫", "Desktop", lambda *_: self._dismiss("/usr/local/bin/ashlar-desktop toggle")),
             ("rail-controls.svg", "≡", "Controls", lambda *_: self._show_controls()),

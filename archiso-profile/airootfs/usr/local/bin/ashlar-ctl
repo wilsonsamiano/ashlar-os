@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ashlar-ctl — Universal OS control CLI for Ashlar OS & SleepyDive AI agents.
+"""ashlar-ctl — Universal OS control CLI for Ashlar OS & Airborne AI agents.
 
 Automatically attaches to user `ashlar` (UID 1000) Wayland / PipeWire / D-Bus session
 so local voice AI, MCP agents, SSH, and Tailscale clients can control everything cleanly.

@@ -55,7 +55,7 @@ DEFAULT_TILES = [
     {"id": "desktop", "title": "Desktop", "glyph": "◫", "icon": "/usr/share/ashlar/icons/rail-desktop.svg", "color": "#0078d7", "cmd": "/usr/local/bin/ashlar-desktop enter"},
     {"id": "brave", "title": "Brave", "glyph": "🌐", "color": "#da532c", "cmd": "/usr/local/bin/ashlar-desktop tile /usr/local/bin/ashlar-browser"},
     {"id": "youtube", "title": "YouTube", "glyph": "▶", "color": "#b91d47", "cmd": "/usr/local/bin/ashlar-desktop tile /usr/local/bin/ashlar-browser --app=https://www.youtube.com"},
-    {"id": "sleepydive", "title": "SleepyDive", "glyph": "🎙", "color": "#603cba", "cmd": "/usr/local/bin/sleepydive-voice open"},
+    {"id": "airborne", "title": "Airborne", "glyph": "🎙", "color": "#603cba", "cmd": "/usr/local/bin/airborne-voice open"},
     {"id": "brightguard", "title": "Brightguard", "glyph": "⚔", "color": "#008299", "cmd": "/usr/local/bin/ashlar-games launch brightguard --portrait"},
     {"id": "emberos", "title": "Ember OS", "glyph": "🎮", "color": "#d24726", "cmd": "/usr/local/bin/ashlar-games launch ember --portrait"},
     {"id": "files", "title": "Files", "glyph": "📁", "color": "#2d89ef", "cmd": "/usr/local/bin/ashlar-desktop enter thunar"},

@@ -88,6 +88,11 @@ install_tree() {
         "$stage/" "$ROOT/" > "$STATE/last-update.log" \
         || die "Copying failed. Run this again, or run: sudo ashlar-self-update --undo"
 
+    # renew_home removes the voice assistant's old programs, so keep them for --undo.
+    local old
+    for old in "$ROOT"/usr/local/bin/sleepydive-* "$ROOT/usr/share/applications/ashlar-sleepydive.desktop"; do
+        [[ ! -f "$old" ]] || install -Dp "$old" "$backup${old#"$ROOT"}"
+    done
     # shellcheck disable=SC1091
     source "$stage/usr/local/sbin/ashlar-install-backend"
     renew_home "$stage" "$ROOT/"

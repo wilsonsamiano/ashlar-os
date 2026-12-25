@@ -41,7 +41,7 @@ from gi.repository import Adw, Gdk, GLib, Gtk, Gtk4LayerShell  # noqa: E402
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
 PID_FILE = RUNTIME / "ashlar-start.pid"
 RECENT_FILE = Path.home() / ".local/state/ashlar/start-recent.json"
-PINNED = ("ashlar-brave", "thunar", "ashlar-store", "ashlar-settings", "ashlar-sleepydive", "foot")
+PINNED = ("ashlar-brave", "thunar", "ashlar-store", "ashlar-settings", "ashlar-airborne", "foot")
 MAX_RECENT = 5
 
 PLACES = (

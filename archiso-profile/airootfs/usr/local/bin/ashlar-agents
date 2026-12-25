@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""ashlar-agents — Multi-agent subscription manager + on-device SleepyDive Voice installer.
+"""ashlar-agents — Multi-agent subscription manager + on-device Airborne Voice installer.
 
 Manages:
 - Google Antigravity (`agy`), Claude Code (`claude`), Grok (`grok`), OpenAI Codex (`codex`),
   Gemini CLI (`gemini`), OpenCode (`opencode`)
-- Local SleepyDive Voice engine (`setup-voice [folder]`): baseline x86_64 whisper.cpp
+- Local Airborne Voice engine (`setup-voice [folder]`): baseline x86_64 whisper.cpp
   (NO AVX/AVX2/BMI) + ggml-tiny.en-q5_1.bin + Piper TTS voice.
 - Tailscale & SSH remote access helpers.
 """
@@ -19,7 +19,7 @@ from pathlib import Path
 
 HOME = Path(os.environ.get("HOME") or "/home/ashlar")
 UNIT_DIR = HOME / ".config/systemd/user"
-VOICE_DATA = HOME / ".local/share/sleepydive"
+VOICE_DATA = HOME / ".local/share/airborne"
 SYSTEM_VOICE = Path("/usr/share/ashlar/voice")  # comes with the ISO
 HUGGINGFACE = "https://huggingface.co"
 WHISPER_VERSION = "v1.9.6"
@@ -241,15 +241,15 @@ def main() -> int:
         return subprocess.run(["systemctl", "--user", "disable", "--now", unit], env=env_for(), check=False).returncode
     if cmd == "start-web":
         UNIT_DIR.mkdir(parents=True, exist_ok=True)
-        (UNIT_DIR / "sleepydive-web.service").write_text(
-            f"[Unit]\nDescription=SleepyDive Phone Dashboard\nAfter=network-online.target\n\n"
-            f"[Service]\nType=simple\nExecStart=/usr/local/bin/sleepydive-web\nRestart=always\nRestartSec=5\n\n"
+        (UNIT_DIR / "airborne-web.service").write_text(
+            f"[Unit]\nDescription=Airborne Phone Dashboard\nAfter=network-online.target\n\n"
+            f"[Service]\nType=simple\nExecStart=/usr/local/bin/airborne-web\nRestart=always\nRestartSec=5\n\n"
             f"[Install]\nWantedBy=default.target\n"
         )
         subprocess.run(["systemctl", "--user", "daemon-reload"], env=env_for(), check=False)
-        return subprocess.run(["systemctl", "--user", "enable", "--now", "sleepydive-web.service"], env=env_for(), check=False).returncode
+        return subprocess.run(["systemctl", "--user", "enable", "--now", "airborne-web.service"], env=env_for(), check=False).returncode
     if cmd == "stop-web":
-        return subprocess.run(["systemctl", "--user", "disable", "--now", "sleepydive-web.service"], env=env_for(), check=False).returncode
+        return subprocess.run(["systemctl", "--user", "disable", "--now", "airborne-web.service"], env=env_for(), check=False).returncode
     return 1
 
 

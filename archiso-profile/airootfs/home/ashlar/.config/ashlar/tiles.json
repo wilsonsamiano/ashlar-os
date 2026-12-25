@@ -5,7 +5,7 @@
   {"id": "store", "title": "App Store", "size": "medium", "glyph": "🛒", "icon": "/usr/share/ashlar/icons/sys-store.svg", "color": "#008a3e", "cmd": "/usr/local/bin/ashlar-desktop enter /usr/local/bin/ashlar-store"},
   {"id": "files", "title": "Files", "size": "small", "glyph": "📁", "icon": "/usr/share/ashlar/icons/sys-files.svg", "color": "#1e6091", "cmd": "/usr/local/bin/ashlar-desktop enter thunar"},
   {"id": "terminal", "title": "Terminal", "size": "small", "glyph": "❯_", "icon": "/usr/share/ashlar/icons/sys-terminal.svg", "color": "#1d1d1d", "cmd": "/usr/local/bin/ashlar-desktop enter foot"},
-  {"id": "sleepydive", "title": "SleepyDive", "size": "wide", "glyph": "🎙", "icon": "/usr/share/ashlar/icons/rail-voice.svg", "color": "#603cba", "cmd": "/usr/local/bin/sleepydive-voice open"},
+  {"id": "airborne", "title": "Airborne", "size": "wide", "glyph": "🎙", "icon": "/usr/share/ashlar/icons/rail-voice.svg", "color": "#603cba", "cmd": "/usr/local/bin/airborne-voice open"},
   {"id": "localsend", "title": "LocalSend", "size": "medium", "glyph": "📡", "icon_name": "localsend", "color": "#00697a", "cmd": "/usr/local/bin/ashlar-desktop enter /usr/local/bin/localsend"},
   {"id": "youtube", "title": "YouTube", "size": "medium", "glyph": "▶", "icon_name": "youtube", "color": "#212128", "cmd": "/usr/local/bin/ashlar-desktop tile /usr/local/bin/ashlar-browser --app=https://www.youtube.com"},
   {"id": "emberos", "title": "Ember OS", "size": "medium", "glyph": "🎮", "icon": "/usr/share/ashlar/icons/sys-ember.svg", "color": "#c84020", "cmd": "/usr/local/bin/ashlar-games launch ember --portrait"},

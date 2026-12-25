@@ -258,9 +258,29 @@ copy_tree() {
     [[ "$rc" -eq 0 || "$rc" -eq 24 ]] || die "Copying files failed (rsync code $rc)."
 }
 
+# The voice assistant used to be called SleepyDive. Give an older system's copy its new name: Airborne.
+rename_voice_assistant() {
+    local dst="${1%/}" backup="$2" home f dir
+    home="$dst/home/ashlar"
+    rm -f "$dst"/usr/local/bin/sleepydive-{voice,mcp,web} "$dst/usr/share/applications/ashlar-sleepydive.desktop"
+    for f in .config/ashlar/tiles.json .claude.json .gemini/settings.json .gemini/antigravity/mcp_config.json; do
+        grep -qi sleepydive "$home/$f" 2>/dev/null || continue
+        mkdir -p "$home/$backup/home/ashlar/$(dirname "$f")"
+        cp -a "$home/$f" "$home/$backup/home/ashlar/$f"
+        sed -i 's/SleepyDive/Airborne/g; s/sleepydive/airborne/g' "$home/$f"
+    done
+    for dir in .config .local/share .local/state; do
+        if [[ -d "$home/$dir/sleepydive" && ! -e "$home/$dir/airborne" ]]; then
+            mv "$home/$dir/sleepydive" "$home/$dir/airborne"
+        fi
+    done
+}
+
 # In the home folder, only the files AshlarOS itself owns are renewed; the old ones are kept in a backup.
 renew_home() {
-    local src="${1%/}" dst="${2%/}" me="home/ashlar" f
+    local src="${1%/}" dst="${2%/}" me="home/ashlar" f backup
+    backup=".config/ashlar/before-upgrade-$(date +%Y%m%d-%H%M%S)"
+    rename_voice_assistant "$dst" "$backup"
     local -a os_files=() defaults=()
     for f in .bashrc AGENTS.md CLAUDE.md .config/wayfire.ini .config/gtk-3.0 .config/gtk-4.0 .config/foot; do
         [[ -e "$src/$me/$f" ]] && os_files+=("$src/./$me/$f")
@@ -269,7 +289,7 @@ renew_home() {
         [[ -e "$src/$me/$f" ]] && defaults+=("$src/./$me/$f")
     done
     if [[ "${#os_files[@]}" -gt 0 ]]; then
-        copy_tree -R --backup --backup-dir="$me/.config/ashlar/before-upgrade-$(date +%Y%m%d-%H%M%S)" \
+        copy_tree -R --backup --backup-dir="$me/$backup" \
             "${os_files[@]}" "$dst/"
     fi
     if [[ "${#defaults[@]}" -gt 0 ]]; then

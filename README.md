@@ -26,6 +26,7 @@ A lightweight (**~288 MB RAM on idle** — well under 512 MB), multipurpose, **t
   - **LocalSend (`localsend`)**: baked directly into the OS for offline Wi-Fi file sharing with iPhone, Android, macOS, and Linux.
 - **Full Touch Settings Center (`ashlar-settings`)**
   - **Day Mode / Night Mode** + **6 Glass Color Themes** (Crystal Blue, Midnight Obsidian, Emerald Aurora, Royal Amethyst, Ruby Sunset, Slate Frost).
+  - **About & Support**: System & Updates includes a Buy Me a Coffee button (`https://buymeacoffee.com/wilsonsamiano`) that opens in Brave, with a copy-link fallback.
   - **Night Eye Protection (`ashlar-nightlight`) & Smooth Auto-Brightness (`ashlar-autobrightness`)**: blue-light filter via `wlsunset` (`2600K–5400K` + auto sunset) plus a native C (~1.1 MB) Surface Go 2 ambient-light-sensor daemon with a 2.5s hand-wave filter and continuous 60 Hz 4-second raw-PWM smoothstep easing (zero visible stepping or flickering).
   - **Graphical OS & App Updater (`ashlar-settings --updates`)**: check and apply Ashlar OS, Arch, Flatpak, Brave, and Game updates right inside Settings with a live progress bar and activity log (zero terminal).
   - **Surface Go 2 Studio Speaker DSP (`20-surface-go2-audio.conf`)**: PipeWire multiband EQ (+5.5 dB warm bass, 92 Hz rattle filter, vocal clarity & sparkle) with zero extra daemon RAM.
@@ -53,7 +54,7 @@ A lightweight (**~288 MB RAM on idle** — well under 512 MB), multipurpose, **t
 ## Build & Install
 
 ### Option A: Automated Build via GitHub Actions
-Run **Actions → Build & Release Ashlar OS ISO → Run workflow** (or push a `v*` tag).
+Run **Actions → Build & Release Ashlar OS ISO → Run workflow** to download a one-off ISO artifact, or push a `v*` tag (for example `v0.1.0-alpha.1`) to publish a GitHub Release with the installable ISO and `SHA256SUMS.txt`. Alpha/beta/rc tags are marked as GitHub prereleases.
 
 ### Option B: Local Build on Arch Linux
 ```bash

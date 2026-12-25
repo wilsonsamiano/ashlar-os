@@ -397,8 +397,9 @@ class AshlarStartApp(Adw.Application):
             border-color: #ffffff;
         }}
         .win8-circle-arrow {{
-            min-width: 40px;
-            min-height: 40px;
+            min-width: 42px;
+            min-height: 42px;
+            padding: 0px;
             border-radius: 999px;
             border: 2px solid rgba(255,255,255,0.82);
             background: transparent;

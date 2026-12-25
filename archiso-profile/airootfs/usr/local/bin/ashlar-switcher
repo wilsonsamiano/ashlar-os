@@ -288,11 +288,15 @@ class AshlarSwitcherApp(Adw.Application):
         strip = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         self.strip = strip
         strip.add_css_class("win8-strip")
+        strip.set_hexpand(False)
+        strip.set_halign(Gtk.Align.START)
         strip.set_size_request(STRIP_WIDTH, -1)
         strip.set_margin_top(0)
         strip.set_margin_bottom(0)
 
         strip_inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        strip_inner.set_hexpand(False)
+        strip_inner.set_size_request(STRIP_WIDTH, -1)
         strip_inner.set_margin_top(20)
         strip_inner.set_margin_bottom(18)
         strip_inner.set_margin_start(12)
@@ -316,6 +320,7 @@ class AshlarSwitcherApp(Adw.Application):
 
         scroll = Gtk.ScrolledWindow()
         scroll.set_vexpand(True)
+        scroll.set_propagate_natural_width(False)
         scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         scroll.set_child(self.list_box)

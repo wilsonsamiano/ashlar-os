@@ -208,6 +208,8 @@ class AshlarCharmsApp(Adw.Application):
         bar.add_controller(kc)
 
         self.stack = Gtk.Stack()
+        self.stack.set_hhomogeneous(False)
+        self.stack.set_vhomogeneous(True)
         self.stack.add_css_class("charms-bar")
         self.stack.set_transition_type(Gtk.StackTransitionType.SLIDE_LEFT_RIGHT)
         self.stack.set_transition_duration(240)

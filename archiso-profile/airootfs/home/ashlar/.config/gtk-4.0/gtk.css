@@ -1,29 +1,37 @@
 /* Ashlar OS — Windows Vista Aero Glass Titlebar + 3 Square Candylike Min/Max/Close Buttons (GTK4) */
 
+headerbar,
 window.csd > headerbar,
 headerbar.titlebar {
     /* 2-band glossy Windows Vista Aero Glass titlebar */
-    background: linear-gradient(
+    background-image: linear-gradient(
         180deg,
-        rgba(168, 214, 246, 0.88) 0%,
-        rgba(72, 134, 188, 0.86) 47%,
-        rgba(18, 54, 92, 0.92) 50%,
-        rgba(34, 88, 138, 0.90) 100%
+        rgba(176, 220, 250, 0.92) 0%,
+        rgba(74, 138, 192, 0.92) 47%,
+        rgba(18, 54, 92, 0.96) 50%,
+        rgba(34, 88, 138, 0.94) 100%
     );
-    border-bottom: 1px solid rgba(12, 34, 58, 0.75);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+    background-color: #163d66;
+    border-bottom: 1px solid rgba(12, 34, 58, 0.85);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.68);
     color: #ffffff;
-    min-height: 38px;
+    min-height: 40px;
 }
 
+headerbar label,
+headerbar image {
+    color: #ffffff;
+}
+
+headerbar:backdrop,
 window.csd:backdrop > headerbar,
 headerbar.titlebar:backdrop {
-    background: linear-gradient(
+    background-image: linear-gradient(
         180deg,
-        rgba(164, 184, 204, 0.72) 0%,
-        rgba(104, 126, 148, 0.72) 47%,
-        rgba(64, 84, 104, 0.78) 50%,
-        rgba(84, 108, 132, 0.76) 100%
+        rgba(164, 184, 204, 0.78) 0%,
+        rgba(104, 126, 148, 0.78) 47%,
+        rgba(64, 84, 104, 0.84) 50%,
+        rgba(84, 108, 132, 0.82) 100%
     );
     color: #dce6f0;
 }

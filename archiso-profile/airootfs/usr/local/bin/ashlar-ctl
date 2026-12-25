@@ -257,9 +257,35 @@ def wf_snap(side: str, target_query: str | None = None, env: dict | None = None)
 
     wf_ipc("wm-actions/set-minimized", {"view_id": vid, "state": False}, e)
     wf_ipc("wm-actions/set-fullscreen", {"view_id": vid, "state": False}, e)
-    wf_ipc("window-rules/configure-view", {"id": vid, "output_id": oid, "geometry": geom}, e)
+    # Use Wayfire's own grid slots: the window is then really tiled, so it restores its old size when
+    # dragged off again. Setting the geometry by hand left it floating.
+    slot = {"left": "l", "right": "r"}.get(side, "c")
+    resp = wf_ipc(f"grid/slot_{slot}", {"output_id": oid, "view_id": vid}, e)
+    if resp.get("result") != "ok":
+        wf_ipc("window-rules/configure-view", {"id": vid, "output_id": oid, "geometry": geom}, e)
     wf_ipc("window-rules/focus-view", {"id": vid}, e)
     return True
+
+
+def toggle_show_desktop(env: dict) -> None:
+    """Minimize everything; when used again, bring back the same windows."""
+    saved = Path(env["XDG_RUNTIME_DIR"]) / "ashlar-show-desktop.json"
+    views = wf_ipc("window-rules/list-views", {}, env)
+    tops = [v for v in views if v.get("type") == "toplevel"] if isinstance(views, list) else []
+    visible = [v["id"] for v in tops if not v.get("minimized")]
+    if visible:
+        saved.write_text(json.dumps(visible))
+        targets, state = visible, True
+    else:
+        try:
+            targets, state = json.loads(saved.read_text()), False
+        except (OSError, ValueError):
+            return
+        saved.unlink(missing_ok=True)
+    alive = {v["id"] for v in tops}
+    for vid in targets:
+        if vid in alive:
+            wf_ipc("wm-actions/set-minimized", {"view_id": vid, "state": state}, env)
 
 
 def wf_fullscreen(query: str, env: dict | None = None) -> bool:
@@ -278,7 +304,7 @@ def wf_fullscreen(query: str, env: dict | None = None) -> bool:
 
 def main() -> int:
     if len(sys.argv) < 2:
-        print("Usage: ashlar-ctl <status|ram|screen-size|screenshot|click|doubleclick|move|scroll|type|key|home|rail|switcher|cascade|desktop|snap|fullscreen|lock|blackout|rotate|gamemode|volume|brightness|browser|youtube|games|keyboard|update|power>")
+        print("Usage: ashlar-ctl <status|ram|screen-size|screenshot|click|doubleclick|move|scroll|type|key|home|rail|switcher|cascade|desktop|snap|fullscreen|show-desktop|super|start|lock|blackout|rotate|gamemode|volume|brightness|browser|youtube|games|keyboard|update|power>")
         return 1
 
     cmd = sys.argv[1]
@@ -345,10 +371,20 @@ def main() -> int:
         ok = wf_snap(side, target, env)
         return 0 if ok else 1
 
+    if cmd == "show-desktop":
+        toggle_show_desktop(env)
+        return 0
+
+    if cmd == "super":
+        # The Windows-style key opens the Start menu on the desktop and Tile Home everywhere else
+        desktop = (Path(env["XDG_RUNTIME_DIR"]) / "ashlar-desktop-mode").exists()
+        surface = "/usr/local/bin/ashlar-start" if desktop else "/usr/local/bin/ashlar-home"
+        return subprocess.run([surface, "toggle"], env=env, check=False).returncode
+
     if cmd == "fullscreen":
         return 0 if wf_fullscreen(args[0] if args else "", env) else 1
 
-    if cmd in ("home", "rail", "switcher", "cascade", "desktop"):
+    if cmd in ("home", "start", "rail", "switcher", "cascade", "desktop"):
         sub = args[0] if args else "toggle"
         subprocess.Popen([f"/usr/local/bin/ashlar-{cmd}", sub, *args[1:]], env=env, start_new_session=True)
         return 0

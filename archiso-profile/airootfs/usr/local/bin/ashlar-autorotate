@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ashlar-autorotate — Surface Go 2 accelerometer auto-rotation for Wayfire (wlr-randr).
+# ashlar-autorotate — Surface Go 2 accelerometer auto-rotation for Wayfire.
 # Ported from Omarchy-KeyboardPOP/tablet/autorotate and extended with Portrait Game Mode.
 #
 # Usage:
@@ -21,24 +21,31 @@ SETTINGS="$HOME/.config/ashlar/settings.json"
 mkdir -p "$STATE"
 
 find_output() {
-    wlr-randr 2>/dev/null | awk '/^(eDP|LVDS|DSI|Virtual)-/ { print $1; exit }'
+    wlr-randr 2>/dev/null | awk '/^(eDP|LVDS|DSI|Virtual|HEADLESS)-/ { print $1; exit }'
 }
 
-scale_for() {
-    case "$1" in
-        eDP-*|LVDS-*|DSI-*) echo "1.5" ;;
-        *) echo "1.0" ;;
-    esac
-}
-
+# The rotation lives in wayfire.ini, which Wayfire applies as soon as it is saved. Setting it with
+# wlr-randr did not last: any later config reload, such as picking a theme, silently undid it.
 apply() {
-    local t="$1"
-    local out
+    local t="$1" out
     out="$(find_output)"
     [[ -n "$out" ]] || return 1
-    local sc
-    sc="$(scale_for "$out")"
-    wlr-randr --output "$out" --transform "$t" --scale "$sc" >/dev/null 2>&1 || return 1
+    python3 - "$HOME/.config/wayfire.ini" "$out" "$t" <<'PY' || return 1
+import os, sys
+path, output, transform = sys.argv[1:]
+lines = open(path).read().splitlines()
+head = f"[output:{output}]"
+if head not in lines:
+    lines += ["", head, "mode = auto", "scale = 1.5" if output.startswith(("eDP", "LVDS", "DSI")) else "scale = 1.0"]
+start = lines.index(head) + 1
+end = next((i for i in range(start, len(lines)) if lines[i].startswith("[")), len(lines))
+body = [l for l in lines[start:end] if not l.replace(" ", "").startswith("transform=")]
+lines[start:end] = [f"transform = {transform}", *body]
+tmp = path + ".rotate"
+with open(tmp, "w") as f:
+    f.write("\n".join(lines) + "\n")
+os.replace(tmp, path)
+PY
     echo "$t" > "$STATE/transform"
 }
 
@@ -147,7 +154,8 @@ case "${1:-}" in
     "")
         exec 9>"$STATE/run.lock"
         flock -n 9 || exit 0
-        echo "normal" > "$STATE/transform"
+        # Keep a rotation the user locked; otherwise start upright until the sensor reports
+        [[ -e "$LOCK" && -s "$STATE/transform" ]] || apply normal
         [[ -e "$LOCK" ]] && echo "locked" > "$STATE/status" || echo "unlocked" > "$STATE/status"
         ;;
     *)

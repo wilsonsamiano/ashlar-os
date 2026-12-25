@@ -5,27 +5,26 @@
 dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP WAYFIRE_SOCKET >/dev/null 2>&1 || true
 
 # Aurora wallpaper (revealed in Glass Desktop Mode & behind translucent Glass surfaces)
-if [[ -f /usr/share/ashlar/aurora.png ]]; then
+if [[ -f "$HOME/.config/ashlar/wallpaper.png" ]]; then
+    swaybg -i "$HOME/.config/ashlar/wallpaper.png" -m fill >/dev/null 2>&1 &
+elif [[ -f /usr/share/ashlar/aurora.png ]]; then
     swaybg -i /usr/share/ashlar/aurora.png -m fill >/dev/null 2>&1 &
 else
     swaybg -c '#001f33' >/dev/null 2>&1 &
 fi
 
-# Dark scheme, Papirus open-source icons & classic minimize/maximize/close button layout for GTK apps
-gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark' >/dev/null 2>&1 || true
-gsettings set org.gnome.desktop.interface icon-theme 'Papirus-Dark' >/dev/null 2>&1 || true
-gsettings set org.gnome.desktop.wm.preferences button-layout 'menu:minimize,maximize,close' >/dev/null 2>&1 || true
+# Rebuild the chosen theme: an upgrade replaces the generated files with the default ones
+/usr/local/bin/ashlar-theme restore >/dev/null 2>&1 &
 
-# Scale Surface Go 2 10.5" 1920x1280 display (eDP-1) to 1.5x (1280x853 logical).
-# Leaves QEMU Virtual-1 or external monitors at 1.0x.
-(
-    sleep 0.4
-    if command -v wlr-randr >/dev/null 2>&1; then
-        if wlr-randr | grep -q '^eDP-1 '; then
-            wlr-randr --output eDP-1 --scale 1.5
-        fi
-    fi
-) >/dev/null 2>&1 &
+# Light or dark scheme, Papirus open-source icons & classic minimize/maximize/close button layout for GTK apps
+if [[ "$(jq -r '.color_mode' "$HOME/.config/ashlar/settings.json" 2>/dev/null)" == "day" ]]; then
+    gsettings set org.gnome.desktop.interface color-scheme 'default' >/dev/null 2>&1 || true
+    gsettings set org.gnome.desktop.interface icon-theme 'Papirus' >/dev/null 2>&1 || true
+else
+    gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark' >/dev/null 2>&1 || true
+    gsettings set org.gnome.desktop.interface icon-theme 'Papirus-Dark' >/dev/null 2>&1 || true
+fi
+gsettings set org.gnome.desktop.wm.preferences button-layout 'menu:minimize,maximize,close' >/dev/null 2>&1 || true
 
 # Apply AC/Battery power profile + restore Night Eye Protection if configured
 sudo -n /usr/local/sbin/ashlar-power auto >/dev/null 2>&1 &
@@ -60,29 +59,38 @@ mako --background-color '#0c1f33ee' --text-color '#eef6ff' --border-color '#5cb8
 
 # Resident instant-wake GTK4 shell host (~38 MB shared, < 15 ms swipe response + live CSS reload)
 /usr/local/bin/ashlar-shell >"${XDG_RUNTIME_DIR:-/tmp}/ashlar-shell.log" 2>&1 &
+# Recorded at once, so nothing below starts a duplicate before Python is up
+echo $! >"${XDG_RUNTIME_DIR:-/tmp}/ashlar-shell.pid"
 
 # Touch edge & multi-finger gestures (native baseline C, ~1.5 MB RSS)
 /usr/local/bin/ashlar-gestures >"${XDG_RUNTIME_DIR:-/tmp}/gestures.log" 2>&1 &
 
 # Boot directly into Ashlar Tile Home (and auto-lock with IR Face Unlock / PIN if enrolled!)
 (
-    for _ in $(seq 1 20); do
-        [[ -S "${XDG_RUNTIME_DIR:-/run/user/1000}/ashlar-shell.sock" ]] && break
-        sleep 0.1
-    done
+    # Clients wait for the shell themselves, however slowly the USB stick loads it
     /usr/local/bin/ashlar-home open
     if [[ -f /etc/keyboardpop/face/ashlar.npy || -s "$HOME/.config/ashlar/pin.sha256" ]]; then
         /usr/local/bin/ashlar-lock &
     fi
 ) >/dev/null 2>&1 &
 
-# On first boot without Wi-Fi, gently open Wi-Fi Settings after Home loads
+# Set the clock's time zone from the network once, unless it was chosen in Settings
 (
-    sleep 3.5
-    if command -v nmcli >/dev/null 2>&1; then
-        state="$(nmcli -t -f STATE general 2>/dev/null || true)"
-        if [[ "$state" != "connected" ]]; then
-            /usr/local/bin/ashlar-settings --wifi
+    [[ -e /var/lib/ashlar/timezone-set ]] && exit 0
+    for _ in $(seq 1 120); do
+        if sudo -n /usr/local/sbin/ashlar-timesync auto-tz; then
+            sudo -n touch /var/lib/ashlar/timezone-set
+            break
         fi
-    fi
+        sleep 30
+    done
+) >/dev/null 2>&1 &
+
+# On a first boot without Wi-Fi, open Wi-Fi Settings. Not on the live USB: there the first thing
+# to see is Tile Home with its install banner, and installing needs no network.
+(
+    [[ -d /run/archiso ]] && exit 0
+    sleep 8
+    state="$(nmcli -t -f STATE general 2>/dev/null || true)"
+    [[ "$state" == "connected" ]] || /usr/local/bin/ashlar-settings --wifi
 ) >/dev/null 2>&1 &

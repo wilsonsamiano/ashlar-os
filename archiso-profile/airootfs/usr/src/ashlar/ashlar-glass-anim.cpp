@@ -20,6 +20,7 @@
 #include <wayfire/toplevel-view.hpp>
 #include <wayfire/view-transform.hpp>
 #include <wayfire/plugins/animate/animate.hpp>
+#include <wayfire/signal-definitions.hpp>
 #include <wayfire/plugins/common/shared-core-data.hpp>
 #include <wayfire/util/log.hpp>
 
@@ -193,8 +194,18 @@ class glass_dock_animation_t : public wf::animate::animation_base_t {
 class ashlar_glass_anim_plugin_t : public wf::plugin_interface_t {
     wf::shared_data::ref_ptr_t<wf::animate::animate_effects_registry_t> registry;
 
+    /* A finger on the last pixel reports exactly 1.0, which Wayfire maps to just outside the
+     * screen. Its move plugin then drops the snap, so dragging a window to the right (or bottom)
+     * edge showed the preview but left the window floating. Keep touches inside the screen. */
+    wf::signal::connection_t<wf::input_event_signal<wlr_touch_motion_event>> on_touch_motion =
+        [=] (wf::input_event_signal<wlr_touch_motion_event> *ev) {
+        ev->event->x = std::clamp(ev->event->x, 0.0, 0.9995);
+        ev->event->y = std::clamp(ev->event->y, 0.0, 0.9995);
+    };
+
   public:
     void init() override {
+        wf::get_core().connect(&on_touch_motion);
         registry->register_effect("glass-pop", wf::animate::effect_description_t{
             .generator = []() { return std::make_unique<glass_pop_animation_t>(); },
             .default_duration = []() {

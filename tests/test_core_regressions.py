@@ -6,7 +6,9 @@ from __future__ import annotations
 import importlib.util
 import os
 import re
+import shutil
 import socket
+import struct
 import subprocess
 import tempfile
 import threading
@@ -89,10 +91,64 @@ class ShellIpc(unittest.TestCase):
             self.assertFalse(ipc.screen_locked())
 
 
+@unittest.skipUnless(shutil.which("gcc"), "needs gcc")
+class FingerFollowingSwipe(unittest.TestCase):
+    """The side menu must hear about a swipe while the finger is still down, not after it lifts."""
+
+    def test_right_edge_swipe_streams_positions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = f"{tmp}/gestures"
+            subprocess.check_call(["gcc", "-O1", "-o", exe, str(AIROOTFS / "usr/src/ashlar/ashlar-gestures.c"), "-lm"])
+            sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+            sock.bind(f"{tmp}/ashlar-drag.sock")
+            sock.settimeout(2)
+            env = {**os.environ, "XDG_RUNTIME_DIR": tmp, "HOME": tmp}
+            proc = subprocess.Popen([exe, "--replay"], stdin=subprocess.PIPE, env=env)
+
+            def frame(*events):
+                proc.stdin.write(b"".join(struct.pack("llHHi", 0, 0, *e) for e in (*events, (0, 0, 0))))
+                proc.stdin.flush()
+                time.sleep(0.01)
+
+            frame((3, 0x2F, 0), (3, 0x39, 1), (3, 0x35, 9950), (3, 0x36, 5000))
+            for x in (9700, 9400, 9000):
+                frame((3, 0x35, x))
+            heard = [sock.recv(128).decode().split() for _ in range(3)]
+            self.assertEqual([m[1] for m in heard], ["begin", "move", "move"])
+            self.assertEqual({m[0] for m in heard}, {"rail"})
+            self.assertAlmostEqual(float(heard[-1][2]), 0.10, places=3)
+            frame((3, 0x39, -1))
+            self.assertEqual(sock.recv(128).decode().split()[1], "end")
+            proc.stdin.close()
+            proc.wait(5)
+            sock.close()
+
+
+class Rotation(unittest.TestCase):
+    def test_rotation_is_stored_where_reloads_keep_it(self):
+        script = (BIN / "ashlar-autorotate").read_text()
+        self.assertNotIn("--transform", script)
+        rule = (AIROOTFS / "etc/udev/rules.d/71-ashlar-touchscreen.rules").read_text()
+        self.assertIn('ENV{WL_OUTPUT}="eDP-1"', rule)
+
+
+class Themes(unittest.TestCase):
+    def test_every_theme_recolors_the_shell(self):
+        with tempfile.TemporaryDirectory() as home:
+            env = {k: v for k, v in os.environ.items() if k != "WAYLAND_DISPLAY"} | {"HOME": home}
+            seen = set()
+            for name in ("crystal", "obsidian", "emerald", "amethyst", "ruby", "slate"):
+                for mode in ("day", "night"):
+                    subprocess.check_output(["python3", str(BIN / "ashlar-theme"), "apply", name, mode], env=env)
+                seen.add((Path(home) / ".config/ashlar/theme.css").read_text())
+            self.assertEqual(len(seen), 6)
+
+
 class WayfireConfig(unittest.TestCase):
     def test_bindings_and_rules(self):
         ini = (AIROOTFS / "home/ashlar/.config/wayfire.ini").read_text()
         self.assertRegex(ini, r"(?m)^binding_home = <super>$")
+        self.assertIn("ashlar-ctl super", ini)
         self.assertRegex(ini, r"(?m)^always_binding_power = KEY_POWER$")
         self.assertIsNone(re.search(r"(?m)^rule_.*set fullscreen", ini), "Wayfire has no such rule action")
 

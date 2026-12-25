@@ -3,6 +3,7 @@ Type=Application
 Name=Brave Browser (Clean)
 Comment=Policy-stripped Brave with Sync & Password Manager intact
 Exec=/usr/local/bin/ashlar-browser %U
+Icon=brave
 Terminal=false
 Categories=Network;WebBrowser;
 MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;

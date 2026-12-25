@@ -180,7 +180,7 @@ class AshlarCascadeApp(Adw.Application):
             /* Clean full-bleed Aurora wallpaper with soft glass vignette — zero ghost windows behind cards */
             background-image:
                 radial-gradient(circle at 50% 45%, rgba(8, 28, 52, 0.30) 0%, rgba(2, 10, 22, 0.72) 100%),
-                url("file:///usr/share/ashlar/aurora.png");
+                url("file://%WALLPAPER%");
             background-size: cover;
             background-position: center;
             background-color: #06182c;
@@ -284,13 +284,16 @@ class AshlarCascadeApp(Adw.Application):
         }
         """
         display = Gdk.Display.get_default()
-        if AshlarCascadeApp._css_provider is None:
-            provider = Gtk.CssProvider()
-            provider.load_from_data(css.encode("utf-8"))
-            Gtk.StyleContext.add_provider_for_display(
-                display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
-            )
-            AshlarCascadeApp._css_provider = provider
+        if AshlarCascadeApp._css_provider is not None:  # the wallpaper follows the theme
+            Gtk.StyleContext.remove_provider_for_display(display, AshlarCascadeApp._css_provider)
+        provider = Gtk.CssProvider()
+        own = Path.home() / ".config/ashlar/wallpaper.png"
+        wallpaper = own if own.exists() else Path("/usr/share/ashlar/aurora.png")
+        provider.load_from_data(css.replace("%WALLPAPER%", str(wallpaper)).encode("utf-8"))
+        Gtk.StyleContext.add_provider_for_display(
+            display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+        AshlarCascadeApp._css_provider = provider
         if AshlarCascadeApp._xform_provider is None:
             AshlarCascadeApp._xform_provider = Gtk.CssProvider()
             Gtk.StyleContext.add_provider_for_display(

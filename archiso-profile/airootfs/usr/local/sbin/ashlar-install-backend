@@ -97,7 +97,7 @@ configure_boot() {
 MODULES=(i915 nvme mmc_block sdhci_pci)
 BINARIES=()
 FILES=()
-HOOKS=(base systemd autodetect microcode modconf kms keyboard sd-vconsole block filesystems fsck)
+HOOKS=(base systemd autodetect microcode modconf kms plymouth keyboard sd-vconsole block filesystems fsck)
 COMPRESSION="zstd"
 EOF
 
@@ -141,7 +141,7 @@ EOF
         echo "title    Ashlar OS (Surface Go 2)"
         echo "linux    /vmlinuz-linux-surface"
         echo "initrd   /initramfs-linux-surface.img"
-        echo "options  root=PARTUUID=${ROOT_PARTUUID} rw quiet loglevel=3 vt.global_cursor_default=0"
+        echo "options  root=PARTUUID=${ROOT_PARTUUID} rw quiet splash loglevel=3 rd.udev.log_level=3 vt.global_cursor_default=0"
     } > /mnt/boot/loader/entries/ashlar.conf
 
     chown -R 1000:1000 /mnt/home/ashlar

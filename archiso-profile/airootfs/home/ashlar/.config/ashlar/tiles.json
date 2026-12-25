@@ -1,14 +1,14 @@
 [
-  {"id": "desktop", "title": "Desktop", "glyph": "◫", "icon": "/usr/share/ashlar/icons/rail-desktop.svg", "color": "#0078d7", "cmd": "/usr/local/bin/ashlar-desktop enter"},
-  {"id": "brave", "title": "Brave", "glyph": "🌐", "color": "#da532c", "cmd": "/usr/local/bin/ashlar-desktop tile /usr/local/bin/ashlar-browser"},
-  {"id": "youtube", "title": "YouTube", "glyph": "▶", "color": "#b91d47", "cmd": "/usr/local/bin/ashlar-desktop tile /usr/local/bin/ashlar-browser --app=https://www.youtube.com"},
-  {"id": "store", "title": "App Store", "glyph": "🛒", "color": "#00a300", "cmd": "/usr/local/bin/ashlar-desktop enter /usr/local/bin/ashlar-store"},
-  {"id": "localsend", "title": "LocalSend", "glyph": "📡", "color": "#008299", "cmd": "/usr/local/bin/ashlar-desktop enter /usr/local/bin/localsend"},
-  {"id": "sleepydive", "title": "SleepyDive", "glyph": "🎙", "color": "#603cba", "cmd": "/usr/local/bin/sleepydive-voice open"},
-  {"id": "brightguard", "title": "Brightguard", "glyph": "⚔", "color": "#008299", "cmd": "/usr/local/bin/ashlar-games launch brightguard --portrait"},
-  {"id": "emberos", "title": "Ember OS", "glyph": "🎮", "color": "#d24726", "cmd": "/usr/local/bin/ashlar-games launch ember --portrait"},
-  {"id": "files", "title": "Files", "glyph": "📁", "color": "#2d89ef", "cmd": "/usr/local/bin/ashlar-desktop enter thunar"},
-  {"id": "terminal", "title": "Terminal", "glyph": "❯_", "color": "#1d1d1d", "cmd": "/usr/local/bin/ashlar-desktop enter foot"},
-  {"id": "settings", "title": "Settings", "glyph": "⚙", "color": "#5133ab", "cmd": "/usr/local/bin/ashlar-desktop enter /usr/local/bin/ashlar-settings"},
-  {"id": "blackout", "title": "Screen Off", "glyph": "🌙", "color": "#094ab2", "cmd": "/usr/local/bin/ashlar-blackout"}
+  {"id": "desktop", "title": "Desktop", "size": "wide", "glyph": "◫", "icon": "/usr/share/ashlar/icons/rail-desktop.svg", "color": "#0078d7", "cmd": "/usr/local/bin/ashlar-desktop enter"},
+  {"id": "brave", "title": "Brave", "size": "wide", "glyph": "🌐", "icon_name": "brave", "color": "#1f2937", "cmd": "/usr/local/bin/ashlar-desktop tile /usr/local/bin/ashlar-browser"},
+  {"id": "store", "title": "App Store", "size": "medium", "glyph": "🛒", "icon": "/usr/share/ashlar/icons/sys-store.svg", "color": "#008a3e", "cmd": "/usr/local/bin/ashlar-desktop enter /usr/local/bin/ashlar-store"},
+  {"id": "localsend", "title": "LocalSend", "size": "medium", "glyph": "📡", "icon_name": "localsend", "color": "#00697a", "cmd": "/usr/local/bin/ashlar-desktop enter /usr/local/bin/localsend"},
+  {"id": "files", "title": "Files", "size": "small", "glyph": "📁", "icon": "/usr/share/ashlar/icons/sys-files.svg", "color": "#1e6091", "cmd": "/usr/local/bin/ashlar-desktop enter thunar"},
+  {"id": "terminal", "title": "Terminal", "size": "small", "glyph": "❯_", "icon": "/usr/share/ashlar/icons/sys-terminal.svg", "color": "#1d1d1d", "cmd": "/usr/local/bin/ashlar-desktop enter foot"},
+  {"id": "settings", "title": "Settings", "size": "small", "glyph": "⚙", "icon": "/usr/share/ashlar/icons/rail-settings.svg", "color": "#5133ab", "cmd": "/usr/local/bin/ashlar-desktop enter /usr/local/bin/ashlar-settings"},
+  {"id": "blackout", "title": "Screen Off", "size": "small", "glyph": "🌙", "icon": "/usr/share/ashlar/icons/sys-blackout.svg", "color": "#094ab2", "cmd": "/usr/local/bin/ashlar-blackout"},
+  {"id": "sleepydive", "title": "SleepyDive", "size": "wide", "glyph": "🎙", "icon": "/usr/share/ashlar/icons/rail-voice.svg", "color": "#603cba", "cmd": "/usr/local/bin/sleepydive-voice open"},
+  {"id": "youtube", "title": "YouTube", "size": "medium", "glyph": "▶", "icon_name": "youtube", "color": "#212128", "cmd": "/usr/local/bin/ashlar-desktop tile /usr/local/bin/ashlar-browser --app=https://www.youtube.com"},
+  {"id": "brightguard", "title": "Brightguard", "size": "wide", "glyph": "⚔", "icon": "/usr/share/ashlar/icons/sys-brightguard.svg", "color": "#008299", "cmd": "/usr/local/bin/ashlar-games launch brightguard --portrait"},
+  {"id": "emberos", "title": "Ember OS", "size": "wide", "glyph": "🎮", "icon": "/usr/share/ashlar/icons/sys-ember.svg", "color": "#c84020", "cmd": "/usr/local/bin/ashlar-games launch ember --portrait"}
 ]

@@ -8,7 +8,8 @@
     "pkg": "org.localsend.localsend_app",
     "cmd": "/usr/local/bin/localsend",
     "glyph": "\ud83d\udce1",
-    "color": "#008299"
+    "color": "#008299",
+    "icon_name": "localsend"
   },
   {
     "id": "firefox",
@@ -19,7 +20,8 @@
     "pkg": "firefox",
     "cmd": "firefox",
     "glyph": "\ud83e\udd8a",
-    "color": "#da532c"
+    "color": "#da532c",
+    "icon_name": "firefox"
   },
   {
     "id": "bitwarden",
@@ -30,7 +32,8 @@
     "pkg": "com.bitwarden.desktop",
     "cmd": "flatpak run com.bitwarden.desktop",
     "glyph": "\ud83d\udd10",
-    "color": "#0078d7"
+    "color": "#0078d7",
+    "icon_name": "bitwarden"
   },
   {
     "id": "keepassxc",
@@ -41,7 +44,8 @@
     "pkg": "keepassxc",
     "cmd": "keepassxc",
     "glyph": "\ud83d\udd11",
-    "color": "#00a300"
+    "color": "#00a300",
+    "icon_name": "keepassxc"
   },
   {
     "id": "flatseal",
@@ -52,7 +56,8 @@
     "pkg": "com.github.tchx84.Flatseal",
     "cmd": "flatpak run com.github.tchx84.Flatseal",
     "glyph": "\ud83d\udee1",
-    "color": "#2d89ef"
+    "color": "#2d89ef",
+    "icon_name": "com.github.tchx84.Flatseal"
   },
   {
     "id": "warehouse",
@@ -63,7 +68,8 @@
     "pkg": "io.github.flattool.Warehouse",
     "cmd": "flatpak run io.github.flattool.Warehouse",
     "glyph": "\ud83d\udce6",
-    "color": "#5133ab"
+    "color": "#5133ab",
+    "icon_name": "io.github.flattool.Warehouse"
   },
   {
     "id": "gearlever",
@@ -74,7 +80,8 @@
     "pkg": "it.mijorus.gearlever",
     "cmd": "flatpak run it.mijorus.gearlever",
     "glyph": "\u2699",
-    "color": "#603cba"
+    "color": "#603cba",
+    "icon_name": "it.mijorus.gearlever"
   },
   {
     "id": "syncthing",
@@ -85,7 +92,8 @@
     "pkg": "syncthing",
     "cmd": "syncthing",
     "glyph": "\ud83d\udd04",
-    "color": "#008299"
+    "color": "#008299",
+    "icon_name": "syncthing"
   },
   {
     "id": "nextcloud",
@@ -96,7 +104,8 @@
     "pkg": "com.nextcloud.desktopclient.nextcloud",
     "cmd": "flatpak run com.nextcloud.desktopclient.nextcloud",
     "glyph": "\u2601",
-    "color": "#0078d7"
+    "color": "#0078d7",
+    "icon_name": "com.nextcloud.desktopclient.nextcloud"
   },
   {
     "id": "qbittorrent",
@@ -107,7 +116,8 @@
     "pkg": "qbittorrent",
     "cmd": "qbittorrent",
     "glyph": "\u2b07",
-    "color": "#2d89ef"
+    "color": "#2d89ef",
+    "icon_name": "qbittorrent"
   },
   {
     "id": "chromium",
@@ -118,7 +128,8 @@
     "pkg": "chromium",
     "cmd": "chromium",
     "glyph": "\ud83c\udf10",
-    "color": "#094ab2"
+    "color": "#094ab2",
+    "icon_name": "chromium"
   },
   {
     "id": "librewolf",
@@ -129,7 +140,8 @@
     "pkg": "io.gitlab.librewolf-community",
     "cmd": "flatpak run io.gitlab.librewolf-community",
     "glyph": "\ud83d\udc3a",
-    "color": "#008299"
+    "color": "#008299",
+    "icon_name": "librewolf"
   },
   {
     "id": "steam",
@@ -140,7 +152,8 @@
     "pkg": "steam lib32-vulkan-intel lib32-mesa",
     "cmd": "steam",
     "glyph": "\ud83c\udfae",
-    "color": "#1b2838"
+    "color": "#1b2838",
+    "icon_name": "steam"
   },
   {
     "id": "heroic",
@@ -151,7 +164,8 @@
     "pkg": "com.heroicgameslauncher.hgl",
     "cmd": "flatpak run com.heroicgameslauncher.hgl",
     "glyph": "\u2694",
-    "color": "#0078d7"
+    "color": "#0078d7",
+    "icon_name": "com.heroicgameslauncher.hgl"
   },
   {
     "id": "lutris",
@@ -162,7 +176,8 @@
     "pkg": "net.lutris.Lutris",
     "cmd": "flatpak run net.lutris.Lutris",
     "glyph": "\ud83d\udd79",
-    "color": "#da532c"
+    "color": "#da532c",
+    "icon_name": "lutris"
   },
   {
     "id": "pcsx2",
@@ -173,7 +188,8 @@
     "pkg": "net.pcsx2.PCSX2",
     "cmd": "flatpak run net.pcsx2.PCSX2",
     "glyph": "\ud83d\udcbf",
-    "color": "#094ab2"
+    "color": "#094ab2",
+    "icon_name": "pcsx2"
   },
   {
     "id": "dolphin",
@@ -184,7 +200,8 @@
     "pkg": "org.DolphinEmu.dolphin-emu",
     "cmd": "flatpak run org.DolphinEmu.dolphin-emu",
     "glyph": "\ud83d\udc2c",
-    "color": "#0078d7"
+    "color": "#0078d7",
+    "icon_name": "dolphin-emu"
   },
   {
     "id": "retroarch",
@@ -195,7 +212,8 @@
     "pkg": "org.libretro.RetroArch",
     "cmd": "flatpak run org.libretro.RetroArch",
     "glyph": "\ud83d\udc7e",
-    "color": "#5133ab"
+    "color": "#5133ab",
+    "icon_name": "retroarch"
   },
   {
     "id": "ppsspp",
@@ -206,7 +224,8 @@
     "pkg": "org.ppsspp.PPSSPP",
     "cmd": "flatpak run org.ppsspp.PPSSPP",
     "glyph": "\ud83c\udfaf",
-    "color": "#2d89ef"
+    "color": "#2d89ef",
+    "icon_name": "ppsspp"
   },
   {
     "id": "duckstation",
@@ -217,7 +236,8 @@
     "pkg": "org.duckstation.DuckStation",
     "cmd": "flatpak run org.duckstation.DuckStation",
     "glyph": "\ud83e\udd86",
-    "color": "#008299"
+    "color": "#008299",
+    "icon_name": "duckstation"
   },
   {
     "id": "flycast",
@@ -228,7 +248,8 @@
     "pkg": "org.flycast.Flycast",
     "cmd": "flatpak run org.flycast.Flycast",
     "glyph": "\ud83c\udf00",
-    "color": "#da532c"
+    "color": "#da532c",
+    "icon_name": "org.flycast.Flycast"
   },
   {
     "id": "melonds",
@@ -239,7 +260,8 @@
     "pkg": "net.kuribo64.melonDS",
     "cmd": "flatpak run net.kuribo64.melonDS",
     "glyph": "\ud83d\udcf1",
-    "color": "#00a300"
+    "color": "#00a300",
+    "icon_name": "net.kuribo64.melonDS"
   },
   {
     "id": "mgba",
@@ -250,7 +272,8 @@
     "pkg": "io.mgba.mGBA",
     "cmd": "flatpak run io.mgba.mGBA",
     "glyph": "\ud83d\udfe9",
-    "color": "#00a300"
+    "color": "#00a300",
+    "icon_name": "mgba"
   },
   {
     "id": "prismlauncher",
@@ -261,7 +284,8 @@
     "pkg": "org.prismlauncher.PrismLauncher",
     "cmd": "flatpak run org.prismlauncher.PrismLauncher",
     "glyph": "\u26cf",
-    "color": "#008299"
+    "color": "#008299",
+    "icon_name": "org.prismlauncher.PrismLauncher"
   },
   {
     "id": "protonup",
@@ -272,7 +296,8 @@
     "pkg": "net.davidotek.pupgui2",
     "cmd": "flatpak run net.davidotek.pupgui2",
     "glyph": "\ud83d\ude80",
-    "color": "#603cba"
+    "color": "#603cba",
+    "icon_name": "net.davidotek.pupgui2"
   },
   {
     "id": "moonlight",
@@ -283,7 +308,8 @@
     "pkg": "com.moonlight_stream.Moonlight",
     "cmd": "flatpak run com.moonlight_stream.Moonlight",
     "glyph": "\ud83c\udf19",
-    "color": "#5133ab"
+    "color": "#5133ab",
+    "icon_name": "moonlight"
   },
   {
     "id": "chiaki",
@@ -294,7 +320,8 @@
     "pkg": "io.github.streetpea.Chiaki4deck",
     "cmd": "flatpak run io.github.streetpea.Chiaki4deck",
     "glyph": "\ud83c\udfae",
-    "color": "#094ab2"
+    "color": "#094ab2",
+    "icon_name": "chiaki"
   },
   {
     "id": "mangohud",
@@ -305,7 +332,8 @@
     "pkg": "mangohud",
     "cmd": "mangohud",
     "glyph": "\ud83d\udcca",
-    "color": "#da532c"
+    "color": "#da532c",
+    "icon_name": "mangohud"
   },
   {
     "id": "vlc",
@@ -316,7 +344,8 @@
     "pkg": "vlc",
     "cmd": "vlc",
     "glyph": "\ud83c\udfac",
-    "color": "#da532c"
+    "color": "#da532c",
+    "icon_name": "vlc"
   },
   {
     "id": "spotify",
@@ -327,7 +356,8 @@
     "pkg": "com.spotify.Client",
     "cmd": "flatpak run com.spotify.Client",
     "glyph": "\ud83c\udfb5",
-    "color": "#00a300"
+    "color": "#00a300",
+    "icon_name": "spotify-client"
   },
   {
     "id": "kodi",
@@ -338,7 +368,8 @@
     "pkg": "tv.kodi.Kodi",
     "cmd": "flatpak run tv.kodi.Kodi",
     "glyph": "\ud83d\udcfa",
-    "color": "#0078d7"
+    "color": "#0078d7",
+    "icon_name": "kodi"
   },
   {
     "id": "amberol",
@@ -349,7 +380,8 @@
     "pkg": "io.bassi.Amberol",
     "cmd": "flatpak run io.bassi.Amberol",
     "glyph": "\ud83c\udfb6",
-    "color": "#008299"
+    "color": "#008299",
+    "icon_name": "io.bassi.Amberol"
   },
   {
     "id": "shortwave",
@@ -360,7 +392,8 @@
     "pkg": "de.haeckerfelix.Shortwave",
     "cmd": "flatpak run de.haeckerfelix.Shortwave",
     "glyph": "\ud83d\udcfb",
-    "color": "#2d89ef"
+    "color": "#2d89ef",
+    "icon_name": "de.haeckerfelix.Shortwave"
   },
   {
     "id": "strawberry",
@@ -371,7 +404,8 @@
     "pkg": "org.strawberrymusicplayer.strawberry",
     "cmd": "flatpak run org.strawberrymusicplayer.strawberry",
     "glyph": "\ud83c\udf53",
-    "color": "#b91d47"
+    "color": "#b91d47",
+    "icon_name": "strawberry"
   },
   {
     "id": "stremio",
@@ -382,7 +416,8 @@
     "pkg": "com.stremio.Stremio",
     "cmd": "flatpak run com.stremio.Stremio",
     "glyph": "\ud83c\udf7f",
-    "color": "#603cba"
+    "color": "#603cba",
+    "icon_name": "stremio"
   },
   {
     "id": "freetube",
@@ -393,7 +428,8 @@
     "pkg": "io.freetubeapp.FreeTube",
     "cmd": "flatpak run io.freetubeapp.FreeTube",
     "glyph": "\u25b6",
-    "color": "#b91d47"
+    "color": "#b91d47",
+    "icon_name": "io.freetubeapp.FreeTube"
   },
   {
     "id": "parabolic",
@@ -404,7 +440,8 @@
     "pkg": "org.nickvision.tubeconverter",
     "cmd": "flatpak run org.nickvision.tubeconverter",
     "glyph": "\u2b07",
-    "color": "#da532c"
+    "color": "#da532c",
+    "icon_name": "org.nickvision.tubeconverter"
   },
   {
     "id": "handbrake",
@@ -415,7 +452,8 @@
     "pkg": "fr.handbrake.ghb",
     "cmd": "flatpak run fr.handbrake.ghb",
     "glyph": "\ud83c\udf9e",
-    "color": "#008299"
+    "color": "#008299",
+    "icon_name": "fr.handbrake.ghb"
   },
   {
     "id": "obs",
@@ -426,7 +464,8 @@
     "pkg": "com.obsproject.Studio",
     "cmd": "flatpak run com.obsproject.Studio",
     "glyph": "\ud83d\udd34",
-    "color": "#1d1d1d"
+    "color": "#1d1d1d",
+    "icon_name": "com.obsproject.Studio"
   },
   {
     "id": "audacity",
@@ -437,7 +476,8 @@
     "pkg": "org.audacityteam.Audacity",
     "cmd": "flatpak run org.audacityteam.Audacity",
     "glyph": "\ud83c\udf99",
-    "color": "#0078d7"
+    "color": "#0078d7",
+    "icon_name": "audacity"
   },
   {
     "id": "easyeffects",
@@ -448,7 +488,8 @@
     "pkg": "com.github.wwmm.easyeffects",
     "cmd": "flatpak run com.github.wwmm.easyeffects",
     "glyph": "\ud83c\udf9a",
-    "color": "#5133ab"
+    "color": "#5133ab",
+    "icon_name": "com.github.wwmm.easyeffects"
   },
   {
     "id": "blanket",
@@ -459,7 +500,8 @@
     "pkg": "com.rafaelmardojai.Blanket",
     "cmd": "flatpak run com.rafaelmardojai.Blanket",
     "glyph": "\ud83c\udf27",
-    "color": "#094ab2"
+    "color": "#094ab2",
+    "icon_name": "com.rafaelmardojai.Blanket"
   },
   {
     "id": "libreoffice",
@@ -470,7 +512,8 @@
     "pkg": "libreoffice-fresh",
     "cmd": "libreoffice",
     "glyph": "\ud83d\udcc4",
-    "color": "#2d89ef"
+    "color": "#2d89ef",
+    "icon_name": "libreoffice-writer"
   },
   {
     "id": "onlyoffice",
@@ -481,7 +524,8 @@
     "pkg": "org.onlyoffice.desktopeditors",
     "cmd": "flatpak run org.onlyoffice.desktopeditors",
     "glyph": "\ud83d\udcd1",
-    "color": "#da532c"
+    "color": "#da532c",
+    "icon_name": "onlyoffice-desktopeditors"
   },
   {
     "id": "obsidian",
@@ -492,7 +536,8 @@
     "pkg": "md.obsidian.Obsidian",
     "cmd": "flatpak run md.obsidian.Obsidian",
     "glyph": "\ud83d\udc8e",
-    "color": "#603cba"
+    "color": "#603cba",
+    "icon_name": "obsidian"
   },
   {
     "id": "logseq",
@@ -503,7 +548,8 @@
     "pkg": "com.logseq.Logseq",
     "cmd": "flatpak run com.logseq.Logseq",
     "glyph": "\ud83d\udcd3",
-    "color": "#008299"
+    "color": "#008299",
+    "icon_name": "logseq"
   },
   {
     "id": "joplin",
@@ -514,7 +560,8 @@
     "pkg": "net.cozic.joplin_desktop",
     "cmd": "flatpak run net.cozic.joplin_desktop",
     "glyph": "\ud83d\udcdd",
-    "color": "#0078d7"
+    "color": "#0078d7",
+    "icon_name": "joplin"
   },
   {
     "id": "xournalpp",
@@ -525,7 +572,8 @@
     "pkg": "com.github.xournalpp.xournalpp",
     "cmd": "flatpak run com.github.xournalpp.xournalpp",
     "glyph": "\u270f",
-    "color": "#2d89ef"
+    "color": "#2d89ef",
+    "icon_name": "com.github.xournalpp.xournalpp"
   },
   {
     "id": "rnote",
@@ -536,7 +584,8 @@
     "pkg": "com.github.flxzt.rnote",
     "cmd": "flatpak run com.github.flxzt.rnote",
     "glyph": "\ud83d\udd8a",
-    "color": "#5133ab"
+    "color": "#5133ab",
+    "icon_name": "com.github.flxzt.rnote"
   },
   {
     "id": "foliate",
@@ -547,7 +596,8 @@
     "pkg": "com.github.johnfactotum.Foliate",
     "cmd": "flatpak run com.github.johnfactotum.Foliate",
     "glyph": "\ud83d\udcd6",
-    "color": "#00a300"
+    "color": "#00a300",
+    "icon_name": "com.github.johnfactotum.Foliate"
   },
   {
     "id": "calibre",
@@ -558,7 +608,8 @@
     "pkg": "com.calibre_ebook.calibre",
     "cmd": "flatpak run com.calibre_ebook.calibre",
     "glyph": "\ud83d\udcda",
-    "color": "#da532c"
+    "color": "#da532c",
+    "icon_name": "calibre-gui"
   },
   {
     "id": "okular",
@@ -569,7 +620,8 @@
     "pkg": "okular",
     "cmd": "okular",
     "glyph": "\ud83d\udcc3",
-    "color": "#0078d7"
+    "color": "#0078d7",
+    "icon_name": "okular"
   },
   {
     "id": "anki",
@@ -580,7 +632,8 @@
     "pkg": "net.ankiweb.Anki",
     "cmd": "flatpak run net.ankiweb.Anki",
     "glyph": "\ud83c\udccf",
-    "color": "#094ab2"
+    "color": "#094ab2",
+    "icon_name": "anki"
   },
   {
     "id": "zotero",
@@ -591,7 +644,8 @@
     "pkg": "org.zotero.Zotero",
     "cmd": "flatpak run org.zotero.Zotero",
     "glyph": "\ud83c\udf93",
-    "color": "#b91d47"
+    "color": "#b91d47",
+    "icon_name": "zotero"
   },
   {
     "id": "thunderbird",
@@ -602,7 +656,8 @@
     "pkg": "thunderbird",
     "cmd": "thunderbird",
     "glyph": "\u2709",
-    "color": "#0078d7"
+    "color": "#0078d7",
+    "icon_name": "thunderbird"
   },
   {
     "id": "newsflash",
@@ -613,7 +668,8 @@
     "pkg": "io.gitlab.news_flash.NewsFlash",
     "cmd": "flatpak run io.gitlab.news_flash.NewsFlash",
     "glyph": "\ud83d\udcf0",
-    "color": "#da532c"
+    "color": "#da532c",
+    "icon_name": "io.gitlab.news_flash.NewsFlash"
   },
   {
     "id": "solanum",
@@ -624,7 +680,8 @@
     "pkg": "org.gnome.Solanum",
     "cmd": "flatpak run org.gnome.Solanum",
     "glyph": "\ud83c\udf45",
-    "color": "#b91d47"
+    "color": "#b91d47",
+    "icon_name": "org.gnome.Solanum"
   },
   {
     "id": "gimp",
@@ -635,7 +692,8 @@
     "pkg": "gimp",
     "cmd": "gimp",
     "glyph": "\ud83c\udfa8",
-    "color": "#603cba"
+    "color": "#603cba",
+    "icon_name": "gimp"
   },
   {
     "id": "krita",
@@ -646,7 +704,8 @@
     "pkg": "org.kde.krita",
     "cmd": "flatpak run org.kde.krita",
     "glyph": "\ud83d\udd8c",
-    "color": "#5133ab"
+    "color": "#5133ab",
+    "icon_name": "krita"
   },
   {
     "id": "inkscape",
@@ -657,7 +716,8 @@
     "pkg": "org.inkscape.Inkscape",
     "cmd": "flatpak run org.inkscape.Inkscape",
     "glyph": "\u2712",
-    "color": "#1d1d1d"
+    "color": "#1d1d1d",
+    "icon_name": "inkscape"
   },
   {
     "id": "blender",
@@ -668,7 +728,8 @@
     "pkg": "org.blender.Blender",
     "cmd": "flatpak run org.blender.Blender",
     "glyph": "\ud83e\uddca",
-    "color": "#da532c"
+    "color": "#da532c",
+    "icon_name": "blender"
   },
   {
     "id": "kdenlive",
@@ -679,7 +740,8 @@
     "pkg": "org.kde.kdenlive",
     "cmd": "flatpak run org.kde.kdenlive",
     "glyph": "\ud83c\udfa5",
-    "color": "#2d89ef"
+    "color": "#2d89ef",
+    "icon_name": "kdenlive"
   },
   {
     "id": "shotcut",
@@ -690,7 +752,8 @@
     "pkg": "org.shotcut.Shotcut",
     "cmd": "flatpak run org.shotcut.Shotcut",
     "glyph": "\u2702",
-    "color": "#008299"
+    "color": "#008299",
+    "icon_name": "org.shotcut.Shotcut"
   },
   {
     "id": "darktable",
@@ -701,7 +764,8 @@
     "pkg": "org.darktable.Darktable",
     "cmd": "flatpak run org.darktable.Darktable",
     "glyph": "\ud83d\udcf7",
-    "color": "#1d1d1d"
+    "color": "#1d1d1d",
+    "icon_name": "darktable"
   },
   {
     "id": "rawtherapee",
@@ -712,7 +776,8 @@
     "pkg": "com.rawtherapee.RawTherapee",
     "cmd": "flatpak run com.rawtherapee.RawTherapee",
     "glyph": "\ud83c\udf05",
-    "color": "#da532c"
+    "color": "#da532c",
+    "icon_name": "rawtherapee"
   },
   {
     "id": "libresprite",
@@ -723,7 +788,8 @@
     "pkg": "com.github.libresprite.LibreSprite",
     "cmd": "flatpak run com.github.libresprite.LibreSprite",
     "glyph": "\ud83d\udc7e",
-    "color": "#603cba"
+    "color": "#603cba",
+    "icon_name": "com.github.libresprite.LibreSprite"
   },
   {
     "id": "upscaler",
@@ -734,7 +800,8 @@
     "pkg": "io.gitlab.theevilskeleton.Upscaler",
     "cmd": "flatpak run io.gitlab.theevilskeleton.Upscaler",
     "glyph": "\u2728",
-    "color": "#0078d7"
+    "color": "#0078d7",
+    "icon_name": "io.gitlab.theevilskeleton.Upscaler"
   },
   {
     "id": "ardour",
@@ -745,7 +812,8 @@
     "pkg": "org.ardour.Ardour",
     "cmd": "flatpak run org.ardour.Ardour",
     "glyph": "\ud83c\udfb9",
-    "color": "#b91d47"
+    "color": "#b91d47",
+    "icon_name": "org.ardour.Ardour"
   },
   {
     "id": "musescore",
@@ -756,7 +824,8 @@
     "pkg": "org.musescore.MuseScore",
     "cmd": "flatpak run org.musescore.MuseScore",
     "glyph": "\ud83c\udfbc",
-    "color": "#094ab2"
+    "color": "#094ab2",
+    "icon_name": "mscore"
   },
   {
     "id": "vesktop",
@@ -767,7 +836,8 @@
     "pkg": "dev.vencord.Vesktop",
     "cmd": "flatpak run dev.vencord.Vesktop",
     "glyph": "\ud83d\udcac",
-    "color": "#5865f2"
+    "color": "#5865f2",
+    "icon_name": "discord"
   },
   {
     "id": "discord",
@@ -778,7 +848,8 @@
     "pkg": "com.discordapp.Discord",
     "cmd": "flatpak run com.discordapp.Discord",
     "glyph": "\ud83c\udfa7",
-    "color": "#5133ab"
+    "color": "#5133ab",
+    "icon_name": "discord"
   },
   {
     "id": "telegram",
@@ -789,7 +860,8 @@
     "pkg": "org.telegram.desktop",
     "cmd": "flatpak run org.telegram.desktop",
     "glyph": "\u2708",
-    "color": "#2d89ef"
+    "color": "#2d89ef",
+    "icon_name": "telegram"
   },
   {
     "id": "signal",
@@ -800,7 +872,8 @@
     "pkg": "org.signal.Signal",
     "cmd": "flatpak run org.signal.Signal",
     "glyph": "\ud83d\udd12",
-    "color": "#0078d7"
+    "color": "#0078d7",
+    "icon_name": "signal-desktop"
   },
   {
     "id": "element",
@@ -811,7 +884,8 @@
     "pkg": "im.riot.Riot",
     "cmd": "flatpak run im.riot.Riot",
     "glyph": "\ud83d\udfe2",
-    "color": "#00a300"
+    "color": "#00a300",
+    "icon_name": "element-desktop"
   },
   {
     "id": "slack",
@@ -822,7 +896,8 @@
     "pkg": "com.slack.Slack",
     "cmd": "flatpak run com.slack.Slack",
     "glyph": "#\ufe0f\u20e3",
-    "color": "#603cba"
+    "color": "#603cba",
+    "icon_name": "slack"
   },
   {
     "id": "zoom",
@@ -833,7 +908,8 @@
     "pkg": "us.zoom.Zoom",
     "cmd": "flatpak run us.zoom.Zoom",
     "glyph": "\ud83d\udcf9",
-    "color": "#2d89ef"
+    "color": "#2d89ef",
+    "icon_name": "Zoom"
   },
   {
     "id": "zapzap",
@@ -844,7 +920,8 @@
     "pkg": "com.rtosta.zapzap",
     "cmd": "flatpak run com.rtosta.zapzap",
     "glyph": "\ud83d\udc9a",
-    "color": "#00a300"
+    "color": "#00a300",
+    "icon_name": "com.rtosta.zapzap"
   },
   {
     "id": "bluebubbles",
@@ -855,7 +932,8 @@
     "pkg": "org.ferdium.Ferdium",
     "cmd": "flatpak run org.ferdium.Ferdium",
     "glyph": "\ud83d\udce8",
-    "color": "#5133ab"
+    "color": "#5133ab",
+    "icon_name": "org.ferdium.Ferdium"
   },
   {
     "id": "dialect",
@@ -866,7 +944,8 @@
     "pkg": "app.drey.Dialect",
     "cmd": "flatpak run app.drey.Dialect",
     "glyph": "\ud83c\udf0d",
-    "color": "#008299"
+    "color": "#008299",
+    "icon_name": "app.drey.Dialect"
   },
   {
     "id": "code",
@@ -877,7 +956,8 @@
     "pkg": "code",
     "cmd": "code",
     "glyph": "\u2328",
-    "color": "#0078d7"
+    "color": "#0078d7",
+    "icon_name": "visual-studio-code"
   },
   {
     "id": "vscodium",
@@ -888,7 +968,8 @@
     "pkg": "com.vscodium.codium",
     "cmd": "flatpak run com.vscodium.codium",
     "glyph": "\ud83d\udcbb",
-    "color": "#2d89ef"
+    "color": "#2d89ef",
+    "icon_name": "vscodium"
   },
   {
     "id": "zed",
@@ -899,7 +980,8 @@
     "pkg": "zed",
     "cmd": "zed",
     "glyph": "\u26a1",
-    "color": "#094ab2"
+    "color": "#094ab2",
+    "icon_name": "zed"
   },
   {
     "id": "neovim",
@@ -910,7 +992,8 @@
     "pkg": "neovim",
     "cmd": "foot -e nvim",
     "glyph": "\ud83d\udfe2",
-    "color": "#00a300"
+    "color": "#00a300",
+    "icon_name": "nvim"
   },
   {
     "id": "ollama",
@@ -921,7 +1004,8 @@
     "pkg": "ollama",
     "cmd": "foot -e ollama list",
     "glyph": "\ud83e\udd99",
-    "color": "#1d1d1d"
+    "color": "#1d1d1d",
+    "icon_name": "utilities-terminal"
   },
   {
     "id": "alpaca",
@@ -932,7 +1016,8 @@
     "pkg": "com.jeffser.Alpaca",
     "cmd": "flatpak run com.jeffser.Alpaca",
     "glyph": "\ud83e\udd16",
-    "color": "#603cba"
+    "color": "#603cba",
+    "icon_name": "com.jeffser.Alpaca"
   },
   {
     "id": "bruno",
@@ -943,7 +1028,8 @@
     "pkg": "com.usebruno.Bruno",
     "cmd": "flatpak run com.usebruno.Bruno",
     "glyph": "\ud83d\udc36",
-    "color": "#da532c"
+    "color": "#da532c",
+    "icon_name": "com.usebruno.Bruno"
   },
   {
     "id": "dbeaver",
@@ -954,7 +1040,8 @@
     "pkg": "io.dbeaver.DBeaverCommunity",
     "cmd": "flatpak run io.dbeaver.DBeaverCommunity",
     "glyph": "\ud83d\uddc4",
-    "color": "#008299"
+    "color": "#008299",
+    "icon_name": "dbeaver"
   },
   {
     "id": "gitnuro",
@@ -965,7 +1052,8 @@
     "pkg": "com.jetpackduba.Gitnuro",
     "cmd": "flatpak run com.jetpackduba.Gitnuro",
     "glyph": "\ud83c\udf3f",
-    "color": "#5133ab"
+    "color": "#5133ab",
+    "icon_name": "com.jetpackduba.Gitnuro"
   },
   {
     "id": "filezilla",
@@ -976,7 +1064,8 @@
     "pkg": "org.filezillaproject.Filezilla",
     "cmd": "flatpak run org.filezillaproject.Filezilla",
     "glyph": "\ud83d\udcc2",
-    "color": "#b91d47"
+    "color": "#b91d47",
+    "icon_name": "filezilla"
   },
   {
     "id": "wireshark",
@@ -987,7 +1076,8 @@
     "pkg": "wireshark-qt",
     "cmd": "wireshark",
     "glyph": "\ud83e\udd88",
-    "color": "#0078d7"
+    "color": "#0078d7",
+    "icon_name": "wireshark"
   },
   {
     "id": "missioncenter",
@@ -998,7 +1088,8 @@
     "pkg": "io.missioncenter.MissionCenter",
     "cmd": "flatpak run io.missioncenter.MissionCenter",
     "glyph": "\ud83d\udcc8",
-    "color": "#0078d7"
+    "color": "#0078d7",
+    "icon_name": "io.missioncenter.MissionCenter"
   },
   {
     "id": "gparted",
@@ -1009,7 +1100,8 @@
     "pkg": "gparted",
     "cmd": "sudo gparted",
     "glyph": "\ud83d\udcbe",
-    "color": "#da532c"
+    "color": "#da532c",
+    "icon_name": "gparted"
   },
   {
     "id": "baobab",
@@ -1020,7 +1112,8 @@
     "pkg": "baobab",
     "cmd": "baobab",
     "glyph": "\ud83e\udd67",
-    "color": "#008299"
+    "color": "#008299",
+    "icon_name": "baobab"
   },
   {
     "id": "pika",
@@ -1031,7 +1124,8 @@
     "pkg": "org.gnome.World.PikaBackup",
     "cmd": "flatpak run org.gnome.World.PikaBackup",
     "glyph": "\ud83d\udee1",
-    "color": "#00a300"
+    "color": "#00a300",
+    "icon_name": "org.gnome.World.PikaBackup"
   },
   {
     "id": "protonvpn",
@@ -1042,7 +1136,8 @@
     "pkg": "com.protonvpn.www",
     "cmd": "flatpak run com.protonvpn.www",
     "glyph": "\ud83c\udf10",
-    "color": "#603cba"
+    "color": "#603cba",
+    "icon_name": "protonvpn"
   },
   {
     "id": "bleachbit",
@@ -1053,7 +1148,8 @@
     "pkg": "bleachbit",
     "cmd": "bleachbit",
     "glyph": "\ud83e\uddf9",
-    "color": "#2d89ef"
+    "color": "#2d89ef",
+    "icon_name": "bleachbit"
   },
   {
     "id": "impression",
@@ -1064,7 +1160,8 @@
     "pkg": "io.gitlab.adhami3310.Impression",
     "cmd": "flatpak run io.gitlab.adhami3310.Impression",
     "glyph": "\ud83d\udcbf",
-    "color": "#5133ab"
+    "color": "#5133ab",
+    "icon_name": "io.gitlab.adhami3310.Impression"
   },
   {
     "id": "remmina",
@@ -1075,7 +1172,8 @@
     "pkg": "org.remmina.Remmina",
     "cmd": "flatpak run org.remmina.Remmina",
     "glyph": "\ud83d\udda5",
-    "color": "#094ab2"
+    "color": "#094ab2",
+    "icon_name": "org.remmina.Remmina"
   },
   {
     "id": "rustdesk",
@@ -1086,7 +1184,8 @@
     "pkg": "com.rustdesk.RustDesk",
     "cmd": "flatpak run com.rustdesk.RustDesk",
     "glyph": "\ud83d\udd17",
-    "color": "#0078d7"
+    "color": "#0078d7",
+    "icon_name": "rustdesk"
   },
   {
     "id": "cpux",
@@ -1097,6 +1196,7 @@
     "pkg": "io.github.thetumultuousunicornofdarkness.cpu-x",
     "cmd": "flatpak run io.github.thetumultuousunicornofdarkness.cpu-x",
     "glyph": "\ud83d\udd2c",
-    "color": "#1d1d1d"
+    "color": "#1d1d1d",
+    "icon_name": "io.github.thetumultuousunicornofdarkness.cpu-x"
   }
 ]

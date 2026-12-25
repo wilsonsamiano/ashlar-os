@@ -427,13 +427,40 @@ def apply_theme(theme_id: str, mode: str) -> None:
     GTK3_CSS.write_text(build_gtk3_css(t))
 
     prefer_dark = "0" if mode == "day" else "1"
-    ini_body = f"[Settings]\ngtk-application-prefer-dark-theme={prefer_dark}\ngtk-decoration-layout=menu:minimize,maximize,close\n"
+    icon_theme = "Papirus" if mode == "day" else "Papirus-Dark"
+    ini_body = (
+        f"[Settings]\n"
+        f"gtk-application-prefer-dark-theme={prefer_dark}\n"
+        f"gtk-icon-theme-name={icon_theme}\n"
+        f"gtk-decoration-layout=menu:minimize,maximize,close\n"
+    )
     GTK4_INI.write_text(ini_body)
     GTK3_INI.write_text(ini_body)
 
     scheme = "default" if mode == "day" else "prefer-dark"
     if Path("/usr/bin/gsettings").exists():
         subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "color-scheme", scheme], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "icon-theme", icon_theme], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    # Ensure sandboxed Flatpak apps inherit Ashlar's Glass CSS, Papirus icons, Wayland touch scaling & animations
+    if Path("/usr/bin/flatpak").exists():
+        subprocess.run(
+            [
+                "flatpak", "override", "--user",
+                "--filesystem=xdg-config/gtk-3.0:ro",
+                "--filesystem=xdg-config/gtk-4.0:ro",
+                "--filesystem=/usr/share/icons:ro",
+                "--socket=wayland",
+                "--env=MOZ_ENABLE_WAYLAND=1",
+                "--env=MOZ_USE_XINPUT2=1",
+                "--env=ELECTRON_OZONE_PLATFORM_HINT=auto",
+                "--env=QT_QPA_PLATFORM=wayland;xcb",
+                "--env=QT_WAYLAND_DISABLE_WINDOWDECORATION=1",
+            ],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
 
     # Update Wayfire server-side Glass decoration color live via inotify!
     wf_ini = HOME / ".config/wayfire.ini"

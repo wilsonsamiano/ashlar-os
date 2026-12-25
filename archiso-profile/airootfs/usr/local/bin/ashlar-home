@@ -233,17 +233,34 @@ class AshlarHomeApp(Adw.Application):
         self.btn_edit.add_css_class("tile-btn")
         self.btn_edit.connect("toggled", self._on_toggle_edit)
 
-        b_search = Gtk.Button(label="🔍")
-        b_search.add_css_class("tile-btn")
+        def _hdr_icon_btn(svg_name: str, fallback: str, text: str | None = None) -> Gtk.Button:
+            b = Gtk.Button()
+            b.add_css_class("tile-btn")
+            p = Path("/usr/share/ashlar/icons") / svg_name
+            if text:
+                hb = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+                if p.exists():
+                    im = Gtk.Image.new_from_file(str(p))
+                    im.set_pixel_size(16)
+                    hb.append(im)
+                hb.append(Gtk.Label(label=text))
+                b.set_child(hb)
+            elif p.exists():
+                im = Gtk.Image.new_from_file(str(p))
+                im.set_pixel_size(17)
+                b.set_child(im)
+            else:
+                b.set_label(fallback)
+            return b
+
+        b_search = _hdr_icon_btn("rail-search.svg", "🔍")
         b_search.connect("clicked", lambda *_: self._set_all_apps(True, focus_search=True))
 
-        b_lock = Gtk.Button(label="👤 ashlar")
-        b_lock.add_css_class("tile-btn")
+        b_lock = _hdr_icon_btn("sys-user.svg", "👤", text="ashlar")
         b_lock.set_tooltip_text("Lock Screen (Surface Go 2 IR Face Unlock)")
         b_lock.connect("clicked", lambda *_: self._launch_and_close("/usr/local/bin/ashlar-lock"))
 
-        b_pwr = Gtk.Button(label="⏻")
-        b_pwr.add_css_class("tile-btn")
+        b_pwr = _hdr_icon_btn("sys-power.svg", "⏻")
         b_pwr.connect("clicked", lambda *_: self._launch_and_close("/usr/local/bin/ashlar-rail controls"))
 
         header.append(self.btn_edit)
@@ -266,18 +283,13 @@ class AshlarHomeApp(Adw.Application):
         self.stack.set_transition_type(Gtk.StackTransitionType.SLIDE_UP_DOWN)
         self.stack.set_transition_duration(320)
 
-        # Page 1: Pure flat static square tiles
+        # Page 1: Pixel-exact multi-size resizable & rearrangeable flat Tile Grid (Small / Medium / Wide / Large)
         tiles_scroll = Gtk.ScrolledWindow()
-        tiles_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        self.flow = Gtk.FlowBox()
-        self.flow.set_homogeneous(True)
-        self.flow.set_selection_mode(Gtk.SelectionMode.NONE)
-        self.flow.set_column_spacing(10)
-        self.flow.set_row_spacing(10)
-        self.flow.set_min_children_per_line(2)
-        self.flow.set_max_children_per_line(6)
-        self.flow.set_valign(Gtk.Align.START)
-        tiles_scroll.set_child(self.flow)
+        tiles_scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
+        self.grid = Gtk.Fixed()
+        self.grid.set_halign(Gtk.Align.START)
+        self.grid.set_valign(Gtk.Align.START)
+        tiles_scroll.set_child(self.grid)
         self.stack.add_named(tiles_scroll, "tiles")
 
         # Page 2: A–Z All Apps list
@@ -423,8 +435,8 @@ class AshlarHomeApp(Adw.Application):
             border-radius: 0px;
         }}
         .square-tile {{
-            min-width: 138px;
-            min-height: 138px;
+            min-width: 0px;
+            min-height: 0px;
             padding: 12px;
             color: #ffffff;
             border: 2px solid transparent;
@@ -445,6 +457,9 @@ class AshlarHomeApp(Adw.Application):
         .square-tile:active {{
             /* Tactile tile press depression */
             transform: scale(0.955);
+        }}
+        .tile-size-small {{
+            padding: 6px;
         }}
         .tile-glyph {{
             font-size: 40px;
@@ -510,9 +525,27 @@ class AshlarHomeApp(Adw.Application):
         self.edit_mode = btn.get_active()
         self._rebuild_tiles()
 
+    def _resolve_tile_icon(self, tile: dict, px: int) -> Gtk.Widget:
+        icon_path = tile.get("icon")
+        if icon_path and Path(icon_path).exists():
+            img = Gtk.Image.new_from_file(icon_path)
+            img.set_pixel_size(px)
+            return img
+        icon_name = tile.get("icon_name")
+        if icon_name:
+            disp = Gdk.Display.get_default()
+            theme = Gtk.IconTheme.get_for_display(disp) if disp else None
+            if theme and theme.has_icon(icon_name):
+                img = Gtk.Image.new_from_icon_name(icon_name)
+                img.set_pixel_size(px)
+                return img
+        lbl = Gtk.Label(label=tile.get("glyph", "▪"))
+        lbl.add_css_class("tile-glyph")
+        return lbl
+
     def _rebuild_tiles(self):
-        while child := self.flow.get_first_child():
-            self.flow.remove(child)
+        while child := self.grid.get_first_child():
+            self.grid.remove(child)
 
         display_tiles = list(self.tiles)
         if IS_LIVE_USB:
@@ -521,56 +554,117 @@ class AshlarHomeApp(Adw.Application):
                     "id": "__live_install__",
                     "title": "Install Ashlar",
                     "glyph": "⬇",
+                    "icon_name": "system-software-install",
+                    "size": "medium",
                     "color": "#00a300",
                     "cmd": "/usr/local/bin/ashlar-installer",
                 }
             )
 
+        # 14 base columns (74px unit + 8px gap => 1140px total, fits 1280x853 cleanly!)
+        GRID_COLS = 14
+        UNIT = 74
+        GAP = 8
+        SIZE_SPANS = {
+            "small":  (1, 1, 32, "S"),
+            "medium": (2, 2, 52, "M"),
+            "wide":   (4, 2, 58, "W"),
+            "large":  (4, 4, 82, "L"),
+        }
+        occupied: set[tuple[int, int]] = set()
+
+        def place(cw: int, ch: int) -> tuple[int, int]:
+            row = 0
+            while True:
+                for col in range(0, GRID_COLS - cw + 1):
+                    if all((row + dr, col + dc) not in occupied for dr in range(ch) for dc in range(cw)):
+                        for dr in range(ch):
+                            for dc in range(cw):
+                                occupied.add((row + dr, col + dc))
+                        return col, row
+                row += 1
+
         for idx, tile in enumerate(display_tiles):
+            sz_key = str(tile.get("size", "medium")).lower()
+            if sz_key not in SIZE_SPANS:
+                sz_key = "medium"
+            cw, ch, icon_px, sz_badge = SIZE_SPANS[sz_key]
+            col, row = place(cw, ch)
+            w_px = cw * UNIT + (cw - 1) * GAP
+            h_px = ch * UNIT + (ch - 1) * GAP
+
             btn = Gtk.Button()
             btn.add_css_class("square-tile")
-            btn.add_css_class(f"tile-band-{min(idx // 2, 5)}")
-            btn.set_size_request(138, 138)
+            btn.add_css_class(f"tile-size-{sz_key}")
+            btn.add_css_class(f"tile-band-{min(col // 2, 5)}")
+            btn.set_size_request(w_px, h_px)
             bg = tile.get("color", "#0078d7")
             p = Gtk.CssProvider()
             p.load_from_data(f"button {{ background-color: {bg}; background-image: none; }}".encode("utf-8"))
             btn.get_style_context().add_provider(p, Gtk.STYLE_PROVIDER_PRIORITY_USER)
 
-            inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4 if sz_key != "small" else 0)
             inner.set_valign(Gtk.Align.FILL)
             inner.set_vexpand(True)
 
             if self.edit_mode and tile.get("id") != "__live_install__":
-                bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+                bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=3)
                 bar.set_halign(Gtk.Align.END)
-                for lbl, fn in (("◀", lambda *_, i=idx: self._move_tile(i, -1)), ("▶", lambda *_, i=idx: self._move_tile(i, 1)), ("✕", lambda *_, i=idx: self._remove_tile(i))):
-                    eb = Gtk.Button(label=lbl)
+                controls = (
+                    ("◀", "Move earlier", lambda *_, i=idx: self._move_tile(i, -1)),
+                    ("▶", "Move later", lambda *_, i=idx: self._move_tile(i, 1)),
+                    (f"⤢{sz_badge}", "Resize tile (Small / Medium / Wide / Large)", lambda *_, i=idx: self._cycle_tile_size(i)),
+                    ("✕", "Unpin tile", lambda *_, i=idx: self._remove_tile(i)),
+                )
+                for lbl_txt, tip, fn in controls:
+                    if sz_key == "small" and lbl_txt in ("◀", "▶"):
+                        continue
+                    eb = Gtk.Button(label=lbl_txt)
+                    eb.set_tooltip_text(tip)
                     eb.add_css_class("tile-edit-btn")
                     eb.connect("clicked", fn)
                     bar.append(eb)
                 inner.append(bar)
 
-            icon_path = tile.get("icon")
-            if icon_path and Path(icon_path).exists():
-                glyph = Gtk.Image.new_from_file(icon_path)
-                glyph.set_pixel_size(46)
-            else:
-                glyph = Gtk.Label(label=tile.get("glyph", "▪"))
-                glyph.add_css_class("tile-glyph")
+            glyph = self._resolve_tile_icon(tile, icon_px)
             glyph.set_vexpand(True)
             glyph.set_valign(Gtk.Align.CENTER)
             inner.append(glyph)
 
-            lbl = Gtk.Label(label=tile.get("title", "App"))
-            lbl.add_css_class("tile-label")
-            lbl.set_xalign(0)
-            lbl.set_ellipsize(3)
-            inner.append(lbl)
+            if sz_key != "small":
+                lbl = Gtk.Label(label=tile.get("title", "App"))
+                lbl.add_css_class("tile-label")
+                lbl.set_xalign(0)
+                lbl.set_ellipsize(3)
+                inner.append(lbl)
+            else:
+                btn.set_tooltip_text(tile.get("title", "App"))
 
             btn.set_child(inner)
             if not self.edit_mode:
                 btn.connect("clicked", lambda _w, c=tile["cmd"]: self._launch_and_close(c))
-            self.flow.append(btn)
+                # Touch-and-hold any tile for 500ms to enter Arrange & Resize mode!
+                lp = Gtk.GestureLongPress()
+                lp.connect("pressed", lambda *_: self.btn_edit.set_active(True))
+                btn.add_controller(lp)
+            x_px = col * (UNIT + GAP)
+            y_px = row * (UNIT + GAP)
+            self.grid.put(btn, x_px, y_px)
+
+        max_row = max((r for r, _c in occupied), default=0) + 1
+        self.grid.set_size_request(
+            GRID_COLS * UNIT + (GRID_COLS - 1) * GAP,
+            max_row * UNIT + max(0, max_row - 1) * GAP,
+        )
+
+    def _cycle_tile_size(self, idx: int):
+        order = ("small", "medium", "wide", "large")
+        if 0 <= idx < len(self.tiles):
+            cur = str(self.tiles[idx].get("size", "medium")).lower()
+            nxt = order[(order.index(cur) + 1) % len(order)] if cur in order else "medium"
+            self.tiles[idx]["size"] = nxt
+            save_tiles(self.tiles)
+            self._rebuild_tiles()
 
     def _move_tile(self, idx: int, delta: int):
         new_idx = idx + delta

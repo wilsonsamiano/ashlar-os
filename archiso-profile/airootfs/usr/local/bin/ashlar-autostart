@@ -11,8 +11,9 @@ else
     swaybg -c '#001f33' >/dev/null 2>&1 &
 fi
 
-# Dark scheme + classic minimize/maximize/close button layout for GTK apps
+# Dark scheme, Papirus open-source icons & classic minimize/maximize/close button layout for GTK apps
 gsettings set org.gnome.desktop.interface color-scheme 'prefer-dark' >/dev/null 2>&1 || true
+gsettings set org.gnome.desktop.interface icon-theme 'Papirus-Dark' >/dev/null 2>&1 || true
 gsettings set org.gnome.desktop.wm.preferences button-layout 'menu:minimize,maximize,close' >/dev/null 2>&1 || true
 
 # Scale Surface Go 2 10.5" 1920x1280 display (eDP-1) to 1.5x (1280x853 logical).

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <!-- Ashlar OS KeyboardPOP: refined slim keyboard chassis -->
+  <rect x="3.5" y="8" width="25" height="16" rx="3" fill="#FFFFFF" fill-opacity="0.14" stroke="#FFFFFF" stroke-width="2"/>
+  <rect x="7.5" y="12" width="2.4" height="2.4" rx="0.6" fill="#FFFFFF"/>
+  <rect x="12.2" y="12" width="2.4" height="2.4" rx="0.6" fill="#FFFFFF"/>
+  <rect x="17" y="12" width="2.4" height="2.4" rx="0.6" fill="#FFFFFF"/>
+  <rect x="21.8" y="12" width="2.4" height="2.4" rx="0.6" fill="#FFFFFF"/>
+  <rect x="9.5" y="17.5" width="13" height="2.4" rx="1" fill="#FFFFFF" fill-opacity="0.9"/>
+</svg>

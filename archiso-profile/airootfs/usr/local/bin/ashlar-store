@@ -162,11 +162,30 @@ def ensure_flathub() -> None:
             check=False,
             timeout=15,
         )
+        # Optimize all Flathub apps to inherit Ashlar's Glass theme, Papirus icons, touch scaling & Wayland animations
+        subprocess.run(
+            [
+                "flatpak", "override", "--user",
+                "--filesystem=xdg-config/gtk-3.0:ro",
+                "--filesystem=xdg-config/gtk-4.0:ro",
+                "--filesystem=/usr/share/icons:ro",
+                "--socket=wayland",
+                "--env=MOZ_ENABLE_WAYLAND=1",
+                "--env=MOZ_USE_XINPUT2=1",
+                "--env=ELECTRON_OZONE_PLATFORM_HINT=auto",
+                "--env=QT_QPA_PLATFORM=wayland;xcb",
+                "--env=QT_WAYLAND_DISABLE_WINDOWDECORATION=1",
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+            timeout=10,
+        )
     except Exception:
         pass
 
 
-def pin_to_home(app_id: str, title: str, glyph: str, color: str, cmd: str) -> None:
+def pin_to_home(app_id: str, title: str, glyph: str, color: str, cmd: str, icon_name: str = "") -> None:
     tiles = []
     if TILES_FILE.exists():
         try:
@@ -174,7 +193,10 @@ def pin_to_home(app_id: str, title: str, glyph: str, color: str, cmd: str) -> No
         except Exception:
             tiles = []
     if not any(t.get("id") == app_id for t in tiles):
-        tiles.append({"id": app_id, "title": title[:16], "glyph": glyph, "color": color, "cmd": cmd})
+        entry = {"id": app_id, "title": title[:16], "size": "medium", "glyph": glyph, "color": color, "cmd": cmd}
+        if icon_name:
+            entry["icon_name"] = icon_name
+        tiles.append(entry)
         TILES_FILE.parent.mkdir(parents=True, exist_ok=True)
         TILES_FILE.write_text(json.dumps(tiles, indent=2) + "\n")
 
@@ -501,15 +523,22 @@ class AshlarStoreApp(Adw.Application):
         launch_cmd = item.get("cmd", app_id)
         glyph = item.get("glyph", "📦")
         color = item.get("color", "#0078d7")
+        icon_name = item.get("icon_name", "")
 
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
         row.add_css_class("card")
 
-        ic = Gtk.Label(label=glyph)
+        disp = Gdk.Display.get_default()
+        theme = Gtk.IconTheme.get_for_display(disp) if disp else None
+        if icon_name and theme and theme.has_icon(icon_name):
+            ic: Gtk.Widget = Gtk.Image.new_from_icon_name(icon_name)
+            ic.set_pixel_size(42)
+        else:
+            ic = Gtk.Label(label=glyph)
+            ic.add_css_class("title-1")
         ic.set_margin_start(14)
-        ic.set_margin_top(12)
-        ic.set_margin_bottom(12)
-        ic.add_css_class("title-1")
+        ic.set_margin_top(10)
+        ic.set_margin_bottom(10)
         row.append(ic)
 
         info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
@@ -540,7 +569,7 @@ class AshlarStoreApp(Adw.Application):
 
             b_pin = Gtk.Button(label="Pin")
             b_pin.add_css_class("touch-act")
-            b_pin.connect("clicked", lambda *_: (pin_to_home(app_id, name, glyph, color, launch_cmd), self._set_status(f"Pinned {name} to Tile Home!")))
+            b_pin.connect("clicked", lambda *_: (pin_to_home(app_id, name, glyph, color, launch_cmd, icon_name), self._set_status(f"Pinned {name} to Tile Home!")))
             acts.append(b_pin)
 
             if app_id != "localsend":
@@ -569,6 +598,7 @@ class AshlarStoreApp(Adw.Application):
         launch_cmd = item.get("cmd", app_id)
         glyph = item.get("glyph", "📦")
         color = item.get("color", "#0078d7")
+        icon_name = item.get("icon_name", "")
         self._set_status(f"Installing {name}…", busy=True)
 
         def worker():
@@ -587,8 +617,8 @@ class AshlarStoreApp(Adw.Application):
                 cmd = ["flatpak", "install", "--user", "-y", "flathub", pkg]
             res = subprocess.run(cmd, capture_output=True, text=True)
             if res.returncode == 0:
-                pin_to_home(app_id, name, glyph, color, launch_cmd)
-                msg = f"Installed {name} and pinned to Tile Home!"
+                pin_to_home(app_id, name, glyph, color, launch_cmd, icon_name)
+                msg = f"Installed {name} (optimized for Ashlar OS & pinned to Tile Home)!"
             else:
                 err = (res.stderr or res.stdout or "Install failed").strip().splitlines()[-1:]
                 msg = f"Install failed for {name}: {' '.join(err)}"

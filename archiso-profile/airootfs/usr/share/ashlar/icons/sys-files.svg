@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <!-- Ashlar OS Files: sleek chamfered architectural folder -->
+  <path d="M4.5 9.5A2.5 2.5 0 0 1 7 7h5.8l2.6 2.8H25A2.5 2.5 0 0 1 27.5 12.3v11.2A2.5 2.5 0 0 1 25 26H7a2.5 2.5 0 0 1-2.5-2.5z" fill="#FFFFFF" fill-opacity="0.14" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round"/>
+  <line x1="5" y1="13.5" x2="27" y2="13.5" stroke="#FFFFFF" stroke-width="1.6" stroke-opacity="0.65"/>
+</svg>

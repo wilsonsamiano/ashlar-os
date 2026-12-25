@@ -145,32 +145,53 @@ class AshlarSettingsApp(Adw.Application):
         stack.set_vexpand(True)
 
         pages = [
-            ("look", "🎨  Appearance & Themes", self._page_look()),
-            ("display", "🌙  Display & Eye Care", self._page_display()),
-            ("audio", "🔊  Sound & Speaker DSP", self._page_audio()),
-            ("wifi", "📶  Network & LocalSend", self._page_wifi()),
-            ("power", "🔋  Battery & Power", self._page_power()),
-            ("security", "👁  Face Unlock & PIN", self._page_security()),
-            ("apps", "📦  Apps, AI & Gaming", self._page_apps()),
-            ("system", "⚙  System & Updates", self._page_system()),
+            ("look", "set-look.svg", "Appearance & Themes", self._page_look()),
+            ("display", "set-display.svg", "Display & Eye Care", self._page_display()),
+            ("audio", "set-audio.svg", "Sound & Speaker DSP", self._page_audio()),
+            ("wifi", "set-wifi.svg", "Network & LocalSend", self._page_wifi()),
+            ("power", "set-battery.svg", "Battery & Power", self._page_power()),
+            ("security", "set-face.svg", "Face Unlock & PIN", self._page_security()),
+            ("apps", "set-apps.svg", "Apps, AI & Gaming", self._page_apps()),
+            ("system", "set-system.svg", "System & Updates", self._page_system()),
         ]
-        for pid, title, widget in pages:
+        nav_list = Gtk.ListBox()
+        nav_list.add_css_class("navigation-sidebar")
+        nav_list.set_size_request(215, -1)
+        nav_rows: dict[str, Gtk.ListBoxRow] = {}
+        for pid, svg_name, title, widget in pages:
             sc = Gtk.ScrolledWindow()
             sc.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
             sc.set_child(widget)
             stack.add_titled(sc, pid, title)
 
-        sidebar = Gtk.StackSidebar()
-        sidebar.set_stack(stack)
-        sidebar.set_size_request(205, -1)
+            r = Gtk.ListBoxRow()
+            r._page_id = pid
+            hb = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            hb.set_margin_top(9)
+            hb.set_margin_bottom(9)
+            hb.set_margin_start(10)
+            hb.set_margin_end(10)
+            svg_p = Path("/usr/share/ashlar/icons") / svg_name
+            if svg_p.exists():
+                im = Gtk.Image.new_from_file(str(svg_p))
+                im.set_pixel_size(18)
+                hb.append(im)
+            lbl = Gtk.Label(label=title, xalign=0)
+            hb.append(lbl)
+            r.set_child(hb)
+            nav_list.append(r)
+            nav_rows[pid] = r
 
-        body.append(sidebar)
+        nav_list.connect("row-selected", lambda _lb, row: row and stack.set_visible_child_name(row._page_id))
+
+        body.append(nav_list)
         body.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
         body.append(stack)
         root.append(body)
 
-        if stack.get_child_by_name(self.initial_tab):
-            stack.set_visible_child_name(self.initial_tab)
+        init_row = nav_rows.get(self.initial_tab) or nav_rows["look"]
+        nav_list.select_row(init_row)
+        stack.set_visible_child_name(init_row._page_id)
 
         win.set_content(root)
         win.present()

@@ -343,19 +343,39 @@ class AshlarPrismBarApp(Adw.Application):
         orb.add_controller(orb_lp)
         row.append(orb)
 
+        def _bar_icon_btn(icon_spec: str, fallback: str, tip: str, cmd: str, px: int = 18) -> Gtk.Button:
+            b = Gtk.Button()
+            b.add_css_class("prism-ql")
+            b.set_tooltip_text(tip)
+            if icon_spec.endswith(".svg"):
+                p = Path("/usr/share/ashlar/icons") / icon_spec
+                if p.exists():
+                    im = Gtk.Image.new_from_file(str(p))
+                    im.set_pixel_size(px)
+                    b.set_child(im)
+                else:
+                    b.set_label(fallback)
+            else:
+                disp = Gdk.Display.get_default()
+                theme = Gtk.IconTheme.get_for_display(disp) if disp else None
+                if theme and theme.has_icon(icon_spec):
+                    im = Gtk.Image.new_from_icon_name(icon_spec)
+                    im.set_pixel_size(px)
+                    b.set_child(im)
+                else:
+                    b.set_label(fallback)
+            b.connect("clicked", lambda _w, c=cmd: spawn(c))
+            return b
+
         # 2) Quick Launch Icons (Cascade 3D right beside the Ashlar Jewel)
-        for glyph, tip, cmd in (
-            ("🗗", "Cascade 3D (Super+Tab)", "/usr/local/bin/ashlar-cascade toggle"),
-            ("📁", "Files", "thunar"),
-            ("🌐", "Brave", "/usr/local/bin/ashlar-browser"),
-            ("❯_", "Terminal", "foot"),
-            ("🎙", "SleepyDive Voice AI", "/usr/local/bin/sleepydive-voice toggle"),
+        for spec, fb, tip, cmd in (
+            ("sys-cascade.svg", "🗗", "Cascade 3D (Super+Tab)", "/usr/local/bin/ashlar-cascade toggle"),
+            ("sys-files.svg", "📁", "Files", "thunar"),
+            ("brave", "🌐", "Brave", "/usr/local/bin/ashlar-browser"),
+            ("sys-terminal.svg", "❯_", "Terminal", "foot"),
+            ("rail-voice.svg", "🎙", "SleepyDive Voice AI", "/usr/local/bin/sleepydive-voice toggle"),
         ):
-            qb = Gtk.Button(label=glyph)
-            qb.add_css_class("prism-ql")
-            qb.set_tooltip_text(tip)
-            qb.connect("clicked", lambda _w, c=cmd: spawn(c))
-            row.append(qb)
+            row.append(_bar_icon_btn(spec, fb, tip, cmd, px=18))
 
         # 3) Live Open Window Glass Pills
         tasks_scroll = Gtk.ScrolledWindow()
@@ -387,16 +407,12 @@ class AshlarPrismBarApp(Adw.Application):
         self.btn_upd.connect("clicked", lambda *_: spawn("/usr/local/bin/ashlar-settings --system"))
         tray.append(self.btn_upd)
 
-        for glyph, tip, cmd in (
-            ("⌨", "KeyboardPOP", "/usr/local/bin/keyboardpop toggle"),
-            ("🌙", "Screen Off", "/usr/local/bin/ashlar-blackout"),
-            ("☰", "Side Rail", "/usr/local/bin/ashlar-rail toggle"),
+        for spec, fb, tip, cmd in (
+            ("sys-keyboard.svg", "⌨", "KeyboardPOP", "/usr/local/bin/keyboardpop toggle"),
+            ("sys-blackout.svg", "🌙", "Screen Off", "/usr/local/bin/ashlar-blackout"),
+            ("rail-controls.svg", "☰", "Side Rail", "/usr/local/bin/ashlar-rail toggle"),
         ):
-            tb = Gtk.Button(label=glyph)
-            tb.add_css_class("prism-ql")
-            tb.set_tooltip_text(tip)
-            tb.connect("clicked", lambda _w, c=cmd: spawn(c))
-            tray.append(tb)
+            tray.append(_bar_icon_btn(spec, fb, tip, cmd, px=17))
 
         self.lbl_bat = Gtk.Label(label=battery_text())
         self.lbl_bat.add_css_class("prism-clock")

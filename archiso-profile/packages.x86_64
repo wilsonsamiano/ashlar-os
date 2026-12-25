@@ -58,6 +58,7 @@ libnotify
 qt6-base
 qt6-declarative
 qt6-wayland
+qt5-wayland
 layer-shell-qt
 wayland
 libxkbcommon
@@ -74,6 +75,7 @@ python
 python-gobject
 adwaita-icon-theme
 hicolor-icon-theme
+papirus-icon-theme
 xdg-desktop-portal
 xdg-desktop-portal-gtk
 thunar

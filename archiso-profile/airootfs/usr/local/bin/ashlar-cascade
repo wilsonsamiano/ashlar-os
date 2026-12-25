@@ -3,8 +3,8 @@
 
 - Renders all live Wayland open windows (`ashlar-toplevel list`) plus the Glass Desktop
   as a cascading diagonal 3D glass stack over the clean Aurora wallpaper backdrop.
-- Each card wears a miniature glossy glass titlebar with 3 square candy
-  Minimize, Maximize, and Ruby-Red Close jewels.
+- Each card is a live picture of its window, including minimized ones. A window that has no
+  picture gets a miniature glass titlebar with the app's icon and name instead.
 - Swipe left/right, scroll, or press Tab/Arrows to flip smoothly through the stack;
   tap the front window to focus it, or tap any card behind it to bring it forward.
 """
@@ -23,6 +23,7 @@ if not _LIB_DIR.exists():
 sys.path.insert(0, str(_LIB_DIR))
 import cascade_anim  # noqa: E402
 import shell_ipc  # noqa: E402
+from window_pictures import WindowPictures, sized  # noqa: E402
 
 if __name__ == "__main__":
     _act = sys.argv[1] if len(sys.argv) > 1 else "toggle"
@@ -45,6 +46,8 @@ from gi.repository import Adw, Gdk, GLib, Gtk, Gtk4LayerShell  # noqa: E402
 
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
 PID_FILE = RUNTIME / "ashlar-cascade.pid"
+PICTURE_SCALE = 1.5  # sharp on the Surface's 150 % screen
+PICTURE_REFRESH_MS = 110
 
 
 def running_pid() -> int | None:
@@ -88,6 +91,11 @@ def get_flip_items() -> list[dict]:
     return items
 
 
+def wallpaper_path() -> Path:
+    own = Path.home() / ".config/ashlar/wallpaper.png"
+    return own if own.exists() else Path("/usr/share/ashlar/aurora.png")
+
+
 def glyph_for(app_id: str, title: str) -> str:
     s = f"{app_id} {title}".lower()
     if "desktop" in s:
@@ -121,6 +129,10 @@ class AshlarCascadeApp(Adw.Application):
         self._dismissed = False
         self._closing = False
         self.items = get_flip_items()
+        self.pictures: WindowPictures | None = None
+        self.picture_widgets: dict[int, Gtk.Picture] = {}
+        self._refresh_id = 0
+        self._refresh_turn = 0
         self.index = 0
         self.fixed: Gtk.Fixed | None = None
         self.lbl_title: Gtk.Label | None = None
@@ -154,6 +166,11 @@ class AshlarCascadeApp(Adw.Application):
             return
         self._dismissed = True
         self._closing = False
+        if self._refresh_id:
+            GLib.source_remove(self._refresh_id)
+            self._refresh_id = 0
+        if self.pictures is not None:
+            self.pictures.close()
         if self._tick_id and self.win is not None:
             try:
                 self.win.remove_tick_callback(self._tick_id)
@@ -265,6 +282,15 @@ class AshlarCascadeApp(Adw.Application):
             border-bottom-color: #ffc2ba;
             background: linear-gradient(180deg, #ffd2cc 0%, #e46357 48%, #a61610 50%, #d63528 100%);
         }
+        .flip-card-picture, .flip-card-picture.flip-card-front {
+            background: none;
+            border-color: transparent;
+            box-shadow: none;
+        }
+        .flip-picture {
+            border-radius: 6px;
+            box-shadow: 0 14px 34px rgba(0, 0, 0, 0.62);
+        }
         .flip-body-glyph {
             font-size: 62px;
         }
@@ -287,8 +313,7 @@ class AshlarCascadeApp(Adw.Application):
         if AshlarCascadeApp._css_provider is not None:  # the wallpaper follows the theme
             Gtk.StyleContext.remove_provider_for_display(display, AshlarCascadeApp._css_provider)
         provider = Gtk.CssProvider()
-        own = Path.home() / ".config/ashlar/wallpaper.png"
-        wallpaper = own if own.exists() else Path("/usr/share/ashlar/aurora.png")
+        wallpaper = wallpaper_path()
         provider.load_from_data(css.replace("%WALLPAPER%", str(wallpaper)).encode("utf-8"))
         Gtk.StyleContext.add_provider_for_display(
             display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
@@ -321,6 +346,7 @@ class AshlarCascadeApp(Adw.Application):
         Gtk4LayerShell.set_keyboard_mode(win, Gtk4LayerShell.KeyboardMode.EXCLUSIVE)
 
         kc = Gtk.EventControllerKey()
+        kc.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)  # before Tab moves the button focus
         kc.connect("key-pressed", self._on_key)
         win.add_controller(kc)
 
@@ -382,6 +408,47 @@ class AshlarCascadeApp(Adw.Application):
         win.present()
         self._open_t0 = None
         self._ensure_tick()
+        self._refresh_id = GLib.timeout_add(PICTURE_REFRESH_MS, self._refresh_pictures)
+
+    def _picture_for(self, idx: int) -> Gtk.Widget | None:
+        """A card-sized picture of one window (or of the desktop), or None if there is none."""
+        item = self.items[idx]
+        if item["id"] == "__desktop__":
+            pic = Gtk.Picture.new_for_filename(str(wallpaper_path()))
+            pic.set_content_fit(Gtk.ContentFit.COVER)
+            width, height = int(cascade_anim.CARD_W), int(cascade_anim.CARD_H)
+        else:
+            texture = self.pictures.texture(item["id"])
+            if texture is None:
+                return None
+            w, h = texture.get_width(), texture.get_height()
+            fit = min(cascade_anim.CARD_W / w, cascade_anim.CARD_H / h)
+            pic = Gtk.Picture.new_for_paintable(texture)
+            pic.set_content_fit(Gtk.ContentFit.FILL)
+            width, height = int(w * fit), int(h * fit)
+            self.picture_widgets[idx] = pic
+        frame = sized(pic, width, height)
+        frame.set_halign(Gtk.Align.CENTER)
+        frame.set_valign(Gtk.Align.CENTER)
+        frame.set_vexpand(True)
+        frame.add_css_class("flip-picture")
+        return frame
+
+    def _refresh_pictures(self) -> bool:
+        """Keep the pictures live, one window at a time. Never during a flip, which must stay smooth."""
+        if self._dismissed or self._closing:
+            self._refresh_id = 0
+            return False
+        if self._tick_id or not self.picture_widgets:
+            return True
+        self._refresh_turn += 1
+        others = sorted(self.picture_widgets)
+        idx = self.index if self._refresh_turn % 2 else others[self._refresh_turn // 2 % len(others)]
+        if idx in self.picture_widgets:
+            texture = self.pictures.texture(self.items[idx]["id"])
+            if texture is not None:
+                self.picture_widgets[idx].set_paintable(texture)
+        return True
 
     def _ensure_tick(self):
         if self.win is None or self._tick_id:
@@ -529,6 +596,9 @@ class AshlarCascadeApp(Adw.Application):
 
         if not self.items:
             return
+        self.picture_widgets.clear()
+        self.pictures = WindowPictures(
+            self.items, int(cascade_anim.CARD_W * PICTURE_SCALE), int(cascade_anim.CARD_H * PICTURE_SCALE))
         front_item = self.items[self.index]
         if self.lbl_title:
             self.lbl_title.set_text(front_item.get("title") or front_item.get("app_id") or "Window")
@@ -538,6 +608,18 @@ class AshlarCascadeApp(Adw.Application):
             card.add_css_class("flip-card")
             card.set_name(f"ashlar-cascade-card-{idx}")
             card.set_size_request(int(cascade_anim.CARD_W), int(cascade_anim.CARD_H))
+
+            click = Gtk.GestureClick()
+            click.connect("released", lambda *_a, target=idx: self._on_card_click(target))
+            card.add_controller(click)
+            self.fixed.put(card, 0, 0)
+            self.card_entries.append((idx, card))
+
+            picture = self._picture_for(idx)
+            if picture is not None:
+                card.add_css_class("flip-card-picture")
+                card.append(picture)
+                continue
             card.set_overflow(Gtk.Overflow.HIDDEN)
 
             # Miniature Glossy Glass Titlebar + Top-Right Corner-Flush Candy Cluster
@@ -570,13 +652,6 @@ class AshlarCascadeApp(Adw.Application):
             body.append(g)
             body.append(meta)
             card.append(body)
-
-            click = Gtk.GestureClick()
-            click.connect("released", lambda *_a, target=idx: self._on_card_click(target))
-            card.add_controller(click)
-
-            self.fixed.put(card, 0, 0)
-            self.card_entries.append((idx, card))
 
     def _on_card_click(self, target: int):
         if self._closing or self._dismissed or not self.items:

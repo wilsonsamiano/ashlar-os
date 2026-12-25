@@ -24,6 +24,7 @@ import os
 import signal
 import socket
 import struct
+import subprocess
 import sys
 import traceback
 from pathlib import Path
@@ -51,6 +52,7 @@ gi.require_version("Gtk4LayerShell", "1.0")
 from gi.repository import Adw, GLib  # noqa: E402
 
 import shell_ipc  # noqa: E402
+from window_pictures import Wayfire  # noqa: E402
 
 SOCK_PATH = Path(os.environ.get("ASHLAR_SHELL_SOCK") or str(RUNTIME / "ashlar-shell.sock"))
 DRAG_SOCK = RUNTIME / "ashlar-drag.sock"
@@ -72,6 +74,8 @@ class AshlarShellDaemon(Adw.Application):
         self.srv_sock: socket.socket | None = None
         self.active: dict[str, object] = {}
         self.mod_cache: dict[str, tuple[float, object]] = {}
+        self.wayfire = Wayfire()
+        self.pulling = False
 
     def do_activate(self):
         # Keep the Adw.Application resident with zero open windows (0.0% idle CPU)
@@ -107,7 +111,8 @@ class AshlarShellDaemon(Adw.Application):
         GLib.io_add_watch(self.drag_sock.fileno(), GLib.IO_IN, self._on_drag)
 
     def _on_drag(self, _fd, _cond) -> bool:
-        """Messages from ashlar-gestures: '<rail|switcher> <begin|move|end> <distance> <velocity>'."""
+        """Messages from ashlar-gestures: '<rail|switcher> <begin|move|end> <distance> <velocity>'
+        or, for the window pulled down from the top edge, 'window <begin|move|cancel> <y> <x>'."""
         msgs = []
         while True:
             try:
@@ -117,6 +122,9 @@ class AshlarShellDaemon(Adw.Application):
         for i, (surface, phase, dist, vel) in enumerate(m for m in msgs if len(m) == 4):
             if phase == "move" and i + 1 < len(msgs) and msgs[i + 1][1:2] == ["move"]:
                 continue  # only the newest position matters
+            if surface == "window":
+                self._pull_window(phase, float(vel), float(dist))
+                continue
             if phase == "begin" and surface not in self.active:
                 self._handle_payload(json.dumps({"surface": surface, "action": "drag"}))
             ctrl = self.active.get(surface)
@@ -127,6 +135,32 @@ class AshlarShellDaemon(Adw.Application):
             except Exception:
                 traceback.print_exc()
         return True
+
+    def _over_windows(self) -> bool:
+        """True while a full-screen surface hides the windows, so a swipe cannot be meant for them."""
+        return shell_ipc.screen_locked() or any(s in self.active for s in ("home", "cascade", "switcher"))
+
+    def _pull_window(self, phase: str, x: float, y: float):
+        if phase == "begin":
+            self.pulling = not self._over_windows() and bool(
+                self.wayfire.call("ashlar/pull-window", phase="begin", x=x, y=y))
+        elif self.pulling:
+            self.wayfire.call("ashlar/pull-window", phase=phase, x=x, y=y)
+            self.pulling = phase == "move"
+
+    def _finish_window(self, action: str) -> str:
+        """The finger lifted: close the window, or snap it to a side."""
+        if self._over_windows():
+            return "ok"
+        # A snap needs the window back at its real size at once; a closing one stays where it was let go.
+        self._pull_window("close" if action == "close" else "drop", 0.0, 0.0)
+        if action == "close":
+            cmd = "/usr/local/bin/ashlar-toplevel close-active || /usr/local/bin/ashlar-ctl key alt+F4"
+        else:
+            cmd = f"/usr/local/bin/ashlar-ctl snap {action}"
+        subprocess.Popen(["/bin/bash", "-lc", cmd], start_new_session=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return "ok"
 
     # ---- A new window must never stay hidden behind Tile Home -------------------
     def _watch_windows(self):
@@ -270,6 +304,8 @@ class AshlarShellDaemon(Adw.Application):
             for k in list(self.active.keys()):
                 self._close_surface(k)
             return "ok closed"
+        if surface == "window" and action in ("close", "left", "right"):
+            return self._finish_window(action)
         if surface not in SURFACE_SCRIPTS:
             return f"err unknown-surface:{surface}"
 

@@ -124,6 +124,55 @@ class FingerFollowingSwipe(unittest.TestCase):
             sock.close()
 
 
+    def test_window_follows_a_pull_from_the_top_edge(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = f"{tmp}/gestures"
+            subprocess.check_call(["gcc", "-O1", "-o", exe, str(AIROOTFS / "usr/src/ashlar/ashlar-gestures.c"), "-lm"])
+            drag = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+            drag.bind(f"{tmp}/ashlar-drag.sock")
+            drag.settimeout(2)
+            env = {**os.environ, "XDG_RUNTIME_DIR": tmp, "HOME": tmp}
+            proc = subprocess.Popen([exe, "--replay"], stdin=subprocess.PIPE, env=env)
+
+            def frame(*events):
+                proc.stdin.write(b"".join(struct.pack("llHHi", 0, 0, *e) for e in (*events, (0, 0, 0))))
+                proc.stdin.flush()
+                time.sleep(0.01)
+
+            frame((3, 0x2F, 0), (3, 0x39, 1), (3, 0x35, 5000), (3, 0x36, 100))
+            for y in (800, 1500):
+                frame((3, 0x36, y))
+            frame((3, 0x39, -1))
+            heard = [drag.recv(128).decode().split() for _ in range(4)]
+            self.assertEqual([m[:2] for m in heard], [["window", p] for p in ("begin", "move", "move", "cancel")])
+            self.assertAlmostEqual(float(heard[2][2]), 0.15, places=3)
+            self.assertAlmostEqual(float(heard[2][3]), 0.5, places=3)
+            proc.stdin.close()
+            proc.wait(5)
+            drag.close()
+
+
+class WindowPictures(unittest.TestCase):
+    def test_windows_are_paired_with_the_right_picture(self):
+        spec = importlib.util.spec_from_file_location("wp", AIROOTFS / "usr/local/lib/ashlar/window_pictures.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        view = {"role": "toplevel", "mapped": True}
+        views = [
+            {**view, "id": 9, "app-id": "foot", "title": "same"},
+            {**view, "id": 4, "app-id": "foot", "title": "same"},
+            {**view, "id": 6, "app-id": "brave", "title": "News"},
+            {"id": 1, "role": "desktop-environment", "app-id": "foot", "title": "same"},
+        ]
+        windows = [
+            {"id": 100, "app_id": "brave", "title": "News"},
+            {"id": 101, "app_id": "foot", "title": "same"},
+            {"id": 102, "app_id": "foot", "title": "same"},
+            {"id": "__desktop__", "app_id": "Desktop", "title": "Desktop"},
+        ]
+        self.assertEqual(mod.match_views(windows, views), {100: 6, 101: 4, 102: 9})
+
+
 class Rotation(unittest.TestCase):
     def test_rotation_is_stored_where_reloads_keep_it(self):
         script = (BIN / "ashlar-autorotate").read_text()

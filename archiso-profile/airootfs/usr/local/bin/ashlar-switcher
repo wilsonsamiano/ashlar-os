@@ -43,11 +43,14 @@ gi.require_version("Gtk4LayerShell", "1.0")
 from gi.repository import Adw, Gdk, GLib, Gtk, Gtk4LayerShell  # noqa: E402
 
 from edge_panel import EdgePanel  # noqa: E402
+from window_pictures import WindowPictures, sized  # noqa: E402
 
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
 PID_FILE = RUNTIME / "ashlar-switcher.pid"
 STRIP_WIDTH = 248
 HOLD_MS = 280
+PICTURE_W, PICTURE_H = 200, 124
+PICTURE_REFRESH_MS = 250
 
 
 def running_pid() -> int | None:
@@ -128,6 +131,10 @@ class AshlarSwitcherApp(Adw.Application):
         # Active touch-and-hold drag state
         self.active_wid: int | None = None
         self.active_title: str = ""
+        self.pictures: WindowPictures | None = None
+        self.picture_widgets: list[tuple[int, Gtk.Picture]] = []
+        self._refresh_id = 0
+        self._refresh_turn = 0
         self.drag_armed: bool = False
         self.hold_timer_id: int | None = None
         self.drag_start_x: float = 0.0
@@ -141,6 +148,11 @@ class AshlarSwitcherApp(Adw.Application):
             return
         self._dismissed = True
         self._cancel_hold_timer()
+        if self._refresh_id:
+            GLib.source_remove(self._refresh_id)
+            self._refresh_id = 0
+        if self.pictures is not None:
+            self.pictures.close()
         if self._host_app is not None:
             for w in self._windows:
                 try:
@@ -193,6 +205,7 @@ class AshlarSwitcherApp(Adw.Application):
             background: #0c4a6e;
             transform: scale(0.94);
         }
+        .win-card-picture { background-color: rgba(0, 0, 0, 0.35); }
         .win-card-name {
             font-size: 14px;
             font-weight: 700;
@@ -422,6 +435,8 @@ class AshlarSwitcherApp(Adw.Application):
             self.list_box.append(empty)
             return
 
+        self.pictures = WindowPictures(wins, int(PICTURE_W * 1.5), int(PICTURE_H * 1.5))
+        self._refresh_id = GLib.timeout_add(PICTURE_REFRESH_MS, self._refresh_pictures)
         for w in wins:
             wid = w["id"]
             app_id = w.get("app_id") or "App"
@@ -431,6 +446,15 @@ class AshlarSwitcherApp(Adw.Application):
             card.add_css_class("win-card")
             if w.get("activated"):
                 card.add_css_class("win-card-active")
+
+            texture = self.pictures.texture(wid)
+            if texture is not None:
+                pic = Gtk.Picture.new_for_paintable(texture)
+                pic.set_content_fit(Gtk.ContentFit.CONTAIN)
+                frame = sized(pic, -1, PICTURE_H)
+                frame.add_css_class("win-card-picture")
+                card.append(frame)
+                self.picture_widgets.append((wid, pic))
 
             row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
             row.append(Gtk.Label(label=icon_for(app_id, title)))
@@ -456,6 +480,18 @@ class AshlarSwitcherApp(Adw.Application):
             card.add_controller(drag)
 
             self.list_box.append(card)
+
+    def _refresh_pictures(self) -> bool:
+        """Keep the pictures live, one window at a time."""
+        if self._dismissed or not self.picture_widgets:
+            self._refresh_id = 0
+            return False
+        wid, pic = self.picture_widgets[self._refresh_turn % len(self.picture_widgets)]
+        self._refresh_turn += 1
+        texture = self.pictures.texture(wid)
+        if texture is not None:
+            pic.set_paintable(texture)
+        return True
 
     def _cancel_hold_timer(self):
         if self.hold_timer_id is not None:

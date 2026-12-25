@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# ashlar-desktop — Switch between Windows 8 Modern Mode (no taskbar) and
+# Windows Vista Aero Desktop Mode (glowing Pearl Orb, big glossy bottom bar,
+# Vista Aurora wallpaper, and Vista Aero glass frames with 3 square candy buttons).
+#
+# Usage:
+#   ashlar-desktop enter [cmd...]   Enter Vista Desktop Mode (and optionally run app)
+#   ashlar-desktop modern [cmd...]  Return to taskbar-free Modern Mode (and optionally run app)
+#   ashlar-desktop exit             Exit Desktop Mode and show Windows 8 Start Screen
+#   ashlar-desktop toggle           Toggle Vista Desktop Mode taskbar
+#   ashlar-desktop status           Print "desktop" or "modern"
+set -u
+
+RUNTIME="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+MODE_FILE="$RUNTIME/ashlar-desktop-mode"
+cmd="${1:-enter}"
+shift || true
+
+case "$cmd" in
+    status)
+        [[ -e "$MODE_FILE" ]] && echo "desktop" || echo "modern"
+        exit 0
+        ;;
+    enter)
+        touch "$MODE_FILE"
+        /usr/local/bin/ashlar-start close >/dev/null 2>&1 || true
+        /usr/local/bin/ashlar-vista-bar open >/dev/null 2>&1 &
+        if [[ $# -gt 0 ]]; then
+            "$@" >/dev/null 2>&1 &
+        fi
+        ;;
+    modern)
+        rm -f "$MODE_FILE"
+        /usr/local/bin/ashlar-vista-bar close >/dev/null 2>&1 || true
+        if [[ $# -gt 0 ]]; then
+            "$@" >/dev/null 2>&1 &
+        fi
+        ;;
+    exit)
+        rm -f "$MODE_FILE"
+        /usr/local/bin/ashlar-vista-bar close >/dev/null 2>&1 || true
+        /usr/local/bin/ashlar-start open >/dev/null 2>&1 &
+        ;;
+    toggle)
+        if [[ -e "$MODE_FILE" ]]; then
+            exec "$0" exit
+        else
+            exec "$0" enter
+        fi
+        ;;
+    *)
+        echo "Usage: ashlar-desktop <enter|modern|exit|toggle|status> [cmd...]" >&2
+        exit 1
+        ;;
+esac

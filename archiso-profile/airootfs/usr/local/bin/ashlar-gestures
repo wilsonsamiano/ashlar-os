@@ -269,10 +269,20 @@ def evaluate_gesture(t: dict, max_fingers: int, now: float) -> bool:
         fire("/usr/local/bin/ashlar-switcher toggle")
         return True
 
-    # Top edge drag down -> Windows 8 drag-to-close active window
-    if sy0 <= EDGE and dy >= TOP_CLOSE_TRAVEL and abs(dy) > abs(dx):
-        fire("/usr/local/bin/ashlar-ctl key alt+F4")
-        return True
+    # Top edge drag down -> Authentic Windows 8 drag-to-close OR drag-to-snap!
+    #   - Drag straight down past 38% of screen height -> Close active window
+    #   - Drag down past 18% and veer to Left third   -> Snap active window Left
+    #   - Drag down past 18% and veer to Right third  -> Snap active window Right
+    if sy0 <= EDGE and dy >= 0.18:
+        if dy >= TOP_CLOSE_TRAVEL and 0.25 <= sx <= 0.75:
+            fire("/usr/local/bin/ashlar-toplevel close-active || /usr/local/bin/ashlar-ctl key alt+F4")
+            return True
+        if sx < 0.30:
+            fire("/usr/local/bin/ashlar-ctl key super+Left")
+            return True
+        if sx > 0.70:
+            fire("/usr/local/bin/ashlar-ctl key super+Right")
+            return True
 
     # Bottom edge swipe up -> KeyboardPOP (or Start screen if held > HOLD_SECONDS)
     if sy0 >= (1.0 - EDGE) and (-dy) >= EDGE_TRAVEL and abs(dy) > abs(dx):

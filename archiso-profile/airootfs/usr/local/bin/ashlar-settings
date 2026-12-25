@@ -164,18 +164,39 @@ class AshlarSettingsApp(Adw.Application):
     def _page_look(self) -> Gtk.Widget:
         sw, box = self._scroll_box()
         cfg = load_settings()
-        box.append(Gtk.Label(label="Ashlar Start Screen — Static Square Tiles", xalign=0, css_classes=["title-2"]))
-        box.append(Gtk.Label(label="Static square tiles only (no live flipping tiles). Choose your visual finish:", xalign=0, wrap=True))
+        box.append(Gtk.Label(label="Windows 8 Start Screen — Static Flat Square Tiles", xalign=0, css_classes=["title-2"]))
+        box.append(Gtk.Label(label="Choose your Windows 8 Start background color:", xalign=0, wrap=True))
 
-        style_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        for sid, label in (("flat", "Flat Metro"), ("glass-frame", "Glass Frame"), ("liquid-glass", "Liquid Glass")):
+        bg_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        for color, label in (
+            ("#001f33", "Win8 Teal"),
+            ("#111827", "Midnight"),
+            ("#1b0f2e", "Purple"),
+            ("#2b0a1a", "Crimson"),
+            ("#0c291b", "Forest"),
+        ):
             b = Gtk.Button(label=label)
             b.set_hexpand(True)
-            if cfg.get("style") == sid:
+            if cfg.get("start_bg", "#001f33") == color:
                 b.add_css_class("suggested-action")
-            b.connect("clicked", lambda _w, s=sid: (save_settings({"style": s}), subprocess.Popen(["notify-send", "Start Style Saved", f"Applied {s}. Open Start to see it."])))
-            style_row.append(b)
-        box.append(style_row)
+            b.connect("clicked", lambda _w, c=color, n=label: (save_settings({"start_bg": c}), subprocess.Popen(["notify-send", "Start Background Saved", f"Applied {n}. Open Start to see it."])))
+            bg_row.append(b)
+        box.append(bg_row)
+
+        box.append(Gtk.Separator())
+        box.append(Gtk.Label(label="Windows Vista Aero Desktop Mode", xalign=0, css_classes=["title-2"]))
+        box.append(Gtk.Label(label="Desktop Mode uses the glowing Vista Pearl Orb, big glossy bottom taskbar, Vista Aurora wallpaper, and square candylike Minimize/Maximize/Close window buttons.", xalign=0, wrap=True))
+        desk_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        b_enter = Gtk.Button(label="🪟 Enter Vista Desktop Mode")
+        b_enter.add_css_class("suggested-action")
+        b_enter.set_hexpand(True)
+        b_enter.connect("clicked", lambda *_: subprocess.Popen(["/usr/local/bin/ashlar-desktop", "enter"]))
+        b_modern = Gtk.Button(label="❖ Return to Taskbar-Free Win8 Mode")
+        b_modern.set_hexpand(True)
+        b_modern.connect("clicked", lambda *_: subprocess.Popen(["/usr/local/bin/ashlar-desktop", "exit"]))
+        desk_row.append(b_enter)
+        desk_row.append(b_modern)
+        box.append(desk_row)
 
         box.append(Gtk.Separator())
         box.append(Gtk.Label(label="Portrait Game Mode Orientation (Telescoping Controller)", xalign=0, css_classes=["title-2"]))

@@ -1,0 +1,406 @@
+#!/usr/bin/env python3
+"""ashlar-flip3d — Authentic Windows Vista Flip 3D Window Switcher for Desktop Mode.
+
+Modeled after Windows Vista's iconic Flip 3D (Win+Tab & Quick Launch Flip 3D icon):
+- Renders all live Wayland open windows (`ashlar-toplevel list`) plus the Vista Desktop
+  as a cascading diagonal 3D Aero Glass stack across a darkened Aurora veil.
+- Each card wears a miniature Windows Vista Aero glass titlebar with the 3 square candy
+  Minimize, Maximize, and Ruby-Red Close jewels.
+- Swipe left/right, scroll, or press Tab/Arrows to flip smoothly through the stack;
+  tap the front window to focus it, or tap any card behind it to bring it forward.
+- Exits cleanly when dismissed (0 MB idle RAM).
+"""
+
+import ctypes
+import json
+import os
+import signal
+import subprocess
+import sys
+from pathlib import Path
+
+for _lib in ("libgtk4-layer-shell.so.0", "libgtk4-layer-shell.so"):
+    try:
+        ctypes.CDLL(_lib, mode=ctypes.RTLD_GLOBAL)
+        break
+    except OSError:
+        pass
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+gi.require_version("Gtk4LayerShell", "1.0")
+from gi.repository import Adw, Gdk, GLib, Gtk, Gtk4LayerShell  # noqa: E402
+
+RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+PID_FILE = RUNTIME / "ashlar-flip3d.pid"
+
+
+def running_pid() -> int | None:
+    if not PID_FILE.exists():
+        return None
+    try:
+        pid = int(PID_FILE.read_text().strip())
+        os.kill(pid, 0)
+        return pid
+    except (ValueError, OSError):
+        PID_FILE.unlink(missing_ok=True)
+        return None
+
+
+def spawn(cmd: str) -> None:
+    subprocess.Popen(
+        ["/bin/bash", "-lc", cmd],
+        start_new_session=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
+def get_flip_items() -> list[dict]:
+    items = []
+    try:
+        out = subprocess.check_output(
+            ["/usr/local/bin/ashlar-toplevel", "list"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+            timeout=1.5,
+        )
+        wins = json.loads(out)
+        if isinstance(wins, list):
+            for w in wins:
+                if not str(w.get("app_id", "")).startswith("com.ashlar.Flip3D"):
+                    items.append(w)
+    except (subprocess.SubprocessError, OSError, json.JSONDecodeError):
+        pass
+    # Classic Vista Flip 3D always includes the Desktop card at the end of the stack!
+    items.append({"id": "__desktop__", "app_id": "Desktop", "title": "Windows Vista Desktop", "activated": False})
+    return items
+
+
+def glyph_for(app_id: str, title: str) -> str:
+    s = f"{app_id} {title}".lower()
+    if "desktop" in s:
+        return "🪟"
+    if "brave" in s or "youtube" in s:
+        return "🌐"
+    if "brightguard" in s:
+        return "⚔"
+    if "ember" in s:
+        return "🎮"
+    if "thunar" in s or "files" in s:
+        return "📁"
+    if "foot" in s or "terminal" in s:
+        return "❯_"
+    if "setting" in s:
+        return "⚙"
+    if "sleepydive" in s:
+        return "🎙"
+    return "▢"
+
+
+class VistaFlip3DApp(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id="com.ashlar.Flip3D")
+        self.items = get_flip_items()
+        self.index = 0
+        self.fixed: Gtk.Fixed | None = None
+        self.lbl_title: Gtk.Label | None = None
+        self.win: Gtk.ApplicationWindow | None = None
+
+    def do_activate(self):
+        PID_FILE.write_text(str(os.getpid()))
+        css = """
+        .flip-backdrop {
+            background: radial-gradient(circle at 50% 45%, rgba(16, 48, 82, 0.78) 0%, rgba(4, 12, 24, 0.90) 100%);
+            color: #ffffff;
+        }
+        .flip-header {
+            font-size: 22px;
+            font-weight: 300;
+            color: #f0f8ff;
+            text-shadow: 0 2px 10px rgba(72, 196, 255, 0.75);
+        }
+        .flip-sub {
+            font-size: 12px;
+            color: #93c5fd;
+        }
+        /* Cascading 3D Vista Aero Glass Window Card */
+        .flip-card {
+            background: linear-gradient(180deg, rgba(226, 240, 252, 0.95) 0%, rgba(196, 220, 242, 0.92) 100%);
+            border: 2px solid rgba(154, 212, 252, 0.88);
+            border-radius: 8px;
+            box-shadow: 0 20px 44px rgba(0, 0, 0, 0.72), 0 0 18px rgba(72, 184, 255, 0.35);
+            color: #0e2238;
+            transition: transform 240ms cubic-bezier(0.1, 0.9, 0.2, 1.0),
+                        opacity 200ms linear;
+        }
+        .flip-card-front {
+            border: 2.5px solid #c2ebff;
+            box-shadow: 0 26px 56px rgba(0, 0, 0, 0.82), 0 0 28px rgba(96, 214, 255, 0.65);
+        }
+        .flip-titlebar {
+            background: linear-gradient(
+                180deg,
+                #9bd2f5 0%,
+                #4783b8 48%,
+                #13385e 50%,
+                #22588c 100%
+            );
+            border-bottom: 1px solid rgba(14, 38, 66, 0.6);
+            border-top-left-radius: 6px;
+            border-top-right-radius: 6px;
+            padding: 6px 10px;
+            color: #ffffff;
+        }
+        .flip-win-title {
+            font-size: 13px;
+            font-weight: 700;
+            color: #ffffff;
+            text-shadow: 0 1px 2px rgba(0,0,0,0.75);
+        }
+        /* Miniature Vista square candy buttons on each Flip 3D card */
+        .candy-mini {
+            min-width: 22px;
+            min-height: 17px;
+            border-radius: 3px;
+            border: 1px solid rgba(210, 238, 255, 0.75);
+            background: linear-gradient(180deg, #d7eefc 0%, #68a4d6 48%, #1a4c7c 50%, #2f75b0 100%);
+            color: #ffffff;
+            font-size: 10px;
+            font-weight: 700;
+            padding: 0;
+        }
+        .candy-mini-close {
+            border-color: #ffc2ba;
+            background: linear-gradient(180deg, #ffd2cc 0%, #e46357 48%, #a61610 50%, #d63528 100%);
+        }
+        .flip-body-glyph {
+            font-size: 62px;
+        }
+        .flip-body-meta {
+            font-size: 13px;
+            font-weight: 600;
+            color: #1e3a5f;
+        }
+        .flip-nav-btn {
+            background: linear-gradient(180deg, rgba(220,242,255,0.45) 0%, rgba(92,158,214,0.38) 48%, rgba(16,52,88,0.75) 50%, rgba(36,92,144,0.68) 100%);
+            border: 1px solid rgba(196, 232, 255, 0.78);
+            border-radius: 8px;
+            color: #ffffff;
+            min-height: 44px;
+            padding: 6px 18px;
+            font-weight: 700;
+        }
+        """
+        provider = Gtk.CssProvider()
+        provider.load_from_data(css.encode("utf-8"))
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+        win = Gtk.ApplicationWindow(application=self, title="Vista Flip 3D")
+        self.win = win
+        win.add_css_class("flip-backdrop")
+        Gtk4LayerShell.init_for_window(win)
+        Gtk4LayerShell.set_namespace(win, "ashlar-flip3d")
+        Gtk4LayerShell.set_layer(win, Gtk4LayerShell.Layer.OVERLAY)
+        for edge in (
+            Gtk4LayerShell.Edge.TOP,
+            Gtk4LayerShell.Edge.BOTTOM,
+            Gtk4LayerShell.Edge.LEFT,
+            Gtk4LayerShell.Edge.RIGHT,
+        ):
+            Gtk4LayerShell.set_anchor(win, edge, True)
+        Gtk4LayerShell.set_keyboard_mode(win, Gtk4LayerShell.KeyboardMode.EXCLUSIVE)
+
+        kc = Gtk.EventControllerKey()
+        kc.connect("key-pressed", self._on_key)
+        win.add_controller(kc)
+
+        scroll_ctl = Gtk.EventControllerScroll.new(Gtk.EventControllerScrollFlags.VERTICAL | Gtk.EventControllerScrollFlags.DISCRETE)
+        scroll_ctl.connect("scroll", lambda _c, _dx, dy: (self._step(1 if dy > 0 else -1), True)[1])
+        win.add_controller(scroll_ctl)
+
+        drag = Gtk.GestureDrag()
+        drag.connect("drag-end", self._on_swipe)
+        win.add_controller(drag)
+
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        root.set_margin_top(26)
+        root.set_margin_bottom(24)
+        root.set_margin_start(28)
+        root.set_margin_end(28)
+
+        self.lbl_title = Gtk.Label(label="")
+        self.lbl_title.add_css_class("flip-header")
+        root.append(self.lbl_title)
+
+        sub = Gtk.Label(label="Vista Flip 3D  •  Swipe left/right or press Tab to flip  •  Tap front window to open")
+        sub.add_css_class("flip-sub")
+        root.append(sub)
+
+        # Stage holding the diagonal 3D cascade of Aero Glass window cards
+        self.fixed = Gtk.Fixed()
+        self.fixed.set_vexpand(True)
+        self.fixed.set_hexpand(True)
+        self.fixed.set_halign(Gtk.Align.CENTER)
+        self.fixed.set_valign(Gtk.Align.CENTER)
+        self.fixed.set_size_request(760, 440)
+        root.append(self.fixed)
+
+        nav = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        nav.set_halign(Gtk.Align.CENTER)
+        for label, cb in (
+            ("◀ Prev", lambda *_: self._step(-1)),
+            ("✓ Open Front Window", lambda *_: self._activate_front()),
+            ("Next ▶", lambda *_: self._step(1)),
+            ("✕ Cancel", lambda *_: self.quit()),
+        ):
+            b = Gtk.Button(label=label)
+            b.add_css_class("flip-nav-btn")
+            b.connect("clicked", cb)
+            nav.append(b)
+        root.append(nav)
+
+        win.set_child(root)
+        self._render_stack()
+        win.present()
+
+    def _step(self, delta: int):
+        if self.items:
+            self.index = (self.index + delta) % len(self.items)
+            self._render_stack()
+
+    def _on_swipe(self, _gesture, ox: float, _oy: float):
+        if ox < -55:
+            self._step(1)
+        elif ox > 55:
+            self._step(-1)
+
+    def _on_key(self, _ctrl, keyval, _keycode, state):
+        if keyval == Gdk.KEY_Escape:
+            self.quit()
+            return True
+        if keyval in (Gdk.KEY_Return, Gdk.KEY_space):
+            self._activate_front()
+            return True
+        if keyval in (Gdk.KEY_Tab, Gdk.KEY_Right, Gdk.KEY_Down):
+            shift = bool(state & Gdk.ModifierType.SHIFT_MASK)
+            self._step(-1 if shift else 1)
+            return True
+        if keyval in (Gdk.KEY_ISO_Left_Tab, Gdk.KEY_Left, Gdk.KEY_Up):
+            self._step(-1)
+            return True
+        return False
+
+    def _activate_front(self):
+        if not self.items:
+            self.quit()
+            return
+        item = self.items[self.index]
+        if item["id"] == "__desktop__":
+            spawn("sleep 0.06 && /usr/local/bin/ashlar-toplevel show-desktop")
+        else:
+            spawn(f"sleep 0.06 && /usr/local/bin/ashlar-toplevel activate {item['id']}")
+        self.quit()
+
+    def _render_stack(self):
+        assert self.fixed is not None
+        while child := self.fixed.get_first_child():
+            self.fixed.remove(child)
+
+        n = len(self.items)
+        if not n:
+            return
+        front_item = self.items[self.index]
+        if self.lbl_title:
+            self.lbl_title.set_text(front_item.get("title") or front_item.get("app_id") or "Window")
+
+        # Draw back-to-front (up to 5 cascading 3D Aero cards in view, diagonal up-left -> down-right)
+        visible_depth = min(n, 5)
+        for depth in range(visible_depth - 1, -1, -1):
+            idx = (self.index + depth) % n
+            item = self.items[idx]
+            is_front = depth == 0
+
+            card_w = int(430 - depth * 34)
+            card_h = int(285 - depth * 22)
+            # Diagonal Vista Flip 3D cascade coordinates
+            pos_x = int(250 - depth * 56)
+            pos_y = int(125 - depth * 28)
+
+            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+            card.add_css_class("flip-card")
+            if is_front:
+                card.add_css_class("flip-card-front")
+            card.set_size_request(card_w, card_h)
+            card.set_opacity(max(0.45, 1.0 - depth * 0.14))
+
+            # Miniature Vista Aero Glass Titlebar + 3 Square Candy Buttons
+            tbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+            tbar.add_css_class("flip-titlebar")
+            t_lbl = Gtk.Label(label=(item.get("title") or item.get("app_id") or "Window")[:28], xalign=0)
+            t_lbl.add_css_class("flip-win-title")
+            t_lbl.set_hexpand(True)
+            t_lbl.set_ellipsize(3)
+            tbar.append(t_lbl)
+            for sym, is_close in (("—", False), ("□", False), ("✕", True)):
+                gem = Gtk.Label(label=sym)
+                gem.add_css_class("candy-mini")
+                if is_close:
+                    gem.add_css_class("candy-mini-close")
+                tbar.append(gem)
+            card.append(tbar)
+
+            # Card Body
+            body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+            body.set_vexpand(True)
+            body.set_valign(Gtk.Align.CENTER)
+            g = Gtk.Label(label=glyph_for(item.get("app_id", ""), item.get("title", "")))
+            g.add_css_class("flip-body-glyph")
+            meta = Gtk.Label(label=item.get("app_id") or "Desktop")
+            meta.add_css_class("flip-body-meta")
+            body.append(g)
+            body.append(meta)
+            card.append(body)
+
+            click = Gtk.GestureClick()
+            if is_front:
+                click.connect("released", lambda *_: self._activate_front())
+            else:
+                click.connect("released", lambda *_a, target=idx: (setattr(self, "index", target), self._render_stack()))
+            card.add_controller(click)
+
+            self.fixed.put(card, pos_x, pos_y)
+
+
+def main() -> int:
+    action = sys.argv[1] if len(sys.argv) > 1 else "toggle"
+    pid = running_pid()
+    if action == "close" or (action == "toggle" and pid):
+        if pid:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except OSError:
+                pass
+            PID_FILE.unlink(missing_ok=True)
+        return 0
+    if action == "open" and pid:
+        return 0
+
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    try:
+        return VistaFlip3DApp().run([])
+    finally:
+        if PID_FILE.exists():
+            try:
+                if int(PID_FILE.read_text().strip()) == os.getpid():
+                    PID_FILE.unlink(missing_ok=True)
+            except (ValueError, OSError):
+                pass
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

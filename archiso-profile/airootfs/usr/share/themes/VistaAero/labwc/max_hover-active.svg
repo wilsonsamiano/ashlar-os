@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="34" height="26" viewBox="0 0 34 26">
+  <defs>
+    <linearGradient id="bgTop" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#eef9ff"/>
+      <stop offset="100%" stop-color="#7ac8ff"/>
+    </linearGradient>
+    <linearGradient id="bgBot" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1c67a8"/>
+      <stop offset="100%" stop-color="#3aa2ec"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="100%" r="72%">
+      <stop offset="0%" stop-color="#8ff0ff" stop-opacity="0.78"/>
+      <stop offset="100%" stop-color="#8ff0ff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <g>
+    <!-- Outer square candy bezel -->
+    <rect x="1" y="1" width="32" height="24" rx="4" fill="url(#bgBot)" stroke="#d4f2ff" stroke-width="1.2"/>
+    <!-- Glossy upper half specular dome -->
+    <path d="M 2.5 5 Q 2.5 2.5 5 2.5 L 29 2.5 Q 31.5 2.5 31.5 5 L 31.5 12.5 L 2.5 12.5 Z" fill="url(#bgTop)"/>
+    <!-- Bottom jewel inner glow -->
+    <rect x="2" y="12" width="30" height="12" rx="3" fill="url(#glow)"/>
+    <!-- Inner crisp glass highlight ring -->
+    <rect x="2.2" y="2.2" width="29.6" height="21.6" rx="3" fill="none" stroke="#ffffff" stroke-opacity="0.45" stroke-width="0.8"/>
+    <!-- Glyph with Vista drop shadow -->
+    <g transform="translate(0,1)" opacity="0.55" stroke="#081420" fill="#081420"><rect x="11.5" y="7.5" width="11" height="10" rx="1" fill="none" stroke-width="2.1"/><line x1="11.5" y1="10" x2="22.5" y2="10" stroke-width="2.2"/></g>
+    <g stroke="#ffffff" fill="#ffffff"><rect x="11.5" y="7.5" width="11" height="10" rx="1" fill="none" stroke-width="2.1"/><line x1="11.5" y1="10" x2="22.5" y2="10" stroke-width="2.2"/></g>
+  </g>
+</svg>

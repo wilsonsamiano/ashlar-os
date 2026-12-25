@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
-"""ashlar-lock — Touch Lock Screen with Surface Go 2 IR Face Unlock + built-in PIN/keypad.
+"""ashlar-lock — Authentic Windows 8 Swipe-Up Lock Curtain + Surface Go 2 IR Face Unlock.
 
-When launched:
-- Covers the full display on the OVERLAY layer with exclusive keyboard grab.
-- If a face is enrolled in /etc/keyboardpop/face/ashlar, automatically runs
-  `sudo -n /usr/local/bin/faceunlock verify ashlar` (Surface Go 2 OV7251 IR camera +
-  TPS68470 IR illuminator) and unlocks immediately on match!
-- Also provides a touch PIN / swipe-to-unlock keypad (default PIN in
-  ~/.config/ashlar/pin.sha256; if no PIN set yet, a single tap on "Unlock" works
-  or you can set a PIN in Settings → Security & Face Unlock).
+Windows 8 Lock Screen choreography:
+- Fullscreen Vista/Win8 dark curtain with crisp bottom-left large Clock & Date.
+- Swipe UP anywhere on the curtain (or press Space/Enter) -> curtain glides smoothly
+  upward (`320ms`, cubic-bezier(0.1, 0.9, 0.2, 1.0)) to reveal the touch PIN keypad
+  (or unlocks immediately if no PIN is configured).
+- Simultaneously runs Surface Go 2 IR Face Unlock (`faceunlock verify ashlar`) in the
+  background so looking at the tablet unlocks hands-free like Windows Hello!
 """
 
 import ctypes
@@ -48,14 +47,15 @@ def check_pin(entered: str) -> bool:
     if not has_pin():
         return True
     expected = PIN_FILE.read_text(errors="replace").strip()
-    digest = hashlib.sha256(entered.encode("utf-8")).hexdigest()
-    return digest == expected
+    return hashlib.sha256(entered.encode("utf-8")).hexdigest() == expected
 
 
 class AshlarLockApp(Adw.Application):
     def __init__(self):
         super().__init__(application_id="com.ashlar.Lock")
         self.pin_buf = ""
+        self.curtain_up = False
+        self.stack: Gtk.Stack | None = None
         self.lbl_dots: Gtk.Label | None = None
         self.lbl_face: Gtk.Label | None = None
         self.lbl_clock: Gtk.Label | None = None
@@ -65,32 +65,26 @@ class AshlarLockApp(Adw.Application):
         PID_FILE.write_text(str(os.getpid()))
         css = """
         .lock-bg {
-            background: linear-gradient(160deg, #090d16 0%, #111827 55%, #0f172a 100%);
+            background: linear-gradient(155deg, #001f33 0%, #07192c 52%, #04101d 100%);
             color: #ffffff;
         }
-        .lock-time { font-size: 64px; font-weight: 200; }
-        .lock-date { font-size: 18px; color: #cbd5e1; margin-bottom: 12px; }
-        .lock-face { font-size: 14px; color: #60a5fa; font-weight: 600; margin-bottom: 10px; }
-        .lock-dots { font-size: 26px; letter-spacing: 8px; min-height: 36px; }
+        .lock-time { font-size: 86px; font-weight: 200; }
+        .lock-date { font-size: 26px; font-weight: 300; color: #dbeafe; }
+        .lock-face { font-size: 14px; color: #60a5fa; font-weight: 600; margin-top: 8px; }
+        .lock-hint { font-size: 13px; color: rgba(255,255,255,0.65); margin-top: 16px; }
+        .lock-dots { font-size: 28px; letter-spacing: 8px; min-height: 40px; }
         .pad-btn {
             background: rgba(255,255,255,0.10);
             color: #ffffff;
-            border: 1px solid rgba(255,255,255,0.16);
-            border-radius: 999px;
-            min-width: 72px;
-            min-height: 72px;
+            border: 1px solid rgba(255,255,255,0.18);
+            border-radius: 0px;
+            min-width: 78px;
+            min-height: 70px;
             font-size: 22px;
             font-weight: 600;
+            transition: transform 80ms cubic-bezier(0.1, 0.9, 0.2, 1.0), background-color 100ms linear;
         }
-        .pad-btn:active { background: #2563eb; }
-        .unlock-btn {
-            background: #2563eb;
-            color: #ffffff;
-            border-radius: 14px;
-            padding: 14px 36px;
-            font-size: 17px;
-            font-weight: 700;
-        }
+        .pad-btn:active { background: #0078d7; transform: scale(0.94); }
         """
         provider = Gtk.CssProvider()
         provider.load_from_data(css.encode("utf-8"))
@@ -116,63 +110,107 @@ class AshlarLockApp(Adw.Application):
         kc.connect("key-pressed", self._on_key)
         win.add_controller(kc)
 
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-        box.set_valign(Gtk.Align.CENTER)
-        box.set_halign(Gtk.Align.CENTER)
+        # Windows 8 Curtain -> PIN slide-up transition
+        stack = Gtk.Stack()
+        self.stack = stack
+        stack.set_transition_type(Gtk.StackTransitionType.SLIDE_UP)
+        stack.set_transition_duration(320)
+
+        # Page 1: Iconic Windows 8 Lock Curtain (bottom-left big clock + swipe up)
+        curtain = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        curtain.set_valign(Gtk.Align.END)
+        curtain.set_halign(Gtk.Align.START)
+        curtain.set_margin_start(56)
+        curtain.set_margin_bottom(64)
 
         now = datetime.datetime.now()
-        self.lbl_clock = Gtk.Label(label=now.strftime("%H:%M"))
+        self.lbl_clock = Gtk.Label(label=now.strftime("%-I:%M"), xalign=0)
         self.lbl_clock.add_css_class("lock-time")
-        lbl_date = Gtk.Label(label=now.strftime("%A, %B %-d"))
+        lbl_date = Gtk.Label(label=now.strftime("%A, %B %-d"), xalign=0)
         lbl_date.add_css_class("lock-date")
-        self.lbl_face = Gtk.Label(label="")
+        self.lbl_face = Gtk.Label(label="", xalign=0)
         self.lbl_face.add_css_class("lock-face")
+        lbl_hint = Gtk.Label(label="↑ Swipe up to unlock", xalign=0)
+        lbl_hint.add_css_class("lock-hint")
 
-        box.append(self.lbl_clock)
-        box.append(lbl_date)
-        box.append(self.lbl_face)
+        curtain.append(self.lbl_clock)
+        curtain.append(lbl_date)
+        curtain.append(self.lbl_face)
+        curtain.append(lbl_hint)
 
-        if has_pin():
-            self.lbl_dots = Gtk.Label(label="Enter PIN")
-            self.lbl_dots.add_css_class("lock-dots")
-            box.append(self.lbl_dots)
+        curtain_wrap = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        curtain_wrap.set_hexpand(True)
+        curtain_wrap.set_vexpand(True)
+        spacer = Gtk.Box()
+        spacer.set_vexpand(True)
+        curtain_wrap.append(spacer)
+        curtain_wrap.append(curtain)
 
-            grid = Gtk.Grid(column_spacing=14, row_spacing=14)
-            grid.set_halign(Gtk.Align.CENTER)
-            keys = [
-                ("1", 0, 0), ("2", 1, 0), ("3", 2, 0),
-                ("4", 0, 1), ("5", 1, 1), ("6", 2, 1),
-                ("7", 0, 2), ("8", 1, 2), ("9", 2, 2),
-                ("⌫", 0, 3), ("0", 1, 3), ("✓", 2, 3),
-            ]
-            for label, col, row in keys:
-                b = Gtk.Button(label=label)
-                b.add_css_class("pad-btn")
-                b.connect("clicked", self._on_pad, label)
-                grid.attach(b, col, row, 1, 1)
-            box.append(grid)
-        else:
-            b_unlock = Gtk.Button(label="Tap to Unlock")
-            b_unlock.add_css_class("unlock-btn")
-            b_unlock.connect("clicked", lambda *_: self.quit())
-            box.append(b_unlock)
+        drag = Gtk.GestureDrag()
+        drag.connect("drag-end", self._on_curtain_drag_end)
+        curtain_wrap.add_controller(drag)
+        click = Gtk.GestureClick()
+        click.connect("released", lambda *_: self._raise_curtain())
+        curtain_wrap.add_controller(click)
+        stack.add_named(curtain_wrap, "curtain")
 
-        b_retry_face = Gtk.Button(label="👁 Retry IR Face Unlock")
-        b_retry_face.add_css_class("flat")
-        b_retry_face.connect("clicked", lambda *_: self._start_face_verify())
-        b_retry_face.set_visible(FACE_FILE.exists())
-        box.append(b_retry_face)
+        # Page 2: Touch PIN Entry (sharp Metro square keypad)
+        pin_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        pin_box.set_valign(Gtk.Align.CENTER)
+        pin_box.set_halign(Gtk.Align.CENTER)
 
-        win.set_child(box)
+        pin_box.append(Gtk.Label(label="👤 ashlar", css_classes=["lock-date"]))
+        self.lbl_dots = Gtk.Label(label="Enter PIN")
+        self.lbl_dots.add_css_class("lock-dots")
+        pin_box.append(self.lbl_dots)
+
+        grid = Gtk.Grid(column_spacing=8, row_spacing=8)
+        grid.set_halign(Gtk.Align.CENTER)
+        keys = [
+            ("1", 0, 0), ("2", 1, 0), ("3", 2, 0),
+            ("4", 0, 1), ("5", 1, 1), ("6", 2, 1),
+            ("7", 0, 2), ("8", 1, 2), ("9", 2, 2),
+            ("⌫", 0, 3), ("0", 1, 3), ("✓", 2, 3),
+        ]
+        for label, col, row in keys:
+            b = Gtk.Button(label=label)
+            b.add_css_class("pad-btn")
+            b.connect("clicked", self._on_pad, label)
+            grid.attach(b, col, row, 1, 1)
+        pin_box.append(grid)
+
+        if FACE_FILE.exists():
+            b_retry = Gtk.Button(label="👁 Retry IR Face Unlock")
+            b_retry.add_css_class("flat")
+            b_retry.connect("clicked", lambda *_: self._start_face_verify())
+            pin_box.append(b_retry)
+
+        stack.add_named(pin_box, "pin")
+        stack.set_visible_child_name("curtain")
+
+        win.set_child(stack)
         win.present()
 
         GLib.timeout_add_seconds(5, self._tick_clock)
         if FACE_FILE.exists():
             self._start_face_verify()
 
+    def _on_curtain_drag_end(self, _gesture, _ox: float, oy: float):
+        if oy < -70:
+            self._raise_curtain()
+
+    def _raise_curtain(self):
+        if not has_pin():
+            self._stop_face.set()
+            self.quit()
+            return
+        self.curtain_up = True
+        if self.stack:
+            self.stack.set_visible_child_name("pin")
+
     def _tick_clock(self) -> bool:
         if self.lbl_clock:
-            self.lbl_clock.set_text(datetime.datetime.now().strftime("%H:%M"))
+            self.lbl_clock.set_text(datetime.datetime.now().strftime("%-I:%M"))
         return True
 
     def _start_face_verify(self):
@@ -200,12 +238,12 @@ class AshlarLockApp(Adw.Application):
     def _face_success(self):
         if self.lbl_face:
             self.lbl_face.set_text("✓ Face recognized — Welcome back!")
-        GLib.timeout_add(250, lambda: (self.quit(), False)[1])
+        GLib.timeout_add(240, lambda: (self.quit(), False)[1])
         return False
 
     def _face_fail(self):
         if self.lbl_face:
-            self.lbl_face.set_text("IR Face Unlock didn't match — enter PIN or retry")
+            self.lbl_face.set_text("Swipe up to enter PIN or retry Face Unlock")
         return False
 
     def _on_pad(self, _btn, key: str):
@@ -233,9 +271,11 @@ class AshlarLockApp(Adw.Application):
                 self.lbl_dots.set_text("Wrong PIN")
 
     def _on_key(self, _ctrl, keyval, _keycode, _state):
-        if not has_pin() and keyval in (Gdk.KEY_Return, Gdk.KEY_space):
-            self.quit()
-            return True
+        if not self.curtain_up:
+            if keyval in (Gdk.KEY_Return, Gdk.KEY_space, Gdk.KEY_Up):
+                self._raise_curtain()
+                return True
+            return False
         if keyval == Gdk.KEY_Return:
             self._submit_pin()
             return True

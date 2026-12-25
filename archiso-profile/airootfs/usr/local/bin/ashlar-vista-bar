@@ -1,0 +1,476 @@
+#!/usr/bin/env python3
+"""ashlar-vista-bar — Authentic Windows Vista Aero big glossy bottom taskbar & glowing Orb.
+
+Runs ONLY while in Desktop Mode (`ashlar-desktop enter`). Exits cleanly to 0 MB RAM
+when returning to Windows 8 Modern Mode or Portrait Game Mode.
+
+Features:
+- Big 50px smoky-blue Aero Glass bar with crisp 2-band mid-reflection gloss line.
+- 3D glowing Windows Vista Pearl Orb on the left (tap -> Windows 8 Start; long-press -> Vista quick menu).
+- Live open-window glossy glass pills from `ashlar-toplevel list` (tap to focus/minimize, hold to snap/close).
+- Glassy system tray (SleepyDive, KeyboardPOP, Screen Off, Live USB Install, Battery, 2-line Vista Clock)
+  plus the classic far-right glass Show Desktop sliver.
+"""
+
+import ctypes
+import datetime
+import json
+import os
+import signal
+import subprocess
+import sys
+from pathlib import Path
+
+for _lib in ("libgtk4-layer-shell.so.0", "libgtk4-layer-shell.so"):
+    try:
+        ctypes.CDLL(_lib, mode=ctypes.RTLD_GLOBAL)
+        break
+    except OSError:
+        pass
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+gi.require_version("Gtk4LayerShell", "1.0")
+from gi.repository import Adw, Gdk, GLib, Gtk, Gtk4LayerShell  # noqa: E402
+
+RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+PID_FILE = RUNTIME / "ashlar-vista-bar.pid"
+GAMEMODE_FILE = RUNTIME / "ashlar-gamemode"
+UPDATE_STATUS = Path("/var/lib/ashlar/update-status.json")
+IS_LIVE_USB = Path("/run/archiso/bootmnt").exists()
+
+
+def running_pid() -> int | None:
+    if not PID_FILE.exists():
+        return None
+    try:
+        pid = int(PID_FILE.read_text().strip())
+        os.kill(pid, 0)
+        return pid
+    except (ValueError, OSError):
+        PID_FILE.unlink(missing_ok=True)
+        return None
+
+
+def spawn(cmd: str) -> None:
+    subprocess.Popen(
+        ["/bin/bash", "-lc", cmd],
+        start_new_session=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
+def battery_text() -> str:
+    for bat in sorted(Path("/sys/class/power_supply").glob("BAT*")):
+        try:
+            cap = (bat / "capacity").read_text().strip()
+            st = (bat / "status").read_text().strip()
+            return f"{'⚡' if st == 'Charging' else '🔋'}{cap}%"
+        except OSError:
+            continue
+    return "⚡AC"
+
+
+def list_windows() -> list[dict]:
+    try:
+        out = subprocess.check_output(
+            ["/usr/local/bin/ashlar-toplevel", "list"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+            timeout=1.5,
+        )
+        data = json.loads(out)
+        if isinstance(data, list):
+            return data
+    except (subprocess.SubprocessError, OSError, json.JSONDecodeError):
+        pass
+    return []
+
+
+class VistaTaskbarApp(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id="com.ashlar.VistaBar")
+        self.win: Gtk.ApplicationWindow | None = None
+        self.tasks_box: Gtk.Box | None = None
+        self.lbl_clock: Gtk.Label | None = None
+        self.lbl_bat: Gtk.Label | None = None
+        self.btn_upd: Gtk.Button | None = None
+        self._last_sig = ""
+
+    def do_activate(self):
+        PID_FILE.write_text(str(os.getpid()))
+        css = """
+        .vista-taskbar {
+            /* Authentic Windows Vista dark smoky Aero Glass 2-band reflection */
+            background: linear-gradient(
+                180deg,
+                rgba(195, 224, 248, 0.56) 0%,
+                rgba(76, 114, 150, 0.72) 4%,
+                rgba(30, 58, 86, 0.84) 48%,
+                rgba(7, 17, 29, 0.94) 50%,
+                rgba(13, 30, 48, 0.93) 92%,
+                rgba(38, 78, 118, 0.88) 100%
+            );
+            border-top: 1px solid rgba(215, 238, 255, 0.78);
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.50);
+            color: #f4f8fe;
+        }
+
+        /* Iconic 3D Glowing Windows Vista Pearl Orb */
+        .vista-orb {
+            min-width: 44px;
+            min-height: 44px;
+            padding: 0;
+            margin: 2px 6px 2px 6px;
+            border-radius: 999px;
+            border: 1.5px solid rgba(190, 235, 255, 0.88);
+            color: #ffffff;
+            font-size: 20px;
+            font-weight: 700;
+            background:
+                radial-gradient(circle at 50% 88%, rgba(74, 226, 255, 0.95) 0%, rgba(16, 126, 200, 0.55) 42%, rgba(8, 28, 52, 0.0) 70%),
+                radial-gradient(ellipse at 50% 18%, rgba(255, 255, 255, 0.86) 0%, rgba(186, 228, 255, 0.35) 38%, rgba(14, 42, 74, 0.0) 56%),
+                linear-gradient(180deg, #3c86c4 0%, #103a68 50%, #071e3a 52%, #13689c 100%);
+            box-shadow:
+                0 0 12px rgba(72, 198, 255, 0.75),
+                inset 0 2px 3px rgba(255, 255, 255, 0.72),
+                inset 0 -3px 6px rgba(56, 220, 255, 0.65);
+        }
+        .vista-orb:hover {
+            box-shadow:
+                0 0 18px rgba(105, 228, 255, 0.98),
+                inset 0 2px 4px rgba(255, 255, 255, 0.92),
+                inset 0 -3px 8px rgba(96, 240, 255, 0.92);
+        }
+        .vista-orb:active {
+            background:
+                radial-gradient(circle at 50% 85%, rgba(120, 244, 255, 1.0) 0%, rgba(26, 138, 214, 0.7) 50%, rgba(6, 20, 40, 0.95) 100%);
+        }
+
+        /* Quick Launch crystal icons */
+        .vista-ql {
+            background: transparent;
+            color: #eef6ff;
+            border: 1px solid transparent;
+            border-radius: 6px;
+            min-width: 36px;
+            min-height: 36px;
+            padding: 2px 6px;
+            font-size: 17px;
+        }
+        .vista-ql:hover, .vista-ql:active {
+            background: linear-gradient(180deg, rgba(255,255,255,0.34) 0%, rgba(120,190,255,0.22) 50%, rgba(40,120,200,0.32) 100%);
+            border-color: rgba(200, 232, 255, 0.65);
+        }
+
+        /* Glossy Vista Glass Window Task Pills */
+        .vista-task {
+            background: linear-gradient(
+                180deg,
+                rgba(215, 236, 255, 0.30) 0%,
+                rgba(110, 155, 198, 0.24) 48%,
+                rgba(22, 46, 72, 0.56) 50%,
+                rgba(38, 76, 114, 0.44) 100%
+            );
+            border: 1px solid rgba(185, 222, 252, 0.48);
+            border-radius: 5px;
+            color: #f4f8fe;
+            min-height: 36px;
+            min-width: 112px;
+            padding: 4px 12px;
+            font-size: 12px;
+            font-weight: 600;
+            box-shadow: inset 0 1px 0 rgba(255,255,255,0.38);
+        }
+        .vista-task-active {
+            background: linear-gradient(
+                180deg,
+                rgba(235, 248, 255, 0.58) 0%,
+                rgba(114, 194, 255, 0.44) 48%,
+                rgba(28, 108, 184, 0.78) 50%,
+                rgba(72, 174, 242, 0.72) 100%
+            );
+            border-color: rgba(220, 244, 255, 0.88);
+            box-shadow: 0 0 8px rgba(96, 196, 255, 0.45), inset 0 1px 0 rgba(255,255,255,0.72);
+        }
+
+        /* Glassy System Tray & Clock */
+        .vista-tray {
+            background: linear-gradient(
+                180deg,
+                rgba(12, 28, 46, 0.65) 0%,
+                rgba(6, 14, 26, 0.78) 50%,
+                rgba(16, 36, 58, 0.68) 100%
+            );
+            border-left: 1px solid rgba(190, 225, 255, 0.35);
+            padding: 0 8px;
+        }
+        .vista-clock {
+            font-size: 11px;
+            font-weight: 600;
+            color: #f4f8fe;
+        }
+        .vista-show-desktop {
+            min-width: 14px;
+            min-height: 44px;
+            padding: 0;
+            border-radius: 2px;
+            border: 1px solid rgba(210, 236, 255, 0.55);
+            background: linear-gradient(180deg, rgba(255,255,255,0.32) 0%, rgba(120,180,230,0.18) 50%, rgba(255,255,255,0.25) 100%);
+        }
+        .vista-show-desktop:hover {
+            background: rgba(160, 224, 255, 0.55);
+        }
+        .vista-pill-green {
+            background: linear-gradient(180deg, #6be398, #1f8a48);
+            border: 1px solid #b6f5cc;
+            color: #ffffff;
+            border-radius: 5px;
+            padding: 2px 8px;
+            font-size: 11px;
+            font-weight: 700;
+        }
+        """
+        provider = Gtk.CssProvider()
+        provider.load_from_data(css.encode("utf-8"))
+        Gtk.StyleContext.add_provider_for_display(
+            Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+
+        win = Gtk.ApplicationWindow(application=self, title="Vista Aero Taskbar")
+        self.win = win
+        win.add_css_class("vista-taskbar")
+
+        Gtk4LayerShell.init_for_window(win)
+        Gtk4LayerShell.set_namespace(win, "ashlar-vista-bar")
+        Gtk4LayerShell.set_layer(win, Gtk4LayerShell.Layer.TOP)
+        Gtk4LayerShell.set_anchor(win, Gtk4LayerShell.Edge.BOTTOM, True)
+        Gtk4LayerShell.set_anchor(win, Gtk4LayerShell.Edge.LEFT, True)
+        Gtk4LayerShell.set_anchor(win, Gtk4LayerShell.Edge.RIGHT, True)
+        Gtk4LayerShell.auto_exclusive_zone_enable(win)
+
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        row.set_size_request(-1, 50)
+
+        # 1) Glowing Windows Vista Pearl Orb
+        orb = Gtk.Button(label="❖")
+        orb.add_css_class("vista-orb")
+        orb.set_tooltip_text("Tap: Start Screen  •  Hold: Vista Quick Menu")
+        orb.connect("clicked", lambda *_: spawn("/usr/local/bin/ashlar-start toggle"))
+
+        # Long-press popover menu on the Orb
+        pop = Gtk.Popover()
+        pop.set_parent(orb)
+        pop_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        pop_box.set_margin_top(10)
+        pop_box.set_margin_bottom(10)
+        pop_box.set_margin_start(10)
+        pop_box.set_margin_end(10)
+        for label, cmd in (
+            ("❖ Windows 8 Start Screen", "/usr/local/bin/ashlar-start open"),
+            ("🌐 Brave Browser", "/usr/local/bin/ashlar-browser"),
+            ("📁 File Explorer (Thunar)", "thunar"),
+            ("❯_ Terminal", "foot"),
+            ("🎙 SleepyDive Voice AI", "/usr/local/bin/sleepydive-voice open"),
+            ("⚔ Brightguard (Portrait)", "/usr/local/bin/ashlar-games launch brightguard --portrait"),
+            ("⚙ PC Settings", "/usr/local/bin/ashlar-settings"),
+            ("🔒 Lock (IR Face Unlock)", "/usr/local/bin/ashlar-lock"),
+            ("⏻ Power Off", "systemctl poweroff"),
+        ):
+            mb = Gtk.Button(label=label)
+            mb.connect("clicked", lambda _w, c=cmd, p=pop: (p.popdown(), spawn(c)))
+            pop_box.append(mb)
+        pop.set_child(pop_box)
+
+        orb_lp = Gtk.GestureLongPress()
+        orb_lp.connect("pressed", lambda *_: pop.popup())
+        orb.add_controller(orb_lp)
+        row.append(orb)
+
+        # 2) Vista Quick Launch Icons (Flip 3D right beside the Orb, just like real Vista!)
+        for glyph, tip, cmd in (
+            ("🗗", "Windows Vista Flip 3D (Win+Tab)", "/usr/local/bin/ashlar-flip3d toggle"),
+            ("📁", "Files", "thunar"),
+            ("🌐", "Brave", "/usr/local/bin/ashlar-browser"),
+            ("❯_", "Terminal", "foot"),
+            ("🎙", "SleepyDive Voice AI", "/usr/local/bin/sleepydive-voice toggle"),
+        ):
+            qb = Gtk.Button(label=glyph)
+            qb.add_css_class("vista-ql")
+            qb.set_tooltip_text(tip)
+            qb.connect("clicked", lambda _w, c=cmd: spawn(c))
+            row.append(qb)
+
+        # 3) Live Open Window Glass Pills
+        tasks_scroll = Gtk.ScrolledWindow()
+        tasks_scroll.set_hexpand(True)
+        tasks_scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.NEVER)
+        self.tasks_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.tasks_box.set_margin_start(6)
+        self.tasks_box.set_margin_end(6)
+        self.tasks_box.set_valign(Gtk.Align.CENTER)
+        tasks_scroll.set_child(self.tasks_box)
+        row.append(tasks_scroll)
+
+        # 4) Glassy System Tray & Clock
+        tray = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        tray.add_css_class("vista-tray")
+        tray.set_valign(Gtk.Align.FILL)
+
+        if IS_LIVE_USB:
+            b_inst = Gtk.Button(label="⬇ Install")
+            b_inst.add_css_class("vista-pill-green")
+            b_inst.set_valign(Gtk.Align.CENTER)
+            b_inst.connect("clicked", lambda *_: spawn("/usr/local/bin/ashlar-installer"))
+            tray.append(b_inst)
+
+        self.btn_upd = Gtk.Button(label="⬆ Update")
+        self.btn_upd.add_css_class("vista-pill-green")
+        self.btn_upd.set_valign(Gtk.Align.CENTER)
+        self.btn_upd.set_visible(False)
+        self.btn_upd.connect("clicked", lambda *_: spawn("/usr/local/bin/ashlar-settings --system"))
+        tray.append(self.btn_upd)
+
+        for glyph, tip, cmd in (
+            ("⌨", "KeyboardPOP", "/usr/local/bin/keyboardpop toggle"),
+            ("🌙", "Screen Off", "/usr/local/bin/ashlar-blackout"),
+            ("☰", "Charms", "/usr/local/bin/ashlar-charms toggle"),
+        ):
+            tb = Gtk.Button(label=glyph)
+            tb.add_css_class("vista-ql")
+            tb.set_tooltip_text(tip)
+            tb.connect("clicked", lambda _w, c=cmd: spawn(c))
+            tray.append(tb)
+
+        self.lbl_bat = Gtk.Label(label=battery_text())
+        self.lbl_bat.add_css_class("vista-clock")
+        self.lbl_bat.set_margin_start(4)
+        self.lbl_bat.set_margin_end(4)
+        tray.append(self.lbl_bat)
+
+        clk_btn = Gtk.Button()
+        clk_btn.add_css_class("vista-ql")
+        self.lbl_clock = Gtk.Label(label="--:--")
+        self.lbl_clock.add_css_class("vista-clock")
+        self.lbl_clock.set_justify(Gtk.Justification.CENTER)
+        clk_btn.set_child(self.lbl_clock)
+        clk_btn.connect("clicked", lambda *_: spawn("/usr/local/bin/ashlar-charms toggle"))
+        tray.append(clk_btn)
+
+        # Classic Vista far-right glass Show Desktop sliver
+        show_desk = Gtk.Button()
+        show_desk.add_css_class("vista-show-desktop")
+        show_desk.set_tooltip_text("Show Desktop")
+        show_desk.set_valign(Gtk.Align.CENTER)
+        show_desk.connect("clicked", lambda *_: spawn("/usr/local/bin/ashlar-toplevel show-desktop"))
+        tray.append(show_desk)
+
+        row.append(tray)
+        win.set_child(row)
+
+        self._refresh()
+        GLib.timeout_add(1500, self._refresh)
+        win.present()
+
+    def _refresh(self) -> bool:
+        if self.win:
+            self.win.set_visible(not GAMEMODE_FILE.exists())
+        now = datetime.datetime.now()
+        if self.lbl_clock:
+            self.lbl_clock.set_text(now.strftime("%-I:%M %p\n%-m/%-d/%Y"))
+        if self.lbl_bat:
+            self.lbl_bat.set_text(battery_text())
+        if self.btn_upd:
+            show_upd = False
+            if UPDATE_STATUS.exists():
+                try:
+                    show_upd = bool(json.loads(UPDATE_STATUS.read_text()).get("updates_available"))
+                except (OSError, json.JSONDecodeError):
+                    pass
+            self.btn_upd.set_visible(show_upd)
+
+        wins = list_windows()
+        sig = json.dumps([(w["id"], w["title"], w["activated"], w["minimized"]) for w in wins])
+        if sig != self._last_sig and self.tasks_box is not None:
+            self._last_sig = sig
+            while c := self.tasks_box.get_first_child():
+                self.tasks_box.remove(c)
+            for w in wins:
+                wid = w["id"]
+                title = (w.get("title") or w.get("app_id") or "Window")[:20]
+                b = Gtk.Button(label=title)
+                b.add_css_class("vista-task")
+                if w.get("activated") and not w.get("minimized"):
+                    b.add_css_class("vista-task-active")
+                b.connect("clicked", self._on_task_click, wid, bool(w.get("activated") and not w.get("minimized")))
+
+                # Hold a Vista taskbar pill to Snap Left / Snap Right / Close
+                p = Gtk.Popover()
+                p.set_parent(b)
+                pb = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+                pb.set_margin_top(6)
+                pb.set_margin_bottom(6)
+                pb.set_margin_start(6)
+                pb.set_margin_end(6)
+                for lbl, act in (
+                    ("◧ Snap Left", f"/usr/local/bin/ashlar-toplevel snap-pair {wid} left"),
+                    ("◨ Snap Right", f"/usr/local/bin/ashlar-toplevel snap-pair {wid} right"),
+                    ("✕ Close", f"/usr/local/bin/ashlar-toplevel close {wid}"),
+                ):
+                    sb = Gtk.Button(label=lbl)
+                    sb.connect("clicked", lambda _w, c=act, pop=p: (pop.popdown(), spawn(c)))
+                    pb.append(sb)
+                p.set_child(pb)
+                lp = Gtk.GestureLongPress()
+                lp.connect("pressed", lambda *_a, pop=p: pop.popup())
+                b.add_controller(lp)
+
+                self.tasks_box.append(b)
+        return True
+
+    def _on_task_click(self, _btn, wid: int, is_active: bool):
+        if is_active:
+            spawn(f"/usr/local/bin/ashlar-toplevel minimize {wid}")
+        else:
+            spawn(f"/usr/local/bin/ashlar-toplevel activate {wid}")
+
+
+def main() -> int:
+    action = sys.argv[1] if len(sys.argv) > 1 else "open"
+    pid = running_pid()
+    if action == "close":
+        if pid:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except OSError:
+                pass
+            PID_FILE.unlink(missing_ok=True)
+        return 0
+    if action == "toggle":
+        if pid:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except OSError:
+                pass
+            PID_FILE.unlink(missing_ok=True)
+            return 0
+    if action == "open" and pid:
+        return 0
+
+    signal.signal(signal.SIGTERM, lambda *_: os._exit(0))
+    try:
+        return VistaTaskbarApp().run([])
+    finally:
+        if PID_FILE.exists():
+            try:
+                if int(PID_FILE.read_text().strip()) == os.getpid():
+                    PID_FILE.unlink(missing_ok=True)
+            except (ValueError, OSError):
+                pass
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

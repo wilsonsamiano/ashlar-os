@@ -244,9 +244,71 @@ def main() -> int:
         send_key(args[0] if args else "Return")
         return 0
 
-    if cmd in ("start", "charms", "switcher"):
+    if cmd in ("start", "charms", "switcher", "flip3d", "desktop"):
         sub = args[0] if args else "toggle"
-        subprocess.Popen([f"/usr/local/bin/ashlar-{cmd}", sub], env=env, start_new_session=True)
+        subprocess.Popen([f"/usr/local/bin/ashlar-{cmd}", sub, *args[1:]], env=env, start_new_session=True)
+        return 0
+
+    if cmd == "reload":
+        target = args[0] if args else "all"
+        if target in ("all", "labwc"):
+            subprocess.run(["labwc", "--reconfigure"], env=env, check=False)
+        if target in ("all", "gestures"):
+            subprocess.run(["pkill", "-f", "/usr/local/bin/ashlar-gestures"], check=False)
+            subprocess.Popen(["/usr/local/bin/ashlar-gestures"], env=env, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if target in ("all", "autorotate"):
+            subprocess.run(["pkill", "-f", "/usr/local/bin/ashlar-autorotate"], check=False)
+            subprocess.Popen(["/usr/local/bin/ashlar-autorotate"], env=env, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if target in ("all", "vista-bar"):
+            if (Path(env["XDG_RUNTIME_DIR"]) / "ashlar-desktop-mode").exists():
+                subprocess.run(["/usr/local/bin/ashlar-vista-bar", "close"], env=env, check=False)
+                subprocess.Popen(["/usr/local/bin/ashlar-vista-bar", "open"], env=env, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        print(f"Reloaded {target}")
+        return 0
+
+    if cmd == "snapshot":
+        import time as _time
+        snap_root = Path(env.get("HOME", "/home/ashlar")) / ".local/share/ashlar-snapshots"
+        snap_dir = snap_root / f"snap-{_time.strftime('%Y%m%d-%H%M%S')}"
+        snap_dir.mkdir(parents=True, exist_ok=True)
+        for src in (
+            "/usr/local/bin",
+            "/usr/share/themes/VistaAero",
+            f"{env.get('HOME', '/home/ashlar')}/.config/labwc",
+            f"{env.get('HOME', '/home/ashlar')}/.config/ashlar",
+        ):
+            if Path(src).exists():
+                rel = src.lstrip("/")
+                dst = snap_dir / rel
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                subprocess.run(["cp", "-a", src, str(dst)], check=False)
+        (snap_root / "latest").write_text(str(snap_dir))
+        if args:
+            (snap_dir / "NOTE.txt").write_text(" ".join(args) + "\n")
+        print(f"Snapshot saved: {snap_dir}")
+        return 0
+
+    if cmd == "rollback":
+        snap_root = Path(env.get("HOME", "/home/ashlar")) / ".local/share/ashlar-snapshots"
+        latest = snap_root / "latest"
+        if not latest.exists():
+            print("No snapshots found.", file=sys.stderr)
+            return 1
+        snap_dir = Path(latest.read_text().strip())
+        if not snap_dir.exists():
+            print(f"Snapshot missing: {snap_dir}", file=sys.stderr)
+            return 1
+        for rel in ("usr/local/bin", "usr/share/themes/VistaAero"):
+            s = snap_dir / rel
+            if s.exists():
+                subprocess.run(["sudo", "cp", "-a", f"{s}/.", f"/{rel}/"], check=False)
+        home_rel = env.get("HOME", "/home/ashlar").lstrip("/")
+        for sub in (".config/labwc", ".config/ashlar"):
+            s = snap_dir / home_rel / sub
+            if s.exists():
+                subprocess.run(["cp", "-a", f"{s}/.", f"{env.get('HOME', '/home/ashlar')}/{sub}/"], check=False)
+        subprocess.run([sys.argv[0], "reload", "all"], env=env, check=False)
+        print(f"Rolled back to {snap_dir} and reloaded live session!")
         return 0
 
     if cmd == "lock":

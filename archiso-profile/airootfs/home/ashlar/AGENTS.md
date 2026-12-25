@@ -1,23 +1,56 @@
-# Ashlar OS (Surface Go 2) — Agent Context
+# Ashlar OS (Surface Go 2) — Live-Hackable Agent Handbook (Omarchy-Style)
 
-You are running on **Ashlar OS**, a lightweight (<512 MB idle RAM) Windows 8 touch-first Arch Linux OS for the **Microsoft Surface Go 2** (8 GB RAM, 128 GB SSD, `1920x1280` @ 1.5x scale, Intel UHD 615, `linux-surface` kernel + `iptsd`).
+You have **full root (`sudo`, passwordless) and live Wayland session access** on **Ashlar OS** so you can customize, tweak, restyle, or add features on the fly whenever the user asks — just like Omarchy.
 
-## Critical Hardware Rules
-- **NO AVX / AVX2 binaries**: Surface Go 2 Pentium Gold 4425Y models lack AVX/AVX2. Never add CachyOS v3/v4 repos or compile with `-march=native` unless targeting baseline `x86-64`.
-- **Idle RAM target**: Keep background services minimal (<512 MB idle). Prefer on-demand tools.
+## Safe Live-Edit Workflow (Always Follow)
+1. **Checkpoint first** before editing system UI/themes/scripts:
+   ```bash
+   ashlar-ctl snapshot "before: <short description>"
+   ```
+2. **Edit any OS file directly** (all UI, gestures, themes, window rules, and browser policies are plain-text Python/Bash/XML/SVG/JSON — no compile step!).
+3. **Apply live immediately without logging out**:
+   ```bash
+   ashlar-ctl reload all      # reloads labwc theme/rc.xml, gestures, autorotate, vista-bar
+   ```
+4. If the user wants to undo a change:
+   ```bash
+   ashlar-ctl rollback
+   ```
 
-## Full OS Control (`ashlar-ctl`)
-- `ashlar-ctl status` / `ashlar-ctl ram`
-- `ashlar-ctl start [open|close|toggle|search]` (Static square tile Start Screen)
-- `ashlar-ctl charms [open|close|toggle|devices]` (Windows 8 Right-Edge Charms)
-- `ashlar-ctl switcher [open|close|toggle]` (Windows 8 Left-Edge App Switcher & Snap)
-- `ashlar-ctl browser url <https://...>` (Policy-stripped Brave — ads/Rewards/Leo/Wallet/News disabled; passwords & sync intact)
-- `ashlar-ctl youtube search "<query>"`
-- `ashlar-ctl games launch brightguard --portrait` / `ashlar-ctl games launch ember --portrait`
-- `ashlar-ctl gamemode enter|exit`
+## Complete Live OS File Map
+- **Windows 8 Modern Shell (Taskbar-Free, Flat Static Square Tiles, `cubic-bezier(0.1, 0.9, 0.2, 1.0)`)**:
+  - Start Screen: `/usr/local/bin/ashlar-start` + `~/.config/ashlar/tiles.json` + `~/.config/ashlar/settings.json`
+  - Right-Edge Charms & Bottom-Left Clock/Battery/RAM HUD: `/usr/local/bin/ashlar-charms`
+  - Left-Edge Switcher (Tap = Full Screen, Hold & Drag = Side-by-Side Snap): `/usr/local/bin/ashlar-switcher`
+  - Pure-Python Wayland Window Manager (`zwlr_foreign_toplevel_manager_v1`): `/usr/local/bin/ashlar-toplevel`
+  - Edge & Multi-Finger Touch Gestures (Top Drag-to-Close/Snap, Left/Right/Bottom, Game Mode guard): `/usr/local/bin/ashlar-gestures`
+  - Windows 8 Swipe-Up Lock Curtain + Surface Go 2 IR Face Unlock: `/usr/local/bin/ashlar-lock` & `/usr/local/bin/faceunlock`
+  - One-Tap LCD Blackout (audio keeps playing): `/usr/local/bin/ashlar-blackout`
+- **Windows Vista Aero Desktop Mode**:
+  - Mode Switcher (`enter|modern|exit|toggle`): `/usr/local/bin/ashlar-desktop`
+  - Big Glossy Vista Bottom Taskbar + 3D Glowing Pearl Orb + Flip 3D icon: `/usr/local/bin/ashlar-vista-bar`
+  - Windows Vista Flip 3D Window Switcher: `/usr/local/bin/ashlar-flip3d`
+  - Vista Aero `labwc` Theme & 16 Square Candy SVG Titlebar Buttons: `/usr/share/themes/VistaAero/labwc/` (`themerc`, `iconify-*.svg`, `max-*.svg`, `close-*.svg`)
+  - Vista Aurora Wallpaper: `/usr/share/ashlar/vista-aurora.png`
+  - Compositor Config & Window Rules: `~/.config/labwc/rc.xml` & `~/.config/labwc/autostart`
+- **Browser, Keyboard, SleepyDive AI & Gaming**:
+  - Policy-Stripped Brave (ads/Rewards/Leo/Wallet/News disabled; Sync & Passwords intact): `/etc/brave/policies/managed/ashlar-clean.json`, `/etc/brave/ashlar-flags.conf`, `/usr/local/bin/ashlar-browser`
+  - KeyboardPOP (sole Wayland IME): `/usr/local/bin/keyboardpop`, `~/.config/keyboardpop/keyboardpop.conf`
+  - SleepyDive On-Device Voice AI + Computer-Use MCP + Phone Web: `/usr/local/bin/sleepydive-voice`, `/usr/local/bin/sleepydive-mcp`, `/usr/local/bin/sleepydive-web`, `/usr/local/bin/ashlar-agents`
+  - Brightguard & Ember OS Portrait Game Mode: `/usr/local/bin/ashlar-games`, `/usr/local/bin/ashlar-autorotate`, `/etc/udev/rules.d/60-ashlar-controllers.rules`
+  - Touch Control Panel & Unified Updater: `/usr/local/bin/ashlar-settings`, `/usr/local/sbin/ashlar-updater`
+
+## Critical Surface Go 2 Hardware Guardrails
+- **NO AVX / AVX2 binaries**: Surface Go 2 Pentium Gold 4425Y models lack AVX/AVX2. Never add CachyOS v3/v4 repos or compile native binaries without `-march=x86-64 -mno-avx -mno-avx2`.
+- **Idle RAM < 512 MB**: Keep overlays on-demand (exit when closed) and avoid heavy background daemons.
+- **Keep `sleepydive-mcp` active** so visual feedback (`screen_capture`) works after every UI edit!
+
+## Quick `ashlar-ctl` Commands
+- `ashlar-ctl status` / `ashlar-ctl ram` / `ashlar-ctl screenshot /tmp/screen.png`
+- `ashlar-ctl start|charms|switcher|flip3d|desktop [open|close|toggle|enter|exit]`
+- `ashlar-ctl reload [all|labwc|gestures|autorotate|vista-bar]`
+- `ashlar-ctl snapshot "<note>"` / `ashlar-ctl rollback`
+- `ashlar-ctl browser url <https://...>` / `ashlar-ctl youtube search "<query>"`
+- `ashlar-ctl games launch brightguard --portrait` / `ashlar-ctl gamemode enter|exit`
 - `ashlar-ctl rotate [lock|unlock|rotate|set normal|90|180|270]`
-- `ashlar-ctl blackout [on|off|toggle]` (Screen Off while audio continues)
-- `ashlar-ctl lock` (Touch lock screen + Surface Go 2 IR Face Unlock)
-- `ashlar-ctl volume set <0-100>` / `ashlar-ctl brightness set <5-100>`
-- `ashlar-ctl screenshot /tmp/screen.png` / `click x y` / `type "..."` / `key alt+Tab`
-- `ashlar-ctl update` (Unified Arch + Ashlar + Brave + Brightguard + Ember OS updater)
+- `ashlar-ctl blackout` / `ashlar-ctl lock` / `ashlar-ctl volume set <0-100>` / `ashlar-ctl brightness set <5-100>`

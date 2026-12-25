@@ -1,13 +1,19 @@
 #!/usr/bin/env python3
-"""ashlar-switcher — Windows 8 Left-Edge App Switcher & Side-by-Side Snap Drawer.
+"""ashlar-switcher — Authentic Windows 8 Left-Edge App Switcher with Hold-and-Drag Snap.
 
 Summoned by swiping in from the left edge (or Super+Tab).
-Provides instant touch controls for cycling apps, Windows 8 Snap Left / Snap Right,
-Maximize, Close Active Window, and returning to Start.
-Exits cleanly when dismissed (0 MB idle RAM).
+Uses a full-screen transparent layer-shell surface with the dark Windows 8 switcher strip
+on the left edge so touch capture is NEVER lost during a drag:
+
+- TAP an open window card            -> Opens that app FULL SCREEN (maximized).
+- TOUCH & HOLD, then DRAG to a side  -> Highlights the Left or Right half of the screen
+                                        in real time; release on Left or Right to snap
+                                        the dragged window side-by-side with the other app!
+- Tap outside the strip              -> Dismisses cleanly (0 MB idle RAM).
 """
 
 import ctypes
+import json
 import os
 import signal
 import subprocess
@@ -26,20 +32,12 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 gi.require_version("Gtk4LayerShell", "1.0")
-from gi.repository import Adw, Gdk, Gtk, Gtk4LayerShell  # noqa: E402
+from gi.repository import Adw, Gdk, GLib, Gtk, Gtk4LayerShell  # noqa: E402
 
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
 PID_FILE = RUNTIME / "ashlar-switcher.pid"
-
-KNOWN_APPS = [
-    ("brave", "🌐 Brave", "/usr/local/bin/ashlar-browser"),
-    ("brightguard", "⚔ Brightguard", "/usr/local/bin/ashlar-games launch brightguard --portrait"),
-    ("ember", "🎮 Ember OS", "/usr/local/bin/ashlar-games launch ember --portrait"),
-    ("thunar", "📁 Files", "thunar"),
-    ("foot", "❯_ Terminal", "foot"),
-    ("ashlar-settings", "⚙ Settings", "/usr/local/bin/ashlar-settings"),
-    ("sleepydive-voice", "🎙 SleepyDive", "/usr/local/bin/sleepydive-voice open"),
-]
+STRIP_WIDTH = 248
+HOLD_MS = 280
 
 
 def running_pid() -> int | None:
@@ -63,40 +61,162 @@ def spawn(cmd: str) -> None:
     )
 
 
-def active_known_apps() -> list[tuple[str, str]]:
-    found = []
-    for proc, label, cmd in KNOWN_APPS:
-        rc = subprocess.run(["pgrep", "-f", proc], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        if rc.returncode == 0:
-            found.append((label, cmd))
-    return found
+def list_open_windows() -> list[dict]:
+    try:
+        out = subprocess.check_output(
+            ["/usr/local/bin/ashlar-toplevel", "list"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+            timeout=2,
+        )
+        wins = json.loads(out)
+        if isinstance(wins, list):
+            return [w for w in wins if not str(w.get("app_id", "")).startswith("com.ashlar.Switcher")]
+    except (subprocess.SubprocessError, OSError, json.JSONDecodeError):
+        pass
+    return []
+
+
+def icon_for(app_id: str, title: str) -> str:
+    s = f"{app_id} {title}".lower()
+    if "brave" in s or "youtube" in s:
+        return "🌐"
+    if "brightguard" in s:
+        return "⚔"
+    if "ember" in s:
+        return "🎮"
+    if "thunar" in s or "files" in s:
+        return "📁"
+    if "foot" in s or "terminal" in s:
+        return "❯_"
+    if "setting" in s:
+        return "⚙"
+    if "sleepydive" in s:
+        return "🎙"
+    return "▢"
 
 
 class AshlarSwitcherApp(Adw.Application):
     def __init__(self):
         super().__init__(application_id="com.ashlar.Switcher")
+        self.win: Gtk.ApplicationWindow | None = None
+        self.list_box: Gtk.Box | None = None
+        self.zone_row: Gtk.Box | None = None
+        self.left_zone: Gtk.Box | None = None
+        self.right_zone: Gtk.Box | None = None
+        self.left_lbl: Gtk.Label | None = None
+        self.right_lbl: Gtk.Label | None = None
+        self.drag_badge: Gtk.Label | None = None
+
+        # Active touch-and-hold drag state
+        self.active_wid: int | None = None
+        self.active_title: str = ""
+        self.drag_armed: bool = False
+        self.hold_timer_id: int | None = None
+        self.drag_start_x: float = 0.0
+        self.drag_start_y: float = 0.0
+        self.drag_cur_x: float = 0.0
+        self.drag_cur_y: float = 0.0
+        self.selected_side: str | None = None
 
     def do_activate(self):
         PID_FILE.write_text(str(os.getpid()))
         css = """
-        .switcher-bar {
-            background-color: rgba(12, 15, 22, 0.95);
+        .sw-transparent {
+            background-color: transparent;
+        }
+        .win8-strip {
+            background-color: rgba(17, 17, 17, 0.96);
             border-right: 1px solid rgba(255,255,255,0.14);
-            color: #f3f4f6;
-        }
-        .sw-btn {
-            background: rgba(255,255,255,0.09);
             color: #ffffff;
-            border: 1px solid rgba(255,255,255,0.12);
-            border-radius: 10px;
-            min-height: 48px;
-            padding: 8px 12px;
-            font-weight: 600;
-            font-size: 13px;
+            opacity: 0;
+            transform: translateX(-248px);
+            transition: transform 240ms cubic-bezier(0.1, 0.9, 0.2, 1.0), opacity 120ms linear;
         }
-        .sw-btn:active { background: #2563eb; }
-        .sw-danger { background: rgba(220,38,38,0.28); border-color: rgba(239,68,68,0.5); }
-        .sw-head { font-size: 13px; font-weight: 700; color: #93c5fd; margin-top: 8px; }
+        .win8-strip-in {
+            opacity: 1;
+            transform: translateX(0px);
+        }
+        .sw-title {
+            font-size: 13px;
+            font-weight: 700;
+            letter-spacing: 0.6px;
+            color: #9ca3af;
+        }
+        .sw-hint {
+            font-size: 11px;
+            color: #60a5fa;
+        }
+        .win-card {
+            background: #22262f;
+            border: 2px solid #2d3340;
+            border-radius: 0px;
+            padding: 12px;
+            color: #ffffff;
+            transition: transform 80ms cubic-bezier(0.1, 0.9, 0.2, 1.0), border-color 110ms linear;
+        }
+        .win-card:active { transform: scale(0.955); }
+        .win-card-active {
+            border-color: #0078d7;
+            background: #1a2a3f;
+        }
+        .win-card-grabbed {
+            border-color: #38bdf8;
+            background: #0c4a6e;
+            transform: scale(0.94);
+        }
+        .win-card-name {
+            font-size: 14px;
+            font-weight: 700;
+            color: #ffffff;
+        }
+        .win-card-sub {
+            font-size: 11px;
+            color: #cbd5e1;
+        }
+        .sw-foot-btn {
+            background: #1f2937;
+            color: #ffffff;
+            border: 1px solid rgba(255,255,255,0.14);
+            border-radius: 0px;
+            min-height: 48px;
+            font-weight: 700;
+            font-size: 13px;
+            transition: transform 80ms cubic-bezier(0.1, 0.9, 0.2, 1.0);
+        }
+        .sw-foot-btn:active { transform: scale(0.95); }
+        .sw-foot-desktop { background: #0078d7; }
+
+        /* Full-screen Windows 8 Drop-to-Snap Zones with classic black center Snap Divider */
+        .snap-zone {
+            background-color: rgba(0, 31, 51, 0.44);
+            border: 3px dashed rgba(255, 255, 255, 0.25);
+            margin: 10px;
+            transition: background-color 140ms linear, border-color 140ms linear;
+        }
+        .snap-zone-hot {
+            background-color: rgba(0, 120, 215, 0.48);
+            border: 4px solid #38bdf8;
+        }
+        .snap-divider {
+            min-width: 14px;
+            background-color: #000000;
+            border-left: 1px solid rgba(255,255,255,0.28);
+            border-right: 1px solid rgba(255,255,255,0.28);
+        }
+        .snap-zone-lbl {
+            font-size: 24px;
+            font-weight: 300;
+            color: #ffffff;
+        }
+        .drag-banner {
+            background-color: rgba(0, 120, 215, 0.96);
+            color: #ffffff;
+            padding: 10px 22px;
+            font-size: 15px;
+            font-weight: 700;
+            border: 2px solid #7dd3fc;
+        }
         """
         provider = Gtk.CssProvider()
         provider.load_from_data(css.encode("utf-8"))
@@ -104,88 +224,298 @@ class AshlarSwitcherApp(Adw.Application):
             Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
         )
 
-        win = Gtk.ApplicationWindow(application=self, title="Ashlar Switcher")
-        win.add_css_class("switcher-bar")
+        win = Gtk.ApplicationWindow(application=self, title="Switch Apps")
+        self.win = win
+        win.add_css_class("sw-transparent")
+
         Gtk4LayerShell.init_for_window(win)
         Gtk4LayerShell.set_namespace(win, "ashlar-switcher")
         Gtk4LayerShell.set_layer(win, Gtk4LayerShell.Layer.OVERLAY)
-        Gtk4LayerShell.set_anchor(win, Gtk4LayerShell.Edge.LEFT, True)
-        Gtk4LayerShell.set_anchor(win, Gtk4LayerShell.Edge.TOP, True)
-        Gtk4LayerShell.set_anchor(win, Gtk4LayerShell.Edge.BOTTOM, True)
+        for edge in (
+            Gtk4LayerShell.Edge.TOP,
+            Gtk4LayerShell.Edge.BOTTOM,
+            Gtk4LayerShell.Edge.LEFT,
+            Gtk4LayerShell.Edge.RIGHT,
+        ):
+            Gtk4LayerShell.set_anchor(win, edge, True)
         Gtk4LayerShell.set_keyboard_mode(win, Gtk4LayerShell.KeyboardMode.EXCLUSIVE)
 
         kc = Gtk.EventControllerKey()
         kc.connect("key-pressed", lambda _c, k, *_: (self.quit(), True)[1] if k == Gdk.KEY_Escape else False)
         win.add_controller(kc)
 
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        box.set_size_request(230, -1)
-        box.set_margin_top(24)
-        box.set_margin_bottom(24)
-        box.set_margin_start(14)
-        box.set_margin_end(14)
+        overlay = Gtk.Overlay()
 
-        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        lbl = Gtk.Label(label="Switch & Snap", xalign=0)
-        lbl.set_hexpand(True)
+        # Layer 1: Left strip + transparent backdrop (tap outside to dismiss)
+        base_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+
+        strip = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.strip = strip
+        strip.add_css_class("win8-strip")
+        strip.set_size_request(STRIP_WIDTH, -1)
+        strip.set_margin_top(0)
+        strip.set_margin_bottom(0)
+
+        strip_inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        strip_inner.set_margin_top(20)
+        strip_inner.set_margin_bottom(18)
+        strip_inner.set_margin_start(12)
+        strip_inner.set_margin_end(12)
+        strip_inner.set_vexpand(True)
+
+        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        ttl = Gtk.Label(label="OPEN WINDOWS", xalign=0)
+        ttl.add_css_class("sw-title")
+        ttl.set_hexpand(True)
         b_x = Gtk.Button(label="✕")
-        b_x.add_css_class("sw-btn")
+        b_x.add_css_class("flat")
         b_x.connect("clicked", lambda *_: self.quit())
-        hdr.append(lbl)
+        hdr.append(ttl)
         hdr.append(b_x)
-        box.append(hdr)
+        strip_inner.append(hdr)
 
-        # Windows 8 Snap & Window controls
-        box.append(Gtk.Label(label="WINDOW SNAP", xalign=0, css_classes=["sw-head"]))
-        snap_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        for label, keycombo in (("◧ Left", "super+Left"), ("◨ Right", "super+Right")):
-            b = Gtk.Button(label=label)
-            b.add_css_class("sw-btn")
-            b.set_hexpand(True)
-            b.connect("clicked", lambda _w, k=keycombo: self._key_after_close(k))
-            snap_row.append(b)
-        box.append(snap_row)
+        hint = Gtk.Label(label="Tap: Full Screen\nHold & drag: Snap Left or Right", xalign=0, wrap=True)
+        hint.add_css_class("sw-hint")
+        strip_inner.append(hint)
 
-        for label, keycombo, danger in (
-            ("⇄ Next Open Window", "alt+Tab", False),
-            ("⬜ Maximize / Restore", "super+Up", False),
-            ("✕ Close Active Window", "alt+F4", True),
-        ):
-            b = Gtk.Button(label=label)
-            b.add_css_class("sw-btn")
-            if danger:
-                b.add_css_class("sw-danger")
-            b.connect("clicked", lambda _w, k=keycombo: self._key_after_close(k))
-            box.append(b)
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_vexpand(True)
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        scroll.set_child(self.list_box)
+        strip_inner.append(scroll)
 
-        # Running apps quick list
-        box.append(Gtk.Label(label="RUNNING APPS", xalign=0, css_classes=["sw-head"]))
-        running = active_known_apps()
-        if not running:
-            box.append(Gtk.Label(label="No apps running yet", xalign=0))
-        else:
-            for label, cmd in running:
-                b = Gtk.Button(label=label)
-                b.add_css_class("sw-btn")
-                b.connect("clicked", lambda _w, c=cmd: (spawn(c), self.quit()))
-                box.append(b)
+        foot = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        b_desk = Gtk.Button(label="🪟 Desktop")
+        b_desk.add_css_class("sw-foot-btn")
+        b_desk.add_css_class("sw-foot-desktop")
+        b_desk.set_hexpand(True)
+        b_desk.connect("clicked", lambda *_: (spawn("/usr/local/bin/ashlar-desktop enter"), self.quit()))
 
-        spacer = Gtk.Box()
-        spacer.set_vexpand(True)
-        box.append(spacer)
-
-        b_start = Gtk.Button(label="❖ Start Screen")
-        b_start.add_css_class("sw-btn")
+        b_start = Gtk.Button(label="❖ Start")
+        b_start.add_css_class("sw-foot-btn")
+        b_start.set_hexpand(True)
         b_start.connect("clicked", lambda *_: (spawn("/usr/local/bin/ashlar-start open"), self.quit()))
-        box.append(b_start)
 
-        win.set_child(box)
+        foot.append(b_desk)
+        foot.append(b_start)
+        strip_inner.append(foot)
+        strip.append(strip_inner)
+        base_row.append(strip)
+
+        # Transparent click-away region on the right of the strip
+        backdrop = Gtk.Box()
+        backdrop.set_hexpand(True)
+        backdrop.set_vexpand(True)
+        dismiss_click = Gtk.GestureClick()
+        dismiss_click.connect("released", lambda *_: None if self.drag_armed else self.quit())
+        backdrop.add_controller(dismiss_click)
+        base_row.append(backdrop)
+
+        overlay.set_child(base_row)
+
+        # Layer 2: Full-screen Left / Black Divider / Right Drop-to-Snap Overlay
+        self.zone_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        self.zone_row.set_hexpand(True)
+        self.zone_row.set_vexpand(True)
+        self.zone_row.set_can_target(False)
+        self.zone_row.set_visible(False)
+
+        self.left_zone = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.left_zone.add_css_class("snap-zone")
+        self.left_zone.set_hexpand(True)
+        self.left_zone.set_vexpand(True)
+        self.left_lbl = Gtk.Label(label="◧ Drop Left Half")
+        self.left_lbl.add_css_class("snap-zone-lbl")
+        self.left_lbl.set_vexpand(True)
+        self.left_zone.append(self.left_lbl)
+
+        divider = Gtk.Box()
+        divider.add_css_class("snap-divider")
+        divider.set_vexpand(True)
+
+        self.right_zone = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.right_zone.add_css_class("snap-zone")
+        self.right_zone.set_hexpand(True)
+        self.right_zone.set_vexpand(True)
+        self.right_lbl = Gtk.Label(label="◨ Drop Right Half")
+        self.right_lbl.add_css_class("snap-zone-lbl")
+        self.right_lbl.set_vexpand(True)
+        self.right_zone.append(self.right_lbl)
+
+        self.zone_row.append(self.left_zone)
+        self.zone_row.append(divider)
+        self.zone_row.append(self.right_zone)
+        overlay.add_overlay(self.zone_row)
+
+        # Top-center banner showing which app is grabbed while dragging
+        self.drag_badge = Gtk.Label(label="")
+        self.drag_badge.add_css_class("drag-banner")
+        self.drag_badge.set_halign(Gtk.Align.CENTER)
+        self.drag_badge.set_valign(Gtk.Align.START)
+        self.drag_badge.set_margin_top(24)
+        self.drag_badge.set_can_target(False)
+        self.drag_badge.set_visible(False)
+        overlay.add_overlay(self.drag_badge)
+
+        self._populate()
+        win.set_child(overlay)
         win.present()
+        GLib.idle_add(lambda: (strip.add_css_class("win8-strip-in"), False)[1])
 
-    def _key_after_close(self, combo: str):
-        # Delay 120ms so layer-shell releases focus back to the app before sending keybind
-        spawn(f"sleep 0.12 && /usr/local/bin/ashlar-ctl key {combo}")
-        self.quit()
+    def _populate(self):
+        assert self.list_box is not None
+        while child := self.list_box.get_first_child():
+            self.list_box.remove(child)
+
+        wins = list_open_windows()
+        if not wins:
+            empty = Gtk.Label(label="No open apps yet.\nTap Desktop or Start below.", xalign=0, wrap=True)
+            empty.set_margin_top(20)
+            self.list_box.append(empty)
+            return
+
+        for w in wins:
+            wid = w["id"]
+            app_id = w.get("app_id") or "App"
+            title = w.get("title") or app_id
+
+            card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            card.add_css_class("win-card")
+            if w.get("activated"):
+                card.add_css_class("win-card-active")
+
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            row.append(Gtk.Label(label=icon_for(app_id, title)))
+            lbl = Gtk.Label(label=title[:24], xalign=0)
+            lbl.add_css_class("win-card-name")
+            lbl.set_ellipsize(3)
+            lbl.set_hexpand(True)
+            row.append(lbl)
+            card.append(row)
+
+            sub = Gtk.Label(
+                label=f"{app_id}" + ("  •  Active" if w.get("activated") else "  •  Hold & drag to snap"),
+                xalign=0,
+            )
+            sub.add_css_class("win-card-sub")
+            card.append(sub)
+
+            # Single continuous Gtk.GestureDrag handles BOTH tap-for-fullscreen AND hold-then-drag-to-snap!
+            drag = Gtk.GestureDrag()
+            drag.connect("drag-begin", self._on_drag_begin, card, wid, title)
+            drag.connect("drag-update", self._on_drag_update, card, wid)
+            drag.connect("drag-end", self._on_drag_end, card, wid)
+            card.add_controller(drag)
+
+            self.list_box.append(card)
+
+    def _cancel_hold_timer(self):
+        if self.hold_timer_id is not None:
+            GLib.source_remove(self.hold_timer_id)
+            self.hold_timer_id = None
+
+    def _screen_x_for(self, card: Gtk.Widget, local_x: float, local_y: float) -> tuple[float, float]:
+        assert self.win is not None
+        ok, pt = card.compute_point(self.win, Gdk.Point(int(local_x), int(local_y))) if hasattr(Gdk, "Point") else (False, None)
+        if ok and pt is not None:
+            return float(pt.x), float(pt.y)
+        # Fallback using Graphene.Point
+        try:
+            gi.require_version("Graphene", "1.0")
+            from gi.repository import Graphene
+            p = Graphene.Point()
+            p.x, p.y = float(local_x), float(local_y)
+            ok2, out = card.compute_point(self.win, p)
+            if ok2:
+                return float(out.x), float(out.y)
+        except Exception:
+            pass
+        return float(local_x), float(local_y)
+
+    def _arm_snap_drag(self, card: Gtk.Widget):
+        self.hold_timer_id = None
+        if self.active_wid is None:
+            return False
+        self.drag_armed = True
+        card.add_css_class("win-card-grabbed")
+        if self.zone_row:
+            self.zone_row.set_visible(True)
+        if self.drag_badge:
+            self.drag_badge.set_text(f"✋ Dragging '{self.active_title[:24]}' — Drop Left or Right")
+            self.drag_badge.set_visible(True)
+        self._update_drop_highlight(self.drag_cur_x)
+        return False
+
+    def _update_drop_highlight(self, win_x: float):
+        if not self.win or not self.left_zone or not self.right_zone:
+            return
+        total_w = max(600, self.win.get_width() or 1280)
+        # Dropping far left inside the original strip cancels; otherwise left half vs right half!
+        if win_x < 60:
+            self.selected_side = None
+            self.left_zone.remove_css_class("snap-zone-hot")
+            self.right_zone.remove_css_class("snap-zone-hot")
+        elif win_x < (total_w * 0.5):
+            self.selected_side = "left"
+            self.left_zone.add_css_class("snap-zone-hot")
+            self.right_zone.remove_css_class("snap-zone-hot")
+        else:
+            self.selected_side = "right"
+            self.right_zone.add_css_class("snap-zone-hot")
+            self.left_zone.remove_css_class("snap-zone-hot")
+
+    def _on_drag_begin(self, _gesture, start_x: float, start_y: float, card: Gtk.Widget, wid: int, title: str):
+        self._cancel_hold_timer()
+        self.active_wid = wid
+        self.active_title = title
+        self.drag_armed = False
+        self.selected_side = None
+        wx, wy = self._screen_x_for(card, start_x, start_y)
+        self.drag_start_x, self.drag_start_y = wx, wy
+        self.drag_cur_x, self.drag_cur_y = wx, wy
+        self.hold_timer_id = GLib.timeout_add(HOLD_MS, self._arm_snap_drag, card)
+
+    def _on_drag_update(self, _gesture, offset_x: float, offset_y: float, card: Gtk.Widget, _wid: int):
+        self.drag_cur_x = self.drag_start_x + offset_x
+        self.drag_cur_y = self.drag_start_y + offset_y
+
+        if not self.drag_armed:
+            # Pulling horizontally rightwards out of the switcher strip also arms drag-to-snap!
+            if offset_x > 55 and abs(offset_x) > abs(offset_y) * 1.4:
+                self._cancel_hold_timer()
+                self._arm_snap_drag(card)
+            elif abs(offset_y) > 24:
+                # Vertical scroll gesture on the window list -> cancel hold
+                self._cancel_hold_timer()
+            return
+
+        self._update_drop_highlight(self.drag_cur_x)
+
+    def _on_drag_end(self, _gesture, offset_x: float, offset_y: float, card: Gtk.Widget, wid: int):
+        self._cancel_hold_timer()
+        card.remove_css_class("win-card-grabbed")
+        final_x = self.drag_start_x + offset_x
+        was_armed = self.drag_armed
+        self.drag_armed = False
+        self.active_wid = None
+
+        if self.zone_row:
+            self.zone_row.set_visible(False)
+        if self.drag_badge:
+            self.drag_badge.set_visible(False)
+
+        if was_armed:
+            self._update_drop_highlight(final_x)
+            if self.selected_side in ("left", "right"):
+                spawn(f"sleep 0.08 && /usr/local/bin/ashlar-toplevel snap-pair {wid} {self.selected_side}")
+                self.quit()
+            return
+
+        # Short tap (not held/dragged) -> open window FULL SCREEN!
+        if abs(offset_x) < 22 and abs(offset_y) < 22:
+            spawn(f"sleep 0.08 && /usr/local/bin/ashlar-toplevel fullscreen {wid}")
+            self.quit()
 
 
 def main() -> int:

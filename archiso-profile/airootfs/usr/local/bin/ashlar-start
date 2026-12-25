@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""ashlar-start — Windows 8 Start Screen with static square tiles ONLY.
+"""ashlar-start — Authentic Windows 8 Start Screen with flat static square tiles & Fast & Fluid motion.
 
-Inspired by Ashlar (wilsonsamiano/ashlar):
-- Strictly static 1:1 square tiles (no live/flipping/animated tiles).
-- Three visual styles: flat, glass-frame, liquid-glass.
-- Touch-friendly edit mode (reorder / unpin) and A–Z All Apps drawer with search & pin.
-- On-demand GTK4 Layer-Shell app: exits cleanly when dismissed (0 MB idle RAM).
-
-Usage:
-    ashlar-start [open|close|toggle|search]
+Windows 8 Design & Animation Language matched:
+- Pure flat Windows 8 Metro static 1:1 square tiles (no live tiles, no transparency themes).
+- Authentic Win8 `cubic-bezier(0.1, 0.9, 0.2, 1.0)` Fast & Fluid animations:
+  - Staggered horizontal band entrance (tiles glide in from right + fade in).
+  - Tactile inward press feedback (`scale(0.955)` in 80ms) on every tile.
+  - Smooth vertical slide transition between Start Tiles and A–Z All Apps (triggered
+    by the classic bottom-left circular `↓` button or swiping vertically).
+- Includes the Desktop tile (enters Windows Vista Aero Desktop Mode).
+- Exits cleanly when dismissed (0 MB idle RAM).
 """
 
 import ctypes
@@ -21,7 +22,6 @@ import subprocess
 import sys
 from pathlib import Path
 
-# Preload libgtk4-layer-shell before importing gi so Wayland layer-shell binds cleanly
 for _lib in ("libgtk4-layer-shell.so.0", "libgtk4-layer-shell.so"):
     try:
         ctypes.CDLL(_lib, mode=ctypes.RTLD_GLOBAL)
@@ -44,19 +44,19 @@ SETTINGS_FILE = CONF_DIR / "settings.json"
 IS_LIVE_USB = Path("/run/archiso/bootmnt").exists()
 
 DEFAULT_TILES = [
-    {"id": "brave", "title": "Brave", "glyph": "🌐", "color": "#c2410c", "cmd": "/usr/local/bin/ashlar-browser"},
-    {"id": "youtube", "title": "YouTube", "glyph": "▶", "color": "#b91c1c", "cmd": "/usr/local/bin/ashlar-browser --app=https://www.youtube.com"},
-    {"id": "sleepydive", "title": "SleepyDive", "glyph": "🎙", "color": "#4f46e5", "cmd": "/usr/local/bin/sleepydive-voice open"},
-    {"id": "brightguard", "title": "Brightguard", "glyph": "⚔", "color": "#0f766e", "cmd": "/usr/local/bin/ashlar-games launch brightguard --portrait"},
-    {"id": "emberos", "title": "Ember OS", "glyph": "🎮", "color": "#b45309", "cmd": "/usr/local/bin/ashlar-games launch ember --portrait"},
-    {"id": "files", "title": "Files", "glyph": "📁", "color": "#1d4ed8", "cmd": "thunar"},
-    {"id": "terminal", "title": "Terminal", "glyph": "❯_", "color": "#334155", "cmd": "foot"},
-    {"id": "settings", "title": "Settings", "glyph": "⚙", "color": "#374151", "cmd": "/usr/local/bin/ashlar-settings"},
-    {"id": "blackout", "title": "Screen Off", "glyph": "🌙", "color": "#1e1b4b", "cmd": "/usr/local/bin/ashlar-blackout"},
-    {"id": "lock", "title": "Lock", "glyph": "🔒", "color": "#1f2937", "cmd": "/usr/local/bin/ashlar-lock"},
+    {"id": "desktop", "title": "Desktop", "glyph": "🪟", "color": "#0078d7", "cmd": "/usr/local/bin/ashlar-desktop enter"},
+    {"id": "brave", "title": "Brave", "glyph": "🌐", "color": "#da532c", "cmd": "/usr/local/bin/ashlar-desktop modern /usr/local/bin/ashlar-browser"},
+    {"id": "youtube", "title": "YouTube", "glyph": "▶", "color": "#b91d47", "cmd": "/usr/local/bin/ashlar-desktop modern /usr/local/bin/ashlar-browser --app=https://www.youtube.com"},
+    {"id": "sleepydive", "title": "SleepyDive", "glyph": "🎙", "color": "#603cba", "cmd": "/usr/local/bin/sleepydive-voice open"},
+    {"id": "brightguard", "title": "Brightguard", "glyph": "⚔", "color": "#008299", "cmd": "/usr/local/bin/ashlar-games launch brightguard --portrait"},
+    {"id": "emberos", "title": "Ember OS", "glyph": "🎮", "color": "#d24726", "cmd": "/usr/local/bin/ashlar-games launch ember --portrait"},
+    {"id": "files", "title": "Files", "glyph": "📁", "color": "#2d89ef", "cmd": "/usr/local/bin/ashlar-desktop enter thunar"},
+    {"id": "terminal", "title": "Terminal", "glyph": "❯_", "color": "#1d1d1d", "cmd": "/usr/local/bin/ashlar-desktop enter foot"},
+    {"id": "settings", "title": "PC Settings", "glyph": "⚙", "color": "#5133ab", "cmd": "/usr/local/bin/ashlar-settings"},
+    {"id": "blackout", "title": "Screen Off", "glyph": "🌙", "color": "#094ab2", "cmd": "/usr/local/bin/ashlar-blackout"},
 ]
 
-PALETTE = ["#1d4ed8", "#0f766e", "#b45309", "#6d28d9", "#be123c", "#0369a1", "#15803d", "#334155"]
+METRO_PALETTE = ["#0078d7", "#008299", "#00a300", "#b91d47", "#da532c", "#603cba", "#2d89ef", "#5133ab"]
 
 
 def running_pid() -> int | None:
@@ -75,7 +75,7 @@ def load_settings() -> dict:
     try:
         return json.loads(SETTINGS_FILE.read_text())
     except (OSError, json.JSONDecodeError):
-        return {"style": "glass-frame", "accent": "#2563eb"}
+        return {"start_bg": "#001f33"}
 
 
 def load_tiles() -> list[dict]:
@@ -96,16 +96,10 @@ def save_tiles(tiles: list[dict]) -> None:
 
 def scan_desktop_apps() -> list[dict]:
     seen: dict[str, dict] = {}
-    dirs = [
-        "/usr/share/applications",
-        str(Path.home() / ".local/share/applications"),
-    ]
-    for d in dirs:
+    for d in ("/usr/share/applications", str(Path.home() / ".local/share/applications")):
         for path in sorted(glob.glob(f"{d}/*.desktop")):
-            name = ""
-            exec_cmd = ""
-            nodisplay = False
-            hidden = False
+            name = exec_cmd = ""
+            nodisplay = hidden = False
             try:
                 in_entry = False
                 for raw in Path(path).read_text(errors="replace").splitlines():
@@ -128,13 +122,11 @@ def scan_desktop_apps() -> list[dict]:
                 continue
             if not name or not exec_cmd or nodisplay or hidden:
                 continue
-            # Strip freedesktop %u/%f field codes
             parts = [p for p in shlex.split(exec_cmd) if not p.startswith("%")]
             if not parts:
                 continue
-            cmd = " ".join(shlex.quote(p) for p in parts)
             app_id = Path(path).stem.lower()
-            seen[app_id] = {"id": app_id, "title": name, "cmd": cmd}
+            seen[app_id] = {"id": app_id, "title": name, "cmd": " ".join(shlex.quote(p) for p in parts)}
     return sorted(seen.values(), key=lambda x: x["title"].lower())
 
 
@@ -159,15 +151,14 @@ class AshlarStartApp(Adw.Application):
         self.edit_mode = False
         self.showing_all = start_search
         self.all_apps: list[dict] = []
-        self.win: Gtk.ApplicationWindow | None = None
+        self.root_box: Gtk.Box | None = None
 
     def do_activate(self):
         PID_FILE.write_text(str(os.getpid()))
         self._apply_css()
 
-        win = Gtk.ApplicationWindow(application=self, title="Ashlar Start")
-        self.win = win
-        win.add_css_class("ashlar-start-bg")
+        win = Gtk.ApplicationWindow(application=self, title="Start")
+        win.add_css_class("win8-start-bg")
 
         Gtk4LayerShell.init_for_window(win)
         Gtk4LayerShell.set_namespace(win, "ashlar-start")
@@ -181,91 +172,103 @@ class AshlarStartApp(Adw.Application):
             Gtk4LayerShell.set_anchor(win, edge, True)
         Gtk4LayerShell.set_keyboard_mode(win, Gtk4LayerShell.KeyboardMode.EXCLUSIVE)
 
-        key_ctrl = Gtk.EventControllerKey()
-        key_ctrl.connect("key-pressed", self._on_key_pressed)
-        win.add_controller(key_ctrl)
+        kc = Gtk.EventControllerKey()
+        kc.connect("key-pressed", self._on_key_pressed)
+        win.add_controller(kc)
 
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
-        root.set_margin_top(48)
-        root.set_margin_bottom(28)
-        root.set_margin_start(32)
-        root.set_margin_end(32)
+        self.root_box = root
+        root.add_css_class("win8-stage")
+        root.set_margin_top(38)
+        root.set_margin_bottom(24)
+        root.set_margin_start(44)
+        root.set_margin_end(44)
 
-        # Header row: Start title + Mode switches + Dismiss
+        # Windows 8 Header: ultra-light "Start" left; User + Power + Search right
         header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
-        title = Gtk.Label(label="Start")
-        title.add_css_class("start-title")
-        title.set_xalign(0)
-        title.set_hexpand(True)
-        header.append(title)
+        self.lbl_heading = Gtk.Label(label="Apps" if self.showing_all else "Start")
+        self.lbl_heading.add_css_class("win8-title")
+        self.lbl_heading.set_xalign(0)
+        self.lbl_heading.set_hexpand(True)
+        header.append(self.lbl_heading)
 
-        self.btn_tiles = Gtk.ToggleButton(label="Tiles")
-        self.btn_tiles.add_css_class("pill-btn")
-        self.btn_tiles.set_active(not self.showing_all)
-        self.btn_tiles.connect("toggled", self._on_mode_tiles)
-
-        self.btn_all = Gtk.ToggleButton(label="All Apps A–Z")
-        self.btn_all.add_css_class("pill-btn")
-        self.btn_all.set_active(self.showing_all)
-        self.btn_all.connect("toggled", self._on_mode_all)
-
-        self.btn_edit = Gtk.ToggleButton(label="Edit Tiles")
-        self.btn_edit.add_css_class("pill-btn")
+        self.btn_edit = Gtk.ToggleButton(label="Arrange")
+        self.btn_edit.add_css_class("metro-btn")
         self.btn_edit.connect("toggled", self._on_toggle_edit)
 
-        btn_close = Gtk.Button(label="✕")
-        btn_close.add_css_class("pill-btn")
-        btn_close.connect("clicked", lambda *_: self.quit())
+        b_search = Gtk.Button(label="🔍")
+        b_search.add_css_class("metro-btn")
+        b_search.connect("clicked", lambda *_: self._set_all_apps(True, focus_search=True))
 
-        header.append(self.btn_tiles)
-        header.append(self.btn_all)
+        b_lock = Gtk.Button(label="👤 ashlar")
+        b_lock.add_css_class("metro-btn")
+        b_lock.set_tooltip_text("Lock Screen (Surface Go 2 IR Face Unlock)")
+        b_lock.connect("clicked", lambda *_: self._launch_and_close("/usr/local/bin/ashlar-lock"))
+
+        b_pwr = Gtk.Button(label="⏻")
+        b_pwr.add_css_class("metro-btn")
+        b_pwr.connect("clicked", lambda *_: self._launch_and_close("/usr/local/bin/ashlar-charms devices"))
+
         header.append(self.btn_edit)
-        header.append(btn_close)
+        header.append(b_search)
+        header.append(b_lock)
+        header.append(b_pwr)
         root.append(header)
 
-        # Search bar (visible in All Apps / Search mode)
         self.search_entry = Gtk.SearchEntry()
-        self.search_entry.set_placeholder_text("Search apps on Surface Go 2…")
-        self.search_entry.add_css_class("start-search")
+        self.search_entry.set_placeholder_text("Search apps…")
+        self.search_entry.add_css_class("metro-search")
         self.search_entry.connect("search-changed", lambda *_: self._rebuild_all_apps())
         self.search_entry.set_visible(self.showing_all)
         root.append(self.search_entry)
 
-        # Main scrollable body
+        # Stack with Windows 8 Fast & Fluid vertical slide transition (Start <-> All Apps)
         self.stack = Gtk.Stack()
         self.stack.set_vexpand(True)
         self.stack.set_hexpand(True)
+        self.stack.set_transition_type(Gtk.StackTransitionType.SLIDE_UP_DOWN)
+        self.stack.set_transition_duration(320)
 
-        # Page 1: Static Square Tiles Grid
+        # Page 1: Pure flat Windows 8 static square tiles
         tiles_scroll = Gtk.ScrolledWindow()
         tiles_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.flow = Gtk.FlowBox()
         self.flow.set_homogeneous(True)
         self.flow.set_selection_mode(Gtk.SelectionMode.NONE)
-        self.flow.set_column_spacing(14)
-        self.flow.set_row_spacing(14)
+        self.flow.set_column_spacing(10)
+        self.flow.set_row_spacing(10)
         self.flow.set_min_children_per_line(2)
         self.flow.set_max_children_per_line(6)
         self.flow.set_valign(Gtk.Align.START)
         tiles_scroll.set_child(self.flow)
         self.stack.add_named(tiles_scroll, "tiles")
 
-        # Page 2: A–Z All Apps list with Pin button
+        # Page 2: A–Z All Apps list
         apps_scroll = Gtk.ScrolledWindow()
         apps_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        self.apps_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.apps_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         apps_scroll.set_child(self.apps_box)
         self.stack.add_named(apps_scroll, "all")
 
         root.append(self.stack)
 
-        # Footer hint
-        footer = Gtk.Label(
-            label="Swipe right edge: Charms  •  Swipe left edge: Switcher/Snap  •  Swipe bottom: KeyboardPOP  •  Drag top down: Close app"
+        # Classic Windows 8.1 bottom-left circular All Apps arrow button + gesture hint
+        foot = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
+        self.btn_all_arrow = Gtk.Button(label="↑" if self.showing_all else "↓")
+        self.btn_all_arrow.add_css_class("win8-circle-arrow")
+        self.btn_all_arrow.set_tooltip_text("All Apps / Start Tiles")
+        self.btn_all_arrow.connect("clicked", lambda *_: self._set_all_apps(not self.showing_all))
+        foot.append(self.btn_all_arrow)
+
+        hint = Gtk.Label(
+            label="Swipe left: Switch / Hold & drag to Snap  •  Swipe right: Charms  •  Swipe top down: Close or Snap  •  Swipe bottom: KeyboardPOP"
         )
-        footer.add_css_class("start-hint")
-        footer.set_wrap(True)
-        root.append(footer)
+        hint.add_css_class("win8-hint")
+        hint.set_wrap(True)
+        hint.set_xalign(0)
+        hint.set_hexpand(True)
+        foot.append(hint)
+        root.append(foot)
 
         win.set_child(root)
         self._rebuild_tiles()
@@ -279,6 +282,24 @@ class AshlarStartApp(Adw.Application):
             self.stack.set_visible_child_name("tiles")
 
         win.present()
+        # Trigger Fast & Fluid band entrance immediately after first frame
+        GLib.idle_add(self._animate_enter)
+
+    def _animate_enter(self):
+        if self.root_box:
+            self.root_box.add_css_class("win8-stage-in")
+        return False
+
+    def _exit_fast(self, after_cmd: str | None = None):
+        """Windows 8 asymmetric fast exit (~150ms) before closing."""
+        if after_cmd:
+            launch_command(after_cmd)
+        if self.root_box:
+            self.root_box.remove_css_class("win8-stage-in")
+            self.root_box.add_css_class("win8-stage-out")
+            GLib.timeout_add(145, lambda: (self.quit(), False)[1])
+        else:
+            self.quit()
 
     def _focus_search(self):
         self.search_entry.grab_focus()
@@ -287,63 +308,108 @@ class AshlarStartApp(Adw.Application):
         return False
 
     def _apply_css(self):
-        style = self.settings.get("style", "glass-frame")
-        accent = self.settings.get("accent", "#2563eb")
-        if style == "flat":
-            tile_extra = "border: none; border-radius: 4px;"
-        elif style == "liquid-glass":
-            tile_extra = (
-                "border: 1.5px solid rgba(255,255,255,0.28); border-radius: 18px; "
-                "box-shadow: inset 0 1px 0 rgba(255,255,255,0.25), 0 8px 20px rgba(0,0,0,0.35);"
-            )
-        else:  # glass-frame (default Ashlar look)
-            tile_extra = (
-                "border: 1px solid rgba(255,255,255,0.20); border-radius: 10px; "
-                "box-shadow: 0 4px 12px rgba(0,0,0,0.28);"
-            )
-
+        bg = self.settings.get("start_bg", "#001f33")
         css = f"""
-        .ashlar-start-bg {{
-            background-color: rgba(11, 14, 20, 0.94);
-            color: #f3f4f6;
+        @keyframes win8TileBand {{
+            from {{
+                opacity: 0;
+                transform: translateX(48px) scale(0.96);
+            }}
+            to {{
+                opacity: 1;
+                transform: translateX(0px) scale(1.0);
+            }}
         }}
-        .start-title {{
-            font-size: 30px;
-            font-weight: 300;
-            letter-spacing: 0.4px;
+        .win8-start-bg {{
+            background-color: {bg};
             color: #ffffff;
         }}
-        .pill-btn {{
-            background: rgba(255,255,255,0.09);
-            color: #f3f4f6;
-            border: 1px solid rgba(255,255,255,0.14);
-            border-radius: 10px;
-            padding: 8px 14px;
+        .win8-stage {{
+            opacity: 0;
+            transform: translateX(36px);
+            transition: transform 360ms cubic-bezier(0.1, 0.9, 0.2, 1.0),
+                        opacity 160ms linear;
+        }}
+        .win8-stage-in {{
+            opacity: 1;
+            transform: translateX(0px);
+        }}
+        .win8-stage-out {{
+            opacity: 0;
+            transform: scale(0.97);
+            transition: transform 140ms cubic-bezier(0.1, 0.9, 0.2, 1.0),
+                        opacity 120ms linear;
+        }}
+        .win8-title {{
+            font-size: 42px;
+            font-weight: 200;
+            letter-spacing: -0.6px;
+            color: #ffffff;
+        }}
+        .metro-btn {{
+            background: rgba(255,255,255,0.10);
+            color: #ffffff;
+            border: 1px solid rgba(255,255,255,0.18);
+            border-radius: 0px;
+            padding: 8px 16px;
             font-weight: 600;
             font-size: 13px;
+            transition: transform 80ms cubic-bezier(0.1, 0.9, 0.2, 1.0), background-color 120ms linear;
         }}
-        .pill-btn:checked {{
-            background: {accent};
-            border-color: {accent};
+        .metro-btn:active {{
+            transform: scale(0.95);
+        }}
+        .metro-btn:checked {{
+            background: #ffffff;
+            color: {bg};
+            border-color: #ffffff;
+        }}
+        .win8-circle-arrow {{
+            min-width: 40px;
+            min-height: 40px;
+            border-radius: 999px;
+            border: 2px solid rgba(255,255,255,0.82);
+            background: transparent;
             color: #ffffff;
+            font-size: 18px;
+            font-weight: 700;
+            transition: transform 90ms cubic-bezier(0.1, 0.9, 0.2, 1.0), background-color 120ms linear;
         }}
-        .start-search {{
+        .win8-circle-arrow:active {{
+            transform: scale(0.92);
+            background: rgba(255,255,255,0.22);
+        }}
+        .metro-search {{
             min-height: 44px;
             font-size: 15px;
-            border-radius: 10px;
+            border-radius: 0px;
         }}
         .square-tile {{
-            min-width: 132px;
-            min-height: 132px;
+            min-width: 138px;
+            min-height: 138px;
             padding: 12px;
             color: #ffffff;
-            {tile_extra}
+            border: 2px solid transparent;
+            border-radius: 0px;
+            box-shadow: none;
+            animation: win8TileBand 380ms cubic-bezier(0.1, 0.9, 0.2, 1.0) backwards;
+            transition: transform 80ms cubic-bezier(0.1, 0.9, 0.2, 1.0), border-color 120ms linear;
+        }}
+        .tile-band-0 {{ animation-delay: 0ms; }}
+        .tile-band-1 {{ animation-delay: 35ms; }}
+        .tile-band-2 {{ animation-delay: 70ms; }}
+        .tile-band-3 {{ animation-delay: 105ms; }}
+        .tile-band-4 {{ animation-delay: 140ms; }}
+        .tile-band-5 {{ animation-delay: 175ms; }}
+        .square-tile:hover {{
+            border-color: rgba(255,255,255,0.48);
         }}
         .square-tile:active {{
-            opacity: 0.82;
+            /* Signature Windows 8 tactile tile press depression */
+            transform: scale(0.955);
         }}
         .tile-glyph {{
-            font-size: 38px;
+            font-size: 40px;
         }}
         .tile-label {{
             font-size: 13px;
@@ -351,60 +417,54 @@ class AshlarStartApp(Adw.Application):
             color: #ffffff;
         }}
         .tile-edit-btn {{
-            background: rgba(0,0,0,0.45);
+            background: rgba(0,0,0,0.55);
             color: #ffffff;
-            border-radius: 6px;
-            padding: 2px 6px;
+            border-radius: 0px;
+            padding: 2px 7px;
             min-height: 24px;
             min-width: 24px;
             font-size: 11px;
         }}
         .app-row {{
-            background: rgba(255,255,255,0.06);
-            border: 1px solid rgba(255,255,255,0.08);
-            border-radius: 10px;
+            background: rgba(255,255,255,0.08);
+            border-radius: 0px;
             padding: 10px 14px;
         }}
-        .start-hint {{
+        .win8-hint {{
             font-size: 12px;
-            color: rgba(255,255,255,0.52);
+            color: rgba(255,255,255,0.62);
         }}
         """
         provider = Gtk.CssProvider()
         provider.load_from_data(css.encode("utf-8"))
         Gtk.StyleContext.add_provider_for_display(
-            Gdk.Display.get_default(),
-            provider,
-            Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
+            Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
         )
 
     def _on_key_pressed(self, _ctrl, keyval, _keycode, _state):
         if keyval == Gdk.KEY_Escape:
-            self.quit()
+            self._exit_fast()
             return True
         return False
 
-    def _on_mode_tiles(self, btn):
-        if btn.get_active():
-            self.showing_all = False
-            self.btn_all.set_active(False)
-            self.btn_edit.set_visible(True)
-            self.search_entry.set_visible(False)
-            self.stack.set_visible_child_name("tiles")
-
-    def _on_mode_all(self, btn):
-        if btn.get_active():
-            self.showing_all = True
-            self.btn_tiles.set_active(False)
-            self.btn_edit.set_visible(False)
+    def _set_all_apps(self, show: bool, focus_search: bool = False):
+        self.showing_all = show
+        self.lbl_heading.set_text("Apps" if show else "Start")
+        self.btn_all_arrow.set_label("↑" if show else "↓")
+        self.search_entry.set_visible(show)
+        self.btn_edit.set_visible(not show)
+        if show:
             self.edit_mode = False
             self.btn_edit.set_active(False)
-            self.search_entry.set_visible(True)
             if not self.all_apps:
                 self.all_apps = scan_desktop_apps()
             self._rebuild_all_apps()
             self.stack.set_visible_child_name("all")
-            self.search_entry.grab_focus()
+            if focus_search:
+                self.search_entry.grab_focus()
+                launch_command("/usr/local/bin/keyboardpop show")
+        else:
+            self.stack.set_visible_child_name("tiles")
 
     def _on_toggle_edit(self, btn):
         self.edit_mode = btn.get_active()
@@ -421,25 +481,19 @@ class AshlarStartApp(Adw.Application):
                     "id": "__live_install__",
                     "title": "Install Ashlar",
                     "glyph": "⬇",
-                    "color": "#059669",
+                    "color": "#00a300",
                     "cmd": "/usr/local/bin/ashlar-installer",
                 }
             )
 
-        style = self.settings.get("style", "glass-frame")
         for idx, tile in enumerate(display_tiles):
             btn = Gtk.Button()
             btn.add_css_class("square-tile")
-            btn.set_size_request(132, 132)
-            bg = tile.get("color", "#2563eb")
-            if style == "liquid-glass":
-                bg_css = f"background: linear-gradient(145deg, {bg}dd, {bg}88);"
-            elif style == "glass-frame":
-                bg_css = f"background-color: {bg}cc;"
-            else:
-                bg_css = f"background-color: {bg};"
+            btn.add_css_class(f"tile-band-{min(idx // 2, 5)}")
+            btn.set_size_request(138, 138)
+            bg = tile.get("color", "#0078d7")
             p = Gtk.CssProvider()
-            p.load_from_data(f"button {{ {bg_css} }}".encode("utf-8"))
+            p.load_from_data(f"button {{ background-color: {bg}; background-image: none; }}".encode("utf-8"))
             btn.get_style_context().add_provider(p, Gtk.STYLE_PROVIDER_PRIORITY_USER)
 
             inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
@@ -449,18 +503,11 @@ class AshlarStartApp(Adw.Application):
             if self.edit_mode and tile.get("id") != "__live_install__":
                 bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
                 bar.set_halign(Gtk.Align.END)
-                b_left = Gtk.Button(label="◀")
-                b_left.add_css_class("tile-edit-btn")
-                b_left.connect("clicked", self._move_tile, idx, -1)
-                b_right = Gtk.Button(label="▶")
-                b_right.add_css_class("tile-edit-btn")
-                b_right.connect("clicked", self._move_tile, idx, 1)
-                b_del = Gtk.Button(label="✕")
-                b_del.add_css_class("tile-edit-btn")
-                b_del.connect("clicked", self._remove_tile, idx)
-                bar.append(b_left)
-                bar.append(b_right)
-                bar.append(b_del)
+                for lbl, fn in (("◀", lambda *_, i=idx: self._move_tile(i, -1)), ("▶", lambda *_, i=idx: self._move_tile(i, 1)), ("✕", lambda *_, i=idx: self._remove_tile(i))):
+                    eb = Gtk.Button(label=lbl)
+                    eb.add_css_class("tile-edit-btn")
+                    eb.connect("clicked", fn)
+                    bar.append(eb)
                 inner.append(bar)
 
             glyph = Gtk.Label(label=tile.get("glyph", "▪"))
@@ -472,30 +519,29 @@ class AshlarStartApp(Adw.Application):
             lbl = Gtk.Label(label=tile.get("title", "App"))
             lbl.add_css_class("tile-label")
             lbl.set_xalign(0)
-            lbl.set_ellipsize(3)  # PANGO_ELLIPSIZE_END
+            lbl.set_ellipsize(3)
             inner.append(lbl)
 
             btn.set_child(inner)
             if not self.edit_mode:
-                btn.connect("clicked", self._on_tile_clicked, tile["cmd"])
+                btn.connect("clicked", lambda _w, c=tile["cmd"]: self._launch_and_close(c))
             self.flow.append(btn)
 
-    def _move_tile(self, _btn, idx: int, delta: int):
+    def _move_tile(self, idx: int, delta: int):
         new_idx = idx + delta
         if 0 <= idx < len(self.tiles) and 0 <= new_idx < len(self.tiles):
             self.tiles[idx], self.tiles[new_idx] = self.tiles[new_idx], self.tiles[idx]
             save_tiles(self.tiles)
             self._rebuild_tiles()
 
-    def _remove_tile(self, _btn, idx: int):
+    def _remove_tile(self, idx: int):
         if 0 <= idx < len(self.tiles):
             self.tiles.pop(idx)
             save_tiles(self.tiles)
             self._rebuild_tiles()
 
-    def _on_tile_clicked(self, _btn, cmd: str):
-        launch_command(cmd)
-        self.quit()
+    def _launch_and_close(self, cmd: str):
+        self._exit_fast(after_cmd=cmd)
 
     def _rebuild_all_apps(self):
         while child := self.apps_box.get_first_child():
@@ -512,12 +558,12 @@ class AshlarStartApp(Adw.Application):
             launch_btn.set_hexpand(True)
             launch_btn.add_css_class("flat")
             launch_btn.get_child().set_xalign(0)
-            launch_btn.connect("clicked", self._on_tile_clicked, app["cmd"])
+            launch_btn.connect("clicked", lambda _w, c=app["cmd"]: self._launch_and_close(c))
             row.append(launch_btn)
 
             is_pinned = app["id"] in pinned_ids
-            pin_btn = Gtk.Button(label="Unpin" if is_pinned else "Pin Tile")
-            pin_btn.add_css_class("pill-btn")
+            pin_btn = Gtk.Button(label="Unpin" if is_pinned else "Pin to Start")
+            pin_btn.add_css_class("metro-btn")
             pin_btn.connect("clicked", self._toggle_pin, app, i)
             row.append(pin_btn)
             self.apps_box.append(row)
@@ -532,7 +578,7 @@ class AshlarStartApp(Adw.Application):
                     "id": app["id"],
                     "title": app["title"][:16],
                     "glyph": app["title"][:1].upper(),
-                    "color": PALETTE[idx % len(PALETTE)],
+                    "color": METRO_PALETTE[idx % len(METRO_PALETTE)],
                     "cmd": app["cmd"],
                 }
             )
@@ -544,20 +590,13 @@ class AshlarStartApp(Adw.Application):
 def main() -> int:
     action = sys.argv[1] if len(sys.argv) > 1 else "toggle"
     pid = running_pid()
-    if action == "close":
+    if action == "close" or (action == "toggle" and pid):
         if pid:
             try:
                 os.kill(pid, signal.SIGTERM)
             except OSError:
                 pass
             PID_FILE.unlink(missing_ok=True)
-        return 0
-    if action == "toggle" and pid:
-        try:
-            os.kill(pid, signal.SIGTERM)
-        except OSError:
-            pass
-        PID_FILE.unlink(missing_ok=True)
         return 0
     if action in ("open", "search") and pid:
         if action == "search":
@@ -571,8 +610,7 @@ def main() -> int:
 
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     try:
-        app = AshlarStartApp(start_search=(action == "search"))
-        return app.run([])
+        return AshlarStartApp(start_search=(action == "search")).run([])
     finally:
         if PID_FILE.exists():
             try:

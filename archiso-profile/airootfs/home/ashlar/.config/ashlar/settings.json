@@ -1,6 +1,6 @@
 {
-  "style": "glass-frame",
-  "accent": "#2563eb",
+  "start_bg": "#001f33",
+  "vista_tint": "aero",
   "portrait_game_transform": "90",
   "voice_agent": "claude",
   "voice_speak_replies": true,

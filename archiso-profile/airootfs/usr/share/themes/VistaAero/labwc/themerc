@@ -1,0 +1,58 @@
+# VistaAero — Authentic Windows Vista Aero Glass theme for labwc
+# Features a 2-band SplitVertical glossy glass titlebar, ice-blue rim, soft shadow,
+# and full-color square candylike Minimize, Maximize/Restore, and Ruby-Red Close SVG buttons.
+
+border.width: 2
+padding.width: 6
+padding.height: 5
+window.titlebar.padding.width: 6
+window.titlebar.padding.height: 4
+
+# Glassy outer & active border
+window.active.border.color: #7cc0f2cc
+window.inactive.border.color: #4b6175aa
+window.active.indicator.toggled-keybind.color: #7cc0f2cc
+
+# Iconic Windows Vista 2-band glossy Aero Glass titlebar (SplitVertical)
+window.active.title.bg: Gradient SplitVertical
+window.active.title.bg.color.splitTo: #8dc4ecdd
+window.active.title.bg.color: #3d75a8dd
+window.active.title.bg.colorTo: #123357e6
+window.active.title.bg.colorTo.splitTo: #214e78e0
+
+window.inactive.title.bg: Gradient SplitVertical
+window.inactive.title.bg.color.splitTo: #98aec2aa
+window.inactive.title.bg.color: #60788eaa
+window.inactive.title.bg.colorTo: #3b4f63b8
+window.inactive.title.bg.colorTo.splitTo: #4a6075b0
+
+window.active.label.text.color: #ffffff
+window.inactive.label.text.color: #dce6f0
+window.label.text.justify: Left
+
+# Touch-friendly square candylike Vista titlebar buttons (min / max / close)
+window.button.width: 34
+window.button.height: 26
+window.button.spacing: 3
+window.button.hover.bg.color: #ffffff22
+window.button.hover.bg.corner-radius: 4
+
+# Soft Aero drop shadows
+window.active.shadow.size: 48
+window.inactive.shadow.size: 28
+window.active.shadow.color: #00000078
+window.inactive.shadow.color: #00000044
+
+# Menus & OSD
+menu.border.width: 1
+menu.border.color: #88bfe8cc
+menu.items.bg.color: #0e1e30ee
+menu.items.text.color: #f0f6fc
+menu.items.active.bg.color: #2b74b8ee
+menu.items.active.text.color: #ffffff
+osd.bg.color: #0f243be8
+osd.border.color: #8cc9f5cc
+osd.border.width: 2
+osd.label.text.color: #ffffff
+snapping.overlay.edge.bg.color: #5bb0f055
+snapping.overlay.edge.border.color: #b8e2ffcc

@@ -1,5 +1,5 @@
 {
-  "start_bg": "#001f33",
+  "start_bg": "#0061ad",
   "portrait_game_transform": "90",
   "voice_agent": "claude",
   "voice_speak_replies": true,
@@ -8,6 +8,6 @@
   "nightlight_temp": 3400,
   "auto_brightness": true,
   "theme": "crystal",
-  "color_mode": "night",
+  "color_mode": "day",
   "accent": "#0078d7"
 }

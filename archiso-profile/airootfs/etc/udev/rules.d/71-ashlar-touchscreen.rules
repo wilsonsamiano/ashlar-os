@@ -1,0 +1,3 @@
+# Tie the touchscreen to the built-in panel. Wayfire turns touch positions along with the picture
+# only for a touchscreen that belongs to a screen; without this, taps in portrait land elsewhere.
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_TOUCHSCREEN}=="1", ENV{WL_OUTPUT}="eDP-1"

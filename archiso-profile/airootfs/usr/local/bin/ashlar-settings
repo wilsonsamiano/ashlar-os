@@ -20,13 +20,17 @@ import shutil
 import subprocess
 import sys
 import threading
+import zoneinfo
 from pathlib import Path
+
+sys.path.insert(0, "/usr/local/lib/ashlar")
+from single_window import bring_forward  # noqa: E402
 
 import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, GLib, GObject, Gtk  # noqa: E402
+from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk  # noqa: E402
 
 HOME = Path.home()
 SETTINGS_FILE = HOME / ".config/ashlar/settings.json"
@@ -64,7 +68,7 @@ def load_settings() -> dict:
     except (OSError, json.JSONDecodeError):
         return {
             "theme": "crystal",
-            "color_mode": "night",
+            "color_mode": "day",
             "start_bg": "#001f33",
             "custom_hex": "#0d9488",
             "night_light_mode": "off",
@@ -99,6 +103,14 @@ def brightness_pct() -> float:
         return max(5.0, min(100.0, cur / top * 100))
     except (ValueError, ZeroDivisionError):
         return 70.0
+
+
+def zoneinfo_exists(name: str) -> bool:
+    try:
+        zoneinfo.ZoneInfo(name)
+        return True
+    except (ValueError, OSError, zoneinfo.ZoneInfoNotFoundError):
+        return False
 
 
 def split_nmcli(line: str) -> list[str]:
@@ -193,7 +205,9 @@ def get_ram_summary() -> str:
 
 class AshlarSettingsApp(Adw.Application):
     def __init__(self, initial_tab: str = "look"):
-        super().__init__(application_id="com.ashlar.Settings")
+        # Command lines go to the first instance, so there is only ever one Settings window
+        super().__init__(application_id="com.ashlar.Settings", flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+        self.win = None
         self.initial_tab = initial_tab
         self.cfg = load_settings()
         self._upd_busy = False
@@ -202,15 +216,35 @@ class AshlarSettingsApp(Adw.Application):
         sm = Adw.StyleManager.get_default()
         sm.set_color_scheme(Adw.ColorScheme.FORCE_LIGHT if mode == "day" else Adw.ColorScheme.FORCE_DARK)
 
+    def do_command_line(self, cmdline) -> int:
+        args = cmdline.get_arguments()[1:]
+        tab = tab_from_args(args)
+        if self.win is None:
+            self.initial_tab = tab
+            self.activate()
+        else:
+            if args:
+                self.nav_list.select_row(self.nav_rows[tab])
+            bring_forward("com.ashlar.Settings")
+        return 0
+
+    def _load_theme(self):
+        """Themes are written to gtk.css, which GTK reads only at startup: load it here to see them live."""
+        self._theme_provider.load_from_path(str(HOME / ".config/gtk-4.0/gtk.css"))
+
     def do_activate(self):
-        self._sync_color_scheme(self.cfg.get("color_mode", "night"))
+        self._sync_color_scheme(self.cfg.get("color_mode", "day"))
         prov = Gtk.CssProvider()
         prov.load_from_data(TOUCH_CSS.encode())
         disp = Gdk.Display.get_default()
+        self._theme_provider = Gtk.CssProvider()
+        self._load_theme()
         if disp:
+            Gtk.StyleContext.add_provider_for_display(disp, self._theme_provider, Gtk.STYLE_PROVIDER_PRIORITY_USER + 1)
             Gtk.StyleContext.add_provider_for_display(disp, prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
         win = Adw.ApplicationWindow(application=self, title="Ashlar Settings")
+        self.win = win
         win.set_default_size(940, 640)
         win.set_size_request(360, 420)
 
@@ -267,7 +301,7 @@ class AshlarSettingsApp(Adw.Application):
         nav_rows: dict[str, Gtk.ListBoxRow] = {}
         for pid, svg_name, title, widget in pages:
             sc = Gtk.ScrolledWindow()
-            sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+            sc.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
             sc.set_child(widget)
             stack.add_titled(sc, pid, title)
 
@@ -301,10 +335,12 @@ class AshlarSettingsApp(Adw.Application):
         nav_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         nav_scroll.set_child(nav_list)
 
+        nav_scroll.add_css_class("sidebar-pane")
         split_view.set_sidebar(nav_scroll)
         split_view.set_content(stack)
         root.append(split_view)
 
+        self.nav_list, self.nav_rows = nav_list, nav_rows
         init_row = nav_rows.get(self.initial_tab) or nav_rows["look"]
         nav_list.select_row(init_row)
         stack.set_visible_child_name(init_row._page_id)
@@ -325,7 +361,7 @@ class AshlarSettingsApp(Adw.Application):
     def _page_look(self) -> Gtk.Widget:
         box = self._box()
         cur_theme = self.cfg.get("theme", "crystal")
-        cur_mode = self.cfg.get("color_mode", "night")
+        cur_mode = self.cfg.get("color_mode", "day")
         cur_custom = self.cfg.get("custom_hex", "#0d9488")
 
         box.append(Gtk.Label(label="Day Mode & Night Mode", xalign=0, css_classes=["title-2"]))
@@ -351,6 +387,7 @@ class AshlarSettingsApp(Adw.Application):
         theme_btns: dict[str, Gtk.Button] = {}
 
         def refresh_highlights(active_tid: str, active_mode: str):
+            self._load_theme()
             self._sync_color_scheme(active_mode)
             for tid, btn in theme_btns.items():
                 if tid == active_tid:
@@ -364,18 +401,23 @@ class AshlarSettingsApp(Adw.Application):
                 b_night.add_css_class("suggested-action")
                 b_day.remove_css_class("suggested-action")
 
+        def run_theme(args: list[str], t: str, m: str):
+            lbl_status.set_text("Applying…")
+
+            def done(ok: bool):
+                name = "Custom" if t == "custom" else t.title()
+                lbl_status.set_text(f"Active: {name} · {m.title()} Mode" if ok else "Could not apply that theme.")
+                if ok:
+                    refresh_highlights(t, m)
+
+            in_background(lambda: subprocess.run(["/usr/local/bin/ashlar-theme", *args], check=False).returncode == 0, done)
+
         def set_theme_mode(tid=None, mode=None):
             self.cfg = load_settings()
             t = tid or self.cfg.get("theme", "crystal")
-            m = mode or self.cfg.get("color_mode", "night")
-            if t == "custom":
-                hx = self.cfg.get("custom_hex", "#0d9488")
-                subprocess.run(["/usr/local/bin/ashlar-theme", "custom", hx, m], check=False)
-                lbl_status.set_text(f"Applied Custom ({hx.upper()}) in {m.title()} Mode — live across Tile Home & Glass Desktop!")
-            else:
-                subprocess.run(["/usr/local/bin/ashlar-theme", "apply", t, m], check=False)
-                lbl_status.set_text(f"Applied {t.title()} ({m.title()} Mode) — live across Tile Home & Glass Desktop!")
-            refresh_highlights(t, m)
+            m = mode or self.cfg.get("color_mode", "day")
+            hx = self.cfg.get("custom_hex", "#0d9488")
+            run_theme(["custom", hx, m] if t == "custom" else ["apply", t, m], t, m)
 
         b_day.connect("clicked", lambda *_: set_theme_mode(mode="day"))
         b_night.connect("clicked", lambda *_: set_theme_mode(mode="night"))
@@ -460,10 +502,8 @@ class AshlarSettingsApp(Adw.Application):
                 return
             cbtn.set_rgba(parsed)
             self.cfg = load_settings()
-            m = self.cfg.get("color_mode", "night")
-            subprocess.run(["/usr/local/bin/ashlar-theme", "custom", raw, m], check=False)
-            lbl_status.set_text(f"Applied Custom ({raw.upper()}) in {m.title()} Mode — live across Tile Home & Glass Desktop!")
-            refresh_highlights("custom", m)
+            m = self.cfg.get("color_mode", "day")
+            run_theme(["custom", raw, m], "custom", m)
 
         b_apply_custom = Gtk.Button(label="Apply Color")
         b_apply_custom.add_css_class("suggested-action")
@@ -878,6 +918,34 @@ class AshlarSettingsApp(Adw.Application):
         box.append(Gtk.Label(label=f"Live Memory: {get_ram_summary()}", xalign=0, css_classes=["heading"]))
 
         box.append(Gtk.Separator())
+        box.append(Gtk.Label(label="Time Zone", xalign=0, css_classes=["title-2"]))
+        zones = sorted(z for z in zoneinfo.available_timezones() if "/" in z and not z.startswith(("Etc/", "posix", "right")))
+        current = run_out(["timedatectl", "show", "-p", "Timezone", "--value"], timeout=3)
+        if current not in zones:
+            zones.insert(0, current if zoneinfo_exists(current) else "UTC")
+        tz_drop = Gtk.DropDown.new_from_strings(zones)
+        tz_drop.set_expression(Gtk.PropertyExpression.new(Gtk.StringObject, None, "string"))
+        tz_drop.set_enable_search(True)
+        tz_drop.set_search_match_mode(Gtk.StringFilterMatchMode.SUBSTRING)
+        tz_drop.set_hexpand(True)
+        tz_drop.set_selected(zones.index(current) if current in zones else 0)
+        tz_status = Gtk.Label(label="", xalign=0, wrap=True, css_classes=["dim-label"])
+
+        def apply_tz(*_):
+            zone = zones[tz_drop.get_selected()]
+
+            def work():
+                rc = subprocess.run(["sudo", "/usr/local/sbin/ashlar-timesync", "set-tz", zone], check=False).returncode
+                subprocess.run(["sudo", "touch", "/var/lib/ashlar/timezone-set"], check=False)
+                return rc == 0
+
+            in_background(work, lambda ok: tz_status.set_text(f"Time zone set to {zone}." if ok else "Could not change the time zone."))
+
+        tz_drop.connect("notify::selected", apply_tz)
+        box.append(tz_drop)
+        box.append(tz_status)
+
+        box.append(Gtk.Separator())
         box.append(Gtk.Label(label="Graphical System & App Updates", xalign=0, css_classes=["title-2"]))
         box.append(Gtk.Label(
             label="Update Ashlar OS, Arch packages, Flatpak apps, Brave, Brightguard & Ember OS graphically — no terminal needed.",
@@ -1055,17 +1123,21 @@ class AshlarSettingsApp(Adw.Application):
         return box
 
 
-def main() -> int:
+def tab_from_args(args: list[str]) -> str:
     tab = "look"
-    if len(sys.argv) > 1:
-        arg = sys.argv[1].lstrip("-").lower()
+    if args:
+        arg = args[0].lstrip("-").lower()
         if arg in ("look", "display", "audio", "wifi", "power", "security", "apps", "system"):
             tab = arg
         elif arg in ("updates", "update", "about", "support"):
             tab = "system"
         elif arg in ("agents", "games"):
             tab = "apps"
-    return AshlarSettingsApp(initial_tab=tab).run([])
+    return tab
+
+
+def main() -> int:
+    return AshlarSettingsApp().run(sys.argv)
 
 
 if __name__ == "__main__":

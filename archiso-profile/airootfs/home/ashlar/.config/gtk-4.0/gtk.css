@@ -1,7 +1,17 @@
 /* Ashlar OS — Slim Translucent 45° Glare Glass Top Bezel, Luminous Trim & Corner-Flush Candy Buttons (GTK4) */
-/* Active Theme: Crystal Blue (Night Mode) */
+/* Active Theme: Crystal Blue (Day Mode) */
 
-/* Transparent CSD shell so the wallpaper and windows shine right through the slim frosted glass bezel */
+:root {
+    --accent-bg-color: #0078d7;
+    --accent-fg-color: #ffffff;
+    --accent-color: #006cc2;
+}
+@define-color accent_bg_color #0078d7;
+@define-color accent_fg_color #ffffff;
+@define-color accent_color #006cc2;
+
+/* See-through title bar only: below its 36px every window is solid, so text is always readable.
+ * Transparent CSD shell so the wallpaper and windows shine right through the slim frosted glass bezel */
 window.csd {
     border: 2px solid rgba(188, 232, 255, 0.80);
     border-radius: 9px;
@@ -9,7 +19,8 @@ window.csd {
         inset 0 0 0 1px rgba(255, 255, 255, 0.46),
         0 14px 34px rgba(0, 0, 0, 0.50);
     background-color: transparent;
-    color: #eef4fc;
+    background-image: linear-gradient(180deg, transparent 36px, #f0f4f9 36px);
+    color: #1a1a1a;
 }
 
 window.csd.maximized {
@@ -26,8 +37,8 @@ window.csd:backdrop {
 .ashlar-body,
 window.csd > box > :not(headerbar),
 window.csd > widget > :not(headerbar) {
-    background-color: #151b24;
-    color: #eef4fc;
+    background-color: #f0f4f9;
+    color: #1a1a1a;
 }
 
 .ashlar-body {
@@ -36,16 +47,16 @@ window.csd > widget > :not(headerbar) {
 }
 
 .card {
-    background-color: rgba(255, 255, 255, 0.065);
-    color: #eef4fc;
-    border: 1px solid rgba(180, 220, 255, 0.14);
-    border-radius: 10px;
+    background-color: #ffffff;
+    color: #1a1a1a;
+    border: 1px solid rgba(16, 28, 42, 0.12);
+    border-radius: 4px;
 }
 
 textview,
 textview text {
-    background-color: #0d1219;
-    color: #d6e8ff;
+    background-color: #ffffff;
+    color: #101c2a;
     border-radius: 8px;
 }
 
@@ -74,7 +85,8 @@ headerbar.titlebar {
             rgba(12, 50, 88, 0.60) 50%,
             rgba(28, 92, 148, 0.54) 100%
         );
-    background-color: transparent;
+    /* A base tint under the glass, so titles stay readable over whatever is behind the window */
+    background-color: alpha(#003966, 0.55);
     border-top-left-radius: 7px;
     border-top-right-radius: 7px;
     border-bottom: 1px solid rgba(10, 28, 48, 0.56);
@@ -241,4 +253,45 @@ headerbar windowcontrols > button.close:hover {
 
 headerbar windowcontrols > button:active {
     opacity: 0.88;
+}
+
+.navigation-sidebar, .sidebar-pane { background-image: linear-gradient(180deg, #fcfdfe 0%, #dfe9f5 100%); background-color: transparent; color: #1a1a1a; }
+.dim-label { color: #5a6672; opacity: 1; }
+.title-2, .heading { color: #004d8a; }
+
+/* ---- One look for every window: Crystal Blue ---- */
+window.csd button:not(.flat):not(.titlebutton):not(.close):not(.minimize):not(.maximize) {
+    background-image: linear-gradient(180deg, #f6f6f6 0%, #ebebeb 48%, #dddddd 50%, #cfcfcf 100%); background-color: transparent; color: #1a1a1a;
+    border: 1px solid #8e98a3; border-radius: 3px;
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,0.85); text-shadow: none; font-weight: 500;
+}
+window.csd button:not(.flat):not(.titlebutton):not(.close):not(.minimize):not(.maximize):hover { background-image: linear-gradient(180deg, #eaf6fd 0%, #d9f0fc 48%, #bee6fd 50%, #a7d9f5 100%); border-color: #3c7fb1; }
+window.csd button:not(.flat):not(.titlebutton):not(.close):not(.minimize):not(.maximize):active, window.csd button:not(.flat):not(.titlebutton):not(.close):not(.minimize):not(.maximize):checked { background-image: linear-gradient(180deg, #c2e4f6 0%, #a9d9f2 48%, #90cbeb 50%, #72b3da 100%); border-color: #3c7fb1; }
+window.csd button:not(.flat):not(.titlebutton):not(.close):not(.minimize):not(.maximize):disabled { opacity: 0.55; }
+window.csd button:not(.flat):not(.titlebutton):not(.close):not(.minimize):not(.maximize).suggested-action { background-image: linear-gradient(180deg, #52b2ff 0%, #008eff 48%, #0061ad 50%, #0083eb 100%); border-color: #00447a; color: #ffffff; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.35); }
+window.csd button:not(.flat):not(.titlebutton):not(.close):not(.minimize):not(.maximize).destructive-action { background-image: linear-gradient(180deg, #f2a59b 0%, #d9584a 48%, #a81f13 50%, #cc4434 100%); border-color: #6e130b; color: #ffffff; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.35); }
+entry, .linked > entry {
+    background-image: none; background-color: #ffffff; color: #1a1a1a;
+    border: 1px solid #8e98a3; border-radius: 2px; box-shadow: none;
+}
+entry:focus, entry:focus-within { border-color: #3c7fb1; outline: none; box-shadow: 0 0 3px alpha(#0078d7, 0.6); }
+listview > row:selected, gridview > child:selected, row:selected, .navigation-sidebar > row:selected { background-image: linear-gradient(180deg, alpha(#0078d7, 0.12) 0%, alpha(#0078d7, 0.32) 100%); background-color: transparent; color: #1a1a1a; border-radius: 3px; box-shadow: inset 0 0 0 1px alpha(#0078d7, 0.65); }
+progressbar trough { background-image: linear-gradient(180deg, #f3f3f3, #d8d8d8); border: 1px solid #9a9a9a; border-radius: 3px; min-height: 14px; }
+progressbar progress { background-image: linear-gradient(180deg, #cdffcd 0%, #55d855 48%, #1fb01f 50%, #3fd43f 100%); border: none; border-radius: 2px; min-height: 14px; }
+scale trough { background-color: #c9d3de; border: 1px solid #8e98a3; border-radius: 2px; }
+scale highlight { background-image: linear-gradient(180deg, #52b2ff 0%, #008eff 48%, #0061ad 50%, #0083eb 100%); }
+scale slider { background-image: linear-gradient(180deg, #f6f6f6 0%, #ebebeb 48%, #dddddd 50%, #cfcfcf 100%); background-color: transparent; border: 1px solid #8e98a3; border-radius: 4px; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.85); }
+scale slider:hover { background-image: linear-gradient(180deg, #eaf6fd 0%, #d9f0fc 48%, #bee6fd 50%, #a7d9f5 100%); border-color: #3c7fb1; }
+popover > contents, menu, .menu { background-color: #ffffff; background-image: none; color: #1a1a1a; border: 1px solid #8e98a3; border-radius: 3px; }
+
+/* Buttons in the glass title bar stay see-through */
+headerbar .heading, headerbar .title { color: #ffffff; }
+window.csd headerbar button:not(.close):not(.maximize):not(.minimize) {
+    background-image: linear-gradient(180deg, rgba(255,255,255,0.34) 0%, rgba(255,255,255,0.14) 48%, rgba(0,0,0,0.10) 50%, rgba(255,255,255,0.12) 100%);
+    border-color: rgba(255,255,255,0.45);
+    color: #ffffff;
+    box-shadow: none;
+}
+window.csd headerbar button.suggested-action:not(.close):not(.maximize):not(.minimize) {
+    background-image: linear-gradient(180deg, rgba(255,255,255,0.75) 0%, rgba(255,255,255,0.45) 48%, rgba(255,255,255,0.25) 50%, rgba(255,255,255,0.45) 100%);
 }

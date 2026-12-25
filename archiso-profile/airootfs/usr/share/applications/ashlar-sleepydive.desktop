@@ -3,5 +3,6 @@ Type=Application
 Name=SleepyDive Voice AI
 Comment=On-device Voice AI connected to your AI subscriptions
 Exec=/usr/local/bin/sleepydive-voice open
+Icon=audio-input-microphone
 Terminal=false
 Categories=Utility;

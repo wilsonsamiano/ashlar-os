@@ -3,5 +3,6 @@ Type=Application
 Name=Ember OS (Portrait)
 Comment=Ember OS retro gaming launcher in Portrait Game Mode
 Exec=/usr/local/bin/ashlar-games launch ember --portrait
+Icon=input-gaming
 Terminal=false
 Categories=Game;

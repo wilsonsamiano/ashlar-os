@@ -22,6 +22,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import urllib.request
 from pathlib import Path
 
@@ -119,6 +120,15 @@ def update_ember() -> Path | None:
     return find_ember()
 
 
+def try_update(fn) -> Path | None:
+    """Run an updater; being offline must not end in a traceback with no message on screen."""
+    try:
+        return fn()
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        print(f"Download failed: {exc}", file=sys.stderr)
+        return None
+
+
 def default_portrait_transform() -> str:
     try:
         val = str(json.loads(SETTINGS_FILE.read_text()).get("portrait_game_transform", "90"))
@@ -131,9 +141,9 @@ def default_portrait_transform() -> str:
 
 def launch_game(target: str, portrait: bool, transform: str | None) -> int:
     if target == "brightguard":
-        exe = find_brightguard() or update_brightguard()
+        exe = find_brightguard() or try_update(update_brightguard)
     elif target == "ember":
-        exe = find_ember() or update_ember()
+        exe = find_ember() or try_update(update_ember)
     else:
         print(f"Unknown game target: {target}", file=sys.stderr)
         return 1
@@ -154,8 +164,15 @@ def launch_game(target: str, portrait: bool, transform: str | None) -> int:
     Path(env["BRIGHTGUARD_SAVES"]).mkdir(parents=True, exist_ok=True)
 
     try:
-        rc = subprocess.run([str(exe)], cwd=str(exe.parent), env=env, check=False).returncode
-        return rc
+        proc = subprocess.Popen([str(exe)], cwd=str(exe.parent), env=env)
+        # Wayfire window rules cannot set fullscreen, so ask once the window appears.
+        for _ in range(40):
+            if proc.poll() is not None:
+                break
+            if subprocess.run(["/usr/local/bin/ashlar-ctl", "fullscreen", target], check=False).returncode == 0:
+                break
+            time.sleep(0.25)
+        return proc.wait()
     finally:
         if portrait:
             subprocess.run(["/usr/local/bin/ashlar-autorotate", "game-portrait-exit"], check=False)
@@ -177,9 +194,8 @@ def main() -> int:
         }, indent=2))
         return 0
     if cmd == "update":
-        update_brightguard()
-        update_ember()
-        return 0
+        failed = [fn for fn in (update_brightguard, update_ember) if try_update(fn) is None]
+        return 1 if failed else 0
     if cmd == "launch" and len(sys.argv) >= 3:
         target = sys.argv[2]
         portrait = True

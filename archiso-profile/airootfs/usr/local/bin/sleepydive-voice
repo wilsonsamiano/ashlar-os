@@ -34,6 +34,9 @@ for _lib in ("libgtk4-layer-shell.so.0", "libgtk4-layer-shell.so"):
     except OSError:
         pass
 
+sys.path.insert(0, "/usr/local/lib/ashlar")
+import shell_ipc  # noqa: E402
+
 import gi
 
 gi.require_version("Gtk", "4.0")
@@ -260,6 +263,8 @@ class SleepyDiveVoiceApp(Adw.Application):
             Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
         )
 
+        shell_ipc.apply_user_css()
+
         win = Gtk.ApplicationWindow(application=self, title="SleepyDive AI")
         win.add_css_class("sd-card")
         Gtk4LayerShell.init_for_window(win)
@@ -339,6 +344,7 @@ class SleepyDiveVoiceApp(Adw.Application):
         self.btn_mic = Gtk.Button(label="🎙")
         self.btn_mic.add_css_class("sd-mic")
         self.btn_mic.connect("clicked", self._on_mic_clicked)
+        self.btn_mic.set_valign(Gtk.Align.CENTER)
         ctl.append(self.btn_mic)
 
         self.entry = Gtk.Entry()

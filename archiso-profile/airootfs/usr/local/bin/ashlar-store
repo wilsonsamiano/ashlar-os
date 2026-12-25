@@ -24,6 +24,7 @@ import threading
 from pathlib import Path
 
 HOME = Path.home()
+UPDATER = "/usr/local/sbin/ashlar-updater"
 CATALOG_FILE = HOME / ".config/ashlar/store-catalog.json"
 TILES_FILE = HOME / ".config/ashlar/tiles.json"
 
@@ -212,16 +213,20 @@ if __name__ == "__main__" and len(sys.argv) >= 2 and sys.argv[1] in ("--add", "-
         print(json.dumps({"count": len(cat), "apps": cat}, indent=2))
         raise SystemExit(0)
 
+sys.path.insert(0, "/usr/local/lib/ashlar")
+from single_window import bring_forward  # noqa: E402
+
 import gi  # noqa: E402
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
 
 class AshlarStoreApp(Adw.Application):
     def __init__(self, auto_install: str | None = None, initial_tab: str = "browse"):
-        super().__init__(application_id="com.ashlar.Store")
+        super().__init__(application_id="com.ashlar.Store", flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+        self.win = None
         self.auto_install = auto_install
         self.initial_tab = initial_tab
         self.catalog: list[dict] = load_catalog()
@@ -252,11 +257,35 @@ class AshlarStoreApp(Adw.Application):
     def _refresh_installed(self):
         self.pacman_set, self.flatpak_set = get_installed_sets()
 
+    def do_command_line(self, cmdline) -> int:
+        args = cmdline.get_arguments()[1:]
+        install = args[1] if len(args) > 1 and args[0] == "--install" else None
+        if self.win is None:
+            self.auto_install = install
+            self.initial_tab = "updates" if "--updates" in args else "browse"
+            self.activate()
+            return 0
+        if "--updates" in args:
+            self._switch_tab("updates")
+        for item in self.catalog:
+            if install and item.get("id") == install:
+                self._install_app(item)
+        bring_forward("com.ashlar.Store")
+        return 0
+
     def do_activate(self):
         self._apply_css()
         self._refresh_installed()
 
+        try:
+            mode = json.loads((HOME / ".config/ashlar/settings.json").read_text()).get("color_mode", "day")
+        except (OSError, ValueError):
+            mode = "day"
+        Adw.StyleManager.get_default().set_color_scheme(
+            Adw.ColorScheme.FORCE_LIGHT if mode == "day" else Adw.ColorScheme.FORCE_DARK)
+
         win = Adw.ApplicationWindow(application=self, title="Ashlar App Store")
+        self.win = win
         win.set_default_size(940, 660)
 
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -608,7 +637,7 @@ class AshlarStoreApp(Adw.Application):
                     msg = "pacman is unavailable in this environment."
                     GLib.idle_add(lambda: self._set_status(msg, busy=False))
                     return
-                cmd = ["sudo", "pacman", "-S", "--needed", "--noconfirm", *pkg.split()]
+                cmd = ["sudo", UPDATER, "install", *pkg.split()]
             else:
                 if not shutil.which("flatpak"):
                     msg = "Flatpak is not installed yet — install 'flatpak' first."
@@ -672,6 +701,7 @@ class AshlarStoreApp(Adw.Application):
                     pass
             if shutil.which("pacman"):
                 try:
+                    subprocess.run(["sudo", UPDATER, "prepare"], capture_output=True, timeout=120)
                     pm = subprocess.run(["pacman", "-Ss", q], capture_output=True, text=True, timeout=15)
                     if pm.returncode == 0:
                         lines = pm.stdout.splitlines()
@@ -709,9 +739,11 @@ class AshlarStoreApp(Adw.Application):
 
         def worker():
             pending: list[tuple[str, str, str]] = []  # (name, detail, source)
+            check_failed = False
             if shutil.which("pacman"):
                 try:
-                    res = subprocess.run(["pacman", "-Qu"], capture_output=True, text=True, timeout=20)
+                    res = subprocess.run(["sudo", UPDATER, "list"], capture_output=True, text=True, timeout=90)
+                    check_failed = check_failed or res.returncode != 0
                     for line in res.stdout.splitlines():
                         if line.strip():
                             parts = line.split()
@@ -732,7 +764,11 @@ class AshlarStoreApp(Adw.Application):
                 assert self.updates_box is not None
                 while c := self.updates_box.get_first_child():
                     self.updates_box.remove(c)
-                if not pending:
+                if not pending and check_failed:
+                    self.updates_box.append(self._make_info_banner("Could not reach the package servers. Check Wi-Fi, then try again."))
+                    self._append_update_log("✗ Update check failed.")
+                    self._set_status("Update check failed.", busy=False)
+                elif not pending:
                     self.updates_box.append(self._make_info_banner("✓ All installed Arch & Flatpak apps are up to date! You can still tap 'Update All' to refresh Brave, Brightguard & Ember OS."))
                     self._append_update_log("✓ Scan finished: 0 pending package updates.")
                     self._set_status("Everything looks up to date!", busy=False)
@@ -805,21 +841,7 @@ class AshlarStoreApp(Adw.Application):
 
 
 def main() -> int:
-    if len(sys.argv) >= 2:
-        arg = sys.argv[1]
-        if arg == "--add" and len(sys.argv) >= 3:
-            return cli_add_app(sys.argv[2])
-        if arg == "--remove" and len(sys.argv) >= 3:
-            return cli_remove_app(sys.argv[2])
-        if arg == "--list-catalog":
-            cat = load_catalog()
-            print(json.dumps({"count": len(cat), "apps": cat}, indent=2))
-            return 0
-        if arg == "--updates":
-            return AshlarStoreApp(initial_tab="updates").run([])
-        if arg == "--install" and len(sys.argv) >= 3:
-            return AshlarStoreApp(auto_install=sys.argv[2]).run([])
-    return AshlarStoreApp().run([])
+    return AshlarStoreApp().run(sys.argv)
 
 
 if __name__ == "__main__":

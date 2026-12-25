@@ -201,7 +201,7 @@ def status_json() -> dict:
 
 def main() -> int:
     if len(sys.argv) < 2:
-        print("Usage: ashlar-agents <status|install <id>|start <id>|stop <id>|setup-voice|start-web|stop-web>")
+        print("Usage: ashlar-agents <status|install <id>|signin <id>|start <id>|stop <id>|setup-voice|start-web|stop-web>")
         return 1
     cmd = sys.argv[1]
     if cmd == "status":
@@ -215,6 +215,17 @@ def main() -> int:
             print(f"Unknown agent: {aid}", file=sys.stderr)
             return 1
         return subprocess.run(["/bin/bash", "-lc", AGENTS[aid]["install"]], env=env_for(), check=False).returncode
+    if cmd == "signin" and len(sys.argv) > 2:
+        spec = AGENTS.get(sys.argv[2])
+        if not spec:
+            print(f"Unknown agent: {sys.argv[2]}", file=sys.stderr)
+            return 1
+        if not shutil.which(spec["bin"], path=AGENT_PATH):
+            print(f"==> Installing {spec['name']}...")
+            rc = subprocess.run(["/bin/bash", "-lc", spec["install"]], env=env_for(), check=False).returncode
+            if rc != 0:
+                return rc
+        return subprocess.run(["/bin/bash", "-lc", spec["login"]], env=env_for(), check=False).returncode
     if cmd == "start" and len(sys.argv) > 2:
         aid = sys.argv[2]
         spec = AGENTS.get(aid)

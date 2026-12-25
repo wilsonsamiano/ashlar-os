@@ -1,0 +1,24 @@
+/* Written by ashlar-theme (Crystal Blue). Put your own changes in shell.css, which loads after this. */
+.prism-bar { background-image: linear-gradient(135deg, transparent 10%, rgba(255,255,255,0.24) 16%, transparent 22%, transparent 48%, rgba(255,255,255,0.18) 54%, transparent 60%), linear-gradient(180deg, rgba(198, 232, 255, 0.54) 0%, rgba(66, 134, 194, 0.48) 47%, rgba(12, 50, 88, 0.60) 50%, rgba(28, 92, 148, 0.54) 100%); border-top-color: rgba(188, 232, 255, 0.80); }
+.prism-task-active { background-image: linear-gradient(180deg, rgba(198, 232, 255, 0.54) 0%, #0078d7 48%, #003f70 50%, #0078d7 100%); border-color: rgba(188, 232, 255, 0.80); box-shadow: none; }
+.ashlar-jewel {
+    border-color: rgba(188, 232, 255, 0.80);
+    background-image:
+        radial-gradient(circle at 50% 88%, alpha(#0078d7, 0.95) 0%, transparent 62%),
+        linear-gradient(180deg, #3da9ff 0%, #003f70 50%, #001f38 52%, #0078d7 100%);
+    box-shadow: 0 0 10px alpha(#0078d7, 0.8), inset 0 2px 3px rgba(255,255,255,0.72);
+}
+.start-menu { border-color: rgba(188, 232, 255, 0.80); background-image: linear-gradient(180deg, #1a9aff 0%, #003f70 16%, #001f38 100%); }
+.start-row:hover, .start-row:active, .start-row:focus-visible { background-image: linear-gradient(180deg, alpha(#0078d7, 0.10) 0%, alpha(#0078d7, 0.30) 100%); border-color: alpha(#0078d7, 0.6); }
+.start-power { background-image: linear-gradient(180deg, #1a9aff 0%, #003f70 50%, #001f38 51%, #0078d7 100%); }
+.start-power-off { background-image: linear-gradient(180deg, #ea8a7d 0%, #b92c1e 50%, #8d140b 51%, #cf4131 100%); }
+.rail-btn:active, .quick-btn:checked, .sw-foot-desktop, .pad-btn:active { background: #0078d7; }
+.hud-meta, .sw-hint { color: #70c0ff; }
+.win-card-active, .win-card-grabbed, .snap-zone-hot { border-color: #0078d7; }
+.sd-card { background-image: linear-gradient(180deg, rgba(198, 232, 255, 0.54) 0%, rgba(66, 134, 194, 0.48) 47%, rgba(12, 50, 88, 0.60) 50%, rgba(28, 92, 148, 0.54) 100%); background-color: #001f38; border: 1px solid rgba(188, 232, 255, 0.80); border-radius: 9px; }
+.sd-log, .sd-log text { background-color: #ffffff; color: #1a1a1a; border-radius: 2px; }
+.sd-status { color: #ffffff; }
+.sd-mic { background-image: radial-gradient(circle at 50% 88%, alpha(#66bbff, 0.95) 0%, transparent 62%), linear-gradient(180deg, #3da9ff 0%, #003f70 50%, #001f38 52%, #0078d7 100%); border: 1px solid rgba(188, 232, 255, 0.80); }
+.sd-mic-live { background-image: linear-gradient(180deg, #ea8a7d 0%, #b92c1e 50%, #8d140b 51%, #cf4131 100%); }
+.sd-btn { background-image: linear-gradient(180deg, rgba(255,255,255,0.34) 0%, rgba(255,255,255,0.12) 48%, rgba(0,0,0,0.12) 50%, rgba(255,255,255,0.10) 100%); border: 1px solid rgba(188, 232, 255, 0.80); border-radius: 3px; color: #ffffff; }
+.lock-bg { background: linear-gradient(155deg, #003f70 0%, #001f38 60%, #04080d 100%); }

@@ -6,7 +6,7 @@ when returning to Tile Mode or Portrait Game Mode.
 
 Features:
 - 50px smoky-blue translucent Glass bar with crisp 2-band mid-reflection gloss line.
-- 3D glowing Ashlar Jewel on the left (tap -> Tile Home; long-press -> Quick Menu).
+- 3D glowing Ashlar Jewel on the left (opens the Start menu).
 - Live open-window glossy glass pills from `ashlar-toplevel list` (tap to focus/minimize, hold to snap/close).
 - Glassy system tray (SleepyDive, KeyboardPOP, Screen Off, Live USB Install, Battery, 2-line Clock)
   plus the classic far-right glass Show Desktop sliver.
@@ -22,6 +22,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, "/usr/local/lib/ashlar")
+import net_status  # noqa: E402
 import shell_ipc  # noqa: E402
 
 if __name__ == "__main__":
@@ -47,7 +48,7 @@ RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
 PID_FILE = RUNTIME / "ashlar-prism-bar.pid"
 GAMEMODE_FILE = RUNTIME / "ashlar-gamemode"
 UPDATE_STATUS = Path("/var/lib/ashlar/update-status.json")
-IS_LIVE_USB = Path("/run/archiso/bootmnt").exists()
+IS_LIVE_USB = Path("/run/archiso").exists()
 
 
 def running_pid() -> int | None:
@@ -114,6 +115,8 @@ class AshlarPrismBarApp(Adw.Application):
         self.lbl_bat: Gtk.Label | None = None
         self.btn_upd: Gtk.Button | None = None
         self._last_sig = ""
+        self._ticks = 0
+        self._task_popovers: list[Gtk.Popover] = []
 
     def dismiss(self):
         if self._dismissed:
@@ -311,36 +314,8 @@ class AshlarPrismBarApp(Adw.Application):
         else:
             orb.set_label("▤")
         orb.add_css_class("ashlar-jewel")
-        orb.set_tooltip_text("Tap: Tile Home  •  Hold: Quick Menu")
-        orb.connect("clicked", lambda *_: spawn("/usr/local/bin/ashlar-home toggle"))
-
-        # Long-press popover menu on the Orb
-        pop = Gtk.Popover()
-        pop.set_parent(orb)
-        pop_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        pop_box.set_margin_top(10)
-        pop_box.set_margin_bottom(10)
-        pop_box.set_margin_start(10)
-        pop_box.set_margin_end(10)
-        for label, cmd in (
-            ("▤ Tile Home", "/usr/local/bin/ashlar-home open"),
-            ("🌐 Brave Browser", "/usr/local/bin/ashlar-browser"),
-            ("📁 File Explorer (Thunar)", "thunar"),
-            ("❯_ Terminal", "foot"),
-            ("🎙 SleepyDive Voice AI", "/usr/local/bin/sleepydive-voice open"),
-            ("⚔ Brightguard (Portrait)", "/usr/local/bin/ashlar-games launch brightguard --portrait"),
-            ("⚙ Ashlar Settings", "/usr/local/bin/ashlar-settings"),
-            ("🔒 Lock (IR Face Unlock)", "/usr/local/bin/ashlar-lock"),
-            ("⏻ Power Off", "systemctl poweroff"),
-        ):
-            mb = Gtk.Button(label=label)
-            mb.connect("clicked", lambda _w, c=cmd, p=pop: (p.popdown(), spawn(c)))
-            pop_box.append(mb)
-        pop.set_child(pop_box)
-
-        orb_lp = Gtk.GestureLongPress()
-        orb_lp.connect("pressed", lambda *_: pop.popup())
-        orb.add_controller(orb_lp)
+        orb.set_tooltip_text("Start")
+        orb.connect("clicked", lambda *_: spawn("/usr/local/bin/ashlar-start toggle"))
         row.append(orb)
 
         def _bar_icon_btn(icon_spec: str, fallback: str, tip: str, cmd: str, px: int = 18) -> Gtk.Button:
@@ -414,6 +389,11 @@ class AshlarPrismBarApp(Adw.Application):
         ):
             tray.append(_bar_icon_btn(spec, fb, tip, cmd, px=17))
 
+        self.net_btn = Gtk.Button(icon_name=net_status.icon_for("offline"))
+        self.net_btn.add_css_class("prism-ql")
+        self.net_btn.connect("clicked", lambda *_: spawn("/usr/local/bin/ashlar-settings --wifi"))
+        tray.append(self.net_btn)
+
         self.lbl_bat = Gtk.Label(label=battery_text())
         self.lbl_bat.add_css_class("prism-clock")
         self.lbl_bat.set_margin_start(4)
@@ -432,9 +412,9 @@ class AshlarPrismBarApp(Adw.Application):
         # Far-right glass Show Desktop sliver
         show_desk = Gtk.Button()
         show_desk.add_css_class("prism-show-desktop")
-        show_desk.set_tooltip_text("Show Desktop")
+        show_desk.set_tooltip_text("Show desktop (again to bring the windows back)")
         show_desk.set_valign(Gtk.Align.CENTER)
-        show_desk.connect("clicked", lambda *_: spawn("/usr/local/bin/ashlar-toplevel show-desktop"))
+        show_desk.connect("clicked", lambda *_: spawn("/usr/local/bin/ashlar-ctl show-desktop"))
         tray.append(show_desk)
 
         row.append(tray)
@@ -443,6 +423,10 @@ class AshlarPrismBarApp(Adw.Application):
         self._refresh()
         self._refresh_tid = GLib.timeout_add(1500, self._refresh)
         win.present()
+
+    def _show_net(self, kind: str, label: str):
+        self.net_btn.set_icon_name(net_status.icon_for(kind))
+        self.net_btn.set_tooltip_text(label if kind == "offline" else f"Connected: {label}")
 
     def _refresh(self) -> bool:
         if self._dismissed:
@@ -463,10 +447,17 @@ class AshlarPrismBarApp(Adw.Application):
                     pass
             self.btn_upd.set_visible(show_upd)
 
+        self._ticks += 1
+        if self._ticks % 4 == 1:  # every 6 seconds
+            net_status.query_async(self._show_net)
+
         wins = list_windows()
         sig = json.dumps([(w["id"], w["title"], w["activated"], w["minimized"]) for w in wins])
         if sig != self._last_sig and self.tasks_box is not None:
             self._last_sig = sig
+            for old in self._task_popovers:
+                old.unparent()
+            self._task_popovers.clear()
             while c := self.tasks_box.get_first_child():
                 self.tasks_box.remove(c)
             for w in wins:
@@ -481,6 +472,7 @@ class AshlarPrismBarApp(Adw.Application):
                 # Hold a Prism Bar pill to Snap Left / Snap Right / Close
                 p = Gtk.Popover()
                 p.set_parent(b)
+                self._task_popovers.append(p)
                 pb = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
                 pb.set_margin_top(6)
                 pb.set_margin_bottom(6)
@@ -498,6 +490,9 @@ class AshlarPrismBarApp(Adw.Application):
                 lp = Gtk.GestureLongPress()
                 lp.connect("pressed", lambda *_a, pop=p: pop.popup())
                 b.add_controller(lp)
+                right = Gtk.GestureClick(button=3)
+                right.connect("pressed", lambda *_a, pop=p: pop.popup())
+                b.add_controller(right)
 
                 self.tasks_box.append(b)
         return True

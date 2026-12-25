@@ -19,6 +19,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, "/usr/local/lib/ashlar")
+import net_status  # noqa: E402
 import shell_ipc  # noqa: E402
 
 if __name__ == "__main__":
@@ -40,9 +41,14 @@ gi.require_version("Adw", "1")
 gi.require_version("Gtk4LayerShell", "1.0")
 from gi.repository import Adw, Gdk, GLib, Gtk, Gtk4LayerShell  # noqa: E402
 
+from edge_panel import EdgePanel  # noqa: E402
+
+RAIL_WIDTH = 109
+CONTROLS_WIDTH = 357
+
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
 PID_FILE = RUNTIME / "ashlar-rail.pid"
-IS_LIVE_USB = Path("/run/archiso/bootmnt").exists()
+IS_LIVE_USB = Path("/run/archiso").exists()
 
 
 def running_pid() -> int | None:
@@ -85,14 +91,6 @@ def get_battery() -> str:
     return "⚡ AC"
 
 
-def get_wifi() -> str:
-    out = run_out(["nmcli", "-t", "-f", "ACTIVE,SSID", "dev", "wifi"])
-    for line in out.splitlines():
-        if line.startswith("yes:"):
-            return f"📶 {line.split(':', 1)[1] or 'Connected'}"
-    return "📶 Offline"
-
-
 def get_ram_mb() -> str:
     try:
         mem = {}
@@ -129,14 +127,15 @@ def get_brightness_pct() -> float:
 class AshlarRailApp(Adw.Application):
     _css_provider = None
 
-    def __init__(self, start_devices: bool = False, host_app=None, on_closed=None):
+    def __init__(self, start_devices: bool = False, from_drag: bool = False, host_app=None, on_closed=None):
         super().__init__(application_id="com.ashlar.Rail")
         self._host_app = host_app
         self._on_closed = on_closed
         self._windows: list[Gtk.Window] = []
         self._dismissed = False
         self.start_devices = start_devices
-        self.bar_box: Gtk.Widget | None = None
+        self.from_drag = from_drag
+        self._closing = False
         self.hud_box: Gtk.Widget | None = None
 
     def dismiss(self):
@@ -160,19 +159,36 @@ class AshlarRailApp(Adw.Application):
             PID_FILE.write_text(str(os.getpid()))
         self._apply_css()
 
-        # 1) Bottom-Left Clock & Status HUD
-        app_target = self._host_app or self
-        hud = Gtk.ApplicationWindow(application=app_target, title="Ashlar Status HUD")
-        self._windows.append(hud)
-        hud.add_css_class("rail-transparent")
-        Gtk4LayerShell.init_for_window(hud)
-        Gtk4LayerShell.set_namespace(hud, "ashlar-rail-hud")
-        Gtk4LayerShell.set_layer(hud, Gtk4LayerShell.Layer.OVERLAY)
-        Gtk4LayerShell.set_anchor(hud, Gtk4LayerShell.Edge.BOTTOM, True)
-        Gtk4LayerShell.set_anchor(hud, Gtk4LayerShell.Edge.LEFT, True)
-        Gtk4LayerShell.set_margin(hud, Gtk4LayerShell.Edge.BOTTOM, 36)
-        Gtk4LayerShell.set_margin(hud, Gtk4LayerShell.Edge.LEFT, 36)
+        # One full-screen window, so that a tap anywhere outside the panel closes it
+        win = Gtk.ApplicationWindow(application=self._host_app or self, title="Ashlar Side Rail")
+        self._windows.append(win)
+        win.add_css_class("rail-transparent")
+        Gtk4LayerShell.init_for_window(win)
+        Gtk4LayerShell.set_namespace(win, "ashlar-rail")
+        Gtk4LayerShell.set_layer(win, Gtk4LayerShell.Layer.OVERLAY)
+        for edge in (
+            Gtk4LayerShell.Edge.TOP,
+            Gtk4LayerShell.Edge.BOTTOM,
+            Gtk4LayerShell.Edge.LEFT,
+            Gtk4LayerShell.Edge.RIGHT,
+        ):
+            Gtk4LayerShell.set_anchor(win, edge, True)
+        Gtk4LayerShell.set_exclusive_zone(win, -1)
+        Gtk4LayerShell.set_keyboard_mode(win, Gtk4LayerShell.KeyboardMode.EXCLUSIVE)
 
+        kc = Gtk.EventControllerKey()
+        kc.connect("key-pressed", self._on_key)
+        win.add_controller(kc)
+
+        overlay = Gtk.Overlay()
+        overlay.set_overflow(Gtk.Overflow.HIDDEN)
+        backdrop = Gtk.Box()
+        away = Gtk.GestureClick()
+        away.connect("released", lambda *_: self._dismiss())
+        backdrop.add_controller(away)
+        overlay.set_child(backdrop)
+
+        # 1) Bottom-Left Clock & Status HUD
         hud_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         self.hud_box = hud_box
         hud_box.add_css_class("rail-hud")
@@ -183,30 +199,32 @@ class AshlarRailApp(Adw.Application):
         lbl_date = Gtk.Label(label=now.strftime("%A, %B %-d"))
         lbl_date.add_css_class("hud-date")
         lbl_date.set_xalign(0)
-        lbl_meta = Gtk.Label(label=f"{get_wifi()}   •   {get_battery()}   •   {get_ram_mb()}")
+        net_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        net_icon = Gtk.Image.new_from_icon_name(net_status.icon_for("offline"))
+        net_label = Gtk.Label(label="Checking Wi-Fi…", xalign=0)
+        net_row.append(net_icon)
+        net_row.append(net_label)
+        net_row.add_css_class("hud-net")
+
+        def _show_net(kind: str, label: str):
+            net_icon.set_from_icon_name(net_status.icon_for(kind))
+            net_label.set_text(f"Connected to {label}" if kind == "wifi" else label)
+
+        net_status.query_async(_show_net)
+        lbl_meta = Gtk.Label(label=f"{get_battery()}   •   {get_ram_mb()}")
         lbl_meta.add_css_class("hud-meta")
         lbl_meta.set_xalign(0)
         hud_box.append(lbl_time)
         hud_box.append(lbl_date)
+        hud_box.append(net_row)
         hud_box.append(lbl_meta)
-        hud.set_child(hud_box)
+        hud_box.set_halign(Gtk.Align.START)
+        hud_box.set_valign(Gtk.Align.END)
+        hud_box.set_margin_start(36)
+        hud_box.set_margin_bottom(36)
+        overlay.add_overlay(hud_box)
 
         # 2) Right-Edge Side Rail (matte-black strip)
-        bar = Gtk.ApplicationWindow(application=app_target, title="Ashlar Side Rail")
-        self._windows.append(bar)
-        bar.add_css_class("rail-transparent")
-        Gtk4LayerShell.init_for_window(bar)
-        Gtk4LayerShell.set_namespace(bar, "ashlar-rail")
-        Gtk4LayerShell.set_layer(bar, Gtk4LayerShell.Layer.OVERLAY)
-        Gtk4LayerShell.set_anchor(bar, Gtk4LayerShell.Edge.RIGHT, True)
-        Gtk4LayerShell.set_anchor(bar, Gtk4LayerShell.Edge.TOP, True)
-        Gtk4LayerShell.set_anchor(bar, Gtk4LayerShell.Edge.BOTTOM, True)
-        Gtk4LayerShell.set_keyboard_mode(bar, Gtk4LayerShell.KeyboardMode.EXCLUSIVE)
-
-        kc = Gtk.EventControllerKey()
-        kc.connect("key-pressed", self._on_key)
-        bar.add_controller(kc)
-
         self.stack = Gtk.Stack()
         self.stack.set_hhomogeneous(False)
         self.stack.set_vhomogeneous(True)
@@ -214,56 +232,55 @@ class AshlarRailApp(Adw.Application):
         self.stack.set_transition_type(Gtk.StackTransitionType.SLIDE_LEFT_RIGHT)
         self.stack.set_transition_duration(240)
         self.stack.add_named(self._build_rail_strip(), "rail")
-        self.stack.add_named(self._build_devices_pane(), "devices")
-        self.stack.set_visible_child_name("devices" if self.start_devices else "rail")
-        self.bar_box = self.stack
-        bar.set_child(self.stack)
+        self.stack.set_halign(Gtk.Align.END)
+        self.stack.set_valign(Gtk.Align.FILL)
+        overlay.add_overlay(self.stack)
+        win.set_child(overlay)
 
-        hud.present()
-        bar.present()
-        GLib.idle_add(self._animate_in)
+        width = CONTROLS_WIDTH if self.start_devices else RAIL_WIDTH
+        self.panel = EdgePanel(self.stack, "ashlar-rail-panel", "right", width)
+        if self.start_devices:
+            self._show_controls()
+        win.present()
+        if not self.from_drag:
+            GLib.idle_add(lambda: (self.panel.open(), hud_box.add_css_class("rail-hud-in"), False)[2])
 
-    def _animate_in(self):
-        if self.bar_box:
-            self.bar_box.add_css_class("rail-bar-in")
-        if self.hud_box:
-            self.hud_box.add_css_class("rail-hud-in")
-        return False
+    def drag(self, phase: str, distance: float, velocity: float):
+        """Live finger position from ashlar-gestures: distance from the edge, in screen widths."""
+        if self._closing:
+            return
+        if phase == "end":
+            if self.panel.release(velocity):
+                self.hud_box.add_css_class("rail-hud-in")
+            else:
+                self._dismiss()
+            return
+        self.panel.drag_to(distance * (self._windows[0].get_width() or 1280))
+
+    def _show_controls(self):
+        # Built on first use: reading volume, brightness and rotation would delay the swipe
+        if self.stack.get_child_by_name("devices") is None:
+            self.stack.add_named(self._build_devices_pane(), "devices")
+        self.panel.width = CONTROLS_WIDTH
+        self.stack.set_visible_child_name("devices")
 
     def _dismiss(self, after_cmd: str | None = None):
+        if self._closing:
+            return
+        self._closing = True
         if after_cmd:
             spawn(after_cmd)
-        if self.bar_box:
-            self.bar_box.remove_css_class("rail-bar-in")
-            self.bar_box.add_css_class("rail-bar-out")
-        if self.hud_box:
-            self.hud_box.remove_css_class("rail-hud-in")
-        GLib.timeout_add(140, lambda: (self.dismiss(), False)[1])
+        self.hud_box.remove_css_class("rail-hud-in")
+        self.panel.close(self.dismiss)
 
     def _apply_css(self):
         if AshlarRailApp._css_provider is None:
             css = """
-        @keyframes railSlideIn {
-            from { opacity: 0; transform: translateX(34px); }
-            to   { opacity: 1; transform: translateX(0px); }
-        }
         .rail-transparent { background-color: transparent; }
         .rail-bar {
             background-color: #111111;
             border-left: 1px solid rgba(255,255,255,0.12);
             color: #ffffff;
-            opacity: 0;
-            transform: translateX(96px);
-            transition: transform 240ms cubic-bezier(0.1, 0.9, 0.2, 1.0), opacity 120ms linear;
-        }
-        .rail-bar-in {
-            opacity: 1;
-            transform: translateX(0px);
-        }
-        .rail-bar-out {
-            opacity: 0;
-            transform: translateX(96px);
-            transition: transform 140ms cubic-bezier(0.1, 0.9, 0.2, 1.0), opacity 110ms linear;
         }
         .rail-hud {
             background-color: rgba(17, 17, 17, 0.96);
@@ -281,6 +298,7 @@ class AshlarRailApp(Adw.Application):
         }
         .hud-time { font-size: 54px; font-weight: 200; }
         .hud-date { font-size: 18px; font-weight: 300; color: #e5e7eb; }
+        .hud-net { font-size: 14px; font-weight: 600; margin-top: 8px; }
         .hud-meta { font-size: 12px; color: #60a5fa; margin-top: 8px; }
         .rail-btn {
             background: transparent;
@@ -290,15 +308,8 @@ class AshlarRailApp(Adw.Application):
             min-width: 96px;
             min-height: 82px;
             padding: 8px;
-            animation: railSlideIn 260ms cubic-bezier(0.1, 0.9, 0.2, 1.0) backwards;
             transition: transform 80ms cubic-bezier(0.1, 0.9, 0.2, 1.0), background-color 110ms linear;
         }
-        .rail-item-0 { animation-delay: 20ms; }
-        .rail-item-1 { animation-delay: 48ms; }
-        .rail-item-2 { animation-delay: 76ms; }
-        .rail-item-3 { animation-delay: 104ms; }
-        .rail-item-4 { animation-delay: 132ms; }
-        .rail-item-5 { animation-delay: 160ms; }
         .rail-btn:hover { background: rgba(255,255,255,0.12); }
         .rail-btn:active { background: #0078d7; transform: scale(0.95); }
         .rail-icon { font-size: 26px; }
@@ -326,10 +337,9 @@ class AshlarRailApp(Adw.Application):
             AshlarRailApp._css_provider = provider
         shell_ipc.apply_user_css()
 
-    def _rail_button(self, idx: int, icon_svg: str, fallback: str, label: str, callback) -> Gtk.Button:
+    def _rail_button(self, icon_svg: str, fallback: str, label: str, callback) -> Gtk.Button:
         btn = Gtk.Button()
         btn.add_css_class("rail-btn")
-        btn.add_css_class(f"rail-item-{min(idx, 5)}")
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         box.set_valign(Gtk.Align.CENTER)
         svg_path = Path("/usr/share/ashlar/icons") / icon_svg
@@ -360,11 +370,11 @@ class AshlarRailApp(Adw.Application):
             ("rail-voice.svg", "◉", "SleepyDive", lambda *_: self._dismiss("/usr/local/bin/sleepydive-voice open")),
             ("ashlar-mono.svg", "▤", "Home", lambda *_: self._dismiss("/usr/local/bin/ashlar-home toggle")),
             ("rail-desktop.svg", "◫", "Desktop", lambda *_: self._dismiss("/usr/local/bin/ashlar-desktop toggle")),
-            ("rail-controls.svg", "≡", "Controls", lambda *_: self.stack.set_visible_child_name("devices")),
+            ("rail-controls.svg", "≡", "Controls", lambda *_: self._show_controls()),
             ("rail-settings.svg", "⬡", "Settings", lambda *_: self._dismiss("/usr/local/bin/ashlar-settings")),
         ]
-        for idx, (svg, fb, lbl, cb) in enumerate(items):
-            box.append(self._rail_button(idx, svg, fb, lbl, cb))
+        for svg, fb, lbl, cb in items:
+            box.append(self._rail_button(svg, fb, lbl, cb))
         return box
 
     def _build_devices_pane(self) -> Gtk.Widget:
@@ -482,7 +492,7 @@ class AshlarRailApp(Adw.Application):
 
 
 def open_in_shell(host_app, action: str, _args: list[str], on_closed=None):
-    ctrl = AshlarRailApp(start_devices=(action in ("controls", "devices")), host_app=host_app, on_closed=on_closed)
+    ctrl = AshlarRailApp(start_devices=(action in ("controls", "devices")), from_drag=(action == "drag"), host_app=host_app, on_closed=on_closed)
     ctrl.do_activate()
     return ctrl
 

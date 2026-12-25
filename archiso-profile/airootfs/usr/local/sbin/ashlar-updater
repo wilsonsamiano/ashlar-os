@@ -39,7 +39,56 @@ for a in json.load(sys.stdin).get("assets", []):
     echo "==> Brave updated!"
 }
 
+# The ISO ships without package databases (mkarchiso strips them) and the live USB has no
+# keyring, so a bare `pacman -S` fails on a fresh system until both exist.
+prepare_pacman() {
+    if [[ ! -s /etc/pacman.d/gnupg/pubring.gpg && ! -s /etc/pacman.d/gnupg/pubring.kbx ]]; then
+        echo "==> Setting up package signing keys..."
+        pacman-key --init
+        pacman-key --populate archlinux
+        local asc=/usr/share/ashlar/surface.asc fp
+        if [[ -s "$asc" ]]; then
+            pacman-key --add "$asc"
+            fp="$(gpg --show-keys --with-colons "$asc" 2>/dev/null | awk -F: '$1 == "fpr" { print $10; exit }')"
+            [[ -z "$fp" ]] || pacman-key --lsign-key "$fp"
+        fi
+    fi
+    if ! compgen -G "/var/lib/pacman/sync/*.db" >/dev/null; then
+        echo "==> Downloading package lists..."
+        pacman -Sy --noconfirm
+    fi
+}
+
+# List pending package updates. `pacman -Qu` alone only compares against the last download, so
+# refresh a throwaway copy of the databases (refreshing the real ones risks a partial upgrade).
+list_package_updates() {
+    local db
+    db="$(mktemp -d)"
+    chmod 755 "$db"
+    ln -s /var/lib/pacman/local "$db/local"
+    if ! pacman -Sy --dbpath "$db" --logfile /dev/null --disable-sandbox >&2; then
+        rm -rf "$db"
+        echo "Could not refresh the package lists. Check the internet connection." >&2
+        return 1
+    fi
+    pacman -Qu --dbpath "$db" || true
+    rm -rf "$db"
+}
+
 case "$cmd" in
+    prepare)
+        prepare_pacman
+        ;;
+    list)
+        list_package_updates
+        ;;
+    install)
+        shift
+        [[ $# -gt 0 ]] || { echo "Usage: ashlar-updater install <package...>" >&2; exit 1; }
+        prepare_pacman
+        # Stale lists point at files the mirrors have dropped; a full upgrade is the supported fix.
+        pacman -S --needed --noconfirm -- "$@" || pacman -Syu --needed --noconfirm -- "$@"
+        ;;
     check)
         cur_ver="$(cat /etc/ashlar-version 2>/dev/null || echo v0.0.0)"
         latest="$(curl -fsSL "https://api.github.com/repos/${REPO}/releases?per_page=5" 2>/dev/null | python3 -c '
@@ -61,8 +110,14 @@ except Exception:
         update_brave
         ;;
     apply)
+        prepare_pacman
+        wayfire_before="$(pacman -Q wayfire 2>/dev/null || true)"
         echo "==> Updating Arch & linux-surface packages..."
         pacman -Syu --noconfirm
+        if [[ "$(pacman -Q wayfire 2>/dev/null || true)" != "$wayfire_before" ]]; then
+            echo "==> Wayfire changed: rebuilding the Glass animation plugin to match..."
+            /usr/src/ashlar/build-native.sh || echo "WARNING: could not rebuild the Glass animations." >&2
+        fi
         echo "==> Ensuring TPS68470 IR LED DKMS is built for current kernel..."
         /usr/local/sbin/ashlar-irled-setup || true
         echo "==> Updating Brave Browser..."
@@ -71,13 +126,16 @@ except Exception:
         su - ashlar -c "/usr/local/bin/ashlar-games update" || true
         echo "==> Cleaning pacman cache..."
         pacman -Sc --noconfirm || true
-        printf '{"current":"%s","latest":"%s","updates_available":false}\n' \
-            "$(cat /etc/ashlar-version 2>/dev/null || echo v0.1.0)" \
-            "$(cat /etc/ashlar-version 2>/dev/null || echo v0.1.0)" > "$STATUS_FILE"
-        echo "==> All updates applied!"
+        # Ashlar OS itself is not a package, so a new release is still pending after this.
+        "$0" check >/dev/null || true
+        if grep -q '"updates_available":true' "$STATUS_FILE" 2>/dev/null; then
+            echo "==> A new Ashlar OS release is out: https://github.com/${REPO}/releases"
+            echo "    Flash it to USB, boot it, and choose 'Offline Upgrade Existing' in Install Ashlar."
+        fi
+        echo "==> Package, browser and game updates applied!"
         ;;
     *)
-        echo "Usage: ashlar-updater <check|apply|brave>" >&2
+        echo "Usage: ashlar-updater <check|list|prepare|install <package...>|apply|brave>" >&2
         exit 1
         ;;
 esac

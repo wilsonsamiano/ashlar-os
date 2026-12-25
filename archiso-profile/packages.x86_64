@@ -19,6 +19,7 @@ alsa-ucm-conf
 dosfstools
 e2fsprogs
 parted
+efibootmgr
 rsync
 arch-install-scripts
 sudo

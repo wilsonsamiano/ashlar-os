@@ -313,6 +313,7 @@ if __name__ == "__main__" and len(sys.argv) >= 2 and sys.argv[1] in ("--add", "-
         raise SystemExit(0)
 
 from single_window import bring_forward  # noqa: E402
+from theme_follow import follow_theme  # noqa: E402
 
 import gi  # noqa: E402
 
@@ -425,12 +426,7 @@ class AshlarStoreApp(Adw.Application):
         self._apply_css()
         self._refresh_installed()
 
-        try:
-            mode = json.loads((HOME / ".config/ashlar/settings.json").read_text()).get("color_mode", "day")
-        except (OSError, ValueError):
-            mode = "day"
-        Adw.StyleManager.get_default().set_color_scheme(
-            Adw.ColorScheme.FORCE_LIGHT if mode == "day" else Adw.ColorScheme.FORCE_DARK)
+        self.theme_monitor = follow_theme()
 
         win = Adw.ApplicationWindow(application=self, title="Ashlar App Store")
         self.win = win

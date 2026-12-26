@@ -137,6 +137,10 @@ install_tree() {
     python3 -B "$changes" remember "$ROOT" "$tree/clean" "$commit"
     echo "$commit" > "$STATE/commit"
     if [[ -z "$ROOT" ]]; then
+        # The new files draw every window in the default light theme, so build the chosen one again.
+        runuser -u ashlar -- env HOME=/home/ashlar XDG_RUNTIME_DIR=/run/user/1000 \
+            DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
+            /usr/local/bin/ashlar-theme restore >/dev/null 2>&1 || true
         systemd-sysusers >/dev/null 2>&1 || true
         systemctl daemon-reload >/dev/null 2>&1 || true
         /usr/local/sbin/ashlar-updater check >/dev/null 2>&1 || true

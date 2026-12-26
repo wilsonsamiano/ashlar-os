@@ -47,7 +47,7 @@ You have **full root (`sudo`, passwordless) and live Wayland session access** on
   - Mode Switcher (`enter|tile|exit|toggle`): `/usr/local/bin/ashlar-desktop`
   - Glossy Glass Bottom Bar + 3D Glowing Ashlar Jewel + Cascade 3D icon: `/usr/local/bin/ashlar-prism-bar`
   - Cascade 3D Touch Window Switcher (clean Aurora backdrop): `/usr/local/bin/ashlar-cascade`
-  - Day/Night Mode & 6 Color Themes (45° glassy glare top bezel, luminous glass trim, 1:1 square candy buttons): `/usr/local/bin/ashlar-theme`, `~/.config/gtk-3.0/gtk.css`, `~/.config/gtk-4.0/gtk.css`
+  - Day/Night Mode & 6 Color Themes (45° glassy glare top bezel, luminous glass trim, 1:1 square candy buttons): `/usr/local/bin/ashlar-theme`, `~/.config/gtk-3.0/gtk.css`, `~/.config/gtk-4.0/gtk.css`. AshlarOS's own GTK4 windows call `follow_theme()` (`/usr/local/lib/ashlar/theme_follow.py`) to switch live
   - Aurora Wallpaper: `/usr/share/ashlar/aurora.png`
 - **Apps, Store, Audio DSP, Power, Airborne AI & Gaming**:
   - Graphical App Store (100 curated apps + Arch + `[multilib]` Steam + Flathub + graphical Updates tab): `/usr/local/bin/ashlar-store` + `~/.config/ashlar/store-catalog.json`

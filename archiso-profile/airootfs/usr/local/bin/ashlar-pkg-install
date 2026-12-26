@@ -25,6 +25,9 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
+sys.path.insert(0, "/usr/local/lib/ashlar")
+from theme_follow import follow_theme  # noqa: E402
+
 HOME = Path.home()
 APPS_DIR = HOME / ".local/share/Applications"
 BUNDLE_DIR = HOME / ".local/share/ashlar-apps"
@@ -88,6 +91,7 @@ class AshlarPkgInstallerApp(Adw.Application):
         self.busy = False
 
     def do_activate(self):
+        self.theme_monitor = follow_theme()
         win = Adw.ApplicationWindow(application=self, title="Ashlar App Installer")
         win.set_default_size(560, 360)
 

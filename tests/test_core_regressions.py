@@ -387,6 +387,23 @@ class BuiltinApps(unittest.TestCase):
         self.assertEqual(self.builtin.hidden_launchers(), {"ashlar-brave", "ashlar-emberos"})
 
 
+class DarkMode(unittest.TestCase):
+    def test_the_saved_mode_is_read(self):
+        spec = importlib.util.spec_from_file_location("theme_follow", AIROOTFS / "usr/local/lib/ashlar/theme_follow.py")
+        theme = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(theme)
+        with tempfile.TemporaryDirectory() as tmp:
+            settings = Path(tmp, "settings.json")
+            self.assertEqual(theme.color_mode(settings), "day")
+            for text, mode in (('{"color_mode": "night"}', "night"), ('{"color_mode": "day"}', "day"), ("broken", "day")):
+                settings.write_text(text)
+                self.assertEqual(theme.color_mode(settings), mode)
+
+    def test_an_update_puts_the_chosen_theme_back(self):
+        update = (AIROOTFS / "usr/local/sbin/ashlar-self-update").read_text()
+        self.assertGreater(update.index("ashlar-theme restore"), update.index('renew_home "$stage"'))
+
+
 class StoreWebApps(unittest.TestCase):
     def setUp(self):
         spec = importlib.util.spec_from_file_location("web_apps", AIROOTFS / "usr/local/lib/ashlar/web_apps.py")

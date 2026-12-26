@@ -22,7 +22,7 @@ if __name__ == "__main__":
     if shell_ipc.send_shell_cmd("start", _act, *sys.argv[2:]):
         raise SystemExit(0)
 
-from apps import scan_desktop_apps  # noqa: E402
+from apps import icon_for_app, make_icon_widget, scan_desktop_apps  # noqa: E402
 
 for _lib in ("libgtk4-layer-shell.so.0", "libgtk4-layer-shell.so"):
     try:
@@ -249,9 +249,8 @@ class AshlarStartApp(Adw.Application):
         found = self._matches()
         for app in found:
             row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-            icon = app.get("icon") or "application-x-executable"
-            img = Gtk.Image.new_from_file(icon) if icon.startswith("/") else Gtk.Image.new_from_icon_name(icon)
-            img.set_pixel_size(28)
+            icon = app.get("icon") or icon_for_app(app["id"], app["title"], app.get("cmd", ""))
+            img = make_icon_widget(icon, 28)
             row.append(img)
             row.append(Gtk.Label(label=app["title"], xalign=0, ellipsize=3))
             b = Gtk.Button()

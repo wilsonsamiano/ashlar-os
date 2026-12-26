@@ -66,6 +66,8 @@ SURFACE_SCRIPTS = {
     "cascade": "ashlar-cascade",
     "prism-bar": "ashlar-prism-bar",
     "start": "ashlar-start",
+    "search": "ashlar-search",
+    "airborne": "airborne-voice",
 }
 
 
@@ -78,6 +80,10 @@ class AshlarShellDaemon(Adw.Application):
         self.srv_sock: socket.socket | None = None
         self.active: dict[str, object] = {}
         self.mod_cache: dict[str, tuple[float, object]] = {}
+        if not os.environ.get("WAYFIRE_SOCKET"):
+            wf_socks = sorted(RUNTIME.glob("wayfire-wayland-*.socket"))
+            if wf_socks:
+                os.environ["WAYFIRE_SOCKET"] = str(wf_socks[0])
         self.wayfire = Wayfire()
         self.pulling = False
         self.tidy_tid = 0
@@ -165,6 +171,46 @@ class AshlarShellDaemon(Adw.Application):
         elif self.pulling:
             self.wayfire.call("ashlar/pull-window", phase=phase, x=x, y=y)
             self.pulling = phase == "move"
+
+    def _handle_super_nav(self, action: str) -> str:
+        """Route Super+Tab / Super+Arrows to Cascade 3D while open, or native grid snap / switcher otherwise."""
+        if shell_ipc.screen_locked():
+            return "ok locked"
+        desktop_mode = (RUNTIME / "ashlar-desktop-mode").exists()
+        casc = self.active.get("cascade")
+        casc_alive = casc is not None and not getattr(casc, "_closing", False)
+
+        if action in ("tab", "shift-tab"):
+            if desktop_mode:
+                step_act = "next" if action == "tab" else "prev"
+                if casc_alive and hasattr(casc, "step_nav"):
+                    casc.step_nav(1 if action == "tab" else -1)
+                    return "ok"
+                return self._handle_payload(json.dumps({"surface": "cascade", "action": step_act}))
+            return self._handle_payload(json.dumps({"surface": "switcher", "action": "toggle"}))
+
+        if action in ("left", "right", "up", "down"):
+            if casc_alive and hasattr(casc, "step_nav"):
+                casc.step_nav(-1 if action in ("left", "up") else 1)
+                return "ok"
+            # Cascade is closed -> perform normal Super+Arrow window snap/maximize/restore via Wayfire grid IPC
+            out_resp = self.wayfire.call("window-rules/get-focused-output")
+            info = out_resp.get("info") if isinstance(out_resp, dict) else None
+            views = self.wayfire.call("window-rules/list-views")
+            tops = [v for v in views if isinstance(v, dict) and (v.get("type") == "toplevel" or v.get("role") == "toplevel") and v.get("mapped", True)] if isinstance(views, list) else []
+            chosen = next((v for v in tops if v.get("activated")), tops[0] if tops else None)
+            if info and chosen:
+                oid = info.get("id")
+                vid = chosen["id"]
+                method = {
+                    "left": "grid/slot_l",
+                    "right": "grid/slot_r",
+                    "up": "grid/slot_c",
+                    "down": "grid/restore",
+                }[action]
+                self.wayfire.call(method, output_id=oid, view_id=vid)
+            return "ok"
+        return f"err unknown-super-nav:{action}"
 
     def _finish_window(self, action: str) -> str:
         """The finger lifted: close the window, or snap it to a side."""
@@ -324,6 +370,8 @@ class AshlarShellDaemon(Adw.Application):
             return "ok closed"
         if surface == "window" and action in ("close", "left", "right"):
             return self._finish_window(action)
+        if surface == "super-nav":
+            return self._handle_super_nav(action)
         if surface not in SURFACE_SCRIPTS:
             return f"err unknown-surface:{surface}"
 
@@ -344,6 +392,14 @@ class AshlarShellDaemon(Adw.Application):
         if action == "toggle" and is_open:
             self._close_surface(surface)
             return "ok"
+
+        if surface == "cascade" and action in ("next", "prev") and is_open:
+            ctrl = self.active.get("cascade")
+            if ctrl is not None and not getattr(ctrl, "_closing", False) and hasattr(ctrl, "step_nav"):
+                ctrl.step_nav(1 if action == "next" else -1)
+                return "ok"
+            # If currently playing close animation, ignore or re-open cleanly
+            self.active.pop("cascade", None)
 
         if action in ("open", "controls", "devices", "search") and is_open:
             if surface == "home" and action == "search":

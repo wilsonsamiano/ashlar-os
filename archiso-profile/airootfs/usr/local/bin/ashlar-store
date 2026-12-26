@@ -86,8 +86,15 @@ searchentry.touch-search { min-height: 44px; font-size: 14px; }
 
 # Updates leave the catalog on the tablet alone, as it can hold apps added there, so correct old entries here.
 OPTIONS = {"org.onlyoffice.desktopeditors": "--system-title-bar"}  # no second set of window buttons
-MOVED = {"org.zulip.Desktop": "org.zulip.Zulip"}
-GONE = {"com.beeper.Beeper", "net.mullvad.MullvadVPN", "org.gnome.Pomodoro"}  # no longer on Flathub
+MOVED = {
+    "com.github.KRTirtho.Spotube": "org.spotube.spotube",
+    "com.github.iwalton3.jellyfin-media-player": "org.jellyfin.JellyfinDesktop",
+    "com.github.zadam.trilium": "org.triliumnotes.Trilium",
+    "hu.kramo.Cartridges": "page.kramo.Cartridges",
+    "org.zulip.Desktop": "org.zulip.Zulip",
+}
+# No longer on Flathub, or withdrawn there
+GONE = {"com.beeper.Beeper", "net.mullvad.MullvadVPN", "org.gnome.Pomodoro", "xyz.armcord.ArmCord"}
 
 
 def load_catalog() -> list[dict]:
@@ -99,7 +106,8 @@ def load_catalog() -> list[dict]:
         if item.get("id") in builtin or pkg in GONE or item.get("id") == "bluebubbles":  # a second Ferdium
             continue
         if new := MOVED.get(pkg):
-            item = {**item, "pkg": new, "cmd": str(item.get("cmd", "")).replace(pkg, new)}
+            icon = new if item.get("icon_name") == pkg else item.get("icon_name", "")
+            item = {**item, "pkg": new, "cmd": str(item.get("cmd", "")).replace(pkg, new), "icon_name": icon}
         if pkg in OPTIONS and item.get("cmd") == f"flatpak run {pkg}":
             item = {**item, "cmd": f"{item['cmd']} {OPTIONS[pkg]}"}
         items.append(item)

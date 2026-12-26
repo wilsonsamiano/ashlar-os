@@ -37,6 +37,7 @@
 #include <wayfire/seat.hpp>
 #include <wayfire/util.hpp>
 #include <wayfire/util/log.hpp>
+#include <wayfire/touch/touch.hpp>
 #include <wayfire/workarea.hpp>
 #include <wayfire/workspace-set.hpp>
 
@@ -495,6 +496,57 @@ class fit_after_turn_t {
     wf::wl_timer<false> settle;
 };
 
+/* Some apps, LocalSend for one, take their real size only after the window has been placed, and then reach past
+ * the edge of the screen, where nobody can tap their close button. Look again shortly after a window opens. */
+class fit_new_windows_t {
+    static constexpr int CHECK_EVERY_MS = 500, CHECKS = 5;
+
+    struct fresh_t {
+        std::weak_ptr<wf::view_interface_t> view;
+        int checks_left;
+    };
+    std::vector<fresh_t> fresh;
+    wf::wl_timer<true> timer;
+
+    static void fit(wayfire_toplevel_view view) {
+        auto output = view->get_output();
+        auto state = view->toplevel()->pending();
+        if (!output || !view->is_mapped() || view->minimized || state.fullscreen || state.tiled_edges ||
+            state.geometry != view->toplevel()->current().geometry) return;
+        auto area = output->workarea->get_workarea();
+        auto fitted = state.geometry;
+        fitted.width = std::min(fitted.width, area.width);
+        fitted.height = std::min(fitted.height, area.height);
+        fitted.x = std::clamp(fitted.x, area.x, area.x + area.width - fitted.width);
+        fitted.y = std::clamp(fitted.y, area.y, area.y + area.height - fitted.height);
+        if (fitted != state.geometry) view->set_geometry(fitted);
+    }
+
+    wf::signal::connection_t<wf::view_mapped_signal> on_mapped = [this] (wf::view_mapped_signal *ev) {
+        if (!wf::toplevel_cast(ev->view)) return;
+        fresh.push_back({ev->view->weak_from_this(), CHECKS});
+        if (timer.is_connected()) return;
+        timer.set_timeout(CHECK_EVERY_MS, [this] () {
+            for (auto& entry : fresh) {
+                auto view = entry.view.lock();
+                /* A finger on the screen may be moving the window */
+                if (!view || --entry.checks_left < 0) entry.checks_left = 0;
+                else if (wf::get_core().get_touch_state().fingers.empty()) fit(wf::toplevel_cast(wayfire_view{view.get()}));
+            }
+            std::erase_if(fresh, [] (const fresh_t& e) { return e.checks_left <= 0; });
+            return !fresh.empty();
+        });
+    };
+
+  public:
+    void start() { wf::get_core().connect(&on_mapped); }
+    void stop() {
+        on_mapped.disconnect();
+        timer.disconnect();
+        fresh.clear();
+    }
+};
+
 /* Wayfire 0.11.0 only tells a text field's app that its window has the focus when the app already asked for a
  * keyboard, and apps ask only after they were told. So KeyboardPOP never opened by itself. Tell them here; once
  * an app has asked, Wayfire looks after it. */
@@ -525,6 +577,7 @@ class ashlar_glass_anim_plugin_t : public wf::plugin_interface_t {
     wf::shared_data::ref_ptr_t<wf::ipc::method_repository_t> ipc;
     pulled_window_t pulled;
     fit_after_turn_t fit_after_turn;
+    fit_new_windows_t fit_new_windows;
     text_focus_t text_focus;
 
     /* A finger on the last pixel reports exactly 1.0, which Wayfire maps to just outside the
@@ -540,6 +593,7 @@ class ashlar_glass_anim_plugin_t : public wf::plugin_interface_t {
     void init() override {
         wf::get_core().connect(&on_touch_motion);
         fit_after_turn.start();
+        fit_new_windows.start();
         text_focus.start();
         registry->register_effect("glass-pop", wf::animate::effect_description_t{
             .generator = []() { return std::make_unique<glass_pop_animation_t>(); },
@@ -583,6 +637,7 @@ class ashlar_glass_anim_plugin_t : public wf::plugin_interface_t {
     void fini() override {
         pulled.drop();
         fit_after_turn.stop();
+        fit_new_windows.stop();
         text_focus.stop();
         ipc->unregister_method("ashlar/window-picture");
         ipc->unregister_method("ashlar/pull-window");

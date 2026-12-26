@@ -446,6 +446,18 @@ struct own_buttons_t
 
 static const own_buttons_t apps_with_own_buttons[] = {
     {"ai.storyteller.artcraft-launcher", 140, 62}, // three buttons of 46 and a line, in a header 62 high
+    {"com.discordapp.Discord", 108, 32},
+    {"org.telegram.desktop", 108, 23},
+    {"Standard Notes", 108, 34},
+    {"marktext", 138, 32},
+    {"Notesnook", 114, 36},
+    {"itch", 115, 40},
+    {"com.mattermost.Desktop", 116, 39},
+    {"beekeeper-studio", 114, 35},
+    {"CherryStudio", 114, 41},
+    {"dev.edfloreshz.WritingTools", 126, 46},
+    {"rocket-chat", 138, 39},
+    {"podman-desktop", 102, 36},
     {"ai.storyteller.craft-anything", 140, 40}, // the same buttons, in a header 40 high
 };
 
@@ -480,14 +492,16 @@ class button_cover_node_t : public wf::scene::node_t, public wf::pointer_interac
 
     wf::geometry_t get_bounding_box() override
     {
-        auto surface  = get_surface();
-        auto toplevel = surface ? wlr_xdg_toplevel_try_from_wlr_surface(surface) : nullptr;
-        if (!toplevel)
+        auto surface = get_surface();
+        if (!surface)
         {
             return {0, 0, 0, 0};
         }
 
-        const auto& window = toplevel->base->geometry;
+        // An X11 app's window is all of its surface
+        auto toplevel = wlr_xdg_toplevel_try_from_wlr_surface(surface);
+        const wlr_box window = toplevel ? toplevel->base->geometry :
+            wlr_box{0, 0, surface->current.width, surface->current.height};
         return {window.x + window.width - buttons.width, (double)window.y, buttons.width, buttons.height};
     }
 
@@ -574,17 +588,19 @@ wf::simple_decorator_t::simple_decorator_t(wayfire_toplevel_view view)
     deco = std::make_shared<simple_decoration_node_t>(view);
     deco->resize(wf::dimensions(view->get_pending_geometry()));
     wf::scene::add_back(view->get_surface_root_node(), deco);
-    for (auto& buttons : apps_with_own_buttons)
-    {
-        if (!view->parent && (view->get_app_id() == buttons.app_id))
-        {
-            cover = std::make_shared<button_cover_node_t>(view, buttons);
-            wf::scene::add_front(view->get_surface_root_node(), cover);
-        }
-    }
-
     deco_input = std::make_shared<decoration_input_node_t>(deco);
     wf::scene::add_front(view->get_surface_root_node(), deco_input);
+
+    // Some apps say who they are only after they got their frame
+    on_app_id_changed = [this] (wf::view_app_id_changed_signal *ev)
+    {
+        if (ev->view == this->view)
+        {
+            cover_own_buttons();
+        }
+    };
+    wf::get_core().connect(&on_app_id_changed);
+    cover_own_buttons();
 
     view->connect(&on_view_activated);
     view->connect(&on_view_geometry_changed);
@@ -609,6 +625,18 @@ wf::simple_decorator_t::simple_decorator_t(wayfire_toplevel_view view)
             deco->resize(wf::dimensions(this->view->get_geometry()));
         }
     };
+}
+
+void wf::simple_decorator_t::cover_own_buttons()
+{
+    for (auto& buttons : apps_with_own_buttons)
+    {
+        if (!cover && !view->parent && (view->get_app_id() == buttons.app_id))
+        {
+            cover = std::make_shared<button_cover_node_t>(view, buttons);
+            wf::scene::add_front(view->get_surface_root_node(), cover);
+        }
+    }
 }
 
 wf::simple_decorator_t::~simple_decorator_t()

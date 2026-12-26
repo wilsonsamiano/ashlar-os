@@ -78,6 +78,11 @@ install_tree() {
 
     backup="$STATE/before-update"
     echo "==> Installing..."
+    if [[ -d "$backup" && ! -f "$STATE/commit-before" ]]; then
+        # The last update came from a version that replaced edited files, so these may be the only copies.
+        mkdir -p -m 700 "$STATE/my-changes"
+        mv "$backup" "$STATE/my-changes/older-$(date +%Y%m%d-%H%M%S)"
+    fi
     rm -rf "$backup"
     mkdir -p "$backup"
     # No --delete: this only ever adds and replaces files that AshlarOS ships.

@@ -51,6 +51,7 @@ You have **full root (`sudo`, passwordless) and live Wayland session access** on
 - **Apps, Store, Audio DSP, Power, Airborne AI & Gaming**:
   - Graphical App Store (100 curated apps + Arch + `[multilib]` Steam + Flathub + graphical Updates tab): `/usr/local/bin/ashlar-store` + `~/.config/ashlar/store-catalog.json`
   - Agent Store CLI (add/remove apps in the Store on the fly): `ashlar-store --add '{"id":"...","name":"...","category":"...","desc":"...","backend":"pacman|flatpak","pkg":"...","cmd":"...","glyph":"...","color":"#..."}'` / `ashlar-store --remove <id>` / `ashlar-store --list-catalog`
+  - AI apps in the App Store that are not in Arch or Flathub (agy, Claude Code, desktop apps): recipes in `/usr/local/lib/ashlar/ai_apps.py`, CLI `/usr/local/bin/ashlar-ai <install|remove|run> <id>` / `update` / `list`. Store entries use `"backend":"ai"`.
   - Graphical Online Download Installer (`.AppImage`, `.flatpakref`, `.pkg.tar.zst`, `.tar.gz`): `/usr/local/bin/ashlar-pkg-install`
   - Baked-in LocalSend: `/usr/local/bin/localsend`, `/opt/localsend/`
   - Full Touch Settings Center + Night Eye Protection + Smooth Anti-Flicker Auto-Brightness + Graphical OS/App Updater: `/usr/local/bin/ashlar-settings` (`--look|--display|--audio|--wifi|--power|--security|--apps|--updates`), `/usr/local/bin/ashlar-nightlight`, `/usr/src/ashlar/ashlar-autobrightness.c` → `/usr/local/bin/ashlar-autobrightness`

@@ -4,8 +4,9 @@
 Zero terminal commands required:
 - Pre-populated with 100 popular apps in ~/.config/ashlar/store-catalog.json (agent-editable!)
 - Agent CLI so AI agents can add/edit/remove apps on the fly:
-    ashlar-store --add '{"id":"...","name":"...","category":"...","desc":"...","backend":"pacman|flatpak","pkg":"...","cmd":"...","glyph":"...","color":"#..."}'
+    ashlar-store --add '{"id":"...","name":"...","category":"...","desc":"...","backend":"pacman|flatpak|ai","pkg":"...","cmd":"...","glyph":"...","color":"#..."}'
     ashlar-store --remove <id>
+  Backend "ai" is for tools listed in /usr/local/lib/ashlar/ai_apps.py ("pkg" is the id there; run with `ashlar-ai run <id>`).
     ashlar-store --list-catalog
     ashlar-store --install <id>
     ashlar-store --updates
@@ -23,6 +24,9 @@ import sys
 import threading
 from pathlib import Path
 
+sys.path.insert(0, "/usr/local/lib/ashlar")
+import ai_apps  # noqa: E402
+
 HOME = Path.home()
 UPDATER = "/usr/local/sbin/ashlar-updater"
 CATALOG_FILE = HOME / ".config/ashlar/store-catalog.json"
@@ -36,6 +40,7 @@ CATEGORIES = (
     "Productivity",
     "Creative",
     "Communication",
+    "AI Apps",
     "Dev & AI",
     "Utilities",
 )
@@ -149,6 +154,8 @@ def item_is_installed(item: dict, pacman_set: set[str], flatpak_set: set[str]) -
         return first in pacman_set
     if backend == "flatpak":
         return first in flatpak_set
+    if backend == "ai":
+        return ai_apps.installed(first)
     return False
 
 
@@ -213,7 +220,6 @@ if __name__ == "__main__" and len(sys.argv) >= 2 and sys.argv[1] in ("--add", "-
         print(json.dumps({"count": len(cat), "apps": cat}, indent=2))
         raise SystemExit(0)
 
-sys.path.insert(0, "/usr/local/lib/ashlar")
 from single_window import bring_forward  # noqa: E402
 
 import gi  # noqa: E402
@@ -579,7 +585,7 @@ class AshlarStoreApp(Adw.Application):
 
         head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         head.append(Gtk.Label(label=name, xalign=0, css_classes=["heading"]))
-        badge = Gtk.Label(label=f"{cat} · {'Flathub' if backend == 'flatpak' else 'Arch'}")
+        badge = Gtk.Label(label=f"{cat} · { {'flatpak': 'Flathub', 'ai': 'Official'}.get(backend, 'Arch') }")
         badge.add_css_class("store-badge")
         head.append(badge)
         info.append(head)
@@ -638,6 +644,8 @@ class AshlarStoreApp(Adw.Application):
                     GLib.idle_add(lambda: self._set_status(msg, busy=False))
                     return
                 cmd = ["sudo", UPDATER, "install", *pkg.split()]
+            elif backend == "ai":
+                cmd = ["ashlar-ai", "install", pkg]
             else:
                 if not shutil.which("flatpak"):
                     msg = "Flatpak is not installed yet — install 'flatpak' first."
@@ -666,7 +674,10 @@ class AshlarStoreApp(Adw.Application):
         self._set_status(f"Removing {name}…", busy=True)
 
         def worker():
-            cmd = ["sudo", "pacman", "-Rns", "--noconfirm", first] if backend == "pacman" else ["flatpak", "uninstall", "--user", "-y", first]
+            cmd = {
+                "pacman": ["sudo", "pacman", "-Rns", "--noconfirm", first],
+                "ai": ["ashlar-ai", "remove", first],
+            }.get(backend, ["flatpak", "uninstall", "--user", "-y", first])
             try:
                 res = subprocess.run(cmd, capture_output=True, text=True)
                 msg = f"Removed {name}." if res.returncode == 0 else f"Could not remove {name}."
@@ -806,6 +817,7 @@ class AshlarStoreApp(Adw.Application):
                 cmds.append(("system packages, Brave and games", ["sudo", UPDATER, "apply"]))
             if shutil.which("flatpak"):
                 cmds.append(("Flathub Apps", ["flatpak", "update", "--user", "-y"]))
+            cmds.append(("AI apps", ["ashlar-ai", "update"]))
             ok = True
             for label, cmd in cmds:
                 GLib.idle_add(self._append_update_log, f"==> Running {label}…")

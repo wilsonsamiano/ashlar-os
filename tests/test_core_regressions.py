@@ -270,5 +270,19 @@ class WifiPanel(unittest.TestCase):
         self.assertFalse(why("Error: No network with SSID 'x' found.", True)[1])
 
 
+class StoreAiApps(unittest.TestCase):
+    def test_every_ai_entry_has_a_recipe_and_starts_it(self):
+        import json
+        spec = importlib.util.spec_from_file_location("ai_apps", AIROOTFS / "usr/local/lib/ashlar/ai_apps.py")
+        ai = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ai)
+        catalog = json.loads((AIROOTFS / "home/ashlar/.config/ashlar/store-catalog.json").read_text())
+        self.assertEqual(len({a["id"] for a in catalog}), len(catalog))
+        entries = {a["pkg"]: a["cmd"] for a in catalog if a["backend"] == "ai"}
+        self.assertEqual(set(entries), {*ai.SCRIPTS, *ai.NPM, *ai.DESKTOP})
+        for app_id, cmd in entries.items():
+            self.assertEqual(cmd, app_id if app_id in ai.DESKTOP else f"foot -e ashlar-ai run {app_id}")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -78,6 +78,7 @@ class button_t
     /* Whether the button needs repaint */
     button_type_t type;
     wf::owned_texture_t button_texture;
+    wf::color_t last_color{0, 0, 0, 0};
 
     /* Whether the button is currently being hovered */
     bool is_hovered = false;

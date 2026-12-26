@@ -31,7 +31,7 @@ apply() {
     out="$(find_output)"
     [[ -n "$out" ]] || return 1
     python3 - "$HOME/.config/wayfire.ini" "$out" "$t" <<'PY' || return 1
-import os, sys
+import os, pathlib, sys
 path, output, transform = sys.argv[1:]
 lines = open(path).read().splitlines()
 head = f"[output:{output}]"
@@ -41,6 +41,22 @@ start = lines.index(head) + 1
 end = next((i for i in range(start, len(lines)) if lines[i].startswith("[")), len(lines))
 body = [l for l in lines[start:end] if not l.replace(" ", "").startswith("transform=")]
 lines[start:end] = [f"transform = {transform}", *body]
+
+# Ensure Wayfire maps built-in touchscreens & styluses to the rotated output so touch aligns in portrait.
+touch_names = []
+for name_file in sorted(pathlib.Path("/sys/class/input").glob("event*/device/name")):
+    try:
+        nm = name_file.read_text(errors="replace").strip()
+    except OSError:
+        continue
+    low = nm.lower()
+    if any(k in low for k in ("elan9038", "ipts", "touchscreen")) and nm not in touch_names:
+        touch_names.append(nm)
+for nm in touch_names:
+    sec = f"[input-device:{nm}]"
+    if sec not in lines:
+        lines += ["", sec, f"output = {output}"]
+
 tmp = path + ".rotate"
 with open(tmp, "w") as f:
     f.write("\n".join(lines) + "\n")

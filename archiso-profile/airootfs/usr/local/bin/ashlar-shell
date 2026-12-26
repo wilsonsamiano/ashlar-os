@@ -66,6 +66,8 @@ SURFACE_SCRIPTS = {
     "cascade": "ashlar-cascade",
     "prism-bar": "ashlar-prism-bar",
     "start": "ashlar-start",
+    "search": "ashlar-search",
+    "airborne": "airborne-voice",
 }
 
 

@@ -73,14 +73,16 @@ class simple_decoration_node_t : public wf::scene::node_t, public wf::pointer_in
         double scale = 0;
         bool active  = false;
         bool maximized = false;
+        wf::color_t color{0, 0, 0, 0};
     } bar_texture;
 
     /** The glass strip behind the title. It is only drawn again when something about it changed. */
     void update_bar(int width, double scale)
     {
         auto& bar = bar_texture;
+        wf::color_t want_color = theme.active ? theme.get_active_color() : theme.get_inactive_color();
         if ((bar.width != width) || (bar.scale != scale) || (bar.active != theme.active) ||
-            (bar.maximized != theme.maximized) || !bar.tex.get_texture())
+            (bar.maximized != theme.maximized) || (bar.color != want_color) || !bar.tex.get_texture())
         {
             auto surface = theme.render_titlebar(width, current_titlebar, scale, theme.active);
             bar.tex = wf::owned_texture_t{surface};
@@ -89,6 +91,7 @@ class simple_decoration_node_t : public wf::scene::node_t, public wf::pointer_in
             bar.scale     = scale;
             bar.active    = theme.active;
             bar.maximized = theme.maximized;
+            bar.color     = want_color;
         }
     }
 

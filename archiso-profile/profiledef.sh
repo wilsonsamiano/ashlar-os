@@ -66,6 +66,7 @@ file_permissions=(
   ["/usr/local/bin/ashlar-shell"]="0:0:0755"
   ["/usr/local/bin/ashlar-home"]="0:0:0755"
   ["/usr/local/bin/ashlar-start"]="0:0:0755"
+  ["/usr/local/bin/ashlar-search"]="0:0:0755"
   ["/usr/local/bin/ashlar-rail"]="0:0:0755"
   ["/usr/local/bin/ashlar-switcher"]="0:0:0755"
   ["/usr/local/bin/ashlar-cascade"]="0:0:0755"

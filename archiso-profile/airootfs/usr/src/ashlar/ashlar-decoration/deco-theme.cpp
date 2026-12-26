@@ -211,15 +211,28 @@ cairo_surface_t*decoration_theme_t::get_button_surface(button_type_t button,
         cairo_clip(cr);
     }
 
+    auto mix_c = [] (double a, double b, double t) { return std::clamp(a * (1.0 - t) + b * t, 0.0, 1.0); };
+    wf::color_t ac = active_color;
     auto face = cairo_pattern_create_linear(0, 0, 0, h);
     if (button == BUTTON_CLOSE)
     {
-        add_stops(face, {{0.00, 0.96, 0.69, 0.66, 1}, {0.46, 0.87, 0.32, 0.27, 1},
-            {0.50, 0.61, 0.07, 0.05, 1}, {1.00, 0.82, 0.20, 0.15, 1}});
+        // Harmonize Close crimson shade subtly with the active theme's color
+        constexpr double tw = 0.22;
+        add_stops(face, {
+            {0.00, mix_c(0.96, ac.r, tw), mix_c(0.69, ac.g, tw), mix_c(0.66, ac.b, tw), 1},
+            {0.46, mix_c(0.87, ac.r, tw), mix_c(0.32, ac.g, tw), mix_c(0.27, ac.b, tw), 1},
+            {0.50, mix_c(0.61, ac.r, tw), mix_c(0.07, ac.g, tw), mix_c(0.05, ac.b, tw), 1},
+            {1.00, mix_c(0.82, ac.r, tw), mix_c(0.20, ac.g, tw), mix_c(0.15, ac.b, tw), 1},
+        });
     } else
     {
-        add_stops(face, {{0.00, 0.66, 0.83, 0.94, 1}, {0.46, 0.31, 0.59, 0.80, 1},
-            {0.50, 0.07, 0.25, 0.42, 1}, {1.00, 0.17, 0.47, 0.72, 1}});
+        // Derive Minimize & Maximize glossy glass stops directly from active theme color
+        add_stops(face, {
+            {0.00, mix_c(ac.r, 1.0, 0.62), mix_c(ac.g, 1.0, 0.62), mix_c(ac.b, 1.0, 0.62), 1},
+            {0.46, mix_c(ac.r, 1.0, 0.22), mix_c(ac.g, 1.0, 0.22), mix_c(ac.b, 1.0, 0.22), 1},
+            {0.50, mix_c(ac.r, 0.0, 0.45), mix_c(ac.g, 0.0, 0.45), mix_c(ac.b, 0.0, 0.45), 1},
+            {1.00, mix_c(ac.r, 1.0, 0.08), mix_c(ac.g, 1.0, 0.08), mix_c(ac.b, 1.0, 0.08), 1},
+        });
     }
 
     fill_and_free(cr, face);

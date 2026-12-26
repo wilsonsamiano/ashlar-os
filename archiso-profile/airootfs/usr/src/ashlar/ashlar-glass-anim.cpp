@@ -470,7 +470,12 @@ class fit_after_turn_t {
             auto area = output->workarea->get_workarea();
             for (auto& view : output->wset()->get_views(wf::WSET_MAPPED_ONLY)) {
                 auto state = view->toplevel()->current();
-                if (!state.fullscreen && !state.tiled_edges) fit(view, area, size.height > size.width);
+                if (state.fullscreen) continue;
+                if (state.tiled_edges == wf::TILED_EDGES_ALL) {
+                    if (view->get_geometry() != area) view->set_geometry(area);
+                } else if (!state.tiled_edges) {
+                    fit(view, area, size.height > size.width);
+                }
             }
         }
     }

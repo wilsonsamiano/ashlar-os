@@ -65,6 +65,12 @@ void button_t::set_pressed(bool is_pressed)
 
 void button_t::render(const scene::render_instruction_t& data, wf::geometry_t geometry)
 {
+    wf::color_t cur = theme.get_active_color();
+    if (cur != last_color)
+    {
+        update_texture();
+    }
+
     data.pass->add_texture(button_texture.get_texture(), data.target, geometry, data.damage);
     if (this->hover.running())
     {
@@ -85,6 +91,7 @@ void button_t::update_texture()
 
     auto surface = theme.get_button_surface(type, state);
     this->button_texture = owned_texture_t{surface};
+    this->last_color = theme.get_active_color();
     cairo_surface_destroy(surface);
 }
 

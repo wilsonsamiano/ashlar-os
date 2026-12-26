@@ -28,7 +28,7 @@ PER_TABLET = (
 # The AshlarOS files in the home folder that an update replaces. Theme files are left out: picking a theme rewrites them.
 HOME_MERGED = (".bashrc", "AGENTS.md", "CLAUDE.md", ".config/wayfire.ini", ".config/foot/foot.ini")
 # Worth sending, but never replaced by an update.
-HOME_SENT = (".config/ashlar/shell.css", "ashlar-changes.md")
+HOME_SENT = (".config/ashlar/shell.css", ".config/ashlar/store-catalog.json", "ashlar-changes.md")
 # Folders where a file that AshlarOS does not ship was most likely added on purpose.
 NEW_FILE_DIRS = (
     "usr/local/bin", "usr/local/sbin", "usr/local/lib/ashlar", "usr/src/ashlar", "usr/share/applications",

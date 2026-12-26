@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -53,6 +54,13 @@ class TabletChanges(unittest.TestCase):
         self.write(self.new, RAIL, SCRIPT.replace("echo 5\n", "echo theirs\n"))
         self.assertEqual(self.merge()[1], [RAIL])
 
+    def test_newer_build_of_a_program_replaces_the_tablets(self):
+        for side, content in ((self.base, b"\0old"), (self.root, b"\0mine"), (self.new, b"\0newer")):
+            (side / RAIL).write_bytes(content)
+        changes, clashes = self.merge()
+        self.assertEqual((clashes, changes[0].replaced), ([], True))
+        self.assertEqual((self.new / RAIL).read_bytes(), b"\0newer")
+
     def test_combination_that_does_not_run_stops_the_update(self):
         self.write(self.root, RAIL, SCRIPT.replace("echo 2\n", "if true; then\necho 2\nfi\n"))
         self.write(self.new, RAIL, SCRIPT.replace("echo 17\n", "fi\n"))
@@ -72,7 +80,8 @@ class TabletChanges(unittest.TestCase):
 
     def test_theme_color_and_rotation_are_not_edits(self):
         self.write(self.root, WAYFIRE, "[output:eDP-1]\ntransform = 90\nscale = 1.5\n\n[glass]\nactive_color = 0 1 0 1\n"
-                   "\n[output:DP-1]\ntransform = normal\nmode = auto\nscale = 1.0\n")
+                   "\n[output:DP-1]\ntransform = normal\nmode = auto\nscale = 1.0\n"
+                   "\n[input-device:ELAN9038:00 04F3:2A1C]\noutput = eDP-1\ncalibration = 1 0 0 0 1 0\n")
         self.assertEqual(self.merge(), ([], []))
         self.write(self.root, WAYFIRE, "[output:eDP-1]\ntransform = 90\nscale = 2\n\n[glass]\nactive_color = 0 1 0 1\n")
         self.merge()
@@ -112,6 +121,19 @@ class TabletChanges(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         for rel in (RAIL, "usr/local/bin/extra"):
             self.assertEqual((self.base / rel).read_text(), (self.root / rel).read_text())
+
+    def test_sending_keeps_what_the_repository_changed_meanwhile(self):
+        script = Path(__file__).resolve().parents[1] / "archiso-profile/airootfs/usr/local/bin/ashlar-sync-repo"
+        sync = runpy.run_path(str(script))
+        sync["combine"].__globals__["BASE_OVERLAY"] = self.base
+        combine = lambda text: sync["combine"](RAIL, text.encode(), self.new / RAIL)  # noqa: E731
+        mine, theirs = SCRIPT.replace("echo 2\n", "echo mine\n"), SCRIPT.replace("echo 17\n", "echo theirs\n")
+        self.assertEqual(combine(mine).decode(), mine)
+        self.write(self.new, RAIL, theirs)
+        self.assertEqual(combine(SCRIPT).decode(), theirs)
+        self.assertIn("echo theirs", combine(mine).decode())
+        self.assertIn("echo mine", combine(mine).decode())
+        self.assertIsNone(combine(SCRIPT.replace("echo 17\n", "echo other\n")))
 
 
 if __name__ == "__main__":

@@ -73,6 +73,23 @@ def ensure_repo(repo_slug: str, branch: str) -> None:
     ).strip()
     if cur != branch:
         subprocess.run(["git", "-C", str(REPO_DIR), "checkout", branch], check=True)
+    # Others push to this branch too. Start from their newest version, or the push would be refused.
+    if subprocess.run(["git", "-C", str(REPO_DIR), "pull", "--no-rebase", "--no-edit", "origin", branch]).returncode != 0:
+        print("WARNING: could not bring in the newest version of the repository.", file=sys.stderr)
+
+
+def combine(rel: str, tablet: bytes, target: Path) -> bytes | None:
+    """The tablet's file with whatever the repository changed since the tablet's last update, or None on a clash."""
+    base = BASE_OVERLAY / rel
+    if not target.is_file():
+        return tablet
+    current = target.read_bytes()
+    before = base.read_bytes() if base.is_file() else None
+    if current in (before, tablet):
+        return tablet
+    if tablet == before:
+        return current
+    return os_changes._combine(tablet, before or b"", current)
 
 
 def git_identity() -> tuple[str, str]:
@@ -116,7 +133,11 @@ def sync_changes(changes: list[dict]) -> int:
             shipped = BASE_OVERLAY / rel
             if shipped.is_file():
                 raw = os_changes.tablet_content(rel, raw, shipped.read_bytes())
-        dst.write_bytes(raw)
+        merged = combine(rel, raw, dst)
+        if merged is None:
+            print(f"    Left out /{rel}: the repository changed the same lines. Combine it by hand.", file=sys.stderr)
+            continue
+        dst.write_bytes(merged)
         try:
             mode = src.stat().st_mode
             dst.chmod(0o755 if (mode & stat.S_IXUSR) else 0o644)

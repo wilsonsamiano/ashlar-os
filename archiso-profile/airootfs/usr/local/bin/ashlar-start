@@ -163,7 +163,11 @@ class AshlarStartApp(Adw.Application):
         keys.connect("key-pressed", lambda _c, k, *_: (self.dismiss(), True)[1] if k == Gdk.KEY_Escape else False)
         win.add_controller(keys)
         win.present()
-        GLib.idle_add(lambda: (self.search.grab_focus(), False)[1])
+        # Typing goes to the search box, but it only takes focus then or when tapped:
+        # focus opens the on-screen keyboard, which pushes the menu off the top of the screen.
+        self.search.set_key_capture_widget(win)
+        self.search.connect("search-started", lambda *_: self.search.grab_focus())
+        win.set_focus(None)
 
     def _build_menu(self) -> Gtk.Widget:
         menu = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
@@ -192,21 +196,27 @@ class AshlarStartApp(Adw.Application):
         self.search.connect("search-changed", lambda *_: self._fill())
         self.search.connect("activate", lambda *_: self._open_first())
         self.search.connect("stop-search", lambda *_: self.dismiss())
+        # While searching, the menu is short enough to fit above the on-screen keyboard.
+        focus = Gtk.EventControllerFocus()
+        focus.connect("enter", lambda *_: (scroll.set_size_request(300, 220), places.set_visible(False)))
+        self.search.add_controller(focus)
         left.append(self.search)
         menu.append(left)
 
         right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         right.set_size_request(170, -1)
+        places = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        right.append(places)
         for place in PLACES:
             if place is None:
-                right.append(Gtk.Separator())
+                places.append(Gtk.Separator())
                 continue
             name, cmd = place
             b = Gtk.Button()
             b.set_child(Gtk.Label(label=name, xalign=0))
             b.add_css_class("start-place")
             b.connect("clicked", lambda _w, c=cmd: self._launch(c))
-            right.append(b)
+            places.append(b)
         right.append(Gtk.Box(vexpand=True))
         power = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         for icon, tip, cmd, css in (

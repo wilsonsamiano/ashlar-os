@@ -57,6 +57,7 @@ class Change:
     old: bytes = b""
     new: bytes = b""
     skipped: str = ""  # why it must not be sent
+    replaced: bool = False  # the update brings its own newer version
 
     @property
     def binary(self) -> bool:
@@ -103,8 +104,9 @@ def tablet_content(rel: str, tablet: bytes, shipped: bytes) -> bytes:
             line = shipped_transforms[0]
         lines.append(line)
     text = b"\n".join(lines) + b"\n"
-    # ashlar-autorotate adds such a section for every screen that has none.
-    for added in re.findall(rb"\n\[output:[^\]\n]+\]\nmode = auto\nscale = 1\.[05]\n", text):
+    # ashlar-autorotate adds such sections for the screens and touchscreens that have none.
+    generated = rb"\n\[output:[^\]\n]+\]\nmode = auto\nscale = 1\.[05]\n|\n\[input-device:[^\]\n]+\]\noutput = \S+\ncalibration = 1 0 0 0 1 0\n"
+    for added in re.findall(generated, text):
         if added not in shipped:
             text = text.replace(added, b"")
     return text
@@ -312,6 +314,10 @@ def merge_into(root: Path, base: Path, stage: Path) -> tuple[list[Change], list[
                 target.unlink()
                 shutil.copy2(source, target, follow_symlinks=False)
             continue
+        if change.binary and new != change.old:
+            # A program can't be combined, so the newer build is used. keep_copies still saves the tablet's.
+            change.replaced = True
+            continue
         combined = change.new if new == change.old else _combine(change.new, change.old, new)
         if combined is None or (new != change.old and not _runs(change.path, combined)):
             clashes.append(change.path)
@@ -415,9 +421,14 @@ def merge(root: Path, tree: Path) -> int:
             print("Nothing was changed, and your version still works as before.")
             print(f"Your changes are saved in Downloads as {saved.name}. Attach that file in the Claude chat to have them combined.")
             return 1
-        print(f"==> Keeping {len(changes)} file{'s' if len(changes) != 1 else ''} that you changed on this tablet:")
-        for change in changes:
+        kept = [c for c in changes if not c.replaced]
+        if kept:
+            print(f"==> Keeping {len(kept)} file{'s' if len(kept) != 1 else ''} that you changed on this tablet:")
+        for change in kept:
             print(f"    /{change.path}" + (" (removed)" if change.kind == "removed" else ""))
+        for change in changes:
+            if change.replaced:
+                print(f"==> Using the newer /{change.path}. A copy of yours is in {folder}.")
     return 0
 
 

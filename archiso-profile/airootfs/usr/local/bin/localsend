@@ -2,6 +2,12 @@
 # Launch baked-in LocalSend (staged in /opt/localsend by fetch-assets.sh)
 set -u
 if [[ -x /opt/localsend/localsend_app ]]; then
+    # Systems installed before this library was part of AshlarOS can't open LocalSend without it.
+    if [[ ! -e /usr/lib/libayatana-indicator3.so.7 ]]; then
+        notify-send -t 6000 "LocalSend" "Finishing the LocalSend setup. This happens once." 2>/dev/null || true
+        sudo /usr/local/sbin/ashlar-updater install libayatana-indicator \
+            || notify-send "LocalSend" "Setup failed. Check the Wi-Fi, then open LocalSend again." 2>/dev/null || true
+    fi
     exec /opt/localsend/localsend_app "$@"
 elif command -v flatpak >/dev/null 2>&1 && flatpak info org.localsend.localsend_app >/dev/null 2>&1; then
     exec flatpak run org.localsend.localsend_app "$@"

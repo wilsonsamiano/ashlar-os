@@ -59,6 +59,19 @@ AGENT_PATH = (
     f"{HOME}/.opencode/bin:{HOME}/.npm-global/bin:/usr/local/bin:/usr/bin:/bin"
 )
 
+
+def running_pid() -> int | None:
+    if not PID_FILE.exists():
+        return None
+    try:
+        pid = int(PID_FILE.read_text().strip())
+        os.kill(pid, 0)
+        return pid
+    except (ValueError, OSError):
+        PID_FILE.unlink(missing_ok=True)
+        return None
+
+
 SETTINGS_ITEMS = [
     ("Appearance & Themes", "Day/Night mode, colors, wallpaper, Glass vs Tile mode", "/usr/share/ashlar/icons/app-settings.svg", "/usr/local/bin/ashlar-settings --look", "theme color dark light wallpaper glass"),
     ("Display & Brightness", "Screen brightness, Night Eye Protection, auto-rotate", "/usr/share/ashlar/icons/app-settings.svg", "/usr/local/bin/ashlar-settings --display", "brightness night light rotate portrait screen"),

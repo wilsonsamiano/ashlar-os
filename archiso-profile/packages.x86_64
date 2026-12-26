@@ -110,3 +110,4 @@ fuse2
 xdg-utils
 desktop-file-utils
 libayatana-appindicator
+libayatana-indicator

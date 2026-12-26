@@ -21,6 +21,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, "/usr/local/lib/ashlar")
+import apps  # noqa: E402
 import local_clock  # noqa: E402
 import net_status  # noqa: E402
 import shell_ipc  # noqa: E402
@@ -166,12 +167,28 @@ class AshlarPrismBarApp(Adw.Application):
             color: #f4f8fe;
         }
 
+        /* Corner-flush Start Orb hit area: extends to exact (0, bottom) screen corner */
+        .ashlar-jewel-hit {
+            margin: 0;
+            padding: 1px 6px 1px 4px;
+            min-width: 44px;
+            min-height: 38px;
+            border: none;
+            border-radius: 0;
+            background: transparent;
+            box-shadow: none;
+            transition: background 180ms ease;
+        }
+        .ashlar-jewel-hit:hover {
+            background: radial-gradient(circle at 21px 50%, rgba(120, 232, 255, 0.42) 0%, rgba(48, 178, 255, 0.16) 55%, transparent 82%);
+        }
+
         /* Glowing 3D Ashlar Jewel (holds official Ashlar dressed-stone running-bond emblem) */
         .ashlar-jewel {
             min-width: 34px;
             min-height: 34px;
             padding: 0;
-            margin: 2px 5px 2px 5px;
+            margin: 0;
             border-radius: 999px;
             border: 1.5px solid rgba(190, 235, 255, 0.88);
             color: #ffffff;
@@ -180,19 +197,31 @@ class AshlarPrismBarApp(Adw.Application):
                 radial-gradient(ellipse at 50% 18%, rgba(255, 255, 255, 0.84) 0%, rgba(186, 228, 255, 0.34) 38%, rgba(14, 42, 74, 0.0) 56%),
                 linear-gradient(180deg, #3c86c4 0%, #103a68 50%, #071e3a 52%, #13689c 100%);
             box-shadow:
-                0 0 10px rgba(72, 198, 255, 0.75),
+                0 0 8px rgba(72, 198, 255, 0.65),
                 inset 0 2px 3px rgba(255, 255, 255, 0.72),
                 inset 0 -3px 6px rgba(56, 220, 255, 0.65);
+            transition: background 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
         }
-        .ashlar-jewel:hover {
-            box-shadow:
-                0 0 16px rgba(105, 228, 255, 0.98),
-                inset 0 2px 4px rgba(255, 255, 255, 0.92),
-                inset 0 -3px 8px rgba(96, 240, 255, 0.92);
-        }
-        .ashlar-jewel:active {
+        .ashlar-jewel-hit:hover .ashlar-jewel {
+            border-color: rgba(240, 252, 255, 1.0);
             background:
-                radial-gradient(circle at 50% 85%, rgba(120, 244, 255, 1.0) 0%, rgba(26, 138, 214, 0.7) 50%, rgba(6, 20, 40, 0.95) 100%);
+                radial-gradient(circle at 50% 84%, rgba(160, 250, 255, 1.0) 0%, rgba(56, 202, 255, 0.88) 46%, rgba(16, 86, 152, 0.28) 76%),
+                radial-gradient(ellipse at 50% 16%, rgba(255, 255, 255, 0.98) 0%, rgba(214, 246, 255, 0.66) 44%, rgba(20, 74, 128, 0.0) 64%),
+                linear-gradient(180deg, #68c0fc 0%, #1e6cb2 49%, #0e3f74 51%, #32aef0 100%);
+            box-shadow:
+                0 0 14px rgba(135, 240, 255, 1.0),
+                0 0 24px rgba(72, 206, 255, 0.88),
+                inset 0 2px 5px rgba(255, 255, 255, 0.98),
+                inset 0 -4px 10px rgba(142, 248, 255, 0.98);
+        }
+        .ashlar-jewel-hit:active .ashlar-jewel {
+            border-color: #ffffff;
+            background:
+                radial-gradient(circle at 50% 85%, rgba(170, 252, 255, 1.0) 0%, rgba(36, 156, 228, 0.88) 52%, rgba(8, 28, 56, 0.95) 100%);
+            box-shadow:
+                0 0 12px rgba(110, 234, 255, 0.95),
+                inset 0 2px 6px rgba(255, 255, 255, 0.88),
+                inset 0 -2px 8px rgba(96, 238, 255, 0.95);
         }
 
         /* Quick Launch crystal icons */
@@ -304,16 +333,22 @@ class AshlarPrismBarApp(Adw.Application):
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=3)
         row.set_size_request(-1, 38)
 
-        # 1) Glowing 3D Ashlar Jewel with official Ashlar dressed-stone running-bond emblem
+        # 1) Glowing 3D Ashlar Jewel flush to the bottom-left screen corner (Fitts's Law)
         orb = Gtk.Button()
-        logo_svg = Path("/usr/share/ashlar/icons/ashlar-logo.svg")
-        if logo_svg.exists():
-            img = Gtk.Image.new_from_file(str(logo_svg))
-            img.set_pixel_size(20)
-            orb.set_child(img)
-        else:
-            orb.set_label("▤")
-        orb.add_css_class("ashlar-jewel")
+        orb.add_css_class("ashlar-jewel-hit")
+        orb.set_valign(Gtk.Align.FILL)
+        orb.set_halign(Gtk.Align.START)
+        orb_disc = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        orb_disc.add_css_class("ashlar-jewel")
+        orb_disc.set_halign(Gtk.Align.CENTER)
+        orb_disc.set_valign(Gtk.Align.CENTER)
+        orb_icon = apps.make_icon_widget("/usr/share/ashlar/icons/ashlar-logo.svg", 20, fallback_glyph="▤")
+        orb_icon.set_halign(Gtk.Align.CENTER)
+        orb_icon.set_valign(Gtk.Align.CENTER)
+        orb_icon.set_hexpand(True)
+        orb_icon.set_vexpand(True)
+        orb_disc.append(orb_icon)
+        orb.set_child(orb_disc)
         orb.set_tooltip_text("Start")
         orb.connect("clicked", lambda *_: spawn("/usr/local/bin/ashlar-start toggle"))
         row.append(orb)
@@ -322,35 +357,19 @@ class AshlarPrismBarApp(Adw.Application):
             b = Gtk.Button()
             b.add_css_class("prism-ql")
             b.set_tooltip_text(tip)
-            if icon_spec.endswith(".svg"):
-                p = Path("/usr/share/ashlar/icons") / icon_spec
-                if p.exists():
-                    im = Gtk.Image.new_from_file(str(p))
-                    im.set_pixel_size(px)
-                    b.set_child(im)
-                else:
-                    b.set_label(fallback)
-            else:
-                disp = Gdk.Display.get_default()
-                theme = Gtk.IconTheme.get_for_display(disp) if disp else None
-                if theme and theme.has_icon(icon_spec):
-                    im = Gtk.Image.new_from_icon_name(icon_spec)
-                    im.set_pixel_size(px)
-                    b.set_child(im)
-                else:
-                    b.set_label(fallback)
+            b.set_child(apps.make_icon_widget(icon_spec, px, fallback_glyph=fallback))
             b.connect("clicked", lambda _w, c=cmd: spawn(c))
             return b
 
-        # 2) Quick Launch Icons (Cascade 3D right beside the Ashlar Jewel)
+        # 2) Quick Launch Icons (unified across Start Menu, Tile Home, Charms & Prism Bar)
         for spec, fb, tip, cmd in (
-            ("sys-cascade.svg", "🗗", "Cascade 3D (Super+Tab)", "/usr/local/bin/ashlar-cascade toggle"),
-            ("sys-files.svg", "📁", "Files", "thunar"),
+            ("/usr/share/ashlar/icons/app-cascade.svg", "🗗", "Cascade 3D (Super+Tab)", "/usr/local/bin/ashlar-cascade toggle"),
+            ("org.xfce.thunar", "📁", "Files", "thunar"),
             ("brave", "🌐", "Brave", "/usr/local/bin/ashlar-browser"),
-            ("sys-terminal.svg", "❯_", "Terminal", "foot"),
-            ("rail-voice.svg", "🎙", "Airborne Voice AI", "/usr/local/bin/airborne-voice toggle"),
+            ("foot", "❯_", "Terminal", "foot"),
+            ("/usr/share/ashlar/icons/app-airborne.svg", "🎙", "Airborne Voice AI", "/usr/local/bin/airborne-voice toggle"),
         ):
-            row.append(_bar_icon_btn(spec, fb, tip, cmd, px=18))
+            row.append(_bar_icon_btn(spec, fb, tip, cmd, px=20))
 
         # 3) Live Open Window Glass Pills
         tasks_scroll = Gtk.ScrolledWindow()
@@ -383,11 +402,11 @@ class AshlarPrismBarApp(Adw.Application):
         tray.append(self.btn_upd)
 
         for spec, fb, tip, cmd in (
-            ("sys-keyboard.svg", "⌨", "KeyboardPOP", "/usr/local/bin/keyboardpop toggle"),
-            ("sys-blackout.svg", "🌙", "Screen Off", "/usr/local/bin/ashlar-blackout"),
-            ("rail-controls.svg", "☰", "Side Rail", "/usr/local/bin/ashlar-rail toggle"),
+            ("/usr/share/ashlar/icons/app-keyboard.svg", "⌨", "KeyboardPOP", "/usr/local/bin/keyboardpop toggle"),
+            ("/usr/share/ashlar/icons/app-blackout.svg", "🌙", "Screen Off", "/usr/local/bin/ashlar-blackout"),
+            ("/usr/share/ashlar/icons/rail-controls.svg", "☰", "Side Rail", "/usr/local/bin/ashlar-rail toggle"),
         ):
-            tray.append(_bar_icon_btn(spec, fb, tip, cmd, px=17))
+            tray.append(_bar_icon_btn(spec, fb, tip, cmd, px=18))
 
         self.net_btn = Gtk.Button(icon_name=net_status.icon_for("offline"))
         self.net_btn.add_css_class("prism-ql")
@@ -462,8 +481,16 @@ class AshlarPrismBarApp(Adw.Application):
                 self.tasks_box.remove(c)
             for w in wins:
                 wid = w["id"]
-                title = (w.get("title") or w.get("app_id") or "Window")[:20]
-                b = Gtk.Button(label=title)
+                app_id = w.get("app_id") or ""
+                raw_title = w.get("title") or app_id or "Window"
+                title = raw_title[:20]
+                b = Gtk.Button()
+                pill_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+                pill_row.append(apps.make_icon_widget(apps.icon_for_app(app_id, raw_title), 16))
+                pill_lbl = Gtk.Label(label=title, xalign=0)
+                pill_lbl.set_ellipsize(3)
+                pill_row.append(pill_lbl)
+                b.set_child(pill_row)
                 b.add_css_class("prism-task")
                 if w.get("activated") and not w.get("minimized"):
                     b.add_css_class("prism-task-active")

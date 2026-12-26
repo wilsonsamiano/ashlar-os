@@ -21,6 +21,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, "/usr/local/lib/ashlar")
+import apps  # noqa: E402
 import shell_ipc  # noqa: E402
 
 if __name__ == "__main__":
@@ -457,7 +458,7 @@ class AshlarSwitcherApp(Adw.Application):
                 self.picture_widgets.append((wid, pic))
 
             row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-            row.append(Gtk.Label(label=icon_for(app_id, title)))
+            row.append(apps.make_icon_widget(apps.icon_for_app(app_id, title), 20, fallback_glyph=icon_for(app_id, title)))
             lbl = Gtk.Label(label=title[:24], xalign=0)
             lbl.add_css_class("win-card-name")
             lbl.set_ellipsize(3)

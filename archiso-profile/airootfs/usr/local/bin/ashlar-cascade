@@ -21,6 +21,7 @@ _LIB_DIR = Path("/usr/local/lib/ashlar")
 if not _LIB_DIR.exists():
     _LIB_DIR = Path(__file__).resolve().parent.parent / "lib" / "ashlar"
 sys.path.insert(0, str(_LIB_DIR))
+import apps  # noqa: E402
 import cascade_anim  # noqa: E402
 import shell_ipc  # noqa: E402
 from window_pictures import WindowPictures, sized  # noqa: E402
@@ -617,8 +618,11 @@ class AshlarCascadeApp(Adw.Application):
             card.set_overflow(Gtk.Overflow.HIDDEN)
 
             # Miniature Glossy Glass Titlebar + Top-Right Corner-Flush Candy Cluster
-            tbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+            tbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
             tbar.add_css_class("flip-titlebar")
+            t_ic = apps.make_icon_widget(apps.icon_for_app(item.get("app_id", ""), item.get("title", "")), 16)
+            t_ic.set_valign(Gtk.Align.CENTER)
+            tbar.append(t_ic)
             t_lbl = Gtk.Label(label=(item.get("title") or item.get("app_id") or "Window")[:28], xalign=0)
             t_lbl.add_css_class("flip-win-title")
             t_lbl.set_hexpand(True)
@@ -637,8 +641,14 @@ class AshlarCascadeApp(Adw.Application):
             body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
             body.set_vexpand(True)
             body.set_valign(Gtk.Align.CENTER)
-            g = Gtk.Label(label=glyph_for(item.get("app_id", ""), item.get("title", "")))
-            g.add_css_class("flip-body-glyph")
+            g = apps.make_icon_widget(
+                apps.icon_for_app(item.get("app_id", ""), item.get("title", "")),
+                64,
+                fallback_glyph=glyph_for(item.get("app_id", ""), item.get("title", "")),
+            )
+            g.set_halign(Gtk.Align.CENTER)
+            if isinstance(g, Gtk.Label):
+                g.add_css_class("flip-body-glyph")
             meta = Gtk.Label(label=item.get("app_id") or "Desktop")
             meta.add_css_class("flip-body-meta")
             body.append(g)

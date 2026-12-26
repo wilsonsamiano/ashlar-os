@@ -32,6 +32,7 @@ HOME_SENT = (".config/ashlar/shell.css", "ashlar-changes.md")
 # Folders where a file that AshlarOS does not ship was most likely added on purpose.
 NEW_FILE_DIRS = (
     "usr/local/bin", "usr/local/sbin", "usr/local/lib/ashlar", "usr/src/ashlar", "usr/share/applications",
+    "usr/share/ashlar/icons", "usr/share/wayfire/metadata",
     "etc/systemd/system", "etc/systemd/user", "etc/udev/rules.d", "etc/profile.d", "etc/modprobe.d", "etc/sysctl.d",
     "etc/wireplumber/wireplumber.conf.d",
     f"{HOME}/.local/bin", f"{HOME}/.local/share/applications", f"{HOME}/.config/systemd/user", f"{HOME}/.config/autostart",

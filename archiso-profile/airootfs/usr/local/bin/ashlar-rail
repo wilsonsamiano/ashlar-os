@@ -378,16 +378,16 @@ class AshlarRailApp(Adw.Application):
         box.set_margin_bottom(16)
 
         if self._is_home_open():
-            center_item = ("rail-desktop.svg", "◫", "Desktop", lambda *_: self._dismiss("/usr/local/bin/ashlar-desktop enter"))
+            center_item = ("app-desktop.svg", "◫", "Desktop", lambda *_: self._dismiss("/usr/local/bin/ashlar-desktop enter"))
         else:
-            center_item = ("ashlar-mono.svg", "▤", "Home", lambda *_: self._dismiss("/usr/local/bin/ashlar-desktop exit"))
+            center_item = ("ashlar-logo.svg", "▤", "Home", lambda *_: self._dismiss("/usr/local/bin/ashlar-desktop exit"))
 
         items = [
             ("rail-search.svg", "⌕", "Search", lambda *_: self._dismiss("/usr/local/bin/ashlar-home search")),
-            ("rail-voice.svg", "◉", "Airborne", lambda *_: self._dismiss("/usr/local/bin/airborne-voice open")),
+            ("app-airborne.svg", "◉", "Airborne", lambda *_: self._dismiss("/usr/local/bin/airborne-voice open")),
             center_item,
             ("rail-controls.svg", "≡", "Controls", lambda *_: self._show_controls()),
-            ("rail-settings.svg", "⬡", "Settings", lambda *_: self._dismiss("/usr/local/bin/ashlar-settings")),
+            ("app-settings.svg", "⬡", "Settings", lambda *_: self._dismiss("/usr/local/bin/ashlar-settings")),
         ]
         for svg, fb, lbl, cb in items:
             box.append(self._rail_button(svg, fb, lbl, cb))

@@ -30,6 +30,7 @@ HOME = Path.home()
 REPO_DIR = HOME / "ashlar-os"
 UPDATE_CONF = Path("/etc/ashlar-update.conf")
 BASE_OVERLAY = Path("/var/lib/ashlar/base/archiso-profile/airootfs")
+SENT = HOME / ".local/state/ashlar-sync"  # what this tablet last put in the repository
 
 DEFAULT_REPO = "wilsonsamiano/ashlar-os"
 DEFAULT_BRANCH = "claude/project-thread-x13hta"
@@ -81,16 +82,23 @@ def ensure_repo(repo_slug: str, branch: str) -> None:
 
 def combine(rel: str, tablet: bytes, target: Path) -> bytes | None:
     """The tablet's file with whatever the repository changed since the tablet's last update, or None on a clash."""
-    base = BASE_OVERLAY / rel
+    base, sent = BASE_OVERLAY / rel, SENT / rel
     if not target.is_file():
         return tablet
     current = target.read_bytes()
     before = base.read_bytes() if base.is_file() else None
-    if current in (before, tablet):
+    # Nobody else changed it since: a second edit of the same lines is no clash with the first
+    if current in (before, tablet) or (sent.is_file() and current == sent.read_bytes()):
         return tablet
     if tablet == before:
         return current
     return os_changes._combine(tablet, before or b"", current)
+
+
+def remember_sent(rel: str, content: bytes) -> None:
+    copy = SENT / rel
+    copy.parent.mkdir(parents=True, exist_ok=True)
+    copy.write_bytes(content)
 
 
 def git_identity() -> tuple[str, str]:
@@ -143,6 +151,8 @@ def sync_changes(changes: list[dict]) -> int:
             LEFT_OUT.append(rel)
             continue
         dst.write_bytes(merged)
+        if merged == raw:
+            remember_sent(rel, raw)
         try:
             mode = src.stat().st_mode
             dst.chmod(0o755 if (mode & stat.S_IXUSR) else 0o644)

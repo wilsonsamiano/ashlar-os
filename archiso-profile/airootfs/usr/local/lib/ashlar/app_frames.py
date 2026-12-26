@@ -48,6 +48,11 @@ CHROMIUM = [
 # Browsers that can take their colors from the GTK theme ("Use GTK" in their appearance settings)
 GTK_COLORS = [root for program, root, *_ in CHROMIUM if program in (Path("/usr/bin/chromium"), Path("/opt/brave-bin"))]
 
+# Brave's new tab page shows the wallpaper: the theme's tinted one, or the original Aurora
+BRAVE = HOME / ".config/BraveSoftware/Brave-Browser"
+WALLPAPERS = [HOME / ".config/ashlar/wallpaper.png", Path("/usr/share/ashlar/aurora.png")]
+AURORA = "ashlar-aurora.png"
+
 # VS Code and the editors made from it, and Obsidian: the program, its settings file, and the setting
 NATIVE_FRAME = [
     (Path("/usr/bin/code"), HOME / ".config/Code - OSS/User/settings.json", "window.titleBarStyle"),
@@ -94,15 +99,19 @@ def _set_default(path: Path, keys: tuple[str, ...], value) -> bool:
     if not isinstance(here, dict) or keys[-1] in here:
         return False
     here[keys[-1]] = value
+    _write_json(path, data, indent=2 if len(keys) == 1 else None)
+    return True
+
+
+def _write_json(path: Path, data, indent: int | None = None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".ashlar")
-    tmp.write_text(json.dumps(data, indent=2 if len(keys) == 1 else None))
+    tmp.write_text(json.dumps(data, indent=indent))
     if path.exists():
         shutil.copymode(path, tmp)
     else:
         tmp.chmod(0o600)
     tmp.replace(path)
-    return True
 
 
 def _has_own_theme(path: Path) -> bool:
@@ -113,6 +122,30 @@ def _has_own_theme(path: Path) -> bool:
                     or data.get("browser", {}).get("theme", {}).get("user_color2"))
     except (OSError, ValueError, AttributeError):
         return False
+
+
+def _new_tab_wallpaper(profile: Path) -> None:
+    """Show the wallpaper on Brave's new tab page, unless a background was picked there. Keep its copy current."""
+    prefs = profile / "Preferences"
+    try:
+        data = json.loads(prefs.read_text())
+        page = data.setdefault("brave", {}).setdefault("new_tab_page", {})
+        images = list(page.get("custom_background_image_list", []))
+        source = next((w for w in WALLPAPERS if w.is_file()), None)
+        if source is None or ("background" in page and AURORA not in images):
+            return
+        copy = profile / "sanitized_background_images" / AURORA
+        if not copy.is_file() or copy.read_bytes() != source.read_bytes():
+            copy.parent.mkdir(mode=0o700, exist_ok=True)
+            tmp = copy.with_name(copy.name + ".ashlar")
+            shutil.copyfile(source, tmp)
+            tmp.replace(copy)
+        if "background" not in page:
+            page["custom_background_image_list"] = images if AURORA in images else [*images, AURORA]
+            page["background"] = {"type": "custom_image", "random": False, "selected_value": AURORA}
+            _write_json(prefs, data)
+    except (OSError, ValueError, AttributeError, TypeError):
+        return
 
 
 def _is_running(profiles: Path) -> bool:
@@ -132,6 +165,8 @@ def set_app_defaults() -> None:
                 _set_default(profile / "Preferences", keys, value)
                 if root in GTK_COLORS and not _has_own_theme(profile / "Preferences"):
                     _set_default(profile / "Preferences", ("extensions", "theme", "system_theme"), 1)
+                if root == BRAVE:
+                    _new_tab_wallpaper(profile)
     for program, settings, key in NATIVE_FRAME:
         if program.exists():
             _set_default(settings, (key,), "native")

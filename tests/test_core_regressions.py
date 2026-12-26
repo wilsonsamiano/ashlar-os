@@ -369,6 +369,35 @@ class StoreAiApps(unittest.TestCase):
             self.assertIsNone(after({"extensions": {"theme": {"id": "sometheme"}}}))
             self.assertIsNone(after({"browser": {"theme": {"user_color2": -123}}}))
 
+    def test_brave_new_tab_shows_the_wallpaper_unless_another_was_picked(self):
+        import json
+        import tempfile
+        spec = importlib.util.spec_from_file_location("app_frames", AIROOTFS / "usr/local/lib/ashlar/app_frames.py")
+        frames = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(frames)
+        with tempfile.TemporaryDirectory() as tmp:
+            prefs, wall = Path(tmp, "Preferences"), Path(tmp, "wall.png")
+            copy = Path(tmp, "sanitized_background_images", frames.AURORA)
+            frames.WALLPAPERS = [Path(tmp, "tinted.png"), wall]
+            wall.write_bytes(b"blue")
+
+            def after(page):
+                prefs.write_text(json.dumps({"brave": {"new_tab_page": page}}))
+                frames._new_tab_wallpaper(Path(tmp))
+                return json.loads(prefs.read_text())["brave"]["new_tab_page"]
+
+            for picked in ({"background": {"type": "color", "selected_value": "#fff"}},
+                           {"background": {"type": "brave"}, "custom_background_image_list": ["mine.png"]}):
+                self.assertEqual(after(picked), picked)
+                self.assertFalse(copy.exists())
+            page = after({"custom_background_image_list": ["mine.png"]})
+            self.assertEqual(page["custom_background_image_list"], ["mine.png", frames.AURORA])
+            self.assertEqual(page["background"], {"type": "custom_image", "random": False, "selected_value": frames.AURORA})
+            self.assertEqual(copy.read_bytes(), b"blue")
+            Path(tmp, "tinted.png").write_bytes(b"green")  # another theme
+            self.assertEqual(after(page), page)
+            self.assertEqual(copy.read_bytes(), b"green")
+
 
 class SyncRepo(unittest.TestCase):
     def test_a_file_that_was_left_out_is_an_error(self):
@@ -385,6 +414,24 @@ class SyncRepo(unittest.TestCase):
             self.assertEqual(space["sync_changes"]([{"path": "etc/x.conf", "kind": "changed"}]), 0)
             self.assertEqual(space["LEFT_OUT"], ["etc/x.conf"])
         self.assertIn("return 3", source[source.index("if LEFT_OUT:"):])
+
+    def test_editing_the_same_lines_twice_is_no_clash(self):
+        import tempfile
+        source = (AIROOTFS / "usr/local/bin/ashlar-sync-repo").read_text()
+        body = source[source.index("def combine("):source.index("def git_identity(")]
+        with tempfile.TemporaryDirectory() as tmp:
+            space = {"BASE_OVERLAY": Path(tmp, "base"), "SENT": Path(tmp, "sent"),
+                     "Path": Path, "os_changes": type("Merge", (), {"_combine": staticmethod(lambda mine, base, theirs: None)})}
+            exec("from __future__ import annotations\n" + body, space)
+            target = Path(tmp, "repo.txt")
+            space["BASE_OVERLAY"].mkdir()
+            Path(tmp, "base/x").write_bytes(b"shipped")
+            target.write_bytes(b"first edit")
+            self.assertIsNone(space["combine"]("x", b"second edit", target))
+            space["remember_sent"]("x", b"first edit")
+            self.assertEqual(space["combine"]("x", b"second edit", target), b"second edit")
+            target.write_bytes(b"someone else's edit")
+            self.assertIsNone(space["combine"]("x", b"second edit", target))
 
 
 class StoreLaunchers(unittest.TestCase):

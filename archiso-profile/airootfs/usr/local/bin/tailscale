@@ -1,0 +1,10 @@
+#!/bin/sh
+# Tailscale's service only runs once somebody has signed in, so start it for the sign-in itself.
+case " $* " in
+    *" up "*|*" login "*)
+        if ! systemctl is-active --quiet tailscaled; then
+            sudo sh -c 'touch /run/ashlar-tailscale && systemctl start tailscaled'
+        fi
+        ;;
+esac
+exec /usr/bin/tailscale "$@"

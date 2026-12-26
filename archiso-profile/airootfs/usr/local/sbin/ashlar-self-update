@@ -6,6 +6,7 @@
 #   ashlar-self-update --undo    put back the system files the last update replaced
 #
 # Everything is downloaded and compiled in a temporary folder first, so a failure changes nothing.
+# AshlarOS files that were edited on this tablet keep those edits (see os_changes.py).
 # Personal files are never touched. Arch packages, Brave and games are ashlar-updater's job.
 set -euo pipefail
 
@@ -59,9 +60,16 @@ apply_modes() {
 }
 
 install_tree() {
-    local tree="$1" commit="$2" stage backup
+    local tree="$1" commit="$2" stage backup changes merged=0
     stage="$tree/archiso-profile/airootfs"
     [[ -x "$stage/usr/src/ashlar/build-native.sh" ]] || die "The download is incomplete. Nothing was changed."
+
+    # Before anything else: put the edits made on this tablet into the new version, or stop.
+    changes="$tree/archiso-profile/airootfs/usr/local/lib/ashlar/os_changes.py"
+    [[ ! -f "$STATE/commit" ]] || cp "$STATE/commit" "$tree/commit-before"
+    cp -a "$tree/archiso-profile" "$tree/unedited"
+    python3 -B "$changes" merge "$ROOT" "$tree" || merged=$?
+    [[ "$merged" == 0 || "$merged" == 3 ]] || exit 1
 
     echo "==> Preparing the new version..."
     apply_modes "$tree" "$stage"
@@ -88,6 +96,16 @@ install_tree() {
         "$stage/" "$ROOT/" > "$STATE/last-update.log" \
         || die "Copying failed. Run this again, or run: sudo ashlar-self-update --undo"
 
+    if [[ -f "$tree/commit-before" ]]; then
+        install -m 644 "$tree/commit-before" "$STATE/commit-before"
+    else
+        rm -f "$STATE/commit-before"
+    fi
+    if [[ "$merged" == 3 ]]; then
+        mkdir -p -m 700 "$STATE/my-changes"
+        cp -a "$backup" "$STATE/my-changes/replaced-$(date +%Y%m%d-%H%M%S)"
+    fi
+
     # renew_home removes the voice assistant's old programs, so keep them for --undo.
     local old
     for old in "$ROOT"/usr/local/bin/sleepydive-* "$ROOT/usr/share/applications/ashlar-sleepydive.desktop"; do
@@ -99,6 +117,9 @@ install_tree() {
     chown -R 1000:1000 "$ROOT/home/ashlar/.config/ashlar"
 
     printf 'CHANNEL=%s\nREPO=%s\nBRANCH=%s\n' "${CHANNEL:-prerelease}" "$REPO" "$BRANCH" > "$CONF"
+    mkdir "$tree/clean"
+    mv "$tree/unedited" "$tree/clean/archiso-profile"
+    python3 -B "$changes" remember "$ROOT" "$tree/clean" "$commit"
     echo "$commit" > "$STATE/commit"
     if [[ -z "$ROOT" ]]; then
         systemd-sysusers >/dev/null 2>&1 || true
@@ -112,10 +133,15 @@ install_tree() {
 undo() {
     [[ -d "$STATE/before-update" ]] || die "There is no earlier update to undo."
     rsync -aH --omit-dir-times "$STATE/before-update/" "$ROOT/"
+    # Files the update added would otherwise look like the person's own at the next one.
+    local added
+    sed -n 's/^>f+++++++++ //p; s/^cL+++++++++ \(.*\) -> .*/\1/p' "$STATE/last-update.log" 2>/dev/null \
+        | while IFS= read -r added; do rm -f "$ROOT/$added"; done
     local home_backup
     home_backup="$(find "$ROOT/home/ashlar/.config/ashlar" -maxdepth 1 -name 'before-upgrade-*' 2>/dev/null | sort | tail -n 1)"
     [[ -z "$home_backup" ]] || rsync -aH --omit-dir-times "$home_backup/" "$ROOT/"
-    rm -f "$STATE/commit"
+    rm -rf "$STATE/commit" "$STATE/base"
+    [[ ! -f "$STATE/commit-before" ]] || mv "$STATE/commit-before" "$STATE/commit"
     echo "==> The previous AshlarOS files are back. Restart the tablet to finish."
 }
 

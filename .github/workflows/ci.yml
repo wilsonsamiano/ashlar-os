@@ -22,6 +22,9 @@ jobs:
       - name: Run installer UEFI bootability checks
         run: python3 tests/test_install_boot.py -v
 
+      - name: Run checks that edits made on the tablet survive updates
+        run: python3 tests/test_tablet_changes.py -v
+
       - name: Run boot splash wiring checks
         run: python3 tests/test_boot_splash.py -v
 

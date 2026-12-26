@@ -1,6 +1,6 @@
 # Ashlar OS (Surface Go 2 Edition)
 
-A lightweight (**~288 MB RAM on idle** — well under 512 MB), multipurpose, **touch-first** Arch Linux OS crafted for the **Surface Go 2** (`8 GB RAM`, `128 GB SSD`, `1920×1280` 10.5" touch display, Intel UHD 615, Intel AX200 Wi-Fi 6, OV7251 IR camera) — pairing a **taskbar-free Tile Mode** with a luminous **Glass Desktop Mode**, graphical **App Store + Download Installer**, studio-tuned **PipeWire Speaker DSP**, and **full AI agent live hackability**.
+A lightweight (**under 512 MB RAM on idle**), multipurpose, **touch-first** Arch Linux OS crafted for the **Surface Go 2** (`8 GB RAM`, `128 GB SSD`, `1920×1280` 10.5" touch display, Intel UHD 615, Intel AX200 Wi-Fi 6, OV7251 IR camera) — pairing a **taskbar-free Tile Mode** with a luminous **Glass Desktop Mode**, graphical **App Store + Download Installer**, studio-tuned **PipeWire Speaker DSP**, and **full AI agent live hackability**.
 
 ---
 
@@ -42,16 +42,17 @@ A lightweight (**~288 MB RAM on idle** — well under 512 MB), multipurpose, **t
 
 ## Idle RAM Budget (< 512 MB)
 
-| Component | Idle RAM |
-|---|---|
-| `linux-surface` + systemd + NM + PipeWire (with DSP) + `iptsd@` + `tailscaled` | ~130 MB |
-| `wayfire` (`libashlar-glass-anim.so` + Kawase blur) + `swaybg` + `mako` + `ydotoold` | ~70 MB |
-| `ashlar-shell` (pre-warmed instant-wake GTK4 host + live CSS) | ~38 MB |
-| `keyboardpop hide` (sole Wayland IME) | ~40 MB |
-| `ashlar-gestures` (native C: ~1.5 MB) + `ashlar-autorotate` | ~10 MB |
-| **Total OS Idle (Tile Mode)** | **~288 MB** |
+Measured on 2026-12-26 on an installed system in a virtual machine, at Tile Home with nothing open: **445 MB** as the
+side rail counts it (`MemTotal - MemAvailable`). A Surface adds its touch, Bluetooth and graphics drivers.
 
----
+| Component | Own memory |
+|---|---|
+| Linux, systemd, NetworkManager, PipeWire, portals and the memory the kernel keeps free | ~280 MB |
+| `ashlar-shell` with Tile Home open | ~90 MB |
+| `wayfire` with its plugins | ~50 MB |
+| `keyboardpop hide` | ~25 MB |
+
+`tailscaled` adds about 15 MB, and only runs once somebody has signed in to it.
 
 ## Build & Install
 
@@ -61,6 +62,11 @@ Open **Settings → System & Updates → Update AshlarOS** (a few MB). On versio
 curl -fsSL https://raw.githubusercontent.com/wilsonsamiano/ashlar-os/main/update.sh | sudo bash
 ```
 `sudo ashlar-self-update --undo` puts the previous version back.
+
+AshlarOS files you edited on the tablet keep your edits: the update combines them with the new version, and changes nothing if both changed the same lines.
+
+### Send changes made on the tablet
+**Settings → System & Updates → Show my changes** lists the AshlarOS files that were edited on the tablet and saves the ones you pick in Downloads as one patch file. Passwords, Wi-Fi details, sign-ins and personal files are left out. To apply it here: `git apply --directory=archiso-profile/airootfs <file>`.
 
 ### Option A: Automated Build via GitHub Actions
 Run **Actions → Build & Release Ashlar OS ISO → Run workflow** to download a one-off ISO artifact, or push a `v*` tag (for example `v0.1.0-alpha.1`) to publish a GitHub Release with the installable ISO and `SHA256SUMS.txt`. Alpha/beta/rc tags are marked as GitHub prereleases.

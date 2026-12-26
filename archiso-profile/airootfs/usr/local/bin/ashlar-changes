@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""ashlar-changes — Shows the AshlarOS files that were edited on this tablet and saves them as one file to send.
+
+  ashlar-changes                 list the edited files
+  ashlar-changes --json          the same for Settings, with the exact text of every change
+  ashlar-changes --save [FILE…]  save all of them, or only these, in Downloads
+
+Passwords, Wi-Fi details, sign-ins and personal files are left out. Nothing is sent anywhere.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(os.environ.get("ASHLAR_ROOT_DIR") or "/")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib/ashlar"))
+import os_changes  # noqa: E402
+
+
+def main(args: list[str]) -> int:
+    if args and args[0] not in ("--json", "--save"):
+        print(__doc__.strip())
+        return 0 if args[0] in ("-h", "--help") else 2
+    if os.geteuid() != 0 and ROOT == Path("/"):
+        # Some system files can only be read by root.
+        os.execvp("sudo", ["sudo", __file__, *args])
+    with tempfile.TemporaryDirectory(dir="/var/tmp") as tmp:
+        try:
+            base = os_changes.base_tree(ROOT, Path(tmp))
+        except os_changes.NoBase:
+            print("Could not download the version to compare with. Check the Wi-Fi, then try again.", file=sys.stderr)
+            return 1
+        if base is None:
+            print("It is not known which AshlarOS version this tablet came from. Run Update AshlarOS once first.", file=sys.stderr)
+            return 1
+        changes = os_changes.collect(ROOT, base / os_changes.OVERLAY)
+        packages = os_changes.added_packages(ROOT, base)
+
+        if args[:1] == ["--json"]:
+            print(json.dumps({
+                "packages": packages,
+                "changes": [{"path": c.path, "kind": c.kind, "skipped": c.skipped,
+                             "diff": "" if c.skipped else os_changes.diff([c])} for c in changes],
+            }))
+        elif args[:1] == ["--save"]:
+            chosen = {a.lstrip("/") for a in args[1:]}
+            if chosen:
+                changes = [c for c in changes if c.path in chosen]
+            saved = os_changes.save_report(ROOT, os_changes.report(changes, os_changes.recorded_commit(ROOT), packages))
+            print(saved.name)
+        else:
+            for c in changes:
+                print(f"{c.kind:8} /{c.path}" + (f"  (left out: {c.skipped})" if c.skipped else ""))
+            if not changes:
+                print("No AshlarOS files were changed on this tablet.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

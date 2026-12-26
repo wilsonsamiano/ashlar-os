@@ -201,6 +201,11 @@ class WayfireConfig(unittest.TestCase):
         self.assertRegex(ini, r"(?m)^always_binding_power = KEY_POWER$")
         self.assertIsNone(re.search(r"(?m)^rule_.*set fullscreen", ini), "Wayfire has no such rule action")
 
+    def test_keyboard_can_open_by_itself(self):
+        ini = (AIROOTFS / "home/ashlar/.config/wayfire.ini").read_text()
+        self.assertIn("\nenable_input_method_v2 = true\n", ini)
+        self.assertIsNone(re.search(r"(?m)^  input-method-v1\b", ini))
+
     def test_every_ashlar_plugin_is_built_and_described(self):
         ini = (AIROOTFS / "home/ashlar/.config/wayfire.ini").read_text()
         listed = set(re.findall(r"(?m)^  (ashlar-[a-z-]+)", ini))

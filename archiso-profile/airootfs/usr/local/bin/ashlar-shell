@@ -17,6 +17,7 @@ Omarchy-style AI agent live hackability:
 from __future__ import annotations
 
 import ctypes
+import gc
 import importlib.machinery
 import importlib.util
 import json
@@ -68,6 +69,9 @@ SURFACE_SCRIPTS = {
 }
 
 
+LIBC = ctypes.CDLL(None)
+
+
 class AshlarShellDaemon(Adw.Application):
     def __init__(self):
         super().__init__(application_id="com.ashlar.Shell")
@@ -76,6 +80,7 @@ class AshlarShellDaemon(Adw.Application):
         self.mod_cache: dict[str, tuple[float, object]] = {}
         self.wayfire = Wayfire()
         self.pulling = False
+        self.tidy_tid = 0
 
     def do_activate(self):
         # Keep the Adw.Application resident with zero open windows (0.0% idle CPU)
@@ -87,6 +92,19 @@ class AshlarShellDaemon(Adw.Application):
         self._watch_windows()
         for name in reopen:
             self._handle_payload(json.dumps({"surface": name, "action": "open"}))
+
+    def _tidy_memory(self):
+        """Give memory that closed surfaces left behind back to the system, once things are quiet."""
+        if self.tidy_tid:
+            GLib.source_remove(self.tidy_tid)
+
+        def tidy() -> bool:
+            self.tidy_tid = 0
+            gc.collect()
+            LIBC.malloc_trim(0)
+            return False
+
+        self.tidy_tid = GLib.timeout_add_seconds(3, tidy)
 
     def _kill_stray(self, surface: str) -> bool:
         """End a standalone copy of a surface, so that there is never a second taskbar or Home."""
@@ -346,10 +364,12 @@ class AshlarShellDaemon(Adw.Application):
 
             def _on_closed(surf=surface):
                 self.active.pop(surf, None)
+                self._tidy_memory()
 
             ctrl = mod.open_in_shell(self, action, args, on_closed=_on_closed)
             if ctrl is not None:
                 self.active[surface] = ctrl
+            self._tidy_memory()
             return "ok"
         except Exception:
             traceback.print_exc()

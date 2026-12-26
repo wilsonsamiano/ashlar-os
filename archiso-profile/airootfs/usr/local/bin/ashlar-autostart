@@ -51,7 +51,8 @@ mako --background-color '#0c1f33ee' --text-color '#eef6ff' --border-color '#5cb8
      --border-radius 8 --default-timeout 3500 --margin 18,18,18,18 >/dev/null 2>&1 &
 
 # Start KeyboardPOP hidden so it auto-pops on tapped text fields (sole Wayland IME)
-/usr/local/bin/keyboardpop hide >"${XDG_RUNTIME_DIR:-/tmp}/keyboardpop.log" 2>&1 &
+# Without the GTK theme plugin, which it does not use and which loads all of GTK into it
+env -u QT_QPA_PLATFORMTHEME /usr/local/bin/keyboardpop hide >"${XDG_RUNTIME_DIR:-/tmp}/keyboardpop.log" 2>&1 &
 
 # Surface Go 2 accelerometer auto-rotation (wlr-randr) & smooth anti-flicker Auto-Brightness (~1.1 MB C)
 /usr/local/bin/ashlar-autorotate >"${XDG_RUNTIME_DIR:-/tmp}/autorotate.log" 2>&1 &

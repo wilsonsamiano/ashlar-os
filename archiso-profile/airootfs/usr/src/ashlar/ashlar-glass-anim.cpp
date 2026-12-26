@@ -17,6 +17,8 @@
  * And it keeps windows on the screen when the tablet is turned: a window too big for the new shape is made to
  * fit, and gets its own size and place back when the tablet is turned back.
  *
+ * And it tells apps when their window can take text, so that KeyboardPOP opens by itself on text fields.
+ *
  * Compiled strictly for baseline x86-64 (NO AVX/AVX2) for Surface Go 2 compatibility.
  */
 
@@ -39,6 +41,10 @@
 #include <wayfire/workspace-set.hpp>
 
 #include <drm_fourcc.h>
+extern "C" {
+#include <wlr/types/wlr_compositor.h>
+#include <wlr/types/wlr_text_input_v3.h>
+}
 
 #include <algorithm>
 #include <cmath>
@@ -484,11 +490,37 @@ class fit_after_turn_t {
     wf::wl_timer<false> settle;
 };
 
+/* Wayfire 0.11.0 only tells a text field's app that its window has the focus when the app already asked for a
+ * keyboard, and apps ask only after they were told. So KeyboardPOP never opened by itself. Tell them here; once
+ * an app has asked, Wayfire looks after it. */
+class text_focus_t {
+    wf::signal::connection_t<wf::keyboard_focus_changed_signal> on_focus =
+        [] (wf::keyboard_focus_changed_signal *ev) {
+        auto manager = wf::get_core().protocols.text_input;
+        if (!manager) return;
+        auto view = wf::node_to_view(ev->new_focus);
+        auto surface = view ? view->get_wlr_surface() : nullptr;
+        wlr_text_input_v3 *input;
+        wl_list_for_each(input, &manager->text_inputs, link) {
+            if (input->current_enabled || input->focused_surface == surface) continue;
+            if (input->focused_surface) wlr_text_input_v3_send_leave(input);
+            if (surface && wl_resource_get_client(input->resource) == wl_resource_get_client(surface->resource)) {
+                wlr_text_input_v3_send_enter(input, surface);
+            }
+        }
+    };
+
+  public:
+    void start() { wf::get_core().connect(&on_focus); }
+    void stop() { on_focus.disconnect(); }
+};
+
 class ashlar_glass_anim_plugin_t : public wf::plugin_interface_t {
     wf::shared_data::ref_ptr_t<wf::animate::animate_effects_registry_t> registry;
     wf::shared_data::ref_ptr_t<wf::ipc::method_repository_t> ipc;
     pulled_window_t pulled;
     fit_after_turn_t fit_after_turn;
+    text_focus_t text_focus;
 
     /* A finger on the last pixel reports exactly 1.0, which Wayfire maps to just outside the
      * screen. Its move plugin then drops the snap, so dragging a window to the right (or bottom)
@@ -503,6 +535,7 @@ class ashlar_glass_anim_plugin_t : public wf::plugin_interface_t {
     void init() override {
         wf::get_core().connect(&on_touch_motion);
         fit_after_turn.start();
+        text_focus.start();
         registry->register_effect("glass-pop", wf::animate::effect_description_t{
             .generator = []() { return std::make_unique<glass_pop_animation_t>(); },
             .default_duration = []() {
@@ -545,6 +578,7 @@ class ashlar_glass_anim_plugin_t : public wf::plugin_interface_t {
     void fini() override {
         pulled.drop();
         fit_after_turn.stop();
+        text_focus.stop();
         ipc->unregister_method("ashlar/window-picture");
         ipc->unregister_method("ashlar/pull-window");
         registry->unregister_effect("glass-pop");

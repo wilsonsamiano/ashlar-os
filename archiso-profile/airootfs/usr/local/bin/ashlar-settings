@@ -853,6 +853,101 @@ class AshlarSettingsApp(Adw.Application):
         box.append(agents)
         return box
 
+    def _own_changes(self) -> Gtk.Widget:
+        """Shows which AshlarOS files were edited on this tablet, and saves the chosen ones as one file to send."""
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        box.append(Gtk.Label(label="Changes Made on This Tablet", xalign=0, css_classes=["title-2"]))
+        box.append(Gtk.Label(
+            label="If you or an AI changed AshlarOS here, save those changes as one file and attach it in the Claude chat. "
+                  "You see everything first. Passwords, Wi-Fi details, sign-ins and personal files are left out.",
+            xalign=0, wrap=True, css_classes=["dim-label"],
+        ))
+        b_show = Gtk.Button(label="Show my changes")
+        rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        b_save = Gtk.Button(label="Save to Downloads")
+        b_save.add_css_class("suggested-action")
+        b_save.set_visible(False)
+        b_folder = Gtk.Button(label="Open Downloads")
+        b_folder.set_visible(False)
+        b_folder.connect("clicked", lambda *_: spawn_bg(["thunar", str(Path.home() / "Downloads")]))
+        status = Gtk.Label(label="", xalign=0, wrap=True)
+        ticks: dict[str, Gtk.CheckButton] = {}
+        tool = "/usr/local/bin/ashlar-changes"
+
+        def run(*args: str) -> tuple[bool, str]:
+            try:
+                done = subprocess.run([tool, *args], capture_output=True, text=True, timeout=180)
+            except (OSError, subprocess.TimeoutExpired):
+                return False, "That did not work. Try again."
+            return done.returncode == 0, (done.stdout if done.returncode == 0 else done.stderr).strip()
+
+        def update_save(*_):
+            b_save.set_sensitive(any(t.get_active() for t in ticks.values()))
+
+        def shown(answer: tuple[bool, str]):
+            ok, text = answer
+            b_show.set_sensitive(True)
+            if not ok:
+                status.set_text(text.splitlines()[-1] if text else "That did not work. Try again.")
+                return
+            found = json.loads(text)
+            sendable = [c for c in found["changes"] if not c["skipped"]]
+            for change in sendable:
+                row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+                tick = Gtk.CheckButton(active=True, valign=Gtk.Align.START)
+                tick.connect("toggled", update_save)
+                ticks[change["path"]] = tick
+                name = Gtk.Expander(label=f"/{change['path']} ({change['kind']})", hexpand=True)
+                text_view = Gtk.TextView(editable=False, monospace=True, wrap_mode=Gtk.WrapMode.WORD_CHAR)
+                text_view.get_buffer().set_text(change["diff"])
+                scroll = Gtk.ScrolledWindow(min_content_height=220, child=text_view)
+                name.set_child(scroll)
+                row.append(tick)
+                row.append(name)
+                rows.append(row)
+            for change in found["changes"]:
+                if change["skipped"]:
+                    rows.append(Gtk.Label(
+                        label=f"Left out: /{change['path']}, because {change['skipped']}.",
+                        xalign=0, wrap=True, css_classes=["dim-label"],
+                    ))
+            if found["packages"] and sendable:
+                rows.append(Gtk.Label(
+                    label="The names of these added packages are included: " + ", ".join(found["packages"]),
+                    xalign=0, wrap=True, css_classes=["dim-label"],
+                ))
+            b_save.set_visible(bool(sendable))
+            update_save()
+            status.set_text("Untick what you don't want to send. Tap a name to see the exact text."
+                            if sendable else "No changes to send.")
+
+        def show(*_):
+            while (child := rows.get_first_child()) is not None:
+                rows.remove(child)
+            ticks.clear()
+            b_save.set_visible(False)
+            b_folder.set_visible(False)
+            b_show.set_sensitive(False)
+            status.set_text("Comparing with the original AshlarOS files…")
+            in_background(lambda: run("--json"), shown)
+
+        def saved(answer: tuple[bool, str]):
+            ok, text = answer
+            update_save()
+            b_folder.set_visible(ok)
+            status.set_text(f"Saved in Downloads as {text}. Attach it in the Claude chat." if ok else "Could not save the file. Try again.")
+
+        def save(*_):
+            chosen = [path for path, tick in ticks.items() if tick.get_active()]
+            b_save.set_sensitive(False)
+            in_background(lambda: run("--save", *chosen), saved)
+
+        b_show.connect("clicked", show)
+        b_save.connect("clicked", save)
+        for widget in (b_show, rows, b_save, status, b_folder):
+            box.append(widget)
+        return box
+
     # 8) System & Graphical Updater (Zero Terminal)
     def _page_system(self) -> Gtk.Widget:
         box = self._box()
@@ -891,7 +986,8 @@ class AshlarSettingsApp(Adw.Application):
         box.append(Gtk.Separator())
         box.append(Gtk.Label(label="Graphical System & App Updates", xalign=0, css_classes=["title-2"]))
         box.append(Gtk.Label(
-            label="Update AshlarOS brings in the newest fixes. It is a small download and leaves your files alone. "
+            label="Update AshlarOS brings in the newest fixes. It is a small download. "
+                  "Your files, and changes you made to AshlarOS on this tablet, are kept. "
                   "Update All also updates every app and system package, which can be a large download.",
             xalign=0, wrap=True, css_classes=["dim-label"],
         ))
@@ -1033,6 +1129,9 @@ class AshlarSettingsApp(Adw.Application):
         box.append(upd_status)
         box.append(b_restart)
         box.append(log_scroll)
+
+        box.append(Gtk.Separator())
+        box.append(self._own_changes())
 
         box.append(Gtk.Separator())
         box.append(Gtk.Label(label="About & Support", xalign=0, css_classes=["title-2"]))

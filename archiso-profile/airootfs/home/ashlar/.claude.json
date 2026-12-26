@@ -1,7 +1,7 @@
 {
   "mcpServers": {
-    "sleepydive": {
-      "command": "/usr/local/bin/sleepydive-mcp",
+    "airborne": {
+      "command": "/usr/local/bin/airborne-mcp",
       "args": []
     }
   }

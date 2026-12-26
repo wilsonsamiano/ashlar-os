@@ -10,6 +10,15 @@
  *                 y -> bottom of output, alpha 1 -> 0, 260ms)
  *       Restore:  rises & expands smoothly back up from the bottom Prism Bar (260ms)
  *
+ * Also gives ashlar-shell two things only the compositor can do, over Wayfire's IPC socket:
+ *   - ashlar/window-picture: a small picture of a window, for Cascade 3D and the left-edge switcher
+ *   - ashlar/pull-window:    moves the active window under the finger during a swipe from the top edge
+ *
+ * And it keeps windows on the screen when the tablet is turned: a window too big for the new shape is made to
+ * fit, and gets its own size and place back when the tablet is turned back.
+ *
+ * And it tells apps when their window can take text, so that KeyboardPOP opens by itself on text fields.
+ *
  * Compiled strictly for baseline x86-64 (NO AVX/AVX2) for Surface Go 2 compatibility.
  */
 
@@ -20,13 +29,30 @@
 #include <wayfire/toplevel-view.hpp>
 #include <wayfire/view-transform.hpp>
 #include <wayfire/plugins/animate/animate.hpp>
+#include <wayfire/signal-definitions.hpp>
 #include <wayfire/plugins/common/shared-core-data.hpp>
+#include <wayfire/plugins/ipc/ipc-helpers.hpp>
+#include <wayfire/plugins/ipc/ipc-method-repository.hpp>
+#include <wayfire/render-manager.hpp>
+#include <wayfire/seat.hpp>
+#include <wayfire/util.hpp>
 #include <wayfire/util/log.hpp>
+#include <wayfire/workarea.hpp>
+#include <wayfire/workspace-set.hpp>
+
+#include <drm_fourcc.h>
+extern "C" {
+#include <wlr/types/wlr_compositor.h>
+#include <wlr/types/wlr_text_input_v3.h>
+}
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <map>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -190,11 +216,331 @@ class glass_dock_animation_t : public wf::animate::animation_base_t {
     }
 };
 
+/* A window that hangs from the finger while it is pulled down from the top edge. It shrinks a little
+ * as it comes down. Letting go early springs it back; the shell closes or snaps it otherwise. */
+class pulled_window_t {
+    static constexpr const char *TR_NAME = "ashlar-pull-2d";
+    static constexpr double SPRING_MS = 220.0;
+
+    wf::output_t *output = nullptr;
+    std::weak_ptr<wf::view_interface_t> held;
+    std::shared_ptr<wf::scene::view_2d_transformer_t> tr;
+    double start_x = 0, start_y = 0;
+    int64_t spring_t0 = 0;
+    double spring_scale = 1, spring_x = 0, spring_y = 0;
+    bool springing = false;
+
+    /* While this is active, the same finger on a title bar cannot also start a window move. */
+    wf::plugin_activation_data_t grab = {
+        .name = "ashlar-pull",
+        .capabilities = wf::CAPABILITY_MANAGE_DESKTOP,
+        .cancel = [this] () { drop(); },
+    };
+
+    wf::effect_hook_t on_frame = [this] () {
+        if (held.expired()) {
+            drop();
+            return;
+        }
+        double t = (wf::get_current_time() - spring_t0) / SPRING_MS;
+        double left = 1.0 - ease_out_cubic(t);
+        place(1.0 + (spring_scale - 1.0) * left, spring_x * left, spring_y * left);
+        if (t >= 1.0) drop();
+    };
+
+    wf::signal::connection_t<wf::view_unmapped_signal> on_unmap = [this] (wf::view_unmapped_signal*) {
+        /* Closed: let the closing animation play from where the window was let go */
+        stop();
+        settle.set_timeout(600, [this] () { drop(); });
+    };
+
+    void place(double scale, double x, double y) {
+        auto view = held.lock();
+        if (!view || !tr) return;
+        view->get_transformed_node()->begin_transform_update();
+        tr->scale_x = tr->scale_y = static_cast<float>(scale);
+        tr->translation_x = static_cast<float>(x);
+        tr->translation_y = static_cast<float>(y);
+        view->get_transformed_node()->end_transform_update();
+        output->render->schedule_redraw();
+    }
+
+  public:
+    /* x and y are the finger, as fractions of the screen. */
+    bool begin(double x, double y) {
+        drop();
+        auto view = wf::toplevel_cast(wf::get_core().seat->get_active_view());
+        if (!view || !view->is_mapped() || view->minimized || !view->get_output()) return false;
+        if (!view->get_output()->activate_plugin(&grab)) return false;
+        output = view->get_output();
+        held = view->weak_from_this();
+        tr = std::make_shared<wf::scene::view_2d_transformer_t>(view);
+        view->get_transformed_node()->add_transformer(tr, wf::TRANSFORMER_2D, TR_NAME);
+        view->connect(&on_unmap);
+        start_x = x;
+        start_y = y;
+        return true;
+    }
+
+    void move(double x, double y) {
+        auto view = held.lock();
+        if (!view || !output || springing) return;
+        auto og = output->get_layout_geometry();
+        auto vg = wf::toplevel_cast(wayfire_view{view.get()})->get_geometry();
+        double down = std::clamp(y - start_y, 0.0, 1.0);
+        double scale = 1.0 - 0.45 * std::min(1.0, down / 0.5);
+        /* Keep the spot under the finger under the finger, although the window shrinks around its centre */
+        double fx = start_x * og.width - (vg.x + vg.width / 2.0);
+        double fy = start_y * og.height - (vg.y + vg.height / 2.0);
+        place(scale, (x - start_x) * og.width + fx * (1.0 - scale), down * og.height + fy * (1.0 - scale));
+    }
+
+    /* The finger lifted. keep: stay put, because the window is about to close. */
+    void end(bool keep) {
+        if (held.expired() || !output || springing) return;
+        if (keep) {
+            /* An app that asks "Save changes?" stays open, so bring it back if it is still there */
+            settle.set_timeout(700, [this] () { spring_back(); });
+            return;
+        }
+        spring_back();
+    }
+
+    void spring_back() {
+        if (held.expired() || !output || springing) return;
+        springing = true;
+        spring_t0 = wf::get_current_time();
+        spring_scale = tr->scale_x;
+        spring_x = tr->translation_x;
+        spring_y = tr->translation_y;
+        output->render->add_effect(&on_frame, wf::OUTPUT_EFFECT_PRE);
+        output->render->schedule_redraw();
+    }
+
+    void drop() {
+        stop();
+        if (auto view = held.lock()) {
+            if (tr) view->get_transformed_node()->rem_transformer(TR_NAME);
+        }
+        tr.reset();
+        held.reset();
+    }
+
+    void stop() {
+        settle.disconnect();
+        on_unmap.disconnect();
+        if (springing) output->render->rem_effect(&on_frame);
+        springing = false;
+        if (output) output->deactivate_plugin(&grab);
+        output = nullptr;
+    }
+
+  private:
+    wf::wl_timer<false> settle;
+};
+
+/* Writes a picture of the view, at most max_w x max_h pixels, as raw premultiplied RGBA. */
+wf::json_t save_window_picture(const wf::json_t& data) {
+    auto view = wf::ipc::json_find_view_or_throw(data);
+    auto path = wf::ipc::json_get_string(data, "path");
+    int max_w = std::clamp((int)wf::ipc::json_get_uint64(data, "width"), 16, 2048);
+    int max_h = std::clamp((int)wf::ipc::json_get_uint64(data, "height"), 16, 2048);
+
+    wf::auxilliary_buffer_t full, small;
+    view->take_snapshot(full);
+    auto size = full.get_size();
+    if (!full.get_buffer() || size.width <= 0 || size.height <= 0) {
+        return wf::ipc::json_error("the window has no contents");
+    }
+
+    /* Leave out the shadow that apps draw around themselves: keep only the window proper */
+    wf::geometry_t from{}, to{};
+    from.width = size.width;
+    from.height = size.height;
+    if (auto toplevel = wf::toplevel_cast(view)) {
+        auto box = view->get_surface_root_node()->get_bounding_box();
+        auto win = toplevel->get_geometry();
+        double sx = size.width / std::max(1.0, (double)box.width);
+        double sy = size.height / std::max(1.0, (double)box.height);
+        double x1 = std::clamp((win.x - box.x) * sx, 0.0, size.width - 1.0);
+        double y1 = std::clamp((win.y - box.y) * sy, 0.0, size.height - 1.0);
+        double x2 = std::clamp((win.x + win.width - box.x) * sx, x1 + 1.0, (double)size.width);
+        double y2 = std::clamp((win.y + win.height - box.y) * sy, y1 + 1.0, (double)size.height);
+        from.x = std::round(x1);
+        from.y = std::round(y1);
+        from.width = std::max(1.0, std::floor(x2 - from.x));
+        from.height = std::max(1.0, std::floor(y2 - from.y));
+    }
+
+    double fit = std::min({1.0, max_w / (double)from.width, max_h / (double)from.height});
+    wf::dimensions_t out = {std::max(1, (int)(from.width * fit)), std::max(1, (int)(from.height * fit))};
+    if (small.allocate(out) == wf::buffer_reallocation_result_t::FAILED) {
+        return wf::ipc::json_error("out of memory");
+    }
+    to.width = out.width;
+    to.height = out.height;
+    small.get_renderbuffer().blit(full, from, to);
+
+    std::vector<uint8_t> pixels((size_t)out.width * out.height * 4);
+    wlr_texture_read_pixels_options opts = {
+        .data = pixels.data(),
+        .format = DRM_FORMAT_ABGR8888,
+        .stride = (uint32_t)out.width * 4,
+        .dst_x = 0,
+        .dst_y = 0,
+        .src_box = {0, 0, 0, 0},
+    };
+    if (!small.get_texture() || !wlr_texture_read_pixels(small.get_texture(), &opts)) {
+        return wf::ipc::json_error("could not read the picture");
+    }
+
+    FILE *f = fopen(path.c_str(), "wb");
+    if (!f) return wf::ipc::json_error("could not write the picture");
+    bool ok = fwrite(pixels.data(), 1, pixels.size(), f) == pixels.size();
+    ok = (fclose(f) == 0) && ok;
+    if (!ok) return wf::ipc::json_error("could not write the picture");
+
+    auto reply = wf::ipc::json_ok();
+    reply["width"] = out.width;
+    reply["height"] = out.height;
+    return reply;
+}
+
+/* The size and place a window had before turning the tablet made it too big for the screen. */
+struct size_before_turn_t : public wf::custom_data_t {
+    wf::geometry_t original{};
+    wf::geometry_t fitted{};
+    wf::geometry_t area{};
+    bool portrait = false;
+};
+
+/* Wayfire moves windows when the screen changes shape, but does not resize them, so a wide window hung off
+ * the side of a portrait screen with its close button out of reach. */
+class fit_after_turn_t {
+    std::map<wf::output_t*, wf::dimensionsf_t> last_size;
+
+    static bool same_size(const wf::geometry_t& a, const wf::geometry_t& b) {
+        return std::abs(a.width - b.width) < 2 && std::abs(a.height - b.height) < 2;
+    }
+
+    void fit(wayfire_toplevel_view view, const wf::geometry_t& area, bool portrait) {
+        auto now = view->get_geometry();
+        auto want = now;
+        auto saved = view->get_data<size_before_turn_t>();
+        bool resized_since = saved && !same_size(now, saved->fitted);
+        if (saved && (resized_since || saved->portrait == portrait)) {
+            if (!resized_since) {
+                want = saved->original;
+                want.x *= area.width / saved->area.width;
+                want.y *= area.height / saved->area.height;
+            }
+            view->erase_data<size_before_turn_t>();
+            saved = nullptr;
+        }
+
+        auto fitted = want;
+        fitted.width = std::min(want.width, area.width);
+        fitted.height = std::min(want.height, area.height);
+        fitted.x = std::clamp(want.x, area.x, area.x + area.width - fitted.width);
+        fitted.y = std::clamp(want.y, area.y, area.y + area.height - fitted.height);
+        if (!same_size(fitted, want) && !saved) {
+            auto before = std::make_unique<size_before_turn_t>();
+            before->original = want;
+            before->fitted = fitted;
+            before->area = area;
+            before->portrait = !portrait;
+            view->store_data(std::move(before));
+        }
+        if (fitted != now) view->set_geometry(fitted);
+    }
+
+    wf::signal::connection_t<wf::output_layout_configuration_changed_signal> on_change =
+        [this] (wf::output_layout_configuration_changed_signal*) {
+        /* Panels take their new place first */
+        settle.set_timeout(250, [this] () { check(); });
+    };
+
+    void check() {
+        for (auto output : wf::get_core().output_layout->get_outputs()) {
+            auto size = output->get_screen_size();
+            auto known = last_size.find(output);
+            bool turned = known != last_size.end() && known->second != size;
+            last_size[output] = size;
+            if (!turned) continue;
+            auto area = output->workarea->get_workarea();
+            for (auto& view : output->wset()->get_views(wf::WSET_MAPPED_ONLY)) {
+                auto state = view->toplevel()->current();
+                if (state.fullscreen) continue;
+                if (state.tiled_edges == wf::TILED_EDGES_ALL) {
+                    if (view->get_geometry() != area) view->set_geometry(area);
+                } else if (!state.tiled_edges) {
+                    fit(view, area, size.height > size.width);
+                }
+            }
+        }
+    }
+
+  public:
+    void start() {
+        wf::get_core().output_layout->connect(&on_change);
+        check();
+    }
+
+    void stop() {
+        on_change.disconnect();
+        settle.disconnect();
+    }
+
+  private:
+    wf::wl_timer<false> settle;
+};
+
+/* Wayfire 0.11.0 only tells a text field's app that its window has the focus when the app already asked for a
+ * keyboard, and apps ask only after they were told. So KeyboardPOP never opened by itself. Tell them here; once
+ * an app has asked, Wayfire looks after it. */
+class text_focus_t {
+    wf::signal::connection_t<wf::keyboard_focus_changed_signal> on_focus =
+        [] (wf::keyboard_focus_changed_signal *ev) {
+        auto manager = wf::get_core().protocols.text_input;
+        if (!manager) return;
+        auto view = wf::node_to_view(ev->new_focus);
+        auto surface = view ? view->get_wlr_surface() : nullptr;
+        wlr_text_input_v3 *input;
+        wl_list_for_each(input, &manager->text_inputs, link) {
+            if (input->current_enabled || input->focused_surface == surface) continue;
+            if (input->focused_surface) wlr_text_input_v3_send_leave(input);
+            if (surface && wl_resource_get_client(input->resource) == wl_resource_get_client(surface->resource)) {
+                wlr_text_input_v3_send_enter(input, surface);
+            }
+        }
+    };
+
+  public:
+    void start() { wf::get_core().connect(&on_focus); }
+    void stop() { on_focus.disconnect(); }
+};
+
 class ashlar_glass_anim_plugin_t : public wf::plugin_interface_t {
     wf::shared_data::ref_ptr_t<wf::animate::animate_effects_registry_t> registry;
+    wf::shared_data::ref_ptr_t<wf::ipc::method_repository_t> ipc;
+    pulled_window_t pulled;
+    fit_after_turn_t fit_after_turn;
+    text_focus_t text_focus;
+
+    /* A finger on the last pixel reports exactly 1.0, which Wayfire maps to just outside the
+     * screen. Its move plugin then drops the snap, so dragging a window to the right (or bottom)
+     * edge showed the preview but left the window floating. Keep touches inside the screen. */
+    wf::signal::connection_t<wf::input_event_signal<wlr_touch_motion_event>> on_touch_motion =
+        [=] (wf::input_event_signal<wlr_touch_motion_event> *ev) {
+        ev->event->x = std::clamp(ev->event->x, 0.0, 0.9995);
+        ev->event->y = std::clamp(ev->event->y, 0.0, 0.9995);
+    };
 
   public:
     void init() override {
+        wf::get_core().connect(&on_touch_motion);
+        fit_after_turn.start();
+        text_focus.start();
         registry->register_effect("glass-pop", wf::animate::effect_description_t{
             .generator = []() { return std::make_unique<glass_pop_animation_t>(); },
             .default_duration = []() {
@@ -215,10 +561,31 @@ class ashlar_glass_anim_plugin_t : public wf::plugin_interface_t {
                 };
             },
         });
+        ipc->register_method("ashlar/window-picture", save_window_picture);
+        ipc->register_method("ashlar/pull-window", [this] (wf::json_t data) {
+            auto phase = wf::ipc::json_get_string(data, "phase");
+            double x = wf::ipc::json_get_double(data, "x");
+            double y = wf::ipc::json_get_double(data, "y");
+            if (phase == "begin") {
+                if (!pulled.begin(x, y)) return wf::ipc::json_error("no window to pull");
+            } else if (phase == "move") {
+                pulled.move(x, y);
+            } else if (phase == "drop") {
+                pulled.drop();
+            } else {
+                pulled.end(phase == "close");
+            }
+            return wf::ipc::json_ok();
+        });
         LOGI("ashlar-glass-anim: registered glass-pop and glass-dock effects");
     }
 
     void fini() override {
+        pulled.drop();
+        fit_after_turn.stop();
+        text_focus.stop();
+        ipc->unregister_method("ashlar/window-picture");
+        ipc->unregister_method("ashlar/pull-window");
         registry->unregister_effect("glass-pop");
         registry->unregister_effect("glass-dock");
     }

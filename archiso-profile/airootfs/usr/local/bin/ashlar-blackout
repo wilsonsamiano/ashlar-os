@@ -66,6 +66,21 @@ def restore_backlight() -> None:
         pass
 
 
+def screen_locked() -> bool:
+    try:
+        os.kill(int((RUNTIME / "ashlar-lock.pid").read_text().strip()), 0)
+        return True
+    except (ValueError, OSError):
+        return False
+
+
+def backlight_is_off() -> bool:
+    try:
+        return subprocess.check_output(["brightnessctl", "get"], text=True, stderr=subprocess.DEVNULL).strip() == "0"
+    except (subprocess.SubprocessError, OSError):
+        return False
+
+
 class BlackoutApp(Adw.Application):
     def __init__(self):
         super().__init__(application_id="com.ashlar.Blackout")
@@ -92,6 +107,7 @@ class BlackoutApp(Adw.Application):
             Gtk4LayerShell.Edge.RIGHT,
         ):
             Gtk4LayerShell.set_anchor(win, edge, True)
+        Gtk4LayerShell.set_exclusive_zone(win, -1)
         Gtk4LayerShell.set_keyboard_mode(win, Gtk4LayerShell.KeyboardMode.EXCLUSIVE)
 
         click = Gtk.GestureClick()
@@ -131,6 +147,10 @@ def main() -> int:
         restore_backlight()
         return 0
     if action == "on" and pid:
+        return 0
+    if screen_locked():
+        # No overlay can show over the lock screen, so only switch the panel itself.
+        restore_backlight() if backlight_is_off() else set_backlight_off()
         return 0
 
     def _cleanup(*_):

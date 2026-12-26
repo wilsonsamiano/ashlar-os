@@ -11,7 +11,7 @@ if [[ "$EUID" -ne 0 ]]; then
     exit 1
 fi
 
-for cmd in pacman gcc g++ python3 curl unzip tar file readelf objdump; do
+for cmd in pacman gcc g++ cmake python3 curl unzip tar file readelf objdump; do
     if ! command -v "$cmd" >/dev/null 2>&1; then
         echo "ERROR: required build tool '$cmd' is missing." >&2
         exit 1
@@ -41,18 +41,18 @@ if [[ -s "$PROFILE_DIR/airootfs/usr/share/ashlar/surface.asc" ]]; then
 fi
 
 # Compile baseline x86-64 C/C++ hot-path utilities and Wayfire Glass animation plugin
-"$PROFILE_DIR/airootfs/usr/src/ashlar/build-native.sh" \
+bash "$PROFILE_DIR/airootfs/usr/src/ashlar/build-native.sh" \
     "$PROFILE_DIR/airootfs/usr/src/ashlar" \
     "$PROFILE_DIR/airootfs/usr/local/bin" \
     "$PROFILE_DIR/airootfs/usr/lib/wayfire"
 
-# Safety guard: ensure no ELF binaries in airootfs/usr/local require x86-64-v2/v3/v4 ISA level.
-for bin_dir in "$PROFILE_DIR/airootfs/usr/local/bin" "$PROFILE_DIR/airootfs/usr/local/sbin"; do
+# Safety guard: the Pentium Gold 4425Y has SSE4.2 (x86-64-v2) but no AVX, so nothing in airootfs may need x86-64-v3/v4.
+for bin_dir in "$PROFILE_DIR/airootfs/usr/local/bin" "$PROFILE_DIR/airootfs/usr/local/sbin" "$PROFILE_DIR/airootfs/usr/share/ashlar/voice"; do
     [[ -d "$bin_dir" ]] || continue
     while IFS= read -r -d '' f; do
         if file -b "$f" | grep -q '^ELF '; then
-            if readelf -n "$f" 2>/dev/null | grep -qE 'x86-64-v[234]'; then
-                echo "ERROR: $f requires x86-64-v2/v3/v4 ISA level (incompatible with Pentium Gold 4425Y)!" >&2
+            if readelf -n "$f" 2>/dev/null | grep -qE 'x86-64-v[34]'; then
+                echo "ERROR: $f requires x86-64-v3/v4 ISA level (incompatible with Pentium Gold 4425Y)!" >&2
                 readelf -n "$f" >&2
                 exit 1
             fi
@@ -69,6 +69,16 @@ fi
 chmod 755 \
     "$PROFILE_DIR/airootfs/usr/local/bin/"* \
     "$PROFILE_DIR/airootfs/usr/local/sbin/"*
+
+# Record what this ISO was built from, so that the installed system knows when there is something newer.
+COMMIT="${ASHLAR_COMMIT:-$(git -C "$SCRIPT_DIR" rev-parse HEAD 2>/dev/null || true)}"
+if [[ -n "$COMMIT" ]]; then
+    mkdir -p "$PROFILE_DIR/airootfs/var/lib/ashlar"
+    echo "$COMMIT" > "$PROFILE_DIR/airootfs/var/lib/ashlar/commit"
+fi
+if [[ -n "${ASHLAR_BRANCH:-}" ]]; then
+    sed -i "/^BRANCH=/d; \$a BRANCH=$ASHLAR_BRANCH" "$PROFILE_DIR/airootfs/etc/ashlar-update.conf"
+fi
 
 echo "==> Cleaning previous work directory..."
 rm -rf "$WORK_DIR"

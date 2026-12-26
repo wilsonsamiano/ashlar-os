@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""sleepydive-web — Phone companion live screen & voice dashboard for Ashlar OS (:8765).
+"""airborne-web — Phone companion live screen & voice dashboard for Ashlar OS (:8765).
 
-Complements the on-device `sleepydive-voice` overlay so you can also view & control
+Complements the on-device `airborne-voice` overlay so you can also view & control
 your Surface Go 2 from your phone over Tailscale or LAN using your AI subscriptions.
 """
 
@@ -20,8 +20,8 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 HOME = Path(os.environ.get("HOME") or "/home/ashlar")
-TOKEN_FILE = HOME / ".config/sleepydive/token"
-PORT = int(os.environ.get("SLEEPYDIVE_PORT", "8765"))
+TOKEN_FILE = HOME / ".config/airborne/token"
+PORT = int(os.environ.get("AIRBORNE_PORT", "8765"))
 CTL = "/usr/local/bin/ashlar-ctl"
 AGENT_PATH = (
     f"{HOME}/.local/bin:{HOME}/.antigravity/bin:{HOME}/.grok/bin:"
@@ -90,7 +90,7 @@ def capture_jpeg(max_width: int = 960) -> bytes:
 
 HTML = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SleepyDive — Ashlar OS Remote</title>
+<title>Airborne — Ashlar OS Remote</title>
 <style>
 :root{color-scheme:dark}body{margin:0;background:#0b0e14;color:#f3f4f6;font-family:system-ui,sans-serif}
 .wrap{max-width:780px;margin:0 auto;padding:12px;display:flex;flex-direction:column;gap:10px}
@@ -100,7 +100,7 @@ button,select,input{background:#18181b;color:#fff;border:1px solid #27272a;borde
 button.primary{background:#4f46e5;border-color:#6366f1}.row{display:flex;gap:6px}input{flex:1}
 pre{background:#11131a;border:1px solid #27272a;border-radius:10px;padding:10px;white-space:pre-wrap;max-height:220px;overflow:auto}
 </style></head><body><div class="wrap">
-<h2>🎙 SleepyDive — Ashlar OS (Surface Go 2)</h2>
+<h2>🎙 Airborne — Ashlar OS (Surface Go 2)</h2>
 <img id="screen" alt="Live screen">
 <div class="grid">
   <button onclick="ctl('home toggle')">⊞ Home</button>

@@ -5,17 +5,17 @@
 #   3. Ember OS Desktop (wilsonsamiano/emberos latest Linux x86_64 tarball)
 #   4. Surface Go 2 IR Face Unlock ONNX models (yunet.onnx, sface.onnx)
 #   5. linux-surface Arch repository PGP signing key
-#   6. Optional (--with-voice-models): whisper.cpp tiny.en-q5_1 + Piper voice
+#   6. Airborne voice engine: whisper.cpp tiny.en-q5_1 + Piper voice (skip with --without-voice)
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 AIROOTFS="$SCRIPT_DIR/archiso-profile/airootfs"
 CACHE_DIR="$SCRIPT_DIR/.cache"
-WITH_VOICE_MODELS=0
+WITH_VOICE=1
 
 for arg in "$@"; do
     case "$arg" in
-        --with-voice-models) WITH_VOICE_MODELS=1 ;;
+        --without-voice) WITH_VOICE=0 ;;
         *) echo "Unknown argument: $arg" >&2; exit 1 ;;
     esac
 done
@@ -164,16 +164,9 @@ else
     echo "    LocalSend already staged in airootfs/opt/localsend/"
 fi
 
-if [[ "$WITH_VOICE_MODELS" -eq 1 ]]; then
-    echo "==> [Bonus] Pre-staging local SleepyDive Voice models (Whisper tiny.en-q5_1 + Piper)..."
-    VDIR="$AIROOTFS/usr/share/ashlar/voice-models"
-    mkdir -p "$VDIR"
-    curl -fsSL "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en-q5_1.bin" \
-        -o "$VDIR/ggml-tiny.en-q5_1.bin"
-    curl -fsSL "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx" \
-        -o "$VDIR/en_US-lessac-medium.onnx"
-    curl -fsSL "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json" \
-        -o "$VDIR/en_US-lessac-medium.onnx.json"
+if [[ "$WITH_VOICE" -eq 1 ]]; then
+    echo "==> Staging the Airborne voice engine (Whisper + Piper)..."
+    python3 "$AIROOTFS/usr/local/bin/ashlar-agents" setup-voice "$AIROOTFS/usr/share/ashlar/voice"
 fi
 
 echo "==> All assets staged!"

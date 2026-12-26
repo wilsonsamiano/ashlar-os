@@ -21,6 +21,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, "/usr/local/lib/ashlar")
+import apps  # noqa: E402
 import shell_ipc  # noqa: E402
 
 if __name__ == "__main__":
@@ -42,10 +43,15 @@ gi.require_version("Adw", "1")
 gi.require_version("Gtk4LayerShell", "1.0")
 from gi.repository import Adw, Gdk, GLib, Gtk, Gtk4LayerShell  # noqa: E402
 
+from edge_panel import EdgePanel  # noqa: E402
+from window_pictures import WindowPictures, sized  # noqa: E402
+
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
 PID_FILE = RUNTIME / "ashlar-switcher.pid"
 STRIP_WIDTH = 248
 HOLD_MS = 280
+PICTURE_W, PICTURE_H = 200, 124
+PICTURE_REFRESH_MS = 250
 
 
 def running_pid() -> int | None:
@@ -99,7 +105,7 @@ def icon_for(app_id: str, title: str) -> str:
         return "❯_"
     if "setting" in s:
         return "⚙"
-    if "sleepydive" in s:
+    if "airborne" in s:
         return "🎙"
     return "▢"
 
@@ -107,14 +113,19 @@ def icon_for(app_id: str, title: str) -> str:
 class AshlarSwitcherApp(Adw.Application):
     _css_provider = None
 
-    def __init__(self, host_app=None, on_closed=None):
+    def __init__(self, from_drag: bool = False, host_app=None, on_closed=None):
         super().__init__(application_id="com.ashlar.Switcher")
         self._host_app = host_app
         self._on_closed = on_closed
         self._windows: list[Gtk.Window] = []
         self._dismissed = False
+        self.from_drag = from_drag
+        self._swipe_active = from_drag
         self.win: Gtk.ApplicationWindow | None = None
+        self.scroll: Gtk.ScrolledWindow | None = None
         self.list_box: Gtk.Box | None = None
+        self.drag_cancelled = False
+        self.scroll_start_v = 0.0
         self.zone_row: Gtk.Box | None = None
         self.left_zone: Gtk.Box | None = None
         self.right_zone: Gtk.Box | None = None
@@ -125,6 +136,10 @@ class AshlarSwitcherApp(Adw.Application):
         # Active touch-and-hold drag state
         self.active_wid: int | None = None
         self.active_title: str = ""
+        self.pictures: WindowPictures | None = None
+        self.picture_widgets: list[tuple[int, Gtk.Picture]] = []
+        self._refresh_id = 0
+        self._refresh_turn = 0
         self.drag_armed: bool = False
         self.hold_timer_id: int | None = None
         self.drag_start_x: float = 0.0
@@ -138,6 +153,11 @@ class AshlarSwitcherApp(Adw.Application):
             return
         self._dismissed = True
         self._cancel_hold_timer()
+        if self._refresh_id:
+            GLib.source_remove(self._refresh_id)
+            self._refresh_id = 0
+        if self.pictures is not None:
+            self.pictures.close()
         if self._host_app is not None:
             for w in self._windows:
                 try:
@@ -161,13 +181,6 @@ class AshlarSwitcherApp(Adw.Application):
             background-color: rgba(17, 17, 17, 0.96);
             border-right: 1px solid rgba(255,255,255,0.14);
             color: #ffffff;
-            opacity: 0;
-            transform: translateX(-248px);
-            transition: transform 240ms cubic-bezier(0.1, 0.9, 0.2, 1.0), opacity 120ms linear;
-        }
-        .switcher-strip-in {
-            opacity: 1;
-            transform: translateX(0px);
         }
         .sw-title {
             font-size: 13px;
@@ -197,6 +210,7 @@ class AshlarSwitcherApp(Adw.Application):
             background: #0c4a6e;
             transform: scale(0.94);
         }
+        .win-card-picture { background-color: rgba(0, 0, 0, 0.35); }
         .win-card-name {
             font-size: 14px;
             font-weight: 700;
@@ -274,6 +288,7 @@ class AshlarSwitcherApp(Adw.Application):
             Gtk4LayerShell.Edge.RIGHT,
         ):
             Gtk4LayerShell.set_anchor(win, edge, True)
+        Gtk4LayerShell.set_exclusive_zone(win, -1)
         Gtk4LayerShell.set_keyboard_mode(win, Gtk4LayerShell.KeyboardMode.EXCLUSIVE)
 
         kc = Gtk.EventControllerKey()
@@ -319,6 +334,7 @@ class AshlarSwitcherApp(Adw.Application):
         strip_inner.append(hint)
 
         scroll = Gtk.ScrolledWindow()
+        self.scroll = scroll
         scroll.set_vexpand(True)
         scroll.set_propagate_natural_width(False)
         scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
@@ -402,7 +418,19 @@ class AshlarSwitcherApp(Adw.Application):
         self._populate()
         win.set_child(overlay)
         win.present()
-        GLib.idle_add(lambda: (strip.add_css_class("switcher-strip-in"), False)[1])
+        self.panel = EdgePanel(strip, "ashlar-switcher-panel", "left", STRIP_WIDTH + 1)
+        if not self.from_drag:
+            GLib.idle_add(lambda: (self.panel.open(), False)[1])
+
+    def drag(self, phase: str, distance: float, velocity: float):
+        """Live finger position from ashlar-gestures: distance from the edge, in screen widths."""
+        if phase != "end":
+            self._swipe_active = True
+            self.panel.drag_to(distance * (self.win.get_width() or 1280))
+        else:
+            GLib.timeout_add(120, lambda: (setattr(self, "_swipe_active", False), False)[1])
+            if not self.panel.release(velocity):
+                self.panel.close(self.dismiss)
 
     def _populate(self):
         assert self.list_box is not None
@@ -416,6 +444,8 @@ class AshlarSwitcherApp(Adw.Application):
             self.list_box.append(empty)
             return
 
+        self.pictures = WindowPictures(wins, int(PICTURE_W * 1.5), int(PICTURE_H * 1.5))
+        self._refresh_id = GLib.timeout_add(PICTURE_REFRESH_MS, self._refresh_pictures)
         for w in wins:
             wid = w["id"]
             app_id = w.get("app_id") or "App"
@@ -426,8 +456,17 @@ class AshlarSwitcherApp(Adw.Application):
             if w.get("activated"):
                 card.add_css_class("win-card-active")
 
+            texture = self.pictures.texture(wid)
+            if texture is not None:
+                pic = Gtk.Picture.new_for_paintable(texture)
+                pic.set_content_fit(Gtk.ContentFit.CONTAIN)
+                frame = sized(pic, -1, PICTURE_H)
+                frame.add_css_class("win-card-picture")
+                card.append(frame)
+                self.picture_widgets.append((wid, pic))
+
             row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-            row.append(Gtk.Label(label=icon_for(app_id, title)))
+            row.append(apps.make_icon_widget(apps.icon_for_app(app_id, title), 20, fallback_glyph=icon_for(app_id, title)))
             lbl = Gtk.Label(label=title[:24], xalign=0)
             lbl.add_css_class("win-card-name")
             lbl.set_ellipsize(3)
@@ -442,14 +481,28 @@ class AshlarSwitcherApp(Adw.Application):
             sub.add_css_class("win-card-sub")
             card.append(sub)
 
-            # Single continuous Gtk.GestureDrag handles BOTH tap-for-fullscreen AND hold-then-drag-to-snap!
+            # Single continuous Gtk.GestureDrag handles tap-for-fullscreen & hold-then-drag-to-snap
+            # without misfiring when the user scrolls vertically through the open window list.
             drag = Gtk.GestureDrag()
             drag.connect("drag-begin", self._on_drag_begin, card, wid, title)
             drag.connect("drag-update", self._on_drag_update, card, wid)
             drag.connect("drag-end", self._on_drag_end, card, wid)
+            drag.connect("cancel", self._on_drag_cancel, card)
             card.add_controller(drag)
 
             self.list_box.append(card)
+
+    def _refresh_pictures(self) -> bool:
+        """Keep the pictures live, one window at a time."""
+        if self._dismissed or not self.picture_widgets:
+            self._refresh_id = 0
+            return False
+        wid, pic = self.picture_widgets[self._refresh_turn % len(self.picture_widgets)]
+        self._refresh_turn += 1
+        texture = self.pictures.texture(wid)
+        if texture is not None:
+            pic.set_paintable(texture)
+        return True
 
     def _cancel_hold_timer(self):
         if self.hold_timer_id is not None:
@@ -506,8 +559,24 @@ class AshlarSwitcherApp(Adw.Application):
             self.right_zone.add_css_class("snap-zone-hot")
             self.left_zone.remove_css_class("snap-zone-hot")
 
+    def _on_drag_cancel(self, _gesture, _sequence, card: Gtk.Widget):
+        self._cancel_hold_timer()
+        self.drag_cancelled = True
+        self.drag_armed = False
+        self.active_wid = None
+        card.remove_css_class("win-card-grabbed")
+        if self.zone_row:
+            self.zone_row.set_visible(False)
+        if self.drag_badge:
+            self.drag_badge.set_visible(False)
+
     def _on_drag_begin(self, _gesture, start_x: float, start_y: float, card: Gtk.Widget, wid: int, title: str):
         self._cancel_hold_timer()
+        if self._swipe_active:
+            self.drag_cancelled = True
+            return
+        self.drag_cancelled = False
+        self.scroll_start_v = self.scroll.get_vadjustment().get_value() if self.scroll else 0.0
         self.active_wid = wid
         self.active_title = title
         self.drag_armed = False
@@ -518,17 +587,22 @@ class AshlarSwitcherApp(Adw.Application):
         self.hold_timer_id = GLib.timeout_add(HOLD_MS, self._arm_snap_drag, card)
 
     def _on_drag_update(self, _gesture, offset_x: float, offset_y: float, card: Gtk.Widget, _wid: int):
+        if self.drag_cancelled:
+            return
         self.drag_cur_x = self.drag_start_x + offset_x
         self.drag_cur_y = self.drag_start_y + offset_y
 
         if not self.drag_armed:
+            cur_v = self.scroll.get_vadjustment().get_value() if self.scroll else 0.0
+            # Vertical finger scroll on the window list -> cancel hold & suppress tap launch
+            if abs(offset_y) > 10 or abs(cur_v - self.scroll_start_v) > 2.0:
+                self._cancel_hold_timer()
+                self.drag_cancelled = True
+                return
             # Pulling horizontally rightwards out of the switcher strip also arms drag-to-snap!
             if offset_x > 55 and abs(offset_x) > abs(offset_y) * 1.4:
                 self._cancel_hold_timer()
                 self._arm_snap_drag(card)
-            elif abs(offset_y) > 24:
-                # Vertical scroll gesture on the window list -> cancel hold
-                self._cancel_hold_timer()
             return
 
         self._update_drop_highlight(self.drag_cur_x)
@@ -538,13 +612,20 @@ class AshlarSwitcherApp(Adw.Application):
         card.remove_css_class("win-card-grabbed")
         final_x = self.drag_start_x + offset_x
         was_armed = self.drag_armed
+        was_cancelled = self.drag_cancelled
+        cur_v = self.scroll.get_vadjustment().get_value() if self.scroll else 0.0
+        scrolled = abs(cur_v - self.scroll_start_v) > 2.0
         self.drag_armed = False
+        self.drag_cancelled = False
         self.active_wid = None
 
         if self.zone_row:
             self.zone_row.set_visible(False)
         if self.drag_badge:
             self.drag_badge.set_visible(False)
+
+        if was_cancelled or self._swipe_active:
+            return
 
         if was_armed:
             self._update_drop_highlight(final_x)
@@ -553,14 +634,14 @@ class AshlarSwitcherApp(Adw.Application):
                 self.dismiss()
             return
 
-        # Short tap (not held/dragged) -> open window FULL SCREEN!
-        if abs(offset_x) < 22 and abs(offset_y) < 22:
+        # Short uncancelled tap without scrolling -> open window FULL SCREEN!
+        if not scrolled and abs(offset_x) < 14 and abs(offset_y) < 14:
             spawn(f"sleep 0.08 && /usr/local/bin/ashlar-toplevel fullscreen {wid}")
             self.dismiss()
 
 
-def open_in_shell(host_app, _action: str, _args: list[str], on_closed=None):
-    ctrl = AshlarSwitcherApp(host_app=host_app, on_closed=on_closed)
+def open_in_shell(host_app, action: str, _args: list[str], on_closed=None):
+    ctrl = AshlarSwitcherApp(from_drag=(action == "drag"), host_app=host_app, on_closed=on_closed)
     ctrl.do_activate()
     return ctrl
 

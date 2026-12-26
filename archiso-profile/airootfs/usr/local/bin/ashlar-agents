@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""ashlar-agents — Multi-agent subscription manager + on-device SleepyDive Voice installer.
+"""ashlar-agents — Multi-agent subscription manager + on-device Airborne Voice installer.
 
 Manages:
 - Google Antigravity (`agy`), Claude Code (`claude`), Grok (`grok`), OpenAI Codex (`codex`),
   Gemini CLI (`gemini`), OpenCode (`opencode`)
-- Local SleepyDive Voice engine (`setup-voice`): compiles/installs baseline x86_64
-  whisper.cpp (`-march=x86-64`, NO AVX/AVX2) + ggml-tiny.en-q5_1.bin + Piper TTS voice.
+- Local Airborne Voice engine (`setup-voice [folder]`): baseline x86_64 whisper.cpp
+  (NO AVX/AVX2/BMI) + ggml-tiny.en-q5_1.bin + Piper TTS voice.
 - Tailscale & SSH remote access helpers.
 """
 
@@ -14,14 +14,21 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 HOME = Path(os.environ.get("HOME") or "/home/ashlar")
 UNIT_DIR = HOME / ".config/systemd/user"
-VOICE_DATA = HOME / ".local/share/sleepydive"
+VOICE_DATA = HOME / ".local/share/airborne"
+SYSTEM_VOICE = Path("/usr/share/ashlar/voice")  # comes with the ISO
+HUGGINGFACE = "https://huggingface.co"
+WHISPER_VERSION = "v1.9.6"
+WHISPER_MODEL = "ggml-tiny.en-q5_1.bin"
+PIPER_VERSION = "2023.11.14-2"
+PIPER_VOICE = "en_US-lessac-medium.onnx"
 AGENT_PATH = (
     f"{HOME}/.local/bin:{HOME}/.antigravity/bin:{HOME}/.grok/bin:"
-    f"{HOME}/.opencode/bin:{HOME}/.npm-global/bin:{VOICE_DATA}/bin:/usr/local/bin:/usr/bin:/bin"
+    f"{HOME}/.opencode/bin:{HOME}/.npm-global/bin:{VOICE_DATA}/bin:{SYSTEM_VOICE}/bin:/usr/local/bin:/usr/bin:/bin"
 )
 
 AGENTS = {
@@ -88,81 +95,75 @@ def env_for() -> dict:
     return env
 
 
-def setup_voice() -> int:
-    """Install baseline x86_64 whisper.cpp + tiny.en-q5_1 + Piper neural TTS."""
-    bin_dir = VOICE_DATA / "bin"
-    mod_dir = VOICE_DATA / "models"
+def download(url: str, dst: Path, what: str) -> None:
+    """Fetch a file; a download that was cut off continues where it stopped."""
+    if dst.exists():
+        return
+    print(f"==> Downloading {what}...", flush=True)
+    part = dst.with_name(dst.name + ".part")
+    subprocess.run(["curl", "-fsSL", "--retry", "5", "--retry-all-errors", "-C", "-", url, "-o", str(part)], check=True)
+    part.rename(dst)
+
+
+def setup_voice(dest: Path = VOICE_DATA) -> int:
+    """Put the on-device voice engine in dest. The ISO build does this too, for /usr/share/ashlar/voice."""
+    if dest == VOICE_DATA and voice_ready():
+        print("==> The voice engine is already installed.")
+        return 0
+    bin_dir, mod_dir, piper_dir = dest / "bin", dest / "models", dest / "piper"
     bin_dir.mkdir(parents=True, exist_ok=True)
     mod_dir.mkdir(parents=True, exist_ok=True)
 
-    # 1. Whisper tiny.en quantized model (~32 MB)
-    w_model = mod_dir / "ggml-tiny.en-q5_1.bin"
-    sys_w = Path("/usr/share/ashlar/voice-models/ggml-tiny.en-q5_1.bin")
-    if not w_model.exists():
-        if sys_w.exists():
-            shutil.copy2(sys_w, w_model)
-        else:
-            print("==> Downloading Whisper tiny.en-q5_1 (~32 MB)...")
+    download(f"{HUGGINGFACE}/ggerganov/whisper.cpp/resolve/main/{WHISPER_MODEL}", mod_dir / WHISPER_MODEL,
+             "speech recognition (32 MB)")
+    voice = f"{HUGGINGFACE}/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium"
+    download(f"{voice}/{PIPER_VOICE}.json", mod_dir / f"{PIPER_VOICE}.json", "voice settings")
+    download(f"{voice}/{PIPER_VOICE}", mod_dir / PIPER_VOICE, "the speaking voice (63 MB)")
+
+    with tempfile.TemporaryDirectory(prefix="ashlar-voice-", dir="/var/tmp") as tmp_name:
+        tmp = Path(tmp_name)
+        if not (piper_dir / "piper").exists():
+            tgz = dest / f"piper-{PIPER_VERSION}.tar.gz"
+            download(f"https://github.com/rhasspy/piper/releases/download/{PIPER_VERSION}/piper_linux_x86_64.tar.gz",
+                     tgz, "the speech engine (26 MB)")
+            subprocess.run(["tar", "-xzf", str(tgz), "-C", str(tmp)], check=True)
+            shutil.rmtree(piper_dir, ignore_errors=True)
+            shutil.move(tmp / "piper", piper_dir)
+            tgz.unlink()
+        link = bin_dir / "piper"
+        link.unlink(missing_ok=True)
+        link.symlink_to("../piper/piper")
+
+        if not (bin_dir / "whisper-cli").exists():
+            if not shutil.which("cmake"):
+                print("==> Installing the build tool...", flush=True)
+                subprocess.run(["sudo", "/usr/local/sbin/ashlar-updater", "install", "cmake"], check=True)
+            tgz = tmp / "whisper.tar.gz"
+            download(f"https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/refs/tags/{WHISPER_VERSION}", tgz,
+                     "the recognition engine")
+            src = tmp / "whisper"
+            src.mkdir()
+            subprocess.run(["tar", "-xzf", str(tgz), "-C", str(src), "--strip-components=1"], check=True)
+            print("==> Building the recognition engine for this tablet (a few minutes)...", flush=True)
+            # The Pentium Gold 4425Y has neither AVX nor BMI; code using them would crash on it.
+            off = ("NATIVE", "AVX", "AVX2", "FMA", "F16C", "BMI2", "OPENMP")
             subprocess.run(
-                ["curl", "-fsSL", "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en-q5_1.bin", "-o", str(w_model)],
-                check=True,
-            )
+                ["cmake", "-S", str(src), "-B", str(src / "build"), "-DCMAKE_BUILD_TYPE=Release",
+                 "-DBUILD_SHARED_LIBS=OFF", "-DWHISPER_BUILD_TESTS=OFF", *(f"-DGGML_{f}=OFF" for f in off)],
+                check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["cmake", "--build", str(src / "build"), "--target", "whisper-cli",
+                            f"-j{os.cpu_count() or 2}"], check=True, stdout=subprocess.DEVNULL)
+            shutil.copy2(src / "build/bin/whisper-cli", bin_dir / "whisper-cli")
+            subprocess.run(["strip", str(bin_dir / "whisper-cli")], check=False)
 
-    # 2. Build baseline x86_64 whisper-cli (safe for Pentium Gold 4425Y — NO AVX/AVX2)
-    w_cli = bin_dir / "whisper-cli"
-    if not w_cli.exists() and not shutil.which("whisper-cli"):
-        print("==> Building baseline x86_64 whisper-cli (no AVX/AVX2)...")
-        src = Path("/tmp/whisper-cpp-build")
-        shutil.rmtree(src, ignore_errors=True)
-        subprocess.run(["sudo", "pacman", "-S", "--needed", "--noconfirm", "cmake"], check=False)
-        subprocess.run(["git", "clone", "--depth=1", "https://github.com/ggml-org/whisper.cpp.git", str(src)], check=True)
-        subprocess.run(
-            [
-                "cmake", "-S", str(src), "-B", str(src / "build"),
-                "-DGGML_NATIVE=OFF", "-DGGML_AVX=OFF", "-DGGML_AVX2=OFF", "-DGGML_FMA=OFF", "-DGGML_F16C=OFF",
-                "-DBUILD_SHARED_LIBS=OFF", "-DWHISPER_BUILD_EXAMPLES=ON",
-            ],
-            check=True,
-        )
-        subprocess.run(["cmake", "--build", str(src / "build"), "--target", "whisper-cli", "-j2"], check=True)
-        built = src / "build/bin/whisper-cli"
-        if built.exists():
-            shutil.copy2(built, w_cli)
-            os.chmod(w_cli, 0o755)
-        shutil.rmtree(src, ignore_errors=True)
-
-    # 3. Piper TTS binary + en_US-lessac-medium voice (~63 MB)
-    p_model = mod_dir / "en_US-lessac-medium.onnx"
-    p_json = mod_dir / "en_US-lessac-medium.onnx.json"
-    if not p_model.exists():
-        print("==> Downloading Piper neural voice (en_US-lessac-medium)...")
-        subprocess.run(
-            ["curl", "-fsSL", "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx", "-o", str(p_model)],
-            check=True,
-        )
-        subprocess.run(
-            ["curl", "-fsSL", "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json", "-o", str(p_json)],
-            check=True,
-        )
-
-    piper_bin = bin_dir / "piper"
-    if not piper_bin.exists() and not shutil.which("piper"):
-        print("==> Downloading Piper Linux x86_64 release...")
-        tgz = Path("/tmp/piper_linux_x86_64.tar.gz")
-        subprocess.run(
-            ["curl", "-fsSL", "https://github.com/rhasspy/piper/releases/latest/download/piper_linux_x86_64.tar.gz", "-o", str(tgz)],
-            check=True,
-        )
-        p_dir = VOICE_DATA / "piper"
-        shutil.rmtree(p_dir, ignore_errors=True)
-        p_dir.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["tar", "-xzf", str(tgz), "-C", str(p_dir), "--strip-components=1"], check=True)
-        tgz.unlink(missing_ok=True)
-        if (p_dir / "piper").exists():
-            piper_bin.symlink_to(p_dir / "piper")
-
-    print("==> SleepyDive on-device voice engine installed!")
+    print("==> The voice engine is ready.")
     return 0
+
+
+def voice_ready() -> bool:
+    return any((d / "bin/whisper-cli").exists() and (d / "models" / WHISPER_MODEL).exists()
+               and (d / "piper/piper").exists() and (d / "models" / PIPER_VOICE).exists()
+               for d in (VOICE_DATA, SYSTEM_VOICE))
 
 
 def status_json() -> dict:
@@ -187,34 +188,40 @@ def status_json() -> dict:
     if r.returncode == 0 and r.stdout.strip():
         ts_ip = r.stdout.strip().splitlines()[0]
 
-    voice_ready = bool(shutil.which("whisper-cli", path=AGENT_PATH)) and (
-        (VOICE_DATA / "models/ggml-tiny.en-q5_1.bin").exists()
-        or Path("/usr/share/ashlar/voice-models/ggml-tiny.en-q5_1.bin").exists()
-    )
-
     return {
         "agents": agents_out,
         "tailscale_ip": ts_ip,
-        "voice_ready": voice_ready,
+        "voice_ready": voice_ready(),
     }
 
 
 def main() -> int:
     if len(sys.argv) < 2:
-        print("Usage: ashlar-agents <status|install <id>|start <id>|stop <id>|setup-voice|start-web|stop-web>")
+        print("Usage: ashlar-agents <status|install <id>|signin <id>|start <id>|stop <id>|setup-voice|start-web|stop-web>")
         return 1
     cmd = sys.argv[1]
     if cmd == "status":
         print(json.dumps(status_json(), indent=2))
         return 0
     if cmd == "setup-voice":
-        return setup_voice()
+        return setup_voice(Path(sys.argv[2])) if len(sys.argv) > 2 else setup_voice()
     if cmd == "install" and len(sys.argv) > 2:
         aid = sys.argv[2]
         if aid not in AGENTS:
             print(f"Unknown agent: {aid}", file=sys.stderr)
             return 1
         return subprocess.run(["/bin/bash", "-lc", AGENTS[aid]["install"]], env=env_for(), check=False).returncode
+    if cmd == "signin" and len(sys.argv) > 2:
+        spec = AGENTS.get(sys.argv[2])
+        if not spec:
+            print(f"Unknown agent: {sys.argv[2]}", file=sys.stderr)
+            return 1
+        if not shutil.which(spec["bin"], path=AGENT_PATH):
+            print(f"==> Installing {spec['name']}...")
+            rc = subprocess.run(["/bin/bash", "-lc", spec["install"]], env=env_for(), check=False).returncode
+            if rc != 0:
+                return rc
+        return subprocess.run(["/bin/bash", "-lc", spec["login"]], env=env_for(), check=False).returncode
     if cmd == "start" and len(sys.argv) > 2:
         aid = sys.argv[2]
         spec = AGENTS.get(aid)
@@ -234,15 +241,15 @@ def main() -> int:
         return subprocess.run(["systemctl", "--user", "disable", "--now", unit], env=env_for(), check=False).returncode
     if cmd == "start-web":
         UNIT_DIR.mkdir(parents=True, exist_ok=True)
-        (UNIT_DIR / "sleepydive-web.service").write_text(
-            f"[Unit]\nDescription=SleepyDive Phone Dashboard\nAfter=network-online.target\n\n"
-            f"[Service]\nType=simple\nExecStart=/usr/local/bin/sleepydive-web\nRestart=always\nRestartSec=5\n\n"
+        (UNIT_DIR / "airborne-web.service").write_text(
+            f"[Unit]\nDescription=Airborne Phone Dashboard\nAfter=network-online.target\n\n"
+            f"[Service]\nType=simple\nExecStart=/usr/local/bin/airborne-web\nRestart=always\nRestartSec=5\n\n"
             f"[Install]\nWantedBy=default.target\n"
         )
         subprocess.run(["systemctl", "--user", "daemon-reload"], env=env_for(), check=False)
-        return subprocess.run(["systemctl", "--user", "enable", "--now", "sleepydive-web.service"], env=env_for(), check=False).returncode
+        return subprocess.run(["systemctl", "--user", "enable", "--now", "airborne-web.service"], env=env_for(), check=False).returncode
     if cmd == "stop-web":
-        return subprocess.run(["systemctl", "--user", "disable", "--now", "sleepydive-web.service"], env=env_for(), check=False).returncode
+        return subprocess.run(["systemctl", "--user", "disable", "--now", "airborne-web.service"], env=env_for(), check=False).returncode
     return 1
 
 

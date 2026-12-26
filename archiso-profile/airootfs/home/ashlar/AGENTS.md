@@ -18,7 +18,10 @@ You have **full root (`sudo`, passwordless) and live Wayland session access** on
    ashlar-ctl reload all      # hot-reloads CSS, wayfire.ini, shell, gestures, autorotate, prism-bar
    ashlar-ctl rebuild         # recompiles /usr/src/ashlar/* (baseline x86-64, NO AVX) & restarts gestures
    ```
-4. If the user wants to undo a change:
+4. **Log, bundle & update the repo automatically** after every verified change:
+   - Append one line to `~/ashlar-changes.md` with what the user asked for, the files, and whether it works.
+   - Run `ashlar-sync-repo "<short commit summary>"` — this refreshes the `~/Downloads/ashlar-changes-*.txt` bundle (`ashlar-changes --save`), syncs all safe OS edits into `~/ashlar-os` (on the branch in `/etc/ashlar-update.conf`, excluding secrets and tablet-local files), runs the repo tests, and commits locally. Read the last lines. A local commit is not on GitHub until the push succeeds. This tablet has no saved `git push` login, so when the command says the commits are only local it exits with an error. Publish every file that still differs from `origin/<branch>` to https://github.com/wilsonsamiano/ashlar-os on that branch before you finish. Publish the copies in `~/ashlar-os`, not the ones in the system folders: only those are combined with what others changed on GitHub since the last update. Keep scripts executable. The user can also review/export changes via **Settings → System & Updates → Show my changes**. Updates keep these edits.
+5. If the user wants to undo a change:
    ```bash
    ashlar-ctl rollback
    ```
@@ -37,13 +40,15 @@ You have **full root (`sudo`, passwordless) and live Wayland session access** on
 - **Glass Desktop Mode (Translucent 45° Glare Glass + Bespoke GPU Animations + Live Kawase Blur)**:
   - Wayfire Compositor Config (`glass-pop` gentle open/close dissolve+scale, `glass-dock` downward Prism Bar minimize/restore, `crossfade` maximize/snap, Kawase `blur`, live 3D `switcher`, `ipc`): `~/.config/wayfire.ini`
   - Native C++ Wayfire Glass DWM Animation Plugin: `/usr/src/ashlar/ashlar-glass-anim.cpp` → `/usr/lib/wayfire/libashlar-glass-anim.so`
+  - Title bars for apps without their own (terminal, Qt): `/usr/src/ashlar/ashlar-decoration/`. GTK title bars and buttons: `window_buttons_css` in `/usr/local/bin/ashlar-theme`. Keep the two looking alike.
+  - Glass blur: `/usr/src/ashlar/ashlar-blur/`. Do not go back to Wayfire's own `blur` plugin: version 0.11.0 draws windows squeezed in portrait.
   - Session Autostart: `/usr/local/bin/ashlar-autostart`
   - Mode Switcher (`enter|tile|exit|toggle`): `/usr/local/bin/ashlar-desktop`
   - Glossy Glass Bottom Bar + 3D Glowing Ashlar Jewel + Cascade 3D icon: `/usr/local/bin/ashlar-prism-bar`
   - Cascade 3D Touch Window Switcher (clean Aurora backdrop): `/usr/local/bin/ashlar-cascade`
   - Day/Night Mode & 6 Color Themes (45° glassy glare top bezel, luminous glass trim, 1:1 square candy buttons): `/usr/local/bin/ashlar-theme`, `~/.config/gtk-3.0/gtk.css`, `~/.config/gtk-4.0/gtk.css`
   - Aurora Wallpaper: `/usr/share/ashlar/aurora.png`
-- **Apps, Store, Audio DSP, Power, SleepyDive AI & Gaming**:
+- **Apps, Store, Audio DSP, Power, Airborne AI & Gaming**:
   - Graphical App Store (100 curated apps + Arch + `[multilib]` Steam + Flathub + graphical Updates tab): `/usr/local/bin/ashlar-store` + `~/.config/ashlar/store-catalog.json`
   - Agent Store CLI (add/remove apps in the Store on the fly): `ashlar-store --add '{"id":"...","name":"...","category":"...","desc":"...","backend":"pacman|flatpak","pkg":"...","cmd":"...","glyph":"...","color":"#..."}'` / `ashlar-store --remove <id>` / `ashlar-store --list-catalog`
   - Graphical Online Download Installer (`.AppImage`, `.flatpakref`, `.pkg.tar.zst`, `.tar.gz`): `/usr/local/bin/ashlar-pkg-install`
@@ -53,13 +58,13 @@ You have **full root (`sudo`, passwordless) and live Wayland session access** on
   - Automatic AC/Battery Power Tuning (0 MB RAM): `/usr/local/sbin/ashlar-power`, `/etc/udev/rules.d/99-ashlar-power.rules`, `/etc/modprobe.d/99-ashlar-power.conf`
   - Policy-Stripped Brave (ads/Rewards/Leo/Wallet/News disabled; Sync & Passwords intact): `/etc/brave/policies/managed/ashlar-clean.json`, `/etc/brave/ashlar-flags.conf`, `/usr/local/bin/ashlar-browser`
   - KeyboardPOP (sole Wayland IME): `/usr/local/bin/keyboardpop`, `~/.config/keyboardpop/keyboardpop.conf`
-  - SleepyDive On-Device Voice AI + Computer-Use MCP + Phone Web: `/usr/local/bin/sleepydive-voice`, `/usr/local/bin/sleepydive-mcp`, `/usr/local/bin/sleepydive-web`, `/usr/local/bin/ashlar-agents`
+  - Airborne On-Device Voice AI + Computer-Use MCP + Phone Web: `/usr/local/bin/airborne-voice`, `/usr/local/bin/airborne-mcp`, `/usr/local/bin/airborne-web`, `/usr/local/bin/ashlar-agents`
   - Brightguard & Ember OS Portrait Game Mode: `/usr/local/bin/ashlar-games`, `/usr/local/bin/ashlar-autorotate`, `/etc/udev/rules.d/60-ashlar-controllers.rules`
 
 ## Critical Surface Go 2 Hardware Guardrails
 - **NO AVX / AVX2 binaries**: Surface Go 2 Pentium Gold 4425Y models lack AVX/AVX2. Never add CachyOS v3/v4 repos or compile native binaries without `-march=x86-64 -mno-avx -mno-avx2 -mno-fma -mno-bmi -mno-bmi2 -mno-lzcnt` (`/usr/src/ashlar/build-native.sh` enforces this automatically via `objdump`/`readelf`).
 - **Idle RAM < 512 MB**: Keep background footprint lean (~288 MB idle with `wayfire` + `ashlar-shell` + native C `ashlar-gestures`).
-- **Keep `sleepydive-mcp` active** so visual feedback (`screen_capture`) works after every UI edit.
+- **Keep `airborne-mcp` active** so visual feedback (`screen_capture`) works after every UI edit.
 
 ## Quick `ashlar-ctl` Commands
 - `ashlar-ctl status` / `ashlar-ctl ram` / `ashlar-ctl screenshot /tmp/screen.png`
@@ -68,6 +73,7 @@ You have **full root (`sudo`, passwordless) and live Wayland session access** on
 - `ashlar-ctl reload [all|css|wayfire|shell|gestures|autorotate|prism-bar]`
 - `ashlar-ctl rebuild` (recompiles `/usr/src/ashlar/*` safely for Pentium Gold 4425Y)
 - `ashlar-ctl snapshot "<note>"` / `ashlar-ctl rollback`
+- `ashlar-sync-repo "<commit summary>"` (saves `~/Downloads/ashlar-changes-*.txt`, syncs edits to `~/ashlar-os`, runs tests, commits, and pushes when GitHub login works). If it exits with an error, the commit is only local: publish the unpublished files to https://github.com/wilsonsamiano/ashlar-os before finishing.
 - `ashlar-theme apply <crystal|obsidian|emerald|amethyst|ruby|slate> <day|night>`
 - `ashlar-nightlight <on|auto|off> [kelvin]` / `sudo ashlar-power <battery|balanced|performance|auto>`
 - `ashlar-store --add '<json>'` / `ashlar-store --updates` / `ashlar-settings --updates`

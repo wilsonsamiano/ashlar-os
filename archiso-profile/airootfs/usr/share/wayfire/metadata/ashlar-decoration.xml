@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<wayfire>
+  <plugin name="ashlar-decoration">
+    <_short>Ashlar Glass Title Bars</_short>
+    <_long>Glass title bars with square corner buttons for apps that do not draw their own. Uses the options of the "decoration" section.</_long>
+    <category>Effects</category>
+  </plugin>
+</wayfire>

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ashlar-ctl — Universal OS control CLI for Ashlar OS & SleepyDive AI agents.
+"""ashlar-ctl — Universal OS control CLI for Ashlar OS & Airborne AI agents.
 
 Automatically attaches to user `ashlar` (UID 1000) Wayland / PipeWire / D-Bus session
 so local voice AI, MCP agents, SSH, and Tailscale clients can control everything cleanly.
@@ -15,6 +15,7 @@ import socket
 import struct
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -37,6 +38,10 @@ def live_env() -> dict:
         env["WAYLAND_DISPLAY"] = real[0].name if real else "wayland-0"
     if not env.get("DBUS_SESSION_BUS_ADDRESS") and (Path(runtime_dir) / "bus").exists():
         env["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={runtime_dir}/bus"
+    if not env.get("WAYFIRE_SOCKET"):
+        wf_socks = sorted(Path(runtime_dir).glob("wayfire-wayland-*.socket"))
+        if wf_socks:
+            env["WAYFIRE_SOCKET"] = str(wf_socks[0])
     home = env.get("HOME") or "/home/ashlar"
     extra = f"{home}/.local/bin:{home}/.antigravity/bin:{home}/.grok/bin:{home}/.opencode/bin:{home}/.npm-global/bin"
     env["PATH"] = f"{extra}:{env.get('PATH', '/usr/local/bin:/usr/bin:/bin')}"
@@ -256,14 +261,54 @@ def wf_snap(side: str, target_query: str | None = None, env: dict | None = None)
 
     wf_ipc("wm-actions/set-minimized", {"view_id": vid, "state": False}, e)
     wf_ipc("wm-actions/set-fullscreen", {"view_id": vid, "state": False}, e)
-    wf_ipc("window-rules/configure-view", {"id": vid, "output_id": oid, "geometry": geom}, e)
+    # Use Wayfire's own grid slots: the window is then really tiled, so it restores its old size when
+    # dragged off again. Setting the geometry by hand left it floating.
+    slot = {"left": "l", "right": "r"}.get(side, "c")
+    resp = wf_ipc(f"grid/slot_{slot}", {"output_id": oid, "view_id": vid}, e)
+    if resp.get("result") != "ok":
+        wf_ipc("window-rules/configure-view", {"id": vid, "output_id": oid, "geometry": geom}, e)
     wf_ipc("window-rules/focus-view", {"id": vid}, e)
     return True
 
 
+def toggle_show_desktop(env: dict) -> None:
+    """Minimize everything; when used again, bring back the same windows."""
+    saved = Path(env["XDG_RUNTIME_DIR"]) / "ashlar-show-desktop.json"
+    views = wf_ipc("window-rules/list-views", {}, env)
+    tops = [v for v in views if v.get("type") == "toplevel"] if isinstance(views, list) else []
+    visible = [v["id"] for v in tops if not v.get("minimized")]
+    if visible:
+        saved.write_text(json.dumps(visible))
+        targets, state = visible, True
+    else:
+        try:
+            targets, state = json.loads(saved.read_text()), False
+        except (OSError, ValueError):
+            return
+        saved.unlink(missing_ok=True)
+    alive = {v["id"] for v in tops}
+    for vid in targets:
+        if vid in alive:
+            wf_ipc("wm-actions/set-minimized", {"view_id": vid, "state": state}, env)
+
+
+def wf_fullscreen(query: str, env: dict | None = None) -> bool:
+    """Make the first toplevel whose app-id or title contains `query` fullscreen."""
+    e = env or live_env()
+    views = wf_ipc("window-rules/list-views", {}, e)
+    q = query.lower()
+    for v in views if isinstance(views, list) else []:
+        if v.get("type") == "toplevel" and (
+            q in str(v.get("app-id", "")).lower() or q in str(v.get("title", "")).lower()
+        ):
+            wf_ipc("wm-actions/set-fullscreen", {"view_id": v["id"], "state": True}, e)
+            return True
+    return False
+
+
 def main() -> int:
     if len(sys.argv) < 2:
-        print("Usage: ashlar-ctl <status|ram|screen-size|screenshot|click|doubleclick|move|scroll|type|key|home|rail|switcher|cascade|desktop|snap|lock|blackout|rotate|gamemode|volume|brightness|browser|youtube|games|keyboard|update|power>")
+        print("Usage: ashlar-ctl <status|ram|screen-size|screenshot|click|doubleclick|move|scroll|type|key|home|rail|switcher|cascade|desktop|snap|fullscreen|show-desktop|super|start|lock|blackout|rotate|gamemode|volume|brightness|browser|youtube|games|keyboard|update|power>")
         return 1
 
     cmd = sys.argv[1]
@@ -330,7 +375,40 @@ def main() -> int:
         ok = wf_snap(side, target, env)
         return 0 if ok else 1
 
-    if cmd in ("home", "rail", "switcher", "cascade", "desktop"):
+    if cmd == "show-desktop":
+        toggle_show_desktop(env)
+        return 0
+
+    if cmd == "super":
+        # The Windows-style key opens the Start menu on the desktop and Tile Home everywhere else
+        desktop = (Path(env["XDG_RUNTIME_DIR"]) / "ashlar-desktop-mode").exists()
+        surface = "/usr/local/bin/ashlar-start" if desktop else "/usr/local/bin/ashlar-home"
+        return subprocess.run([surface, "toggle"], env=env, check=False).returncode
+
+    if cmd == "super-nav":
+        sub = args[0] if args else "tab"
+        sys.path.insert(0, "/usr/local/lib/ashlar")
+        try:
+            import shell_ipc as _shell_ipc
+            os.environ["XDG_RUNTIME_DIR"] = env["XDG_RUNTIME_DIR"]
+            if _shell_ipc.send_shell_cmd("super-nav", sub):
+                return 0
+        except Exception:
+            pass
+        if sub in ("left", "right", "up"):
+            wf_snap({"left": "left", "right": "right", "up": "max"}[sub], None, env)
+        elif sub in ("tab", "shift-tab"):
+            desktop = (Path(env["XDG_RUNTIME_DIR"]) / "ashlar-desktop-mode").exists()
+            subprocess.Popen(
+                ["/usr/local/bin/ashlar-cascade" if desktop else "/usr/local/bin/ashlar-switcher", "toggle"],
+                env=env, start_new_session=True,
+            )
+        return 0
+
+    if cmd == "fullscreen":
+        return 0 if wf_fullscreen(args[0] if args else "", env) else 1
+
+    if cmd in ("home", "start", "rail", "switcher", "cascade", "desktop"):
         sub = args[0] if args else "toggle"
         subprocess.Popen([f"/usr/local/bin/ashlar-{cmd}", sub, *args[1:]], env=env, start_new_session=True)
         return 0
@@ -351,12 +429,19 @@ def main() -> int:
                 wf_cfg.touch()  # Wayfire auto-reloads wayfire.ini via inotify immediately!
         if target in ("all", "shell"):
             subprocess.run(["pkill", "-f", "/usr/local/bin/ashlar-shell"], check=False)
-            subprocess.Popen(["/usr/local/bin/ashlar-shell"], env=env, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.Popen(["/usr/local/bin/ashlar-shell"], env={**env, "MALLOC_ARENA_MAX": "2"}, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            shell_sock = Path(env["XDG_RUNTIME_DIR"]) / "ashlar-shell.sock"
+            for _ in range(50):  # wait, or the Prism Bar below starts as a stray standalone process
+                time.sleep(0.1)
+                if shell_sock.exists():
+                    break
         if target in ("all", "gestures"):
             subprocess.run(["pkill", "-x", "ashlar-gestures"], check=False)
             subprocess.Popen(["/usr/local/bin/ashlar-gestures"], env=env, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if target in ("all", "autorotate"):
             subprocess.run(["pkill", "-f", "/usr/local/bin/ashlar-autorotate"], check=False)
+            # An old monitor-sensor inherited the rotation lock and blocked the next start.
+            subprocess.run(["pkill", "-f", "monitor-sensor --accel"], check=False)
             subprocess.Popen(["/usr/local/bin/ashlar-autorotate"], env=env, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if target in ("all", "prism-bar"):
             if (Path(env["XDG_RUNTIME_DIR"]) / "ashlar-desktop-mode").exists():
@@ -374,10 +459,9 @@ def main() -> int:
         return rc
 
     if cmd == "snapshot":
-        import time as _time
         home_dir = env.get("HOME", "/home/ashlar")
         snap_root = Path(home_dir) / ".local/share/ashlar-snapshots"
-        snap_dir = snap_root / f"snap-{_time.strftime('%Y%m%d-%H%M%S')}"
+        snap_dir = snap_root / f"snap-{time.strftime('%Y%m%d-%H%M%S')}"
         snap_dir.mkdir(parents=True, exist_ok=True)
         for src in (
             "/usr/local/bin",

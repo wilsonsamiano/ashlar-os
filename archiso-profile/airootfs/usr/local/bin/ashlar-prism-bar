@@ -5,15 +5,19 @@ Runs ONLY while in Desktop Mode (`ashlar-desktop enter`). Exits cleanly to 0 MB 
 when returning to Tile Mode or Portrait Game Mode.
 
 Features:
-- 50px smoky-blue translucent Glass bar with crisp 2-band mid-reflection gloss line.
-- 3D glowing Ashlar Jewel on the left (tap -> Tile Home; long-press -> Quick Menu).
-- Live open-window glossy glass pills from `ashlar-toplevel list` (tap to focus/minimize, hold to snap/close).
-- Glassy system tray (SleepyDive, KeyboardPOP, Screen Off, Live USB Install, Battery, 2-line Clock)
-  plus the classic far-right glass Show Desktop sliver.
+- Translucent Glass bar with 2-band mid-reflection gloss line and 45° diagonal glare.
+- Corner-flush 3D glowing Ashlar Jewel on the far left (Fitts's Law at (0, bottom)) with hover glow.
+- Customizable Quick Launch pinned apps (~/.config/ashlar/taskbar.json) — right-click or long-press
+  any taskbar area/icon to add, remove, or reorder pinned apps or toggle Show Desktop.
+- Live open-window glossy glass pills with unified app icons (tap to focus/minimize, hold/right-click
+  to snap, pin, or close).
+- Glassy system tray with interactive Wi-Fi flyout, symbolic Battery & Power flyout, interactive
+  Clock & Calendar flyout, plus a corner-flush Show Desktop sliver at (right, bottom).
 """
 
+from __future__ import annotations
+
 import ctypes
-import datetime
 import json
 import os
 import signal
@@ -22,7 +26,11 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, "/usr/local/lib/ashlar")
+import apps  # noqa: E402
+import local_clock  # noqa: E402
+import net_status  # noqa: E402
 import shell_ipc  # noqa: E402
+import wifi_panel  # noqa: E402
 
 if __name__ == "__main__":
     _act = sys.argv[1] if len(sys.argv) > 1 else "open"
@@ -47,7 +55,44 @@ RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
 PID_FILE = RUNTIME / "ashlar-prism-bar.pid"
 GAMEMODE_FILE = RUNTIME / "ashlar-gamemode"
 UPDATE_STATUS = Path("/var/lib/ashlar/update-status.json")
-IS_LIVE_USB = Path("/run/archiso/bootmnt").exists()
+POWER_PROFILE_FILE = Path("/var/lib/ashlar/power-profile")
+TASKBAR_CONF = Path.home() / ".config/ashlar/taskbar.json"
+IS_LIVE_USB = Path("/run/archiso").exists()
+
+DEFAULT_PINNED = [
+    {"id": "cascade", "title": "Cascade 3D", "icon": "/usr/share/ashlar/icons/app-cascade.svg", "cmd": "/usr/local/bin/ashlar-cascade toggle"},
+    {"id": "thunar", "title": "Files", "icon": "org.xfce.thunar", "cmd": "thunar"},
+    {"id": "ashlar-brave", "title": "Brave", "icon": "brave", "cmd": "/usr/local/bin/ashlar-browser"},
+    {"id": "foot", "title": "Terminal", "icon": "foot", "cmd": "foot"},
+    {"id": "ashlar-airborne", "title": "Airborne Voice AI", "icon": "/usr/share/ashlar/icons/app-airborne.svg", "cmd": "/usr/local/bin/airborne-voice toggle"},
+]
+
+EXTRA_PINNABLE = [
+    {"id": "cascade", "title": "Cascade 3D", "icon": "/usr/share/ashlar/icons/app-cascade.svg", "cmd": "/usr/local/bin/ashlar-cascade toggle"},
+    {"id": "blackout", "title": "Screen Off", "icon": "/usr/share/ashlar/icons/app-blackout.svg", "cmd": "/usr/local/bin/ashlar-blackout"},
+    {"id": "home", "title": "Tile Home", "icon": "/usr/share/ashlar/icons/ashlar-logo.svg", "cmd": "/usr/local/bin/ashlar-desktop exit"},
+]
+
+
+def load_taskbar_config() -> dict:
+    try:
+        data = json.loads(TASKBAR_CONF.read_text())
+        if isinstance(data, dict):
+            pinned = data.get("pinned")
+            if not isinstance(pinned, list):
+                pinned = list(DEFAULT_PINNED)
+            return {
+                "pinned": pinned,
+                "show_desktop": bool(data.get("show_desktop", True)),
+            }
+    except (OSError, json.JSONDecodeError):
+        pass
+    return {"pinned": [dict(x) for x in DEFAULT_PINNED], "show_desktop": True}
+
+
+def save_taskbar_config(cfg: dict) -> None:
+    TASKBAR_CONF.parent.mkdir(parents=True, exist_ok=True)
+    TASKBAR_CONF.write_text(json.dumps(cfg, indent=2) + "\n")
 
 
 def running_pid() -> int | None:
@@ -71,15 +116,118 @@ def spawn(cmd: str) -> None:
     )
 
 
-def battery_text() -> str:
+def run_out(cmd: list[str], timeout: float = 2.0) -> str:
+    try:
+        return subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL, timeout=timeout).strip()
+    except (subprocess.SubprocessError, OSError):
+        return ""
+
+
+def _read_int(path: Path) -> int | None:
+    try:
+        return int(path.read_text().strip())
+    except (OSError, ValueError):
+        return None
+
+
+def battery_info() -> dict:
+    """Return structured battery & AC telemetry plus exact symbolic icon name."""
+    on_ac = False
+    for online in Path("/sys/class/power_supply").glob("*/online"):
+        if _read_int(online) == 1:
+            on_ac = True
+            break
+
     for bat in sorted(Path("/sys/class/power_supply").glob("BAT*")):
-        try:
-            cap = (bat / "capacity").read_text().strip()
-            st = (bat / "status").read_text().strip()
-            return f"{'⚡' if st == 'Charging' else '🔋'}{cap}%"
-        except OSError:
+        cap = _read_int(bat / "capacity")
+        if cap is None:
             continue
-    return "⚡AC"
+        cap = max(0, min(100, cap))
+        try:
+            status = (bat / "status").read_text().strip()
+        except OSError:
+            status = "Unknown"
+
+        level = max(0, min(100, int(round(cap / 10.0) * 10)))
+        if status == "Full" or (on_ac and cap >= 99):
+            icon = "battery-level-100-charged-symbolic"
+        elif status == "Charging" or on_ac:
+            icon = f"battery-level-{level}-charging-symbolic"
+        else:
+            icon = f"battery-level-{level}-symbolic"
+
+        eta = ""
+        now_e = _read_int(bat / "energy_now") or _read_int(bat / "charge_now")
+        full_e = _read_int(bat / "energy_full") or _read_int(bat / "charge_full")
+        rate = _read_int(bat / "power_now") or _read_int(bat / "current_now")
+        if now_e is not None and rate and rate > 0:
+            if status == "Discharging":
+                mins = int((now_e / rate) * 60)
+                if 1 <= mins < 60 * 48:
+                    eta = f"{mins // 60}h {mins % 60:02d}m remaining" if mins >= 60 else f"{mins}m remaining"
+            elif status == "Charging" and full_e and full_e > now_e:
+                mins = int(((full_e - now_e) / rate) * 60)
+                if 1 <= mins < 60 * 24:
+                    eta = f"{mins // 60}h {mins % 60:02d}m until full" if mins >= 60 else f"{mins}m until full"
+
+        if not eta:
+            if status == "Charging":
+                eta = "Charging"
+            elif status == "Full":
+                eta = "Fully charged"
+            elif on_ac:
+                eta = "Plugged in"
+            else:
+                eta = "On battery"
+
+        health_parts = []
+        design = _read_int(bat / "energy_full_design") or _read_int(bat / "charge_full_design")
+        if full_e and design and design > 0:
+            health_parts.append(f"Health {min(100, round(full_e * 100 / design))}%")
+        cycles = _read_int(bat / "cycle_count")
+        if cycles and cycles > 0:
+            health_parts.append(f"{cycles} cycles")
+
+        return {
+            "present": True,
+            "percent": cap,
+            "status": status,
+            "on_ac": on_ac,
+            "icon": icon,
+            "eta": eta,
+            "health": "  •  ".join(health_parts),
+            "short": f"{cap}%",
+        }
+
+    return {
+        "present": False,
+        "percent": 100,
+        "status": "AC Power",
+        "on_ac": True,
+        "icon": "ac-adapter-symbolic",
+        "eta": "Running on AC power",
+        "health": "",
+        "short": "AC",
+    }
+
+
+def get_brightness_pct() -> float:
+    cur = run_out(["brightnessctl", "get"])
+    mx = run_out(["brightnessctl", "max"])
+    try:
+        return min(100.0, max(5.0, float(cur) / float(mx) * 100.0))
+    except (ValueError, ZeroDivisionError):
+        return 70.0
+
+
+def current_power_profile() -> str:
+    try:
+        p = POWER_PROFILE_FILE.read_text().strip().lower()
+        if p in ("battery", "balanced", "performance"):
+            return p
+    except OSError:
+        pass
+    return "balanced"
 
 
 def list_windows() -> list[dict]:
@@ -109,16 +257,90 @@ class AshlarPrismBarApp(Adw.Application):
         self._refresh_tid: int | None = None
         self._dismissed = False
         self.win: Gtk.ApplicationWindow | None = None
+        self.ql_box: Gtk.Box | None = None
         self.tasks_box: Gtk.Box | None = None
         self.lbl_clock: Gtk.Label | None = None
+        self.bat_icon: Gtk.Image | None = None
         self.lbl_bat: Gtk.Label | None = None
+        self.bat_btn: Gtk.Button | None = None
         self.btn_upd: Gtk.Button | None = None
+        self.show_desk: Gtk.Button | None = None
         self._last_sig = ""
+        self._ticks = 0
+        self.config = load_taskbar_config()
+
+        # Active LayerShell flyout overlay window (Wi-Fi / Battery / Calendar / Customize / Context)
+        self._flyout_win: Gtk.ApplicationWindow | None = None
+        self._flyout_name: str = ""
+
+    def _close_flyout(self):
+        if self._flyout_win is not None:
+            try:
+                self._flyout_win.destroy()
+            except Exception:
+                pass
+            self._flyout_win = None
+            self._flyout_name = ""
+
+    def _show_flyout(
+        self,
+        name: str,
+        content: Gtk.Widget,
+        halign=Gtk.Align.END,
+        margin_end: int = 10,
+        margin_start: int = 10,
+    ):
+        if self._flyout_name == name and self._flyout_win is not None:
+            self._close_flyout()
+            return
+        self._close_flyout()
+
+        fw = Gtk.ApplicationWindow(application=self._host_app or self, title=f"Ashlar {name}")
+        fw.add_css_class("prism-flyout-win")
+        Gtk4LayerShell.init_for_window(fw)
+        Gtk4LayerShell.set_namespace(fw, f"ashlar-flyout-{name}")
+        Gtk4LayerShell.set_layer(fw, Gtk4LayerShell.Layer.OVERLAY)
+        for edge in (
+            Gtk4LayerShell.Edge.TOP,
+            Gtk4LayerShell.Edge.BOTTOM,
+            Gtk4LayerShell.Edge.LEFT,
+            Gtk4LayerShell.Edge.RIGHT,
+        ):
+            Gtk4LayerShell.set_anchor(fw, edge, True)
+        Gtk4LayerShell.set_exclusive_zone(fw, -1)
+        Gtk4LayerShell.set_keyboard_mode(fw, Gtk4LayerShell.KeyboardMode.EXCLUSIVE)
+
+        kc = Gtk.EventControllerKey()
+        kc.connect("key-pressed", lambda _c, k, *_: (self._close_flyout(), True)[1] if k == Gdk.KEY_Escape else False)
+        fw.add_controller(kc)
+
+        ov = Gtk.Overlay()
+        backdrop = Gtk.Box()
+        away = Gtk.GestureClick()
+        away.connect("released", lambda *_: self._close_flyout())
+        backdrop.add_controller(away)
+        ov.set_child(backdrop)
+
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        card.add_css_class("prism-flyout-card")
+        card.set_halign(halign)
+        card.set_valign(Gtk.Align.END)
+        card.set_margin_bottom(44)
+        card.set_margin_end(margin_end)
+        card.set_margin_start(margin_start)
+        card.append(content)
+        ov.add_overlay(card)
+
+        fw.set_child(ov)
+        self._flyout_win = fw
+        self._flyout_name = name
+        fw.present()
 
     def dismiss(self):
         if self._dismissed:
             return
         self._dismissed = True
+        self._close_flyout()
         if self._refresh_tid is not None:
             try:
                 GLib.source_remove(self._refresh_tid)
@@ -140,12 +362,11 @@ class AshlarPrismBarApp(Adw.Application):
     def do_activate(self):
         if self._host_app is None:
             PID_FILE.write_text(str(os.getpid()))
-        css = """
-        window.prism-bar {
+        css = f"""
+        window.prism-bar, window.prism-flyout-win {{
             background-color: transparent;
-        }
-        .prism-bar {
-            /* Slim genuinely translucent smoky Glass 2-band reflection + 45° diagonal glare */
+        }}
+        .prism-bar {{
             background-image:
                 linear-gradient(135deg, transparent 10%, rgba(255,255,255,0.24) 16%, transparent 22%, transparent 48%, rgba(255,255,255,0.18) 54%, transparent 60%, transparent 80%, rgba(255,255,255,0.20) 86%, transparent 92%),
                 linear-gradient(
@@ -161,14 +382,30 @@ class AshlarPrismBarApp(Adw.Application):
             border-top: 1px solid rgba(215, 238, 255, 0.78);
             box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.52);
             color: #f4f8fe;
-        }
+        }}
+
+        /* Corner-flush Start Orb hit area: extends to exact (0, bottom) screen corner */
+        .ashlar-jewel-hit {{
+            margin: 0;
+            padding: 1px 6px 1px 4px;
+            min-width: 44px;
+            min-height: 38px;
+            border: none;
+            border-radius: 0;
+            background: transparent;
+            box-shadow: none;
+            transition: background 180ms ease;
+        }}
+        .ashlar-jewel-hit:hover {{
+            background: radial-gradient(circle at 21px 50%, rgba(120, 232, 255, 0.42) 0%, rgba(48, 178, 255, 0.16) 55%, transparent 82%);
+        }}
 
         /* Glowing 3D Ashlar Jewel (holds official Ashlar dressed-stone running-bond emblem) */
-        .ashlar-jewel {
+        .ashlar-jewel {{
             min-width: 34px;
             min-height: 34px;
             padding: 0;
-            margin: 2px 5px 2px 5px;
+            margin: 0;
             border-radius: 999px;
             border: 1.5px solid rgba(190, 235, 255, 0.88);
             color: #ffffff;
@@ -177,23 +414,35 @@ class AshlarPrismBarApp(Adw.Application):
                 radial-gradient(ellipse at 50% 18%, rgba(255, 255, 255, 0.84) 0%, rgba(186, 228, 255, 0.34) 38%, rgba(14, 42, 74, 0.0) 56%),
                 linear-gradient(180deg, #3c86c4 0%, #103a68 50%, #071e3a 52%, #13689c 100%);
             box-shadow:
-                0 0 10px rgba(72, 198, 255, 0.75),
+                0 0 8px rgba(72, 198, 255, 0.65),
                 inset 0 2px 3px rgba(255, 255, 255, 0.72),
                 inset 0 -3px 6px rgba(56, 220, 255, 0.65);
-        }
-        .ashlar-jewel:hover {
-            box-shadow:
-                0 0 16px rgba(105, 228, 255, 0.98),
-                inset 0 2px 4px rgba(255, 255, 255, 0.92),
-                inset 0 -3px 8px rgba(96, 240, 255, 0.92);
-        }
-        .ashlar-jewel:active {
+            transition: background 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
+        }}
+        .ashlar-jewel-hit:hover .ashlar-jewel {{
+            border-color: rgba(240, 252, 255, 1.0);
             background:
-                radial-gradient(circle at 50% 85%, rgba(120, 244, 255, 1.0) 0%, rgba(26, 138, 214, 0.7) 50%, rgba(6, 20, 40, 0.95) 100%);
-        }
+                radial-gradient(circle at 50% 84%, rgba(160, 250, 255, 1.0) 0%, rgba(56, 202, 255, 0.88) 46%, rgba(16, 86, 152, 0.28) 76%),
+                radial-gradient(ellipse at 50% 16%, rgba(255, 255, 255, 0.98) 0%, rgba(214, 246, 255, 0.66) 44%, rgba(20, 74, 128, 0.0) 64%),
+                linear-gradient(180deg, #68c0fc 0%, #1e6cb2 49%, #0e3f74 51%, #32aef0 100%);
+            box-shadow:
+                0 0 14px rgba(135, 240, 255, 1.0),
+                0 0 24px rgba(72, 206, 255, 0.88),
+                inset 0 2px 5px rgba(255, 255, 255, 0.98),
+                inset 0 -4px 10px rgba(142, 248, 255, 0.98);
+        }}
+        .ashlar-jewel-hit:active .ashlar-jewel {{
+            border-color: #ffffff;
+            background:
+                radial-gradient(circle at 50% 85%, rgba(170, 252, 255, 1.0) 0%, rgba(36, 156, 228, 0.88) 52%, rgba(8, 28, 56, 0.95) 100%);
+            box-shadow:
+                0 0 12px rgba(110, 234, 255, 0.95),
+                inset 0 2px 6px rgba(255, 255, 255, 0.88),
+                inset 0 -2px 8px rgba(96, 238, 255, 0.95);
+        }}
 
         /* Quick Launch crystal icons */
-        .prism-ql {
+        .prism-ql {{
             background: transparent;
             color: #eef6ff;
             border: 1px solid transparent;
@@ -201,15 +450,15 @@ class AshlarPrismBarApp(Adw.Application):
             min-width: 30px;
             min-height: 30px;
             padding: 1px 5px;
-            font-size: 15px;
-        }
-        .prism-ql:hover, .prism-ql:active {
+            font-size: 14px;
+        }}
+        .prism-ql:hover, .prism-ql:active {{
             background: linear-gradient(180deg, rgba(255,255,255,0.34) 0%, rgba(120,190,255,0.22) 50%, rgba(40,120,200,0.32) 100%);
             border-color: rgba(200, 232, 255, 0.65);
-        }
+        }}
 
         /* Glossy Glass Window Task Pills */
-        .prism-task {
+        .prism-task {{
             background: linear-gradient(
                 180deg,
                 rgba(215, 236, 255, 0.28) 0%,
@@ -226,8 +475,15 @@ class AshlarPrismBarApp(Adw.Application):
             font-size: 11.5px;
             font-weight: 600;
             box-shadow: inset 0 1px 0 rgba(255,255,255,0.38);
-        }
-        .prism-task-active {
+            transition: background 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+        }}
+        /* Same glassy lift the Quick Launch icons use when the pointer is over them. */
+        .prism-task:hover {{
+            background: linear-gradient(180deg, rgba(255,255,255,0.50) 0%, rgba(140,206,255,0.40) 48%, rgba(48,128,208,0.46) 100%);
+            border-color: rgba(220, 244, 255, 0.92);
+            box-shadow: 0 0 10px rgba(120, 206, 255, 0.62), inset 0 1px 0 rgba(255,255,255,0.78);
+        }}
+        .prism-task-active {{
             background: linear-gradient(
                 180deg,
                 rgba(235, 248, 255, 0.56) 0%,
@@ -237,10 +493,15 @@ class AshlarPrismBarApp(Adw.Application):
             );
             border-color: rgba(220, 244, 255, 0.88);
             box-shadow: 0 0 8px rgba(96, 196, 255, 0.45), inset 0 1px 0 rgba(255,255,255,0.72);
-        }
+        }}
+        .prism-task-active:hover {{
+            background: linear-gradient(180deg, rgba(255,255,255,0.72) 0%, rgba(160,220,255,0.62) 48%, rgba(48,148,230,0.78) 100%);
+            border-color: rgba(245, 252, 255, 1.0);
+            box-shadow: 0 0 14px rgba(150, 224, 255, 0.80), inset 0 1px 0 rgba(255,255,255,0.92);
+        }}
 
         /* Glassy System Tray & Clock */
-        .prism-tray {
+        .prism-tray {{
             background: linear-gradient(
                 180deg,
                 rgba(12, 28, 46, 0.38) 0%,
@@ -248,25 +509,38 @@ class AshlarPrismBarApp(Adw.Application):
                 rgba(16, 36, 58, 0.42) 100%
             );
             border-left: 1px solid rgba(190, 225, 255, 0.35);
-            padding: 0 6px;
-        }
-        .prism-clock {
+            padding: 0 4px 0 6px;
+        }}
+        .prism-clock {{
             font-size: 10.5px;
             font-weight: 600;
             color: #f4f8fe;
-        }
-        .prism-show-desktop {
-            min-width: 12px;
-            min-height: 36px;
+        }}
+        .prism-bat-pct {{
+            font-size: 11px;
+            font-weight: 600;
+            color: #f4f8fe;
+        }}
+        /* Corner-flush Show Desktop sliver: extends to exact (right, bottom) screen corner */
+        .prism-show-desktop {{
+            min-width: 14px;
+            min-height: 38px;
+            margin: 0;
             padding: 0;
-            border-radius: 2px;
-            border: 1px solid rgba(210, 236, 255, 0.55);
-            background: linear-gradient(180deg, rgba(255,255,255,0.32) 0%, rgba(120,180,230,0.18) 50%, rgba(255,255,255,0.25) 100%);
-        }
-        .prism-show-desktop:hover {
-            background: rgba(160, 224, 255, 0.55);
-        }
-        .prism-pill-green {
+            border-radius: 0;
+            border: none;
+            border-left: 1px solid rgba(210, 236, 255, 0.55);
+            background: linear-gradient(180deg, rgba(255,255,255,0.28) 0%, rgba(120,180,230,0.16) 50%, rgba(255,255,255,0.22) 100%);
+            transition: background 150ms ease, border-color 150ms ease;
+        }}
+        .prism-show-desktop:hover {{
+            border-left-color: rgba(235, 250, 255, 0.95);
+            background: linear-gradient(180deg, rgba(220,246,255,0.68) 0%, rgba(120,210,255,0.52) 50%, rgba(170,234,255,0.62) 100%);
+        }}
+        .prism-show-desktop:active {{
+            background: rgba(160, 224, 255, 0.82);
+        }}
+        .prism-pill-green {{
             background: linear-gradient(180deg, #6be398, #1f8a48);
             border: 1px solid #b6f5cc;
             color: #ffffff;
@@ -274,7 +548,48 @@ class AshlarPrismBarApp(Adw.Application):
             padding: 2px 8px;
             font-size: 11px;
             font-weight: 700;
-        }
+        }}
+
+        /* Glass Taskbar Flyout Cards (Wi-Fi, Battery/Power, Calendar, Customize) */
+        .prism-flyout-card {{
+            background-color: rgba(15, 24, 36, 0.96);
+            color: #f1f5f9;
+            border: 1px solid rgba(190, 224, 252, 0.45);
+            border-radius: 12px;
+            padding: 14px;
+            box-shadow: 0 12px 34px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+        }}
+        .flyout-title {{
+            font-size: 16px;
+            font-weight: 700;
+            color: #ffffff;
+        }}
+        .flyout-big {{
+            font-size: 26px;
+            font-weight: 300;
+            color: #ffffff;
+        }}
+        .flyout-sub {{
+            font-size: 12px;
+            color: rgba(226, 236, 248, 0.78);
+        }}
+        .flyout-section {{
+            font-size: 11.5px;
+            font-weight: 700;
+            color: rgba(203, 219, 238, 0.82);
+            margin-top: 2px;
+        }}
+        .flyout-link {{
+            font-size: 12.5px;
+            min-height: 34px;
+        }}
+        .flyout-cal {{
+            border-radius: 8px;
+            padding: 6px;
+            background: rgba(255, 255, 255, 0.05);
+            color: #f1f5f9;
+        }}
+        {wifi_panel.CSS}
         """
         if AshlarPrismBarApp._css_provider is None:
             provider = Gtk.CssProvider()
@@ -298,162 +613,567 @@ class AshlarPrismBarApp(Adw.Application):
         Gtk4LayerShell.set_anchor(win, Gtk4LayerShell.Edge.RIGHT, True)
         Gtk4LayerShell.auto_exclusive_zone_enable(win)
 
-        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=3)
+        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
         row.set_size_request(-1, 38)
 
-        # 1) Glowing 3D Ashlar Jewel with official Ashlar dressed-stone running-bond emblem
+        # 1) Corner-flush Glowing 3D Ashlar Jewel (Fitts's Law at (0, bottom), compact 44px width!)
         orb = Gtk.Button()
-        logo_svg = Path("/usr/share/ashlar/icons/ashlar-logo.svg")
-        if logo_svg.exists():
-            img = Gtk.Image.new_from_file(str(logo_svg))
-            img.set_pixel_size(20)
-            orb.set_child(img)
-        else:
-            orb.set_label("▤")
-        orb.add_css_class("ashlar-jewel")
-        orb.set_tooltip_text("Tap: Tile Home  •  Hold: Quick Menu")
-        orb.connect("clicked", lambda *_: spawn("/usr/local/bin/ashlar-home toggle"))
-
-        # Long-press popover menu on the Orb
-        pop = Gtk.Popover()
-        pop.set_parent(orb)
-        pop_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        pop_box.set_margin_top(10)
-        pop_box.set_margin_bottom(10)
-        pop_box.set_margin_start(10)
-        pop_box.set_margin_end(10)
-        for label, cmd in (
-            ("▤ Tile Home", "/usr/local/bin/ashlar-home open"),
-            ("🌐 Brave Browser", "/usr/local/bin/ashlar-browser"),
-            ("📁 File Explorer (Thunar)", "thunar"),
-            ("❯_ Terminal", "foot"),
-            ("🎙 SleepyDive Voice AI", "/usr/local/bin/sleepydive-voice open"),
-            ("⚔ Brightguard (Portrait)", "/usr/local/bin/ashlar-games launch brightguard --portrait"),
-            ("⚙ Ashlar Settings", "/usr/local/bin/ashlar-settings"),
-            ("🔒 Lock (IR Face Unlock)", "/usr/local/bin/ashlar-lock"),
-            ("⏻ Power Off", "systemctl poweroff"),
-        ):
-            mb = Gtk.Button(label=label)
-            mb.connect("clicked", lambda _w, c=cmd, p=pop: (p.popdown(), spawn(c)))
-            pop_box.append(mb)
-        pop.set_child(pop_box)
-
-        orb_lp = Gtk.GestureLongPress()
-        orb_lp.connect("pressed", lambda *_: pop.popup())
-        orb.add_controller(orb_lp)
+        orb.add_css_class("ashlar-jewel-hit")
+        orb.set_hexpand(False)
+        orb.set_valign(Gtk.Align.FILL)
+        orb.set_halign(Gtk.Align.START)
+        orb_disc = Gtk.CenterBox()
+        orb_disc.add_css_class("ashlar-jewel")
+        orb_disc.set_size_request(34, 34)
+        orb_disc.set_hexpand(False)
+        orb_disc.set_vexpand(False)
+        orb_disc.set_halign(Gtk.Align.CENTER)
+        orb_disc.set_valign(Gtk.Align.CENTER)
+        orb_icon = apps.make_icon_widget("/usr/share/ashlar/icons/ashlar-logo.svg", 20, fallback_glyph="▤")
+        orb_icon.set_halign(Gtk.Align.CENTER)
+        orb_icon.set_valign(Gtk.Align.CENTER)
+        orb_disc.set_center_widget(orb_icon)
+        orb.set_child(orb_disc)
+        orb.set_tooltip_text("Start")
+        orb.connect("clicked", lambda *_: (self._close_flyout(), spawn("/usr/local/bin/ashlar-start toggle")))
         row.append(orb)
 
-        def _bar_icon_btn(icon_spec: str, fallback: str, tip: str, cmd: str, px: int = 18) -> Gtk.Button:
-            b = Gtk.Button()
-            b.add_css_class("prism-ql")
-            b.set_tooltip_text(tip)
-            if icon_spec.endswith(".svg"):
-                p = Path("/usr/share/ashlar/icons") / icon_spec
-                if p.exists():
-                    im = Gtk.Image.new_from_file(str(p))
-                    im.set_pixel_size(px)
-                    b.set_child(im)
-                else:
-                    b.set_label(fallback)
-            else:
-                disp = Gdk.Display.get_default()
-                theme = Gtk.IconTheme.get_for_display(disp) if disp else None
-                if theme and theme.has_icon(icon_spec):
-                    im = Gtk.Image.new_from_icon_name(icon_spec)
-                    im.set_pixel_size(px)
-                    b.set_child(im)
-                else:
-                    b.set_label(fallback)
-            b.connect("clicked", lambda _w, c=cmd: spawn(c))
-            return b
+        # 2) Customizable Quick Launch Icons (left-aligned immediately beside the Start Orb)
+        self.ql_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
+        self.ql_box.set_hexpand(False)
+        self.ql_box.set_valign(Gtk.Align.CENTER)
+        self.ql_box.set_margin_start(2)
+        row.append(self.ql_box)
+        self._rebuild_quick_launch()
 
-        # 2) Quick Launch Icons (Cascade 3D right beside the Ashlar Jewel)
-        for spec, fb, tip, cmd in (
-            ("sys-cascade.svg", "🗗", "Cascade 3D (Super+Tab)", "/usr/local/bin/ashlar-cascade toggle"),
-            ("sys-files.svg", "📁", "Files", "thunar"),
-            ("brave", "🌐", "Brave", "/usr/local/bin/ashlar-browser"),
-            ("sys-terminal.svg", "❯_", "Terminal", "foot"),
-            ("rail-voice.svg", "🎙", "SleepyDive Voice AI", "/usr/local/bin/sleepydive-voice toggle"),
-        ):
-            row.append(_bar_icon_btn(spec, fb, tip, cmd, px=18))
-
-        # 3) Live Open Window Glass Pills
+        # 3) Live Open Window Glass Pills (gets all remaining horizontal room)
         tasks_scroll = Gtk.ScrolledWindow()
         tasks_scroll.set_hexpand(True)
         tasks_scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.NEVER)
         self.tasks_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        self.tasks_box.set_margin_start(6)
-        self.tasks_box.set_margin_end(6)
+        self.tasks_box.set_margin_start(8)
+        self.tasks_box.set_margin_end(8)
         self.tasks_box.set_valign(Gtk.Align.CENTER)
         tasks_scroll.set_child(self.tasks_box)
+        self._attach_customize_trigger(tasks_scroll)
         row.append(tasks_scroll)
 
-        # 4) Glassy System Tray & Clock
-        tray = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        # 4) Glassy System Tray (no Side Rail icon — swipe from right edge opens it)
+        tray = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=3)
         tray.add_css_class("prism-tray")
+        tray.set_hexpand(False)
         tray.set_valign(Gtk.Align.FILL)
+        self._attach_customize_trigger(tray)
 
         if IS_LIVE_USB:
             b_inst = Gtk.Button(label="⬇ Install")
             b_inst.add_css_class("prism-pill-green")
             b_inst.set_valign(Gtk.Align.CENTER)
-            b_inst.connect("clicked", lambda *_: spawn("/usr/local/bin/ashlar-installer"))
+            b_inst.connect("clicked", lambda *_: (self._close_flyout(), spawn("/usr/local/bin/ashlar-installer")))
             tray.append(b_inst)
 
         self.btn_upd = Gtk.Button(label="⬆ Update")
         self.btn_upd.add_css_class("prism-pill-green")
         self.btn_upd.set_valign(Gtk.Align.CENTER)
         self.btn_upd.set_visible(False)
-        self.btn_upd.connect("clicked", lambda *_: spawn("/usr/local/bin/ashlar-settings --system"))
+        self.btn_upd.connect("clicked", lambda *_: (self._close_flyout(), spawn("/usr/local/bin/ashlar-settings --system")))
         tray.append(self.btn_upd)
 
         for spec, fb, tip, cmd in (
-            ("sys-keyboard.svg", "⌨", "KeyboardPOP", "/usr/local/bin/keyboardpop toggle"),
-            ("sys-blackout.svg", "🌙", "Screen Off", "/usr/local/bin/ashlar-blackout"),
-            ("rail-controls.svg", "☰", "Side Rail", "/usr/local/bin/ashlar-rail toggle"),
+            ("/usr/share/ashlar/icons/app-keyboard.svg", "⌨", "KeyboardPOP", "/usr/local/bin/keyboardpop toggle"),
+            ("/usr/share/ashlar/icons/app-blackout.svg", "🌙", "Screen Off", "/usr/local/bin/ashlar-blackout"),
         ):
-            tray.append(_bar_icon_btn(spec, fb, tip, cmd, px=17))
+            b = Gtk.Button()
+            b.add_css_class("prism-ql")
+            b.set_valign(Gtk.Align.CENTER)
+            b.set_tooltip_text(tip)
+            b.set_child(apps.make_icon_widget(spec, 18, fallback_glyph=fb))
+            b.connect("clicked", lambda _w, c=cmd: (self._close_flyout(), spawn(c)))
+            tray.append(b)
 
-        self.lbl_bat = Gtk.Label(label=battery_text())
-        self.lbl_bat.add_css_class("prism-clock")
-        self.lbl_bat.set_margin_start(4)
-        self.lbl_bat.set_margin_end(4)
-        tray.append(self.lbl_bat)
+        # Wi-Fi tray icon -> Windows/macOS-style Wi-Fi flyout
+        self.net_btn = Gtk.Button(icon_name=net_status.icon_for("offline"))
+        self.net_btn.add_css_class("prism-ql")
+        self.net_btn.set_valign(Gtk.Align.CENTER)
+        self.net_btn.set_tooltip_text("Wi-Fi")
+        self.net_btn.connect("clicked", lambda *_: self._toggle_wifi_flyout())
+        tray.append(self.net_btn)
 
-        clk_btn = Gtk.Button()
-        clk_btn.add_css_class("prism-ql")
+        # Proper symbolic Battery indicator -> Battery & Power flyout
+        self.bat_btn = Gtk.Button()
+        self.bat_btn.add_css_class("prism-ql")
+        self.bat_btn.set_valign(Gtk.Align.CENTER)
+        bat_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        self.bat_icon = Gtk.Image.new_from_icon_name("battery-level-50-symbolic")
+        self.bat_icon.set_pixel_size(17)
+        self.lbl_bat = Gtk.Label(label="--%")
+        self.lbl_bat.add_css_class("prism-bat-pct")
+        bat_row.append(self.bat_icon)
+        bat_row.append(self.lbl_bat)
+        self.bat_btn.set_child(bat_row)
+        self.bat_btn.connect("clicked", lambda *_: self._toggle_battery_flyout())
+        tray.append(self.bat_btn)
+
+        # Clock -> Interactive Calendar flyout
+        self.clk_btn = Gtk.Button()
+        self.clk_btn.add_css_class("prism-ql")
+        self.clk_btn.set_valign(Gtk.Align.CENTER)
         self.lbl_clock = Gtk.Label(label="--:--")
         self.lbl_clock.add_css_class("prism-clock")
         self.lbl_clock.set_justify(Gtk.Justification.CENTER)
-        clk_btn.set_child(self.lbl_clock)
-        clk_btn.connect("clicked", lambda *_: spawn("/usr/local/bin/ashlar-rail toggle"))
-        tray.append(clk_btn)
-
-        # Far-right glass Show Desktop sliver
-        show_desk = Gtk.Button()
-        show_desk.add_css_class("prism-show-desktop")
-        show_desk.set_tooltip_text("Show Desktop")
-        show_desk.set_valign(Gtk.Align.CENTER)
-        show_desk.connect("clicked", lambda *_: spawn("/usr/local/bin/ashlar-toplevel show-desktop"))
-        tray.append(show_desk)
+        self.clk_btn.set_child(self.lbl_clock)
+        self.clk_btn.connect("clicked", lambda *_: self._toggle_calendar_flyout())
+        tray.append(self.clk_btn)
 
         row.append(tray)
+
+        # 5) Far-right corner-flush Show Desktop sliver (Fitts's Law at (width-1, bottom-1))
+        self.show_desk = Gtk.Button()
+        self.show_desk.add_css_class("prism-show-desktop")
+        self.show_desk.set_tooltip_text("Show desktop (click again to restore windows)")
+        self.show_desk.set_hexpand(False)
+        self.show_desk.set_valign(Gtk.Align.FILL)
+        self.show_desk.set_halign(Gtk.Align.END)
+        self.show_desk.connect("clicked", lambda *_: (self._close_flyout(), spawn("/usr/local/bin/ashlar-ctl show-desktop")))
+        self._attach_customize_trigger(self.show_desk)
+        self.show_desk.set_visible(self.config.get("show_desktop", True))
+        row.append(self.show_desk)
+
         win.set_child(row)
 
         self._refresh()
         self._refresh_tid = GLib.timeout_add(1500, self._refresh)
         win.present()
 
+    # ---- Customize Taskbar helpers -----------------------------------------
+    def _attach_customize_trigger(self, widget: Gtk.Widget):
+        right = Gtk.GestureClick(button=3)
+        right.connect("pressed", lambda *_a: self._open_customize_flyout())
+        widget.add_controller(right)
+        lp = Gtk.GestureLongPress()
+        lp.connect("pressed", lambda *_a: self._open_customize_flyout())
+        widget.add_controller(lp)
+
+    def _rebuild_quick_launch(self):
+        if self.ql_box is None:
+            return
+        while c := self.ql_box.get_first_child():
+            self.ql_box.remove(c)
+
+        pinned = self.config.get("pinned", [])
+        for idx, item in enumerate(pinned):
+            title = item.get("title") or item.get("id") or "App"
+            cmd = item.get("cmd") or ""
+            icon = item.get("icon") or apps.icon_for_app(item.get("id", ""), title, cmd)
+
+            b = Gtk.Button()
+            b.add_css_class("prism-ql")
+            b.set_valign(Gtk.Align.CENTER)
+            b.set_tooltip_text(title)
+            b.set_child(apps.make_icon_widget(icon, 20))
+            b.connect("clicked", lambda _w, c=cmd: (self._close_flyout(), spawn(c)))
+
+            lp = Gtk.GestureLongPress()
+            lp.connect("pressed", lambda *_a, i=idx: self._open_pinned_context(i))
+            b.add_controller(lp)
+            rc = Gtk.GestureClick(button=3)
+            rc.connect("pressed", lambda *_a, i=idx: self._open_pinned_context(i))
+            b.add_controller(rc)
+
+            self.ql_box.append(b)
+
+    def _open_pinned_context(self, idx: int):
+        pinned = self.config.get("pinned", [])
+        if not (0 <= idx < len(pinned)):
+            return
+        item = pinned[idx]
+        title = item.get("title") or item.get("id") or "App"
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box.set_size_request(210, -1)
+        box.append(Gtk.Label(label=title, xalign=0, css_classes=["flyout-title"]))
+        move_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        b_left = Gtk.Button(label="◀ Move Left", hexpand=True)
+        b_left.set_sensitive(idx > 0)
+        b_left.connect("clicked", lambda *_: (self._close_flyout(), self._move_pinned(idx, -1)))
+        b_right = Gtk.Button(label="Move Right ▶", hexpand=True)
+        b_right.set_sensitive(idx < len(pinned) - 1)
+        b_right.connect("clicked", lambda *_: (self._close_flyout(), self._move_pinned(idx, 1)))
+        move_row.append(b_left)
+        move_row.append(b_right)
+        box.append(move_row)
+
+        b_unpin = Gtk.Button(label="✕ Unpin from Taskbar")
+        b_unpin.connect("clicked", lambda *_: (self._close_flyout(), self._remove_pinned(idx)))
+        box.append(b_unpin)
+
+        b_cust = Gtk.Button(label="⚙ Customize Taskbar…")
+        b_cust.connect("clicked", lambda *_: self._open_customize_flyout())
+        box.append(b_cust)
+        self._show_flyout(f"pin-{idx}", box, halign=Gtk.Align.START, margin_start=48)
+
+    def _open_window_context(self, wid: int, app_id: str, raw_title: str):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box.set_size_request(230, -1)
+        box.append(Gtk.Label(label=raw_title[:28], xalign=0, ellipsize=3, css_classes=["flyout-title"]))
+        snap_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        for lbl, act in (
+            ("◧ Snap Left", f"/usr/local/bin/ashlar-toplevel snap-pair {wid} left"),
+            ("◨ Snap Right", f"/usr/local/bin/ashlar-toplevel snap-pair {wid} right"),
+        ):
+            sb = Gtk.Button(label=lbl, hexpand=True)
+            sb.connect("clicked", lambda _w, c=act: (self._close_flyout(), spawn(c)))
+            snap_row.append(sb)
+        box.append(snap_row)
+
+        pin_idx = self._is_pinned(app_id)
+        if pin_idx >= 0:
+            b_pin = Gtk.Button(label="✕ Unpin from Taskbar")
+            b_pin.connect("clicked", lambda *_: (self._close_flyout(), self._remove_pinned(pin_idx)))
+        else:
+            b_pin = Gtk.Button(label="📌 Pin to Taskbar")
+            b_pin.connect("clicked", lambda *_: (self._close_flyout(), self._pin_window(app_id, raw_title)))
+        box.append(b_pin)
+
+        b_cust = Gtk.Button(label="⚙ Customize Taskbar…")
+        b_cust.connect("clicked", lambda *_: self._open_customize_flyout())
+        box.append(b_cust)
+
+        b_close = Gtk.Button(label="✕ Close Window")
+        b_close.connect("clicked", lambda *_: (self._close_flyout(), spawn(f"/usr/local/bin/ashlar-toplevel close {wid}")))
+        box.append(b_close)
+
+        self._show_flyout(f"win-{wid}", box, halign=Gtk.Align.CENTER)
+
+    def _move_pinned(self, idx: int, delta: int):
+        pinned = self.config.get("pinned", [])
+        new_i = idx + delta
+        if 0 <= idx < len(pinned) and 0 <= new_i < len(pinned):
+            pinned[idx], pinned[new_i] = pinned[new_i], pinned[idx]
+            save_taskbar_config(self.config)
+            self._rebuild_quick_launch()
+
+    def _remove_pinned(self, idx: int):
+        pinned = self.config.get("pinned", [])
+        if 0 <= idx < len(pinned):
+            pinned.pop(idx)
+            save_taskbar_config(self.config)
+            self._rebuild_quick_launch()
+
+    def _is_pinned(self, app_id: str, cmd: str = "") -> int:
+        aid = (app_id or "").lower()
+        for i, item in enumerate(self.config.get("pinned", [])):
+            if (item.get("id") or "").lower() == aid and aid:
+                return i
+            if cmd and (item.get("cmd") or "").strip() == cmd.strip():
+                return i
+        return -1
+
+    def _pin_item(self, item: dict):
+        if self._is_pinned(item.get("id", ""), item.get("cmd", "")) >= 0:
+            return
+        self.config.setdefault("pinned", []).append({
+            "id": item.get("id", ""),
+            "title": item.get("title", "App"),
+            "icon": item.get("icon") or apps.icon_for_app(item.get("id", ""), item.get("title", ""), item.get("cmd", "")),
+            "cmd": item.get("cmd", ""),
+        })
+        save_taskbar_config(self.config)
+        self._rebuild_quick_launch()
+
+    def _pin_window(self, app_id: str, title: str):
+        aid = (app_id or "").lower()
+        found = None
+        for app in apps.scan_desktop_apps():
+            if aid in (app["id"], (app.get("wm_class") or "").lower()):
+                found = app
+                break
+        if found is None and aid:
+            for app in apps.scan_desktop_apps():
+                if aid in app["id"] or aid in app["cmd"].lower():
+                    found = app
+                    break
+        if found is not None:
+            self._pin_item(found)
+        else:
+            cmd = aid or title.lower()
+            self._pin_item({
+                "id": aid or title.lower(),
+                "title": title[:20],
+                "icon": apps.icon_for_app(app_id, title),
+                "cmd": cmd,
+            })
+
+    def _open_customize_flyout(self):
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        outer.set_size_request(380, -1)
+
+        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        hdr.append(Gtk.Label(label="Customize Taskbar", xalign=0, hexpand=True, css_classes=["flyout-title"]))
+        b_reset = Gtk.Button(label="Reset")
+        b_reset.set_tooltip_text("Restore default pinned apps & Show Desktop")
+        hdr.append(b_reset)
+        b_done = Gtk.Button(label="✕")
+        b_done.connect("clicked", lambda *_: self._close_flyout())
+        hdr.append(b_done)
+        outer.append(hdr)
+
+        # Toggle Show Desktop corner button
+        sd_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        sd_row.append(Gtk.Label(label="Show Desktop corner button", xalign=0, hexpand=True))
+        sd_sw = Gtk.Switch(active=self.config.get("show_desktop", True), valign=Gtk.Align.CENTER)
+
+        def on_sd_toggle(_sw, state: bool):
+            self.config["show_desktop"] = state
+            save_taskbar_config(self.config)
+            if self.show_desk:
+                self.show_desk.set_visible(state)
+            return False
+
+        sd_sw.connect("state-set", on_sd_toggle)
+        sd_row.append(sd_sw)
+        outer.append(sd_row)
+        outer.append(Gtk.Separator())
+
+        # Pinned list
+        outer.append(Gtk.Label(label="Pinned on Taskbar", xalign=0, css_classes=["flyout-section"]))
+        pin_scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True)
+        pin_scroll.set_max_content_height(160)
+        pin_list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        pin_scroll.set_child(pin_list)
+        outer.append(pin_scroll)
+
+        outer.append(Gtk.Separator())
+
+        # Add apps list
+        outer.append(Gtk.Label(label="Add Apps to Taskbar", xalign=0, css_classes=["flyout-section"]))
+        search = Gtk.SearchEntry(placeholder_text="Search apps to pin…")
+        outer.append(search)
+        add_scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True)
+        add_scroll.set_max_content_height(190)
+        add_list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        add_scroll.set_child(add_list)
+        outer.append(add_scroll)
+
+        all_apps = list(EXTRA_PINNABLE) + apps.scan_desktop_apps()
+
+        def rebuild_lists():
+            while c := pin_list.get_first_child():
+                pin_list.remove(c)
+            pinned = self.config.get("pinned", [])
+            if not pinned:
+                pin_list.append(Gtk.Label(label="No pinned icons. Add any app below.", xalign=0, css_classes=["flyout-sub"]))
+            for i, it in enumerate(pinned):
+                r = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+                ic = it.get("icon") or apps.icon_for_app(it.get("id", ""), it.get("title", ""), it.get("cmd", ""))
+                r.append(apps.make_icon_widget(ic, 20))
+                r.append(Gtk.Label(label=it.get("title", "App"), xalign=0, hexpand=True, ellipsize=3))
+                bl = Gtk.Button(label="◀")
+                bl.set_sensitive(i > 0)
+                bl.connect("clicked", lambda _w, idx=i: (self._move_pinned(idx, -1), rebuild_lists()))
+                br = Gtk.Button(label="▶")
+                br.set_sensitive(i < len(pinned) - 1)
+                br.connect("clicked", lambda _w, idx=i: (self._move_pinned(idx, 1), rebuild_lists()))
+                bx = Gtk.Button(label="✕")
+                bx.connect("clicked", lambda _w, idx=i: (self._remove_pinned(idx), rebuild_lists()))
+                r.append(bl)
+                r.append(br)
+                r.append(bx)
+                pin_list.append(r)
+
+            while c := add_list.get_first_child():
+                add_list.remove(c)
+            q = search.get_text().strip().lower()
+            seen_ids: set[str] = set()
+            for app in all_apps:
+                aid = (app.get("id") or "").lower()
+                if aid in seen_ids:
+                    continue
+                seen_ids.add(aid)
+                title = app.get("title") or aid
+                if q and q not in title.lower() and q not in aid:
+                    continue
+                r = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+                ic = app.get("icon") or apps.icon_for_app(aid, title, app.get("cmd", ""))
+                r.append(apps.make_icon_widget(ic, 20))
+                r.append(Gtk.Label(label=title, xalign=0, hexpand=True, ellipsize=3))
+                pos = self._is_pinned(aid, app.get("cmd", ""))
+                if pos >= 0:
+                    bt = Gtk.Button(label="Unpin")
+                    bt.connect("clicked", lambda _w, idx=pos: (self._remove_pinned(idx), rebuild_lists()))
+                else:
+                    bt = Gtk.Button(label="+ Pin", css_classes=["suggested-action"])
+                    bt.connect("clicked", lambda _w, a=app: (self._pin_item(a), rebuild_lists()))
+                r.append(bt)
+                add_list.append(r)
+
+        def on_reset(*_):
+            self.config = {"pinned": [dict(x) for x in DEFAULT_PINNED], "show_desktop": True}
+            save_taskbar_config(self.config)
+            sd_sw.set_active(True)
+            if self.show_desk:
+                self.show_desk.set_visible(True)
+            self._rebuild_quick_launch()
+            rebuild_lists()
+
+        b_reset.connect("clicked", on_reset)
+        search.connect("search-changed", lambda *_: rebuild_lists())
+        rebuild_lists()
+
+        self._show_flyout("customize", outer, halign=Gtk.Align.CENTER)
+
+    # ---- Wi-Fi Flyout (Windows / macOS style) ------------------------------
+    def _trigger_net_refresh(self):
+        net_status.query_async(self._show_net)
+
+    def _toggle_wifi_flyout(self):
+        if self._flyout_name == "wifi":
+            self._close_flyout()
+            return
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.set_size_request(350, -1)
+        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        hdr.append(Gtk.Label(label="Wi-Fi", xalign=0, hexpand=True, css_classes=["flyout-title"]))
+        bx = Gtk.Button(label="✕")
+        bx.connect("clicked", lambda *_: self._close_flyout())
+        hdr.append(bx)
+        box.append(hdr)
+
+        scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True)
+        scroll.set_max_content_height(340)
+        panel = wifi_panel.WifiPanel(compact=True, on_status_changed=self._trigger_net_refresh)
+        scroll.set_child(panel)
+        box.append(scroll)
+
+        box.append(Gtk.Separator())
+        b_set = Gtk.Button(label="Network & Bluetooth Settings…", css_classes=["flyout-link"])
+        b_set.connect("clicked", lambda *_: (self._close_flyout(), spawn("/usr/local/bin/ashlar-settings --wifi")))
+        box.append(b_set)
+
+        self._show_flyout("wifi", box, halign=Gtk.Align.END, margin_end=14)
+
+    # ---- Battery & Power Flyout --------------------------------------------
+    def _toggle_battery_flyout(self):
+        if self._flyout_name == "battery":
+            self._close_flyout()
+            return
+        info = battery_info()
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        box.set_size_request(320, -1)
+
+        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        big_ic = Gtk.Image.new_from_icon_name(info["icon"])
+        big_ic.set_pixel_size(36)
+        hdr.append(big_ic)
+        meta = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1, hexpand=True)
+        pct_text = f"{info['percent']}%" if info["present"] else "AC Power"
+        meta.append(Gtk.Label(label=pct_text, xalign=0, css_classes=["flyout-big"]))
+        meta.append(Gtk.Label(label=info["eta"], xalign=0, css_classes=["flyout-sub"]))
+        if info["health"]:
+            meta.append(Gtk.Label(label=info["health"], xalign=0, css_classes=["flyout-sub"]))
+        hdr.append(meta)
+        bx = Gtk.Button(label="✕", valign=Gtk.Align.START)
+        bx.connect("clicked", lambda *_: self._close_flyout())
+        hdr.append(bx)
+        box.append(hdr)
+
+        box.append(Gtk.Separator())
+
+        box.append(Gtk.Label(label="Power Mode", xalign=0, css_classes=["flyout-section"]))
+        cur_prof = current_power_profile()
+        mode_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        mode_btns: dict[str, Gtk.Button] = {}
+
+        def select_profile(prof: str):
+            spawn(f"sudo -n /usr/local/sbin/ashlar-power {prof}")
+            for k, bt in mode_btns.items():
+                if k == prof:
+                    bt.add_css_class("suggested-action")
+                else:
+                    bt.remove_css_class("suggested-action")
+
+        for key, lbl in (("battery", "Saver"), ("balanced", "Balanced"), ("performance", "Performance")):
+            bt = Gtk.Button(label=lbl, hexpand=True)
+            if key == cur_prof:
+                bt.add_css_class("suggested-action")
+            bt.connect("clicked", lambda _w, k=key: select_profile(k))
+            mode_btns[key] = bt
+            mode_row.append(bt)
+        box.append(mode_row)
+
+        box.append(Gtk.Label(label="Screen Brightness", xalign=0, css_classes=["flyout-section"]))
+        bri = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 5, 100, 5)
+        bri.set_value(get_brightness_pct())
+        bri.connect("value-changed", lambda s: spawn(f"brightnessctl set {int(s.get_value())}%"))
+        box.append(bri)
+
+        box.append(Gtk.Separator())
+        b_set = Gtk.Button(label="Battery & Power Settings…", css_classes=["flyout-link"])
+        b_set.connect("clicked", lambda *_: (self._close_flyout(), spawn("/usr/local/bin/ashlar-settings --power")))
+        box.append(b_set)
+
+        self._show_flyout("battery", box, halign=Gtk.Align.END, margin_end=14)
+
+    # ---- Clock & Interactive Calendar Flyout -------------------------------
+    def _toggle_calendar_flyout(self):
+        if self._flyout_name == "calendar":
+            self._close_flyout()
+            return
+        now = local_clock.now()
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.set_size_request(310, -1)
+
+        hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        time_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1, hexpand=True)
+        time_col.append(Gtk.Label(label=now.strftime("%-I:%M %p"), xalign=0, css_classes=["flyout-big"]))
+        time_col.append(Gtk.Label(label=now.strftime("%A, %B %-d, %Y"), xalign=0, css_classes=["flyout-sub"]))
+        hdr.append(time_col)
+        b_today = Gtk.Button(label="Today", valign=Gtk.Align.CENTER)
+        hdr.append(b_today)
+        bx = Gtk.Button(label="✕", valign=Gtk.Align.CENTER)
+        bx.connect("clicked", lambda *_: self._close_flyout())
+        hdr.append(bx)
+        box.append(hdr)
+
+        cal = Gtk.Calendar()
+        cal.add_css_class("flyout-cal")
+        today = GLib.DateTime.new_local(now.year, now.month, now.day, 0, 0, 0)
+        if today is not None:
+            cal.select_day(today)
+
+        def go_today(*_):
+            n = local_clock.now()
+            dt = GLib.DateTime.new_local(n.year, n.month, n.day, 0, 0, 0)
+            if dt is not None:
+                cal.select_day(dt)
+
+        b_today.connect("clicked", go_today)
+        box.append(cal)
+
+        box.append(Gtk.Separator())
+        b_set = Gtk.Button(label="Date & Time Settings…", css_classes=["flyout-link"])
+        b_set.connect("clicked", lambda *_: (self._close_flyout(), spawn("/usr/local/bin/ashlar-settings --system")))
+        box.append(b_set)
+
+        self._show_flyout("calendar", box, halign=Gtk.Align.END, margin_end=10)
+
+    # ---- Live tray & window list refresh -----------------------------------
+    def _show_net(self, kind: str, label: str):
+        self.net_btn.set_icon_name(net_status.icon_for(kind))
+        self.net_btn.set_tooltip_text(label if kind == "offline" else f"Connected: {label}")
+
     def _refresh(self) -> bool:
         if self._dismissed:
             return False
         if self.win:
             self.win.set_visible(not GAMEMODE_FILE.exists())
-        now = datetime.datetime.now()
+        now = local_clock.now()
         if self.lbl_clock:
             self.lbl_clock.set_text(now.strftime("%-I:%M %p\n%-m/%-d/%Y"))
-        if self.lbl_bat:
-            self.lbl_bat.set_text(battery_text())
+        if self.bat_icon and self.lbl_bat and self.bat_btn:
+            bi = battery_info()
+            self.bat_icon.set_from_icon_name(bi["icon"])
+            self.lbl_bat.set_text(bi["short"])
+            self.bat_btn.set_tooltip_text(f"Battery {bi['short']} — {bi['eta']}")
         if self.btn_upd:
             show_upd = False
             if UPDATE_STATUS.exists():
@@ -463,6 +1183,10 @@ class AshlarPrismBarApp(Adw.Application):
                     pass
             self.btn_upd.set_visible(show_upd)
 
+        self._ticks += 1
+        if self._ticks % 4 == 1:  # every 6 seconds
+            net_status.query_async(self._show_net)
+
         wins = list_windows()
         sig = json.dumps([(w["id"], w["title"], w["activated"], w["minimized"]) for w in wins])
         if sig != self._last_sig and self.tasks_box is not None:
@@ -471,38 +1195,33 @@ class AshlarPrismBarApp(Adw.Application):
                 self.tasks_box.remove(c)
             for w in wins:
                 wid = w["id"]
-                title = (w.get("title") or w.get("app_id") or "Window")[:20]
-                b = Gtk.Button(label=title)
+                app_id = w.get("app_id") or ""
+                raw_title = w.get("title") or app_id or "Window"
+                title = raw_title[:22]
+                b = Gtk.Button()
+                pill_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+                pill_row.append(apps.make_icon_widget(apps.icon_for_app(app_id, raw_title), 16))
+                pill_lbl = Gtk.Label(label=title, xalign=0)
+                pill_lbl.set_ellipsize(3)
+                pill_row.append(pill_lbl)
+                b.set_child(pill_row)
                 b.add_css_class("prism-task")
                 if w.get("activated") and not w.get("minimized"):
                     b.add_css_class("prism-task-active")
                 b.connect("clicked", self._on_task_click, wid, bool(w.get("activated") and not w.get("minimized")))
 
-                # Hold a Prism Bar pill to Snap Left / Snap Right / Close
-                p = Gtk.Popover()
-                p.set_parent(b)
-                pb = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-                pb.set_margin_top(6)
-                pb.set_margin_bottom(6)
-                pb.set_margin_start(6)
-                pb.set_margin_end(6)
-                for lbl, act in (
-                    ("◧ Snap Left", f"/usr/local/bin/ashlar-toplevel snap-pair {wid} left"),
-                    ("◨ Snap Right", f"/usr/local/bin/ashlar-toplevel snap-pair {wid} right"),
-                    ("✕ Close", f"/usr/local/bin/ashlar-toplevel close {wid}"),
-                ):
-                    sb = Gtk.Button(label=lbl)
-                    sb.connect("clicked", lambda _w, c=act, pop=p: (pop.popdown(), spawn(c)))
-                    pb.append(sb)
-                p.set_child(pb)
                 lp = Gtk.GestureLongPress()
-                lp.connect("pressed", lambda *_a, pop=p: pop.popup())
+                lp.connect("pressed", lambda *_a, i=wid, a=app_id, t=raw_title: self._open_window_context(i, a, t))
                 b.add_controller(lp)
+                right = Gtk.GestureClick(button=3)
+                right.connect("pressed", lambda *_a, i=wid, a=app_id, t=raw_title: self._open_window_context(i, a, t))
+                b.add_controller(right)
 
                 self.tasks_box.append(b)
         return True
 
     def _on_task_click(self, _btn, wid: int, is_active: bool):
+        self._close_flyout()
         if is_active:
             spawn(f"/usr/local/bin/ashlar-toplevel minimize {wid}")
         else:

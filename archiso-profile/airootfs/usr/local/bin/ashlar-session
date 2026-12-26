@@ -24,7 +24,8 @@ if [[ -z "${XDG_RUNTIME_DIR:-}" ]]; then
     chmod 700 "$XDG_RUNTIME_DIR"
 fi
 
-rm -f "$XDG_RUNTIME_DIR/ashlar-exiting" "$XDG_RUNTIME_DIR/ashlar-gamemode" "$XDG_RUNTIME_DIR/ashlar-desktop-mode"
+rm -f "$XDG_RUNTIME_DIR/ashlar-exiting" "$XDG_RUNTIME_DIR/ashlar-gamemode" "$XDG_RUNTIME_DIR/ashlar-desktop-mode" \
+    "$XDG_RUNTIME_DIR/ashlar-shell.sock" "$XDG_RUNTIME_DIR/ashlar-shell.pid"
 
 if [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
     exec wayfire

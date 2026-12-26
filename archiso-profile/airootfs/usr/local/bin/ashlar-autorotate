@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ashlar-autorotate — Surface Go 2 accelerometer auto-rotation for Wayfire (wlr-randr).
+# ashlar-autorotate — Surface Go 2 accelerometer auto-rotation for Wayfire.
 # Ported from Omarchy-KeyboardPOP/tablet/autorotate and extended with Portrait Game Mode.
 #
 # Usage:
@@ -21,25 +21,113 @@ SETTINGS="$HOME/.config/ashlar/settings.json"
 mkdir -p "$STATE"
 
 find_output() {
-    wlr-randr 2>/dev/null | awk '/^(eDP|LVDS|DSI|Virtual)-/ { print $1; exit }'
+    wlr-randr 2>/dev/null | awk '/^(eDP|LVDS|DSI|Virtual|HEADLESS)-/ { print $1; exit }'
 }
 
-scale_for() {
-    case "$1" in
-        eDP-*|LVDS-*|DSI-*) echo "1.5" ;;
-        *) echo "1.0" ;;
-    esac
+# The rotation lives in wayfire.ini, which Wayfire applies as soon as it is saved. Setting it with
+# wlr-randr did not last: any later config reload, such as picking a theme, silently undid it.
+# Wayfire applies a touchscreen calibration matrix only when the device is added, not when
+# wayfire.ini changes, so the panel is reattached after a stale matrix is cleared.
+rebind_elan_touch() {
+    local uevent id i
+    id=""
+    for uevent in /sys/bus/hid/devices/*/uevent; do
+        if grep -q '^HID_ID=0018:000004F3:00002A1C$' "$uevent" 2>/dev/null; then
+            id="$(basename "$(dirname "$uevent")")"
+            break
+        fi
+    done
+    [[ -n "$id" ]] || return 1
+    echo "$id" | sudo tee /sys/bus/hid/drivers/hid-multitouch/unbind >/dev/null || return 1
+    sleep 0.2
+    for i in 1 2 3 4 5; do
+        echo "$id" | sudo tee /sys/bus/hid/drivers/hid-multitouch/bind >/dev/null && break
+        sleep 0.1
+    done
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+        if grep -q 'ELAN9038:00 04F3:2A1C' /sys/class/input/event*/device/name 2>/dev/null; then
+            sleep 0.15
+            return 0
+        fi
+        sleep 0.05
+    done
+    return 1
 }
 
 apply() {
-    local t="$1"
-    local out
+    local t="$1" out
     out="$(find_output)"
     [[ -n "$out" ]] || return 1
-    local sc
-    sc="$(scale_for "$out")"
-    wlr-randr --output "$out" --transform "$t" --scale "$sc" >/dev/null 2>&1 || return 1
+    python3 - "$HOME/.config/wayfire.ini" "$out" "$t" <<'PY' || return 1
+import os, pathlib, sys
+path, output, transform = sys.argv[1:]
+lines = open(path).read().splitlines()
+head = f"[output:{output}]"
+if head not in lines:
+    lines += ["", head, "mode = auto", "scale = 1.5" if output.startswith(("eDP", "LVDS", "DSI")) else "scale = 1.0"]
+start = lines.index(head) + 1
+end = next((i for i in range(start, len(lines)) if lines[i].startswith("[")), len(lines))
+body = [l for l in lines[start:end] if not l.replace(" ", "").startswith("transform=")]
+lines[start:end] = [f"transform = {transform}", *body]
+
+# Wayfire already turns touch with the output. An extra 180° matrix on 90° and
+# 270° lands the tap on the opposite corner, so every orientation stays on the
+# identity. Writing it also clears that matrix if an older run stored it.
+calibration = "1 0 0 0 1 0"
+touch_names = []
+for name_file in sorted(pathlib.Path("/sys/class/input").glob("event*/device/name")):
+    try:
+        nm = name_file.read_text(errors="replace").strip()
+    except OSError:
+        continue
+    low = nm.lower()
+    if any(k in low for k in ("elan9038", "ipts", "touchscreen")) and nm not in touch_names:
+        touch_names.append(nm)
+
+def upsert(sec, keys):
+    if sec not in lines:
+        lines.append("")
+        lines.append(sec)
+        lines.extend(f"{k} = {v}" for k, v in keys.items())
+        return
+    start = lines.index(sec) + 1
+    end = next((i for i in range(start, len(lines)) if lines[i].startswith("[")), len(lines))
+    body, seen = [], set()
+    for line in lines[start:end]:
+        key = line.split("=", 1)[0].strip() if "=" in line else ""
+        if key in keys:
+            if key not in seen:
+                body.append(f"{key} = {keys[key]}")
+                seen.add(key)
+            continue
+        body.append(line)
+    for key, val in keys.items():
+        if key not in seen:
+            body.append(f"{key} = {val}")
+    lines[start:end] = body
+
+for nm in touch_names:
+    upsert(f"[input-device:{nm}]", {"output": output, "calibration": calibration})
+
+tmp = path + ".rotate"
+with open(tmp, "w") as f:
+    f.write("\n".join(lines) + "\n")
+os.replace(tmp, path)
+PY
     echo "$t" > "$STATE/transform"
+    # A 180° matrix is applied by libinput only at device-add time. Clear it once.
+    local prev
+    prev="$(cat "$STATE/calibration" 2>/dev/null || echo "1 0 0 0 1 0")"
+    if [[ "$prev" != "1 0 0 0 1 0" ]]; then
+        if rebind_elan_touch; then
+            echo "1 0 0 0 1 0" > "$STATE/calibration"
+        else
+            echo "ashlar-autorotate: touchscreen rebind failed" >&2
+            return 1
+        fi
+    else
+        echo "1 0 0 0 1 0" > "$STATE/calibration"
+    fi
 }
 
 transform_for() {
@@ -146,8 +234,31 @@ case "${1:-}" in
         ;;
     "")
         exec 9>"$STATE/run.lock"
-        flock -n 9 || exit 0
-        echo "normal" > "$STATE/transform"
+        # fd 9 must not be inherited. monitor-sensor used to keep this flock after a
+        # reload killed the shell, and every later start then exited here.
+        if ! flock -n 9; then
+            for pid in $(pgrep -x monitor-sensor 2>/dev/null || true); do
+                ppid="$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ' || true)"
+                [[ "${ppid:-}" == 1 ]] || continue
+                if ls -l "/proc/$pid/fd" 2>/dev/null | grep -q '/autorotate/run.lock'; then
+                    kill "$pid" 2>/dev/null || true
+                fi
+            done
+            got=0
+            for _ in {1..20}; do
+                if flock -n 9; then
+                    got=1
+                    break
+                fi
+                sleep 0.05
+            done
+            if [[ "$got" != 1 ]]; then
+                echo "ashlar-autorotate: already running" >&2
+                exit 0
+            fi
+        fi
+        # Keep a rotation the user locked; otherwise start upright until the sensor reports
+        [[ -e "$LOCK" && -s "$STATE/transform" ]] || apply normal
         [[ -e "$LOCK" ]] && echo "locked" > "$STATE/status" || echo "unlocked" > "$STATE/status"
         ;;
     *)
@@ -160,7 +271,9 @@ if ! command -v monitor-sensor >/dev/null 2>&1; then
     exit 0
 fi
 
-stdbuf -oL monitor-sensor --accel 2>/dev/null | while read -r line; do
+# 9>&- so the sensor watcher cannot inherit the singleton lock.
+while true; do
+stdbuf -oL monitor-sensor --accel 9>&- 2>/dev/null | while read -r line; do
     if [[ $line =~ orientation\ changed:\ ([a-z-]+) ]] || [[ $line =~ \(orientation:\ ([a-z-]+) ]]; then
         orient="${BASH_REMATCH[1]}"
         echo "$orient" > "$STATE/orientation"
@@ -171,4 +284,6 @@ stdbuf -oL monitor-sensor --accel 2>/dev/null | while read -r line; do
         [[ "$cur" == "$t" ]] && continue
         apply "$t"
     fi
+done
+    sleep 1
 done

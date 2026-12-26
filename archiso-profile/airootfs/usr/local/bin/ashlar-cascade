@@ -3,8 +3,8 @@
 
 - Renders all live Wayland open windows (`ashlar-toplevel list`) plus the Glass Desktop
   as a cascading diagonal 3D glass stack over the clean Aurora wallpaper backdrop.
-- Each card wears a miniature glossy glass titlebar with 3 square candy
-  Minimize, Maximize, and Ruby-Red Close jewels.
+- Each card is a live picture of its window, including minimized ones. A window that has no
+  picture gets a miniature glass titlebar with the app's icon and name instead.
 - Swipe left/right, scroll, or press Tab/Arrows to flip smoothly through the stack;
   tap the front window to focus it, or tap any card behind it to bring it forward.
 """
@@ -21,8 +21,10 @@ _LIB_DIR = Path("/usr/local/lib/ashlar")
 if not _LIB_DIR.exists():
     _LIB_DIR = Path(__file__).resolve().parent.parent / "lib" / "ashlar"
 sys.path.insert(0, str(_LIB_DIR))
+import apps  # noqa: E402
 import cascade_anim  # noqa: E402
 import shell_ipc  # noqa: E402
+from window_pictures import WindowPictures, sized  # noqa: E402
 
 if __name__ == "__main__":
     _act = sys.argv[1] if len(sys.argv) > 1 else "toggle"
@@ -45,6 +47,8 @@ from gi.repository import Adw, Gdk, GLib, Gtk, Gtk4LayerShell  # noqa: E402
 
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
 PID_FILE = RUNTIME / "ashlar-cascade.pid"
+PICTURE_SCALE = 1.5  # sharp on the Surface's 150 % screen
+PICTURE_REFRESH_MS = 110
 
 
 def running_pid() -> int | None:
@@ -84,8 +88,17 @@ def get_flip_items() -> list[dict]:
                     items.append(w)
     except (subprocess.SubprocessError, OSError, json.JSONDecodeError):
         pass
+    # Put currently active window first (index 0) so Super+Tab immediately highlights the next window (index 1)
+    active = [w for w in items if w.get("activated")]
+    others = [w for w in items if not w.get("activated")]
+    items = active + others
     items.append({"id": "__desktop__", "app_id": "Desktop", "title": "Ashlar Glass Desktop", "activated": False})
     return items
+
+
+def wallpaper_path() -> Path:
+    own = Path.home() / ".config/ashlar/wallpaper.png"
+    return own if own.exists() else Path("/usr/share/ashlar/aurora.png")
 
 
 def glyph_for(app_id: str, title: str) -> str:
@@ -104,7 +117,7 @@ def glyph_for(app_id: str, title: str) -> str:
         return "❯_"
     if "setting" in s:
         return "⚙"
-    if "sleepydive" in s:
+    if "airborne" in s:
         return "🎙"
     return "▢"
 
@@ -113,14 +126,22 @@ class AshlarCascadeApp(Adw.Application):
     _css_provider = None
     _xform_provider = None
 
-    def __init__(self, host_app=None, on_closed=None):
+    def __init__(self, host_app=None, on_closed=None, hold_super: bool = False, initial_step: int = 0):
         super().__init__(application_id="com.ashlar.Cascade")
         self._host_app = host_app
         self._on_closed = on_closed
+        self._hold_super = hold_super
+        self._initial_step = initial_step
+        self._saw_super_held = False
+        self._super_check_done = False
         self._windows: list[Gtk.Window] = []
         self._dismissed = False
         self._closing = False
         self.items = get_flip_items()
+        self.pictures: WindowPictures | None = None
+        self.picture_widgets: dict[int, Gtk.Picture] = {}
+        self._refresh_id = 0
+        self._refresh_turn = 0
         self.index = 0
         self.fixed: Gtk.Fixed | None = None
         self.lbl_title: Gtk.Label | None = None
@@ -154,6 +175,24 @@ class AshlarCascadeApp(Adw.Application):
             return
         self._dismissed = True
         self._closing = False
+        if self._refresh_id:
+            GLib.source_remove(self._refresh_id)
+            self._refresh_id = 0
+        if self.pictures is not None:
+            self.pictures.close()
+            self.pictures = None
+        self.picture_widgets.clear()
+        self.card_entries.clear()
+        if AshlarCascadeApp._xform_provider is not None:
+            try:
+                AshlarCascadeApp._xform_provider.load_from_data(b"")
+            except Exception:
+                pass
+        if AshlarCascadeApp._css_provider is not None:
+            disp = Gdk.Display.get_default()
+            if disp is not None:
+                Gtk.StyleContext.remove_provider_for_display(disp, AshlarCascadeApp._css_provider)
+            AshlarCascadeApp._css_provider = None
         if self._tick_id and self.win is not None:
             try:
                 self.win.remove_tick_callback(self._tick_id)
@@ -180,7 +219,7 @@ class AshlarCascadeApp(Adw.Application):
             /* Clean full-bleed Aurora wallpaper with soft glass vignette — zero ghost windows behind cards */
             background-image:
                 radial-gradient(circle at 50% 45%, rgba(8, 28, 52, 0.30) 0%, rgba(2, 10, 22, 0.72) 100%),
-                url("file:///usr/share/ashlar/aurora.png");
+                url("file://%WALLPAPER%");
             background-size: cover;
             background-position: center;
             background-color: #06182c;
@@ -238,8 +277,8 @@ class AshlarCascadeApp(Adw.Application):
         }
         /* Top-right corner-flush miniature candy cluster on each Cascade 3D card */
         .candy-mini {
-            min-width: 22px;
-            min-height: 18px;
+            min-width: 20px;
+            min-height: 20px;
             border-radius: 0px;
             border-top: none;
             border-bottom: 1px solid rgba(210, 238, 255, 0.80);
@@ -253,17 +292,20 @@ class AshlarCascadeApp(Adw.Application):
             margin-top: 0;
             margin-bottom: 8px;
         }
-        .candy-mini-first {
-            border-bottom-left-radius: 4px;
-        }
         .candy-mini-close {
-            min-width: 26px;
             border-left: none;
             border-right: none;
-            border-top-right-radius: 6px;
-            border-bottom-right-radius: 4px;
             border-bottom-color: #ffc2ba;
             background: linear-gradient(180deg, #ffd2cc 0%, #e46357 48%, #a61610 50%, #d63528 100%);
+        }
+        .flip-card-picture, .flip-card-picture.flip-card-front {
+            background: none;
+            border-color: transparent;
+            box-shadow: none;
+        }
+        .flip-picture {
+            border-radius: 6px;
+            box-shadow: 0 14px 34px rgba(0, 0, 0, 0.62);
         }
         .flip-body-glyph {
             font-size: 62px;
@@ -284,13 +326,15 @@ class AshlarCascadeApp(Adw.Application):
         }
         """
         display = Gdk.Display.get_default()
-        if AshlarCascadeApp._css_provider is None:
-            provider = Gtk.CssProvider()
-            provider.load_from_data(css.encode("utf-8"))
-            Gtk.StyleContext.add_provider_for_display(
-                display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
-            )
-            AshlarCascadeApp._css_provider = provider
+        if AshlarCascadeApp._css_provider is not None:  # the wallpaper follows the theme
+            Gtk.StyleContext.remove_provider_for_display(display, AshlarCascadeApp._css_provider)
+        provider = Gtk.CssProvider()
+        wallpaper = wallpaper_path()
+        provider.load_from_data(css.replace("%WALLPAPER%", str(wallpaper)).encode("utf-8"))
+        Gtk.StyleContext.add_provider_for_display(
+            display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+        )
+        AshlarCascadeApp._css_provider = provider
         if AshlarCascadeApp._xform_provider is None:
             AshlarCascadeApp._xform_provider = Gtk.CssProvider()
             Gtk.StyleContext.add_provider_for_display(
@@ -314,10 +358,14 @@ class AshlarCascadeApp(Adw.Application):
             Gtk4LayerShell.Edge.RIGHT,
         ):
             Gtk4LayerShell.set_anchor(win, edge, True)
+        Gtk4LayerShell.set_exclusive_zone(win, -1)
         Gtk4LayerShell.set_keyboard_mode(win, Gtk4LayerShell.KeyboardMode.EXCLUSIVE)
 
         kc = Gtk.EventControllerKey()
+        kc.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)  # before Tab moves the button focus
         kc.connect("key-pressed", self._on_key)
+        kc.connect("key-released", self._on_key_release)
+        kc.connect("modifiers", self._on_modifiers)
         win.add_controller(kc)
 
         scroll_ctl = Gtk.EventControllerScroll.new(Gtk.EventControllerScrollFlags.VERTICAL | Gtk.EventControllerScrollFlags.DISCRETE)
@@ -338,7 +386,13 @@ class AshlarCascadeApp(Adw.Application):
         self.lbl_title.add_css_class("flip-header")
         root.append(self.lbl_title)
 
-        sub = Gtk.Label(label="Cascade 3D  •  Swipe left/right or press Tab to flip  •  Tap front window to open")
+        sub = Gtk.Label(
+            label=(
+                "Cascade 3D  •  Keep holding Super + Tab / Arrows to flip  •  Release Super to open"
+                if self._hold_super
+                else "Cascade 3D  •  Swipe left/right or press Tab to flip  •  Tap front window to open"
+            )
+        )
         sub.add_css_class("flip-sub")
         root.append(sub)
 
@@ -368,16 +422,64 @@ class AshlarCascadeApp(Adw.Application):
         root.append(nav)
 
         win.set_child(root)
-        self.visual_pos = float(self.index)
-        self.anim_start_pos = self.visual_pos
-        self.anim_target_pos = self.visual_pos
+        self.visual_pos = 0.0
+        self.anim_start_pos = 0.0
+        if self._initial_step and len(self.items) > 1:
+            self.anim_target_pos = float(self._initial_step)
+            self.index = cascade_anim.front_index(self.anim_target_pos, len(self.items))
+        else:
+            self.anim_target_pos = 0.0
+            self.index = 0
         self.open_ease = 0.0
         self.close_ease = 1.0
         self._build_cards()
         self._layout_cards()
+        if self._hold_super:
+            win.connect("notify::is-active", self._on_active_changed)
         win.present()
         self._open_t0 = None
         self._ensure_tick()
+        self._refresh_id = GLib.timeout_add(PICTURE_REFRESH_MS, self._refresh_pictures)
+
+    def _picture_for(self, idx: int) -> Gtk.Widget | None:
+        """A card-sized picture of one window (or of the desktop), or None if there is none."""
+        item = self.items[idx]
+        if item["id"] == "__desktop__":
+            pic = Gtk.Picture.new_for_filename(str(wallpaper_path()))
+            pic.set_content_fit(Gtk.ContentFit.COVER)
+            width, height = int(cascade_anim.CARD_W), int(cascade_anim.CARD_H)
+        else:
+            texture = self.pictures.texture(item["id"])
+            if texture is None:
+                return None
+            w, h = texture.get_width(), texture.get_height()
+            fit = min(cascade_anim.CARD_W / w, cascade_anim.CARD_H / h)
+            pic = Gtk.Picture.new_for_paintable(texture)
+            pic.set_content_fit(Gtk.ContentFit.FILL)
+            width, height = int(w * fit), int(h * fit)
+            self.picture_widgets[idx] = pic
+        frame = sized(pic, width, height)
+        frame.set_halign(Gtk.Align.CENTER)
+        frame.set_valign(Gtk.Align.CENTER)
+        frame.set_vexpand(True)
+        frame.add_css_class("flip-picture")
+        return frame
+
+    def _refresh_pictures(self) -> bool:
+        """Keep the pictures live, one window at a time. Never during a flip, which must stay smooth."""
+        if self._dismissed or self._closing:
+            self._refresh_id = 0
+            return False
+        if self._tick_id or not self.picture_widgets:
+            return True
+        self._refresh_turn += 1
+        others = sorted(self.picture_widgets)
+        idx = self.index if self._refresh_turn % 2 else others[self._refresh_turn // 2 % len(others)]
+        if idx in self.picture_widgets:
+            texture = self.pictures.texture(self.items[idx]["id"])
+            if texture is not None:
+                self.picture_widgets[idx].set_paintable(texture)
+        return True
 
     def _ensure_tick(self):
         if self.win is None or self._tick_id:
@@ -483,6 +585,65 @@ class AshlarCascadeApp(Adw.Application):
         elif ox > 55:
             self._step(-1)
 
+    def step_nav(self, delta: int):
+        """Advance or reverse the cascade stack while already open (e.g. holding Super+Tab/Arrows)."""
+        if self._hold_super:
+            self._saw_super_held = True
+        self._step(delta)
+
+    def _super_is_down(self, state=None) -> bool:
+        mask = Gdk.ModifierType.SUPER_MASK | Gdk.ModifierType.META_MASK | Gdk.ModifierType.HYPER_MASK
+        if state is not None:
+            return bool(state & mask)
+        disp = Gdk.Display.get_default()
+        if disp is None:
+            return False
+        seat = disp.get_default_seat()
+        kb = seat.get_keyboard() if seat else None
+        if kb is None:
+            return False
+        return bool(kb.get_modifier_state() & mask)
+
+    def _on_active_changed(self, win, _pspec):
+        if not self._hold_super or self._super_check_done or not win.is_active():
+            return
+        self._super_check_done = True
+        if self._super_is_down():
+            self._saw_super_held = True
+        else:
+            # User tapped Super+Tab and released Super before Cascade mapped -> quick Alt+Tab flip!
+            GLib.timeout_add(45, self._quick_release_check)
+
+    def _quick_release_check(self) -> bool:
+        if self._dismissed or self._closing or not self._hold_super:
+            return False
+        if self._super_is_down():
+            self._saw_super_held = True
+            return False
+        self._activate_front()
+        return False
+
+    def _on_modifiers(self, _ctrl, state):
+        if not self._hold_super or self._closing or self._dismissed:
+            return False
+        if self._super_is_down(state):
+            self._saw_super_held = True
+        elif self._saw_super_held:
+            self._activate_front()
+            return True
+        return False
+
+    def _on_key_release(self, _ctrl, keyval, _keycode, _state):
+        if self._hold_super and not self._closing and not self._dismissed:
+            if keyval in (
+                Gdk.KEY_Super_L, Gdk.KEY_Super_R,
+                Gdk.KEY_Meta_L, Gdk.KEY_Meta_R,
+                Gdk.KEY_Hyper_L, Gdk.KEY_Hyper_R,
+            ):
+                self._activate_front()
+                return True
+        return False
+
     def _on_key(self, _ctrl, keyval, _keycode, state):
         if keyval == Gdk.KEY_Escape:
             self.dismiss()
@@ -525,6 +686,9 @@ class AshlarCascadeApp(Adw.Application):
 
         if not self.items:
             return
+        self.picture_widgets.clear()
+        self.pictures = WindowPictures(
+            self.items, int(cascade_anim.CARD_W * PICTURE_SCALE), int(cascade_anim.CARD_H * PICTURE_SCALE))
         front_item = self.items[self.index]
         if self.lbl_title:
             self.lbl_title.set_text(front_item.get("title") or front_item.get("app_id") or "Window")
@@ -534,22 +698,35 @@ class AshlarCascadeApp(Adw.Application):
             card.add_css_class("flip-card")
             card.set_name(f"ashlar-cascade-card-{idx}")
             card.set_size_request(int(cascade_anim.CARD_W), int(cascade_anim.CARD_H))
+
+            click = Gtk.GestureClick()
+            click.connect("released", lambda *_a, target=idx: self._on_card_click(target))
+            card.add_controller(click)
+            self.fixed.put(card, 0, 0)
+            self.card_entries.append((idx, card))
+
+            picture = self._picture_for(idx)
+            if picture is not None:
+                card.add_css_class("flip-card-picture")
+                card.append(picture)
+                continue
             card.set_overflow(Gtk.Overflow.HIDDEN)
 
             # Miniature Glossy Glass Titlebar + Top-Right Corner-Flush Candy Cluster
-            tbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+            tbar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
             tbar.add_css_class("flip-titlebar")
+            t_ic = apps.make_icon_widget(apps.icon_for_app(item.get("app_id", ""), item.get("title", "")), 16)
+            t_ic.set_valign(Gtk.Align.CENTER)
+            tbar.append(t_ic)
             t_lbl = Gtk.Label(label=(item.get("title") or item.get("app_id") or "Window")[:28], xalign=0)
             t_lbl.add_css_class("flip-win-title")
             t_lbl.set_hexpand(True)
             t_lbl.set_ellipsize(3)
             t_lbl.set_valign(Gtk.Align.CENTER)
             tbar.append(t_lbl)
-            for b_i, (sym, is_close) in enumerate((("—", False), ("□", False), ("✕", True))):
+            for sym, is_close in (("—", False), ("□", False), ("✕", True)):
                 gem = Gtk.Label(label=sym)
                 gem.add_css_class("candy-mini")
-                if b_i == 0:
-                    gem.add_css_class("candy-mini-first")
                 if is_close:
                     gem.add_css_class("candy-mini-close")
                 tbar.append(gem)
@@ -559,20 +736,19 @@ class AshlarCascadeApp(Adw.Application):
             body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
             body.set_vexpand(True)
             body.set_valign(Gtk.Align.CENTER)
-            g = Gtk.Label(label=glyph_for(item.get("app_id", ""), item.get("title", "")))
-            g.add_css_class("flip-body-glyph")
+            g = apps.make_icon_widget(
+                apps.icon_for_app(item.get("app_id", ""), item.get("title", "")),
+                64,
+                fallback_glyph=glyph_for(item.get("app_id", ""), item.get("title", "")),
+            )
+            g.set_halign(Gtk.Align.CENTER)
+            if isinstance(g, Gtk.Label):
+                g.add_css_class("flip-body-glyph")
             meta = Gtk.Label(label=item.get("app_id") or "Desktop")
             meta.add_css_class("flip-body-meta")
             body.append(g)
             body.append(meta)
             card.append(body)
-
-            click = Gtk.GestureClick()
-            click.connect("released", lambda *_a, target=idx: self._on_card_click(target))
-            card.add_controller(click)
-
-            self.fixed.put(card, 0, 0)
-            self.card_entries.append((idx, card))
 
     def _on_card_click(self, target: int):
         if self._closing or self._dismissed or not self.items:
@@ -630,8 +806,15 @@ class AshlarCascadeApp(Adw.Application):
             provider.load_from_data("\n".join(rules).encode("utf-8"))
 
 
-def open_in_shell(host_app, _action: str, _args: list[str], on_closed=None):
-    ctrl = AshlarCascadeApp(host_app=host_app, on_closed=on_closed)
+def open_in_shell(host_app, action: str, _args: list[str], on_closed=None):
+    hold_super = action in ("next", "prev")
+    initial_step = 1 if action == "next" else (-1 if action == "prev" else 0)
+    ctrl = AshlarCascadeApp(
+        host_app=host_app,
+        on_closed=on_closed,
+        hold_super=hold_super,
+        initial_step=initial_step,
+    )
     ctrl.do_activate()
     return ctrl
 

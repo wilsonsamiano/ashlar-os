@@ -4,14 +4,18 @@
 import json
 import os
 import subprocess
+import sys
 import threading
 from pathlib import Path
+
+sys.path.insert(0, "/usr/local/lib/ashlar")
+from single_window import bring_forward  # noqa: E402
 
 import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, GLib, Gtk  # noqa: E402
+from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
 
 
 def list_target_disks() -> list[dict]:
@@ -32,8 +36,10 @@ def list_target_disks() -> list[dict]:
         dev = f"/dev/{blk['name']}"
         if dev == live_disk or blk["name"].startswith(("loop", "zram", "sr")):
             continue
+        labels = subprocess.run(["lsblk", "-nro", "LABEL", dev], capture_output=True, text=True).stdout.split()
         disks.append({
             "dev": dev,
+            "has_ashlar": "ASHLAR_ROOT" in labels,
             "label": f"{dev}  —  {blk.get('size', '?')}  ({(blk.get('model') or blk.get('tran') or 'Internal').strip()})",
         })
     return disks
@@ -43,10 +49,22 @@ class InstallerApp(Adw.Application):
     def __init__(self):
         super().__init__(application_id="com.ashlar.Installer")
         self.disks: list[dict] = []
+        self.win = None
 
     def do_activate(self):
+        if self.win is not None:
+            bring_forward("com.ashlar.Installer")
+            return
+        css = Gtk.CssProvider()
+        css.load_from_data(b"window.installer { background-color: #ffffff; background-image: none; color: #17202b; }"
+                           b".installer-step { font-weight: 700; color: #0067b8; }"
+                           b".installer-page button { min-height: 48px; font-size: 15px; }")
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_USER + 2)
+        Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_LIGHT)
         win = Adw.ApplicationWindow(application=self, title="Install Ashlar OS")
-        win.set_default_size(640, 520)
+        self.win = win
+        win.add_css_class("installer")
+        win.set_default_size(720, 640)
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
         box.set_margin_top(22)
@@ -54,10 +72,11 @@ class InstallerApp(Adw.Application):
         box.set_margin_start(24)
         box.set_margin_end(24)
 
-        title = Gtk.Label(label="Install Ashlar OS to Surface Go 2", xalign=0)
+        box.add_css_class("installer-page")
+        title = Gtk.Label(label="Install AshlarOS on this Surface", xalign=0)
         title.add_css_class("title-1")
         sub = Gtk.Label(
-            label="Installs linux-surface kernel, Ashlar Tile & Glass touch shell, KeyboardPOP, SleepyDive Voice AI, clean Brave, IR Face Unlock, and Brightguard.",
+            label="This copies AshlarOS from the USB drive to the built-in storage. It takes about 5 to 15 minutes. Keep the Surface plugged in and the USB drive connected.",
             xalign=0,
             wrap=True,
         )
@@ -73,13 +92,15 @@ class InstallerApp(Adw.Application):
         else:
             sl.append("No internal NVMe/eMMC disk detected")
         self.disk_combo.set_model(sl)
-        box.append(Gtk.Label(label="Target Storage Drive:", xalign=0))
+        box.append(Gtk.Label(label="1.  Choose where to install", xalign=0, css_classes=["installer-step"]))
         box.append(self.disk_combo)
 
-        self.chk_preserve = Gtk.CheckButton(label="Keep my Live USB Wi-Fi, Brave passwords/sync, and Tailscale setup")
+        box.append(Gtk.Label(label="2.  Choose what to keep", xalign=0, css_classes=["installer-step"]))
+        self.chk_preserve = Gtk.CheckButton(label="Copy the Wi-Fi, Brave and Tailscale sign-ins from this USB session")
         self.chk_preserve.set_active(True)
         box.append(self.chk_preserve)
 
+        box.append(Gtk.Label(label="3.  Install", xalign=0, css_classes=["installer-step"]))
         self.progress = Gtk.ProgressBar()
         self.progress.set_show_text(True)
         self.progress.set_text("Ready")
@@ -89,15 +110,15 @@ class InstallerApp(Adw.Application):
         box.append(self.lbl_log)
 
         btn_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        self.btn_install = Gtk.Button(label="Erase Disk & Install Ashlar OS")
+        self.btn_install = Gtk.Button(label="Erase the drive and install")
         self.btn_install.add_css_class("destructive-action")
         self.btn_install.set_hexpand(True)
         self.btn_install.set_sensitive(bool(self.disks))
-        self.btn_install.connect("clicked", self._start_install, False)
+        self.btn_install.connect("clicked", lambda *_: self._confirm(False))
 
-        self.btn_upgrade = Gtk.Button(label="Offline Upgrade Existing")
-        self.btn_upgrade.set_sensitive(bool(self.disks))
-        self.btn_upgrade.connect("clicked", self._start_install, True)
+        self.btn_upgrade = Gtk.Button(label="Upgrade and keep my files")
+        self.btn_upgrade.set_visible(any(d["has_ashlar"] for d in self.disks))
+        self.btn_upgrade.connect("clicked", lambda *_: self._confirm(True))
 
         self.btn_reboot = Gtk.Button(label="Reboot Now (Remove USB)")
         self.btn_reboot.add_css_class("suggested-action")
@@ -109,10 +130,36 @@ class InstallerApp(Adw.Application):
         btn_row.append(self.btn_reboot)
         box.append(btn_row)
 
-        win.set_content(box)
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        root.append(Adw.HeaderBar())
+        root.append(Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True, child=box))
+        win.set_content(root)
         win.present()
 
-    def _start_install(self, _btn, upgrade: bool):
+    def _confirm(self, upgrade: bool):
+        idx = self.disk_combo.get_selected()
+        if idx >= len(self.disks):
+            return
+        disk = self.disks[idx]
+        if upgrade and not disk["has_ashlar"]:
+            self.lbl_log.set_text("That drive has no AshlarOS to upgrade. Choose another drive, or erase and install.")
+            return
+        dlg = Adw.AlertDialog(
+            heading="Upgrade AshlarOS?" if upgrade else "Erase everything on this drive?",
+            body=(f"{disk['label']}\n\nEverything in your home folder stays: documents, pictures, passwords and settings.\n\n"
+                  "System apps you added yourself may need installing again. They are listed in apps-to-reinstall.txt in your home folder." if upgrade
+                  else f"{disk['label']}\n\nWindows, apps and files on it will be deleted for good. This cannot be undone."),
+        )
+        dlg.add_response("cancel", "Cancel")
+        dlg.add_response("go", "Upgrade" if upgrade else "Erase and install")
+        dlg.set_response_appearance(
+            "go", Adw.ResponseAppearance.SUGGESTED if upgrade else Adw.ResponseAppearance.DESTRUCTIVE)
+        dlg.set_default_response("cancel")
+        dlg.set_close_response("cancel")
+        dlg.connect("response", lambda _d, resp: self._start_install(upgrade) if resp == "go" else None)
+        dlg.present(self.win)
+
+    def _start_install(self, upgrade: bool):
         idx = self.disk_combo.get_selected()
         if idx >= len(self.disks):
             return

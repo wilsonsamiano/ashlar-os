@@ -10,6 +10,8 @@
  *   - Top edge drag down & veer Right     -> Snap active window Right (Wayfire crossfade)
  *   - Bottom edge quick swipe up          -> Toggle KeyboardPOP
  *   - Bottom edge swipe up & hold (>280ms)-> Toggle Tile Home
+ *   Side panels, and the window pulled down from the top edge, follow the finger: positions
+ *   stream to ashlar-shell while the swipe is in progress.
  *   - 3+ fingers swipe left / right       -> Live 3D window switcher (Alt+Tab / Alt+Shift+Tab)
  *
  * Portrait Game Mode Guard ($XDG_RUNTIME_DIR/ashlar-gamemode exists):
@@ -55,6 +57,8 @@
 #define MULTI_TRAVEL 0.14
 #define SIDEWAYS_RATIO 1.4
 #define COOLDOWN_MS 420.0
+#define DRAG_START 0.012
+#define PULL_START 0.006 /* sooner than an app starts moving its own window by the title bar */
 
 typedef struct {
     bool active;
@@ -72,6 +76,9 @@ typedef struct {
     int cur_slot;
     int max_fingers;
     int transform_deg;
+    const char *drag;      /* "rail", "switcher" or "window" while it follows the finger */
+    double drag_x, drag_t; /* last sample, for the release velocity */
+    double drag_v;
     TouchSlot slots[MAX_SLOTS];
 } TouchDev;
 
@@ -105,6 +112,25 @@ static bool gamemode_active(void) {
     return access(path, F_OK) == 0;
 }
 
+/* True while the process named in $XDG_RUNTIME_DIR/<name> is alive. */
+static bool pid_file_alive(const char *name) {
+    char path[512];
+    char rt[256];
+    get_runtime_dir(rt, sizeof(rt));
+    snprintf(path, sizeof(path), "%s/%s", rt, name);
+    FILE *f = fopen(path, "r");
+    if (!f) return false;
+    int pid = 0;
+    int n = fscanf(f, "%d", &pid);
+    fclose(f);
+    return n == 1 && pid > 0 && kill((pid_t)pid, 0) == 0;
+}
+
+/* Edge swipes must not reach the shell from the lock screen or while the screen is off. */
+static bool gestures_blocked(void) {
+    return pid_file_alive("ashlar-lock.pid") || pid_file_alive("ashlar-blackout.pid");
+}
+
 static int read_transform_deg(void) {
     const char *home = getenv("HOME");
     if (!home || !home[0]) home = "/home/ashlar";
@@ -124,6 +150,9 @@ static int read_transform_deg(void) {
     return 0;
 }
 
+/* Raw panel axes to the upright picture, the same map Wayfire uses.
+ * 90° is (1-y, x) and 270° is (y, 1-x). The other pair puts the finger
+ * on the opposite corner. */
 static void rotate_norm(double rx, double ry, int deg, double *sx, double *sy) {
     switch (deg) {
         case 90:
@@ -244,9 +273,67 @@ static bool try_shell_ipc(const char *surface, const char *action) {
         char resp[64] = {0};
         ssize_t r = recv(fd, resp, sizeof(resp) - 1, 0);
         if (r >= 2 && strncmp(resp, "ok", 2) == 0) ok = true;
+        /* Timed out: the shell has the command and is only slow, so do not open a second copy. */
+        else if (r < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) ok = true;
     }
     close(fd);
     return ok;
+}
+
+/* Tell ashlar-shell where the finger is. Never blocks; false when the shell is not listening. */
+static bool send_drag(const char *surface, const char *phase, double dist, double vel) {
+    static int fd = -1;
+    if (fd < 0) fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+    if (fd < 0) return false;
+    char rt[256];
+    get_runtime_dir(rt, sizeof(rt));
+    struct sockaddr_un addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sun_family = AF_UNIX;
+    if (snprintf(addr.sun_path, sizeof(addr.sun_path), "%.80s/ashlar-drag.sock", rt) <= 0) return false;
+    char msg[96];
+    int n = snprintf(msg, sizeof(msg), "%s %s %.5f %.3f", surface, phase, dist, vel);
+    return sendto(fd, msg, (size_t)n, 0, (struct sockaddr *)&addr, sizeof(addr)) == n;
+}
+
+/* The active window hangs from a finger that came in from the top edge. Its messages carry y and x. */
+static void track_window(TouchDev *d, const TouchSlot *s, int fingers) {
+    if (!d->drag) {
+        double in = s->sy - s->sy0;
+        if (fingers != 1 || d->max_fingers != 1 || s->sy0 > EDGE) return;
+        if (in < PULL_START || in < fabs(s->sx - s->sx0) || gamemode_active() || gestures_blocked()) return;
+        if (!send_drag("window", "begin", s->sy0, s->sx0)) return;
+        d->drag = "window";
+    }
+    send_drag("window", "move", s->sy, s->sx);
+}
+
+/* Called for every touch frame: starts, moves or ends whatever follows the finger. */
+static void track_drag(TouchDev *d, const TouchSlot *s, int fingers) {
+    double now = now_ms();
+    if (d->drag ? strcmp(d->drag, "window") == 0 : (s->sy0 <= EDGE && s->sx0 > EDGE && s->sx0 < 1.0 - EDGE)) {
+        track_window(d, s, fingers);
+        return;
+    }
+    bool right = d->drag ? strcmp(d->drag, "rail") == 0 : s->sx0 >= 1.0 - EDGE;
+    double dist = right ? 1.0 - s->sx : s->sx;
+    if (!d->drag) {
+        double in = right ? s->sx0 - s->sx : s->sx - s->sx0;
+        if (fingers != 1 || d->max_fingers != 1 || (!right && s->sx0 > EDGE)) return;
+        if (in < DRAG_START || in < fabs(s->sy - s->sy0) || gamemode_active() || gestures_blocked()) return;
+        const char *surface = right ? "rail" : "switcher";
+        if (!send_drag(surface, "begin", dist, 0.0)) return;
+        d->drag = surface;
+        d->drag_v = 0.0;
+    } else {
+        if (now > d->drag_t) {
+            double v = (dist - d->drag_x) / (now - d->drag_t) * 1000.0;
+            d->drag_v = 0.6 * d->drag_v + 0.4 * v;
+        }
+        send_drag(d->drag, "move", dist, d->drag_v);
+    }
+    d->drag_x = dist;
+    d->drag_t = now;
 }
 
 static void dispatch_action(const char *action) {
@@ -258,13 +345,15 @@ static void dispatch_action(const char *action) {
     } else if (strcmp(action, "home") == 0) {
         if (!try_shell_ipc("home", "toggle")) spawn_cmd("/usr/local/bin/ashlar-home toggle");
     } else if (strcmp(action, "keyboard") == 0) {
-        spawn_cmd("/usr/local/bin/keyboardpop toggle");
+        if (!try_shell_ipc("home", "edge-up")) spawn_cmd("/usr/local/bin/keyboardpop toggle");
     } else if (strcmp(action, "close-active") == 0) {
-        spawn_cmd("/usr/local/bin/ashlar-toplevel close-active || /usr/local/bin/ashlar-ctl key alt+F4");
+        if (!try_shell_ipc("window", "close")) {
+            spawn_cmd("/usr/local/bin/ashlar-toplevel close-active || /usr/local/bin/ashlar-ctl key alt+F4");
+        }
     } else if (strcmp(action, "snap-left") == 0) {
-        spawn_cmd("/usr/local/bin/ashlar-ctl snap left");
+        if (!try_shell_ipc("window", "left")) spawn_cmd("/usr/local/bin/ashlar-ctl snap left");
     } else if (strcmp(action, "snap-right") == 0) {
-        spawn_cmd("/usr/local/bin/ashlar-ctl snap right");
+        if (!try_shell_ipc("window", "right")) spawn_cmd("/usr/local/bin/ashlar-ctl snap right");
     } else if (strcmp(action, "next-window") == 0) {
         spawn_cmd("/usr/local/bin/ashlar-ctl key alt+Tab");
     } else if (strcmp(action, "prev-window") == 0) {
@@ -341,6 +430,13 @@ static int open_touchscreens(TouchDev *devs, int max_devs) {
     return count;
 }
 
+static int open_replay(TouchDev *devs) {
+    memset(&devs[0], 0, sizeof(TouchDev));
+    devs[0].fd = STDIN_FILENO;
+    devs[0].max_x = devs[0].max_y = 10000;
+    return 1;
+}
+
 static int count_active_slots(const TouchDev *dev) {
     int n = 0;
     for (int i = 0; i < MAX_SLOTS; ++i) {
@@ -376,11 +472,13 @@ int main(int argc, char **argv) {
     signal(SIGINT, on_sig);
     signal(SIGCHLD, SIG_IGN);
 
+    /* Test hook: --replay reads raw input_event records (axes 0..10000) from stdin */
+    bool replay = argc >= 2 && strcmp(argv[1], "--replay") == 0;
     double last_fire = 0.0;
 
     while (g_running) {
         TouchDev devs[MAX_DEVS];
-        int ndevs = open_touchscreens(devs, MAX_DEVS);
+        int ndevs = replay ? open_replay(devs) : open_touchscreens(devs, MAX_DEVS);
         if (ndevs == 0) {
             sleep(3);
             continue;
@@ -423,7 +521,23 @@ int main(int argc, char **argv) {
                             if (e->value == -1) {
                                 TouchSlot finished = *s;
                                 memset(s, 0, sizeof(*s));
-                                if (finished.active && count_active_slots(d) == 0) {
+                                if (d->drag && strcmp(d->drag, "window") == 0) {
+                                    const char *act = classify_gesture(
+                                        finished.sx0, finished.sy0, finished.sx, finished.sy,
+                                        now_ms() - finished.t0_ms, d->max_fingers, gamemode_active());
+                                    d->drag = NULL;
+                                    last_fire = now_ms();
+                                    if (act && !gestures_blocked()) dispatch_action(act);
+                                    else send_drag("window", "cancel", finished.sy, finished.sx);
+                                    if (count_active_slots(d) == 0) d->max_fingers = 0;
+                                } else if (d->drag) {
+                                    /* A finger that rested before lifting has no fling left in it */
+                                    double v = (now_ms() - d->drag_t > 80.0) ? 0.0 : d->drag_v;
+                                    send_drag(d->drag, "end", d->drag_x, v);
+                                    d->drag = NULL;
+                                    last_fire = now_ms();
+                                    if (count_active_slots(d) == 0) d->max_fingers = 0;
+                                } else if (finished.active && count_active_slots(d) == 0) {
                                     double now = now_ms();
                                     if (finished.has_start && (now - last_fire) >= COOLDOWN_MS) {
                                         const char *act = classify_gesture(
@@ -433,7 +547,7 @@ int main(int argc, char **argv) {
                                             d->max_fingers,
                                             gamemode_active()
                                         );
-                                        if (act) {
+                                        if (act && !gestures_blocked()) {
                                             last_fire = now;
                                             dispatch_action(act);
                                         }
@@ -477,6 +591,7 @@ int main(int argc, char **argv) {
                                 }
                                 s->sx = sx;
                                 s->sy = sy;
+                                track_drag(d, s, count_active_slots(d));
                             }
                         }
                     }
@@ -485,6 +600,7 @@ int main(int argc, char **argv) {
         }
 
         for (int i = 0; i < ndevs; ++i) close(devs[i].fd);
+        if (replay) break;
         if (g_running) sleep(1);
     }
     return 0;

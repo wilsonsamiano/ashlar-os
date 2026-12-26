@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<wayfire>
+  <plugin name="ashlar-blur">
+    <_short>Ashlar Glass Blur</_short>
+    <_long>Blurs what is behind glass windows, also on a screen turned to portrait. Uses the options of the "blur" section.</_long>
+    <category>Effects</category>
+  </plugin>
+</wayfire>

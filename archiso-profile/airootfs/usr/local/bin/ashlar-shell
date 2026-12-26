@@ -17,15 +17,24 @@ Omarchy-style AI agent live hackability:
 from __future__ import annotations
 
 import ctypes
+import gc
 import importlib.machinery
 import importlib.util
 import json
 import os
 import signal
 import socket
+import struct
+import subprocess
 import sys
 import traceback
 from pathlib import Path
+
+RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+PID_FILE = RUNTIME / "ashlar-shell.pid"
+if __name__ == "__main__":
+    # Written before the slow GTK imports, so clients know to wait instead of opening duplicates.
+    PID_FILE.write_text(str(os.getpid()))
 
 sys.path.insert(0, "/usr/local/lib/ashlar")
 
@@ -44,10 +53,10 @@ gi.require_version("Gtk4LayerShell", "1.0")
 from gi.repository import Adw, GLib  # noqa: E402
 
 import shell_ipc  # noqa: E402
+from window_pictures import Wayfire  # noqa: E402
 
-RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
 SOCK_PATH = Path(os.environ.get("ASHLAR_SHELL_SOCK") or str(RUNTIME / "ashlar-shell.sock"))
-PID_FILE = RUNTIME / "ashlar-shell.pid"
+DRAG_SOCK = RUNTIME / "ashlar-drag.sock"
 BIN_DIR = Path(os.environ.get("ASHLAR_BIN_DIR") or "/usr/local/bin")
 
 SURFACE_SCRIPTS = {
@@ -56,7 +65,13 @@ SURFACE_SCRIPTS = {
     "switcher": "ashlar-switcher",
     "cascade": "ashlar-cascade",
     "prism-bar": "ashlar-prism-bar",
+    "start": "ashlar-start",
+    "search": "ashlar-search",
+    "airborne": "airborne-voice",
 }
+
+
+LIBC = ctypes.CDLL(None)
 
 
 class AshlarShellDaemon(Adw.Application):
@@ -65,13 +80,193 @@ class AshlarShellDaemon(Adw.Application):
         self.srv_sock: socket.socket | None = None
         self.active: dict[str, object] = {}
         self.mod_cache: dict[str, tuple[float, object]] = {}
+        if not os.environ.get("WAYFIRE_SOCKET"):
+            wf_socks = sorted(RUNTIME.glob("wayfire-wayland-*.socket"))
+            if wf_socks:
+                os.environ["WAYFIRE_SOCKET"] = str(wf_socks[0])
+        self.wayfire = Wayfire()
+        self.pulling = False
+        self.tidy_tid = 0
 
     def do_activate(self):
         # Keep the Adw.Application resident with zero open windows (0.0% idle CPU)
         self.hold()
-        PID_FILE.write_text(str(os.getpid()))
         shell_ipc.apply_user_css(force=True)
+        reopen = [name for name in SURFACE_SCRIPTS if self._kill_stray(name)]
         self._start_socket()
+        self._start_drag_socket()
+        self._watch_windows()
+        for name in reopen:
+            self._handle_payload(json.dumps({"surface": name, "action": "open"}))
+
+    def _tidy_memory(self):
+        """Give memory that closed surfaces left behind back to the system, once things are quiet."""
+        if self.tidy_tid:
+            GLib.source_remove(self.tidy_tid)
+
+        def tidy() -> bool:
+            self.tidy_tid = 0
+            gc.collect()
+            LIBC.malloc_trim(0)
+            return False
+
+        self.tidy_tid = GLib.timeout_add_seconds(3, tidy)
+
+    def _kill_stray(self, surface: str) -> bool:
+        """End a standalone copy of a surface, so that there is never a second taskbar or Home."""
+        pid_file = RUNTIME / f"{SURFACE_SCRIPTS[surface]}.pid"
+        try:
+            pid = int(pid_file.read_text().strip())
+            if SURFACE_SCRIPTS[surface] not in Path(f"/proc/{pid}/cmdline").read_text():
+                return False
+            os.kill(pid, signal.SIGTERM)
+        except (ValueError, OSError):
+            return False
+        pid_file.unlink(missing_ok=True)
+        return True
+
+    # ---- Finger-following edge swipes -----------------------------------------
+    def _start_drag_socket(self):
+        DRAG_SOCK.unlink(missing_ok=True)
+        self.drag_sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        self.drag_sock.bind(str(DRAG_SOCK))
+        os.chmod(DRAG_SOCK, 0o600)
+        self.drag_sock.setblocking(False)
+        GLib.io_add_watch(self.drag_sock.fileno(), GLib.IO_IN, self._on_drag)
+
+    def _on_drag(self, _fd, _cond) -> bool:
+        """Messages from ashlar-gestures: '<rail|switcher> <begin|move|end> <distance> <velocity>'
+        or, for the window pulled down from the top edge, 'window <begin|move|cancel> <y> <x>'."""
+        msgs = []
+        while True:
+            try:
+                msgs.append(self.drag_sock.recv(128).decode().split())
+            except OSError:
+                break
+        for i, (surface, phase, dist, vel) in enumerate(m for m in msgs if len(m) == 4):
+            if phase == "move" and i + 1 < len(msgs) and msgs[i + 1][1:2] == ["move"]:
+                continue  # only the newest position matters
+            if surface == "window":
+                self._pull_window(phase, float(vel), float(dist))
+                continue
+            if phase == "begin" and surface not in self.active:
+                self._handle_payload(json.dumps({"surface": surface, "action": "drag"}))
+            ctrl = self.active.get(surface)
+            if ctrl is None or not hasattr(ctrl, "drag"):
+                continue
+            try:
+                ctrl.drag(phase, float(dist), float(vel))
+            except Exception:
+                traceback.print_exc()
+        return True
+
+    def _over_windows(self) -> bool:
+        """True while a full-screen surface hides the windows, so a swipe cannot be meant for them."""
+        return shell_ipc.screen_locked() or any(s in self.active for s in ("home", "cascade", "switcher"))
+
+    def _pull_window(self, phase: str, x: float, y: float):
+        if phase == "begin":
+            self.pulling = not self._over_windows() and bool(
+                self.wayfire.call("ashlar/pull-window", phase="begin", x=x, y=y))
+        elif self.pulling:
+            self.wayfire.call("ashlar/pull-window", phase=phase, x=x, y=y)
+            self.pulling = phase == "move"
+
+    def _handle_super_nav(self, action: str) -> str:
+        """Route Super+Tab / Super+Arrows to Cascade 3D while open, or native grid snap / switcher otherwise."""
+        if shell_ipc.screen_locked():
+            return "ok locked"
+        desktop_mode = (RUNTIME / "ashlar-desktop-mode").exists()
+        casc = self.active.get("cascade")
+        casc_alive = casc is not None and not getattr(casc, "_closing", False)
+
+        if action in ("tab", "shift-tab"):
+            if desktop_mode:
+                step_act = "next" if action == "tab" else "prev"
+                if casc_alive and hasattr(casc, "step_nav"):
+                    casc.step_nav(1 if action == "tab" else -1)
+                    return "ok"
+                return self._handle_payload(json.dumps({"surface": "cascade", "action": step_act}))
+            return self._handle_payload(json.dumps({"surface": "switcher", "action": "toggle"}))
+
+        if action in ("left", "right", "up", "down"):
+            if casc_alive and hasattr(casc, "step_nav"):
+                casc.step_nav(-1 if action in ("left", "up") else 1)
+                return "ok"
+            # Cascade is closed -> perform normal Super+Arrow window snap/maximize/restore via Wayfire grid IPC
+            out_resp = self.wayfire.call("window-rules/get-focused-output")
+            info = out_resp.get("info") if isinstance(out_resp, dict) else None
+            views = self.wayfire.call("window-rules/list-views")
+            tops = [v for v in views if isinstance(v, dict) and (v.get("type") == "toplevel" or v.get("role") == "toplevel") and v.get("mapped", True)] if isinstance(views, list) else []
+            chosen = next((v for v in tops if v.get("activated")), tops[0] if tops else None)
+            if info and chosen:
+                oid = info.get("id")
+                vid = chosen["id"]
+                method = {
+                    "left": "grid/slot_l",
+                    "right": "grid/slot_r",
+                    "up": "grid/slot_c",
+                    "down": "grid/restore",
+                }[action]
+                self.wayfire.call(method, output_id=oid, view_id=vid)
+            return "ok"
+        return f"err unknown-super-nav:{action}"
+
+    def _finish_window(self, action: str) -> str:
+        """The finger lifted: close the window, or snap it to a side."""
+        if self._over_windows():
+            return "ok"
+        # A snap needs the window back at its real size at once; a closing one stays where it was let go.
+        self._pull_window("close" if action == "close" else "drop", 0.0, 0.0)
+        if action == "close":
+            cmd = "/usr/local/bin/ashlar-toplevel close-active || /usr/local/bin/ashlar-ctl key alt+F4"
+        else:
+            cmd = f"/usr/local/bin/ashlar-ctl snap {action}"
+        subprocess.Popen(["/bin/bash", "-lc", cmd], start_new_session=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return "ok"
+
+    # ---- A new window must never stay hidden behind Tile Home -------------------
+    def _watch_windows(self):
+        path = os.environ.get("WAYFIRE_SOCKET")
+        if not path:
+            return
+        try:
+            self.wf_sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self.wf_sock.connect(path)
+            req = json.dumps({"method": "window-rules/events/watch", "data": {"events": ["view-mapped"]}}).encode()
+            self.wf_sock.sendall(struct.pack("<I", len(req)) + req)
+            self.wf_sock.setblocking(False)
+        except OSError:
+            traceback.print_exc()
+            return
+        self.wf_buf = b""
+        GLib.io_add_watch(self.wf_sock.fileno(), GLib.IO_IN | GLib.IO_HUP, self._on_window_event)
+
+    def _on_window_event(self, _fd, _cond) -> bool:
+        try:
+            chunk = self.wf_sock.recv(65536)
+        except BlockingIOError:
+            return True
+        except OSError:
+            return False
+        if not chunk:
+            return False
+        self.wf_buf += chunk
+        while len(self.wf_buf) >= 4:
+            (size,) = struct.unpack("<I", self.wf_buf[:4])
+            if len(self.wf_buf) < 4 + size:
+                break
+            body, self.wf_buf = self.wf_buf[4:4 + size], self.wf_buf[4 + size:]
+            try:
+                msg = json.loads(body)
+            except ValueError:
+                continue
+            view = msg.get("view") or {}
+            if msg.get("event") == "view-mapped" and view.get("type") == "toplevel":
+                for surface in ("home", "start"):
+                    self._close_surface(surface)
+        return True
 
     def _start_socket(self):
         SOCK_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -165,15 +360,30 @@ class AshlarShellDaemon(Adw.Application):
             return "ok pong"
         if surface == "css" and action == "reload":
             shell_ipc.apply_user_css(force=True)
+            for ctrl in self.active.values():
+                if hasattr(ctrl, "reload_theme"):
+                    ctrl.reload_theme()
             return "ok css"
         if surface == "all" and action == "close":
             for k in list(self.active.keys()):
                 self._close_surface(k)
             return "ok closed"
+        if surface == "window" and action in ("close", "left", "right"):
+            return self._finish_window(action)
+        if surface == "super-nav":
+            return self._handle_super_nav(action)
         if surface not in SURFACE_SCRIPTS:
             return f"err unknown-surface:{surface}"
 
         is_open = surface in self.active
+
+        # Shell surfaces sit on the overlay layer, so none may open over the lock screen.
+        if action != "close" and shell_ipc.screen_locked():
+            return "ok locked"
+
+        if surface == "home" and action == "edge-up":
+            # Tile Home handles a swipe from the bottom itself; elsewhere it is the keyboard's
+            return "ok" if is_open else "err closed"
 
         if action == "close":
             self._close_surface(surface)
@@ -182,6 +392,14 @@ class AshlarShellDaemon(Adw.Application):
         if action == "toggle" and is_open:
             self._close_surface(surface)
             return "ok"
+
+        if surface == "cascade" and action in ("next", "prev") and is_open:
+            ctrl = self.active.get("cascade")
+            if ctrl is not None and not getattr(ctrl, "_closing", False) and hasattr(ctrl, "step_nav"):
+                ctrl.step_nav(1 if action == "next" else -1)
+                return "ok"
+            # If currently playing close animation, ignore or re-open cleanly
+            self.active.pop("cascade", None)
 
         if action in ("open", "controls", "devices", "search") and is_open:
             if surface == "home" and action == "search":
@@ -194,6 +412,7 @@ class AshlarShellDaemon(Adw.Application):
         # Auto-reload user CSS if edited since last open
         shell_ipc.apply_user_css(force=False)
 
+        self._kill_stray(surface)
         try:
             mod = self._load_surface_module(surface)
             if not mod or not hasattr(mod, "open_in_shell"):
@@ -201,10 +420,12 @@ class AshlarShellDaemon(Adw.Application):
 
             def _on_closed(surf=surface):
                 self.active.pop(surf, None)
+                self._tidy_memory()
 
             ctrl = mod.open_in_shell(self, action, args, on_closed=_on_closed)
             if ctrl is not None:
                 self.active[surface] = ctrl
+            self._tidy_memory()
             return "ok"
         except Exception:
             traceback.print_exc()
@@ -219,6 +440,7 @@ class AshlarShellDaemon(Adw.Application):
             except OSError:
                 pass
         SOCK_PATH.unlink(missing_ok=True)
+        DRAG_SOCK.unlink(missing_ok=True)
         PID_FILE.unlink(missing_ok=True)
         self.quit()
 

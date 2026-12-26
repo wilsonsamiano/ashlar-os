@@ -17,14 +17,19 @@ import colorsys
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 HOME = Path.home()
 SETTINGS_FILE = HOME / ".config/ashlar/settings.json"
 GTK4_CSS = HOME / ".config/gtk-4.0/gtk.css"
 GTK3_CSS = HOME / ".config/gtk-3.0/gtk.css"
+THEME_CSS = HOME / ".config/ashlar/theme.css"
+WALLPAPER = HOME / ".config/ashlar/wallpaper.png"
+BASE_WALLPAPER = Path("/usr/share/ashlar/aurora.png")
 GTK4_INI = HOME / ".config/gtk-4.0/settings.ini"
 GTK3_INI = HOME / ".config/gtk-3.0/settings.ini"
 
@@ -140,10 +145,264 @@ def save_settings(patch: dict) -> dict:
     return cur
 
 
+def shade(hex_color: str, light: float) -> str:
+    """The same hue at a given lightness (0..1)."""
+    r, g, b = (int(hex_color.lstrip("#")[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
+    h, _l, s = colorsys.rgb_to_hls(r, g, b)
+    return "#" + "".join(f"{round(c * 255):02x}" for c in colorsys.hls_to_rgb(h, light, s))
+
+
+def build_shell_css(t: dict) -> str:
+    """Theme colors for the taskbar, Start menu, side panels and window switcher."""
+    glare = (
+        "linear-gradient(135deg, transparent 10%, rgba(255,255,255,0.24) 16%, transparent 22%, "
+        "transparent 48%, rgba(255,255,255,0.18) 54%, transparent 60%)"
+    )
+    acc, dark, deep = t["accent"], shade(t["accent"], 0.22), shade(t["accent"], 0.11)
+    glow, glow_hi = shade(t["accent"], 0.72), shade(t["accent"], 0.88)
+    glass = f"linear-gradient(180deg, {t['top_a']} 0%, {t['top_b']} 47%, {t['bot_a']} 50%, {t['bot_b']} 100%)"
+    return f"""/* Written by ashlar-theme ({t['name']}). Put your own changes in shell.css, which loads after this. */
+.prism-bar {{ background-image: {glare}, {glass}; border-top-color: {t['trim']}; }}
+.prism-task-active {{ background-image: linear-gradient(180deg, {t['top_a']} 0%, {acc} 48%, {dark} 50%, {acc} 100%); border-color: {t['trim']}; box-shadow: none; }}
+/* Window pills brighten under the pointer, the same lift as the Quick Launch icons.
+   The long selector wins against the generic window.csd button:hover rule. */
+window.prism-bar button.prism-task:hover,
+window.csd.prism-bar button.prism-task:not(.flat):not(.titlebutton):not(.close):not(.minimize):not(.maximize):hover {{
+    background-image: linear-gradient(180deg, rgba(255,255,255,0.62) 0%, alpha({glow}, 0.55) 48%, alpha({acc}, 0.62) 100%);
+    background-color: transparent;
+    border-color: {t['trim']};
+    box-shadow: 0 0 12px alpha({glow}, 0.85), inset 0 1px 0 rgba(255,255,255,0.88);
+}}
+window.prism-bar button.prism-task.prism-task-active:hover,
+window.csd.prism-bar button.prism-task.prism-task-active:not(.flat):not(.titlebutton):not(.close):not(.minimize):not(.maximize):hover {{
+    background-image: linear-gradient(180deg, rgba(255,255,255,0.88) 0%, {glow_hi} 40%, {acc} 100%);
+    background-color: transparent;
+    border-color: #ffffff;
+    box-shadow: 0 0 16px alpha({glow_hi}, 0.95), inset 0 1px 0 rgba(255,255,255,0.96);
+}}
+.ashlar-jewel {{
+    border-color: {t['trim']};
+    background-image:
+        radial-gradient(circle at 50% 88%, alpha({acc}, 0.95) 0%, transparent 62%),
+        linear-gradient(180deg, {shade(acc, 0.62)} 0%, {dark} 50%, {deep} 52%, {acc} 100%);
+    box-shadow: 0 0 8px alpha({acc}, 0.65), inset 0 2px 3px rgba(255,255,255,0.72);
+}}
+.ashlar-jewel-hit:hover {{
+    background-image: radial-gradient(circle at 21px 50%, alpha({glow_hi}, 0.48) 0%, alpha({acc}, 0.22) 55%, transparent 82%);
+}}
+.ashlar-jewel-hit:hover .ashlar-jewel,
+.ashlar-jewel:hover {{
+    border-color: #ffffff;
+    background-image:
+        radial-gradient(circle at 50% 82%, alpha({glow_hi}, 1.0) 0%, alpha({glow}, 0.85) 48%, transparent 78%),
+        radial-gradient(ellipse at 50% 18%, rgba(255,255,255,0.96) 0%, alpha({glow_hi}, 0.55) 45%, transparent 68%),
+        linear-gradient(180deg, {glow_hi} 0%, {acc} 49%, {dark} 51%, {glow} 100%);
+    box-shadow:
+        0 0 14px alpha({glow_hi}, 1.0),
+        0 0 24px alpha({glow}, 0.92),
+        inset 0 2px 5px rgba(255,255,255,0.98),
+        inset 0 -4px 10px alpha({glow_hi}, 0.95);
+}}
+.ashlar-jewel-hit:active .ashlar-jewel,
+.ashlar-jewel:active {{
+    border-color: #ffffff;
+    background-image:
+        radial-gradient(circle at 50% 84%, alpha({glow_hi}, 1.0) 0%, alpha({acc}, 0.9) 52%, {deep} 100%);
+    box-shadow:
+        0 0 12px alpha({glow_hi}, 0.95),
+        inset 0 2px 6px rgba(255,255,255,0.88),
+        inset 0 -2px 8px alpha({glow}, 0.95);
+}}
+.start-menu {{ border-color: {t['trim']}; background-image: linear-gradient(180deg, {shade(acc, 0.55)} 0%, {dark} 16%, {deep} 100%); }}
+.start-row:hover, .start-row:active, .start-row:focus-visible {{ background-image: linear-gradient(180deg, alpha({acc}, 0.10) 0%, alpha({acc}, 0.30) 100%); border-color: alpha({acc}, 0.6); }}
+.start-power {{ background-image: linear-gradient(180deg, {shade(acc, 0.55)} 0%, {dark} 50%, {deep} 51%, {acc} 100%); }}
+.start-power-off {{ background-image: linear-gradient(180deg, #ea8a7d 0%, #b92c1e 50%, #8d140b 51%, #cf4131 100%); }}
+.rail-btn:active, .quick-btn:checked, .sw-foot-desktop, .pad-btn:active {{ background: {acc}; }}
+.hud-meta, .sw-hint {{ color: {shade(acc, 0.72)}; }}
+.win-card-active, .win-card-grabbed, .snap-zone-hot {{ border-color: {acc}; }}
+.sd-card {{ background-image: {glass}; background-color: {deep}; border: 1px solid {t['trim']}; border-radius: 9px; }}
+.sd-log, .sd-log text {{ background-color: #ffffff; color: #1a1a1a; border-radius: 2px; }}
+.sd-status {{ color: #ffffff; }}
+.sd-mic {{ background-image: radial-gradient(circle at 50% 88%, alpha({shade(acc, 0.7)}, 0.95) 0%, transparent 62%), linear-gradient(180deg, {shade(acc, 0.62)} 0%, {dark} 50%, {deep} 52%, {acc} 100%); border: 1px solid {t['trim']}; }}
+.sd-mic-live {{ background-image: linear-gradient(180deg, #ea8a7d 0%, #b92c1e 50%, #8d140b 51%, #cf4131 100%); }}
+.sd-btn {{ background-image: linear-gradient(180deg, rgba(255,255,255,0.34) 0%, rgba(255,255,255,0.12) 48%, rgba(0,0,0,0.12) 50%, rgba(255,255,255,0.10) 100%); border: 1px solid {t['trim']}; border-radius: 3px; color: #ffffff; }}
+.candy-mini, .candy-mini-close {{ background-image: linear-gradient(180deg, {shade(acc, 0.72)} 0%, {acc} 48%, {dark} 50%, {shade(acc, 0.40)} 100%); border-bottom-color: {t['trim']}; }}
+.lock-bg {{ background: linear-gradient(155deg, {dark} 0%, {deep} 60%, #04080d 100%); }}
+"""
+
+
+def tint_wallpaper(t: dict, theme_id: str, restoring: bool) -> None:
+    """Recolor the Aurora wallpaper to the theme's hue and show it."""
+    if restoring or not BASE_WALLPAPER.exists():
+        return
+    target = BASE_WALLPAPER
+    if theme_id != "crystal":  # the original artwork is Crystal Blue
+        from PIL import Image, ImageOps
+
+        with Image.open(BASE_WALLPAPER) as im:
+            gray = ImageOps.grayscale(im)
+        acc = t["accent"]
+        tmp = WALLPAPER.with_suffix(".tmp.png")
+        ImageOps.colorize(gray, shade(acc, 0.05), shade(acc, 0.82), mid=acc).save(tmp)
+        tmp.replace(WALLPAPER)
+        target = WALLPAPER
+    else:
+        WALLPAPER.unlink(missing_ok=True)
+    if os.environ.get("WAYLAND_DISPLAY"):
+        old = subprocess.run(["pgrep", "-x", "swaybg"], capture_output=True, text=True, check=False).stdout.split()
+        subprocess.Popen(
+            ["swaybg", "-i", str(target), "-m", "fill"],
+            start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        time.sleep(0.4)  # let the new one appear first, so the desktop never flashes black
+        for pid in old:
+            os.kill(int(pid), signal.SIGTERM)
+
+
+def palette(t: dict, mode: str) -> dict:
+    """Colors shared by the GTK3 and GTK4 styles, so every desktop window looks the same."""
+    acc = t["accent"]
+    if mode == "day":
+        return {
+            "win": "#f0f4f9", "view": "#ffffff", "fg": "#1a1a1a", "dim": "#5a6672",
+            "side": "linear-gradient(180deg, #fcfdfe 0%, #dfe9f5 100%)",
+            "bar": "linear-gradient(180deg, #ffffff 0%, #e8eff8 48%, #d5e1f0 50%, #e4edf8 100%)",
+            "btn": "linear-gradient(180deg, #f6f6f6 0%, #ebebeb 48%, #dddddd 50%, #cfcfcf 100%)",
+            "btn_hot": "linear-gradient(180deg, #eaf6fd 0%, #d9f0fc 48%, #bee6fd 50%, #a7d9f5 100%)",
+            "btn_down": "linear-gradient(180deg, #c2e4f6 0%, #a9d9f2 48%, #90cbeb 50%, #72b3da 100%)",
+            "line": "#8e98a3", "soft": "#c9d3de", "hot_line": "#3c7fb1", "gloss": "rgba(255,255,255,0.85)",
+            "sel": f"linear-gradient(180deg, alpha({acc}, 0.12) 0%, alpha({acc}, 0.32) 100%)", "sel_line": f"alpha({acc}, 0.65)",
+        }
+    return {
+        "win": "#1b232e", "view": "#121921", "fg": "#eef4fc", "dim": "#a5b4c5",
+        "side": "linear-gradient(180deg, #26313f 0%, #1a222d 100%)",
+        "bar": "linear-gradient(180deg, #3a4859 0%, #2b3745 48%, #1d2733 50%, #283442 100%)",
+        "btn": "linear-gradient(180deg, #4a596b 0%, #38465a 48%, #263242 50%, #314053 100%)",
+        "btn_hot": "linear-gradient(180deg, #5c6d82 0%, #48586d 48%, #344356 50%, #425368 100%)",
+        "btn_down": f"linear-gradient(180deg, {shade(acc, 0.24)} 0%, {shade(acc, 0.30)} 100%)",
+        "line": "#0c1219", "soft": "#3a4859", "hot_line": shade(acc, 0.62), "gloss": "rgba(255,255,255,0.20)",
+        "sel": f"linear-gradient(180deg, alpha({acc}, 0.35) 0%, alpha({acc}, 0.60) 100%)", "sel_line": shade(acc, 0.60),
+    }
+
+
+def controls_css(t: dict, mode: str, gtk: int) -> str:
+    """Glossy two-tone buttons, white fields and glass-blue selections, for either GTK version."""
+    p, acc = palette(t, mode), t["accent"]
+    primary = f"linear-gradient(180deg, {shade(acc, 0.66)} 0%, {shade(acc, 0.50)} 48%, {shade(acc, 0.34)} 50%, {shade(acc, 0.46)} 100%)"
+    plain = "button:not(.flat):not(.titlebutton):not(.close):not(.minimize):not(.maximize)"
+    if gtk == 4:
+        plain = "window.csd " + plain
+        rows = "listview > row:selected, gridview > child:selected, row:selected, .navigation-sidebar > row:selected"
+    else:
+        rows = "treeview.view:selected, iconview:selected, .view:selected, row:selected, menuitem:hover, menu menuitem:hover"
+    return f"""
+/* ---- One look for every window: {t['name']} ---- */
+{plain} {{
+    background-image: {p['btn']}; background-color: transparent; color: {p['fg']};
+    border: 1px solid {p['line']}; border-radius: 3px;
+    box-shadow: inset 0 0 0 1px {p['gloss']}; text-shadow: none; font-weight: 500;
+}}
+{plain}:hover {{ background-image: {p['btn_hot']}; border-color: {p['hot_line']}; }}
+{plain}:active, {plain}:checked {{ background-image: {p['btn_down']}; border-color: {p['hot_line']}; }}
+{plain}:disabled {{ opacity: 0.55; }}
+{plain}.suggested-action {{ background-image: {primary}; border-color: {shade(acc, 0.24)}; color: #ffffff; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.35); }}
+{plain}.destructive-action {{ background-image: linear-gradient(180deg, #f2a59b 0%, #d9584a 48%, #a81f13 50%, #cc4434 100%); border-color: #6e130b; color: #ffffff; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.35); }}
+entry, .linked > entry {{
+    background-image: none; background-color: {p['view']}; color: {p['fg']};
+    border: 1px solid {p['line']}; border-radius: 2px; box-shadow: none;
+}}
+entry:focus, entry:focus-within {{ border-color: {p['hot_line']}; outline: none; box-shadow: 0 0 3px alpha({acc}, 0.6); }}
+{rows} {{ background-image: {p['sel']}; background-color: transparent; color: {p['fg']}; border-radius: 3px; box-shadow: inset 0 0 0 1px {p['sel_line']}; }}
+progressbar trough {{ background-image: linear-gradient(180deg, #f3f3f3, #d8d8d8); border: 1px solid #9a9a9a; border-radius: 3px; min-height: 14px; }}
+progressbar progress {{ background-image: linear-gradient(180deg, #cdffcd 0%, #55d855 48%, #1fb01f 50%, #3fd43f 100%); border: none; border-radius: 2px; min-height: 14px; }}
+scale trough {{ background-color: {p['soft']}; border: 1px solid {p['line']}; border-radius: 2px; }}
+scale highlight {{ background-image: {primary}; }}
+scale slider {{ background-image: {p['btn']}; background-color: transparent; border: 1px solid {p['line']}; border-radius: 4px; box-shadow: inset 0 0 0 1px {p['gloss']}; }}
+scale slider:hover {{ background-image: {p['btn_hot']}; border-color: {p['hot_line']}; }}
+popover > contents, menu, .menu {{ background-color: {p['view']}; background-image: none; color: {p['fg']}; border: 1px solid {p['line']}; border-radius: 3px; }}
+"""
+
+
+BAR = 30  # height of every title bar, and the side of its square buttons
+
+
+def _mix_hex(hex_a: str, hex_b: str, weight_b: float) -> str:
+    a = tuple(int(hex_a.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4))
+    b = tuple(int(hex_b.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4))
+    w = max(0.0, min(1.0, weight_b))
+    c = tuple(round(a[i] * (1.0 - w) + b[i] * w) for i in range(3))
+    return f"#{c[0]:02x}{c[1]:02x}{c[2]:02x}"
+
+
+def _button_gradients(t: dict | None) -> tuple[str, str, str, str]:
+    """Derive glossy glass gradients for Minimize/Maximize and theme-harmonized Close from active theme."""
+    acc = (t or {}).get("accent") or "#0078d7"
+    r, g, b = (int(acc.lstrip("#")[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
+    h, _l, s = colorsys.rgb_to_hls(r, g, b)
+
+    def hls_hex(light: float, sat: float) -> str:
+        rr, gg, bb = colorsys.hls_to_rgb(h, max(0.0, min(1.0, light)), max(0.0, min(1.0, sat)))
+        return f"#{round(rr * 255):02x}{round(gg * 255):02x}{round(bb * 255):02x}"
+
+    sat = min(s, 0.72)
+    btn = (
+        f"linear-gradient(180deg, {hls_hex(0.78, sat * 0.85)} 0%, {hls_hex(0.50, sat)} 46%, "
+        f"{hls_hex(0.22, sat)} 50%, {hls_hex(0.42, sat)} 100%)"
+    )
+    btn_hover = (
+        f"linear-gradient(180deg, {hls_hex(0.88, sat * 0.90)} 0%, {hls_hex(0.64, min(1.0, sat * 1.08))} 46%, "
+        f"{hls_hex(0.34, min(1.0, sat * 1.05))} 50%, {hls_hex(0.56, min(1.0, sat * 1.08))} 100%)"
+    )
+    # All 3 buttons match the active theme seamlessly at rest; Close glows ruby-crimson on hover
+    close = btn
+    h0, h1, h2, h3 = (_mix_hex(base, acc, 0.14) for base in ("#ffcfc8", "#f0685b", "#be1a14", "#e63c2d"))
+    close_hover = f"linear-gradient(180deg, {h0} 0%, {h1} 46%, {h2} 50%, {h3} 100%)"
+    return btn, btn_hover, close, close_hover
+
+
+def window_buttons_css(button: str, t: dict | None = None) -> str:
+    """The square minimize, maximize and close buttons that fill the title bar.
+
+    The symbols are drawn as backgrounds, because GTK takes the usual ones from the icon theme, where they
+    are thin and tiny. Edges are inset shadows, not borders, which would make the buttons larger than the bar.
+    """
+    btn, btn_hover, close, close_hover = _button_gradients(t)
+
+    def face(which: str, symbol: str, colour: str) -> str:
+        return (f'{which} {{ background-image: url("file:///usr/share/ashlar/icons/win-{symbol}.svg"), {colour}; }}\n')
+
+    size = f"min-width: {BAR}px; min-height: {BAR}px; padding: 0px; margin: 0px"
+    css = f"""{button} {{
+    {size};
+    border: none;
+    border-radius: 0px;
+    outline: none;
+    background-color: transparent;
+    background-size: 18px 18px, 100% 100%;
+    background-position: center;
+    background-repeat: no-repeat;
+    box-shadow:
+        inset 1px 0 0 rgba(10, 28, 48, 0.55),
+        inset 2px 0 0 rgba(255, 255, 255, 0.38),
+        inset 0 1px 0 rgba(255, 255, 255, 0.78),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.48);
+}}
+{button} image {{ opacity: 0; }}
+{button}:active {{ opacity: 0.88; }}
+{button}.close {{ border-top-right-radius: 7px; }}
+window.maximized {button}.close {{ border-top-right-radius: 0px; }}
+"""
+    for name in ("minimize", "maximize", "close"):
+        normal, hover = (close, close_hover) if name == "close" else (btn, btn_hover)
+        css += face(f"{button}.{name}", name, normal) + face(f"{button}.{name}:hover", name, hover)
+    return css + (face(f"window.maximized {button}.maximize", "restore", btn)
+                  + face(f"window.maximized {button}.maximize:hover", "restore", btn_hover))
+
+
 def build_gtk4_css(t: dict, mode: str) -> str:
     is_day = mode == "day"
-    win_bg = "#f3f7fb" if is_day else "#151b24"
-    win_fg = "#101c2a" if is_day else "#eef4fc"
+    p = palette(t, mode)
+    win_bg, win_fg = p["win"], p["fg"]
     card_bg = "#ffffff" if is_day else "rgba(255, 255, 255, 0.065)"
     card_bd = "rgba(16, 28, 42, 0.12)" if is_day else "rgba(180, 220, 255, 0.14)"
     log_bg = "#ffffff" if is_day else "#0d1219"
@@ -151,7 +410,17 @@ def build_gtk4_css(t: dict, mode: str) -> str:
     return f"""/* Ashlar OS — Slim Translucent 45° Glare Glass Top Bezel, Luminous Trim & Corner-Flush Candy Buttons (GTK4) */
 /* Active Theme: {t['name']} ({'Day Mode' if is_day else 'Night Mode'}) */
 
-/* Transparent CSD shell so the wallpaper and windows shine right through the slim frosted glass bezel */
+:root {{
+    --accent-bg-color: {t['accent']};
+    --accent-fg-color: #ffffff;
+    --accent-color: {shade(t['accent'], 0.38 if is_day else 0.70)};
+}}
+@define-color accent_bg_color {t['accent']};
+@define-color accent_fg_color #ffffff;
+@define-color accent_color {shade(t['accent'], 0.38 if is_day else 0.70)};
+
+/* See-through title bar only: below its {BAR + 1}px every window is solid, so text is always readable.
+ * Transparent CSD shell so the wallpaper and windows shine right through the slim frosted glass bezel */
 window.csd {{
     border: 2px solid {t['trim']};
     border-radius: 9px;
@@ -159,6 +428,7 @@ window.csd {{
         inset 0 0 0 1px rgba(255, 255, 255, 0.46),
         0 14px 34px rgba(0, 0, 0, 0.50);
     background-color: transparent;
+    background-image: linear-gradient(180deg, transparent {BAR + 1}px, {win_bg} {BAR + 1}px);
     color: {win_fg};
 }}
 
@@ -189,7 +459,7 @@ window.csd > widget > :not(headerbar) {{
     background-color: {card_bg};
     color: {win_fg};
     border: 1px solid {card_bd};
-    border-radius: 10px;
+    border-radius: 4px;
 }}
 
 textview,
@@ -199,7 +469,7 @@ textview text {{
     border-radius: 8px;
 }}
 
-/* Slim (34px) genuinely see-through translucent top bezel with 45° diagonal crystal glass glare */
+/* Slim ({BAR}px) genuinely see-through translucent top bezel with 45° diagonal crystal glass glare */
 headerbar,
 window.csd > headerbar,
 headerbar.titlebar {{
@@ -224,7 +494,8 @@ headerbar.titlebar {{
             {t['bot_a']} 50%,
             {t['bot_b']} 100%
         );
-    background-color: transparent;
+    /* A base tint under the glass, so titles stay readable over whatever is behind the window */
+    background-color: alpha({shade(t['accent'], 0.20)}, 0.55);
     border-top-left-radius: 7px;
     border-top-right-radius: 7px;
     border-bottom: 1px solid rgba(10, 28, 48, 0.56);
@@ -232,7 +503,7 @@ headerbar.titlebar {{
         inset 0 1px 0 rgba(255, 255, 255, 0.78),
         inset 0 -1px 0 rgba(255, 255, 255, 0.16);
     color: #ffffff;
-    min-height: 34px;
+    min-height: {BAR}px;
     padding: 0px 0px 0px 8px;
 }}
 
@@ -249,10 +520,10 @@ headerbar > windowhandle > box {{
 
 /* Keep in-header action/tab buttons compact so the glass panel stays slim */
 headerbar button:not(.close):not(.maximize):not(.minimize) {{
-    min-height: 24px;
-    padding: 2px 10px;
-    margin-top: 4px;
-    margin-bottom: 4px;
+    min-height: 20px;
+    padding: 1px 10px;
+    margin-top: 3px;
+    margin-bottom: 3px;
     font-size: 12px;
 }}
 
@@ -295,107 +566,37 @@ headerbar windowcontrols {{
     border-spacing: 0px;
 }}
 
-headerbar windowcontrols > button {{
-    min-width: 28px;
-    min-height: 24px;
-    padding: 0px;
-    margin-top: 0px;
-    margin-bottom: 8px;
-    margin-left: 0px;
-    margin-right: 0px;
-    border-top: none;
-    border-bottom: 1px solid rgba(200, 234, 255, 0.84);
-    border-left: 1px solid rgba(200, 234, 255, 0.78);
-    border-right: 1px solid rgba(10, 28, 48, 0.55);
-    border-radius: 0px;
+{window_buttons_css("headerbar windowcontrols > button", t)}
+/* Windows in the background keep readable buttons */
+headerbar:backdrop > windowhandle, headerbar:backdrop windowcontrols {{
+    opacity: 1;
+    filter: none;
+}}
+headerbar:backdrop windowcontrols > button:not(:hover) {{
+    opacity: 1;
+    filter: saturate(0.45);
+}}
+
+.navigation-sidebar, .sidebar-pane {{ background-image: {p['side']}; background-color: transparent; color: {win_fg}; }}
+.dim-label {{ color: {p['dim']}; opacity: 1; }}
+.title-2, .heading {{ color: {shade(t['accent'], 0.27) if is_day else shade(t['accent'], 0.78)}; }}
+""" + controls_css(t, mode, 4) + """
+/* Buttons in the glass title bar stay see-through */
+headerbar .heading, headerbar .title { color: #ffffff; }
+window.csd headerbar button:not(.flat):not(.titlebutton):not(.close):not(.minimize):not(.maximize) {
+    background-image: linear-gradient(180deg, rgba(255,255,255,0.34) 0%, rgba(255,255,255,0.14) 48%, rgba(0,0,0,0.10) 50%, rgba(255,255,255,0.12) 100%);
+    border-color: rgba(255,255,255,0.45);
     color: #ffffff;
-    background-image: linear-gradient(
-        180deg,
-        #e4f4ff 0%,
-        #74b2e0 46%,
-        #194978 50%,
-        #3480be 100%
-    );
-    background-color: #194978;
-    box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.80),
-        0 1px 3px rgba(0, 0, 0, 0.42);
-    transition: all 110ms ease-out;
-}}
-
-headerbar windowcontrols > button.minimize {{
-    border-bottom-left-radius: 5px;
-}}
-
-headerbar windowcontrols > button.maximize {{
-    border-left: none;
-}}
-
-headerbar windowcontrols > button image {{
-    -gtk-icon-size: 12px;
-    min-width: 12px;
-    min-height: 12px;
-}}
-
-headerbar windowcontrols > button:hover {{
-    border-color: #def6ff;
-    background-image: linear-gradient(
-        180deg,
-        #f5fcff 0%,
-        #86d2ff 46%,
-        #1e6eb4 50%,
-        #48b4f8 100%
-    );
-    box-shadow:
-        0 0 10px rgba(96, 214, 255, 0.90),
-        inset 0 1px 0 rgba(255, 255, 255, 0.94);
-}}
-
-headerbar windowcontrols > button.close {{
-    min-width: 34px;
-    border-left: none;
-    border-right: none;
-    border-top-right-radius: 7px;
-    border-bottom-right-radius: 5px;
-    border-bottom-color: #ffc8c0;
-    background-image: linear-gradient(
-        180deg,
-        #ffd8d2 0%,
-        #ea685c 46%,
-        #a81711 50%,
-        #de382a 100%
-    );
-    background-color: #a81711;
-    box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.84),
-        0 1px 3px rgba(0, 0, 0, 0.46);
-}}
-
-window.csd.maximized headerbar windowcontrols > button.close {{
-    border-top-right-radius: 0px;
-}}
-
-headerbar windowcontrols > button.close:hover {{
-    border-bottom-color: #ffe6e1;
-    background-image: linear-gradient(
-        180deg,
-        #ffebe7 0%,
-        #ff7e70 46%,
-        #ce1c15 50%,
-        #ff4c38 100%
-    );
-    box-shadow:
-        0 0 12px rgba(255, 96, 74, 0.94),
-        inset 0 1px 0 rgba(255, 255, 255, 0.94);
-}}
-
-headerbar windowcontrols > button:active {{
-    opacity: 0.88;
-}}
+    box-shadow: none;
+}
+window.csd headerbar button.suggested-action:not(.flat):not(.titlebutton):not(.close):not(.minimize):not(.maximize) {
+    background-image: linear-gradient(180deg, rgba(255,255,255,0.75) 0%, rgba(255,255,255,0.45) 48%, rgba(255,255,255,0.25) 50%, rgba(255,255,255,0.45) 100%);
+}
 """
 
 
-def build_gtk3_css(t: dict) -> str:
+def build_gtk3_css(t: dict, mode: str) -> str:
+    p = palette(t, mode)
     return f"""/* Ashlar OS — Slim Translucent 45° Glare Glass Top Bezel & Corner-Flush Candy Buttons (GTK3) */
 
 headerbar,
@@ -407,42 +608,23 @@ headerbar.titlebar {{
     border-bottom: 1px solid rgba(10, 28, 48, 0.56);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.76);
     color: #ffffff;
-    min-height: 34px;
+    min-height: {BAR}px;
     padding: 0px 0px 0px 8px;
 }}
 
-headerbar button.titlebutton {{
-    min-width: 28px;
-    min-height: 24px;
-    padding: 0px;
-    margin: 0px 0px 8px 0px;
-    border-radius: 0px;
-    border-top: none;
-    border-bottom: 1px solid rgba(200, 234, 255, 0.84);
-    border-left: 1px solid rgba(200, 234, 255, 0.78);
-    border-right: 1px solid rgba(10, 28, 48, 0.55);
-    color: #ffffff;
-    background-image: linear-gradient(180deg, #e4f4ff 0%, #74b2e0 46%, #194978 50%, #3480be 100%);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.82), 0 1px 3px rgba(0, 0, 0, 0.44);
-}}
-
-headerbar button.titlebutton.minimize {{
-    border-bottom-left-radius: 5px;
-}}
-
-headerbar button.titlebutton.close {{
-    min-width: 34px;
-    border-left: none;
-    border-right: none;
-    border-top-right-radius: 7px;
-    border-bottom-right-radius: 5px;
-    border-bottom-color: #ffc8c0;
-    background-image: linear-gradient(180deg, #ffd8d2 0%, #ea685c 46%, #a81711 50%, #de382a 100%);
-}}
-"""
+{window_buttons_css("headerbar button.titlebutton", t)}
+/* GTK3 puts 6px between title bar buttons; the three belong together */
+headerbar button.titlebutton.maximize, headerbar button.titlebutton.close {{ margin-left: -6px; }}
+window.background {{ background-color: {p['win']}; color: {p['fg']}; }}
+.view, iconview, treeview.view, textview text {{ background-color: {p['view']}; color: {p['fg']}; }}
+menubar, toolbar, .primary-toolbar {{ background-image: {p['bar']}; background-color: transparent; color: {p['fg']}; border-bottom: 1px solid {p['soft']}; box-shadow: none; }}
+.sidebar, .sidebar .view, .sidebar treeview.view, .sidebar scrolledwindow {{ background-image: {p['side']}; background-color: transparent; color: {p['fg']}; }}
+statusbar {{ background-image: {p['side']}; color: {p['dim']}; }}
+toolbar button {{ border-color: transparent; background-image: none; box-shadow: none; }}
+""" + controls_css(t, mode, 3)
 
 
-def apply_theme(theme_id: str, mode: str, custom_hex: str | None = None) -> None:
+def apply_theme(theme_id: str, mode: str, custom_hex: str | None = None, restoring: bool = False) -> None:
     cfg = load_settings()
     mode = "day" if mode == "day" else "night"
     if theme_id == "custom":
@@ -466,12 +648,15 @@ def apply_theme(theme_id: str, mode: str, custom_hex: str | None = None) -> None
             "accent": t["accent"],
         }
 
+    if mode == "day":
+        patch["start_bg"] = shade(t["accent"], 0.34)
     save_settings(patch)
 
     GTK4_CSS.parent.mkdir(parents=True, exist_ok=True)
     GTK3_CSS.parent.mkdir(parents=True, exist_ok=True)
     GTK4_CSS.write_text(build_gtk4_css(t, mode))
-    GTK3_CSS.write_text(build_gtk3_css(t))
+    THEME_CSS.write_text(build_shell_css(t))
+    GTK3_CSS.write_text(build_gtk3_css(t, mode))
 
     prefer_dark = "0" if mode == "day" else "1"
     icon_theme = "Papirus" if mode == "day" else "Papirus-Dark"
@@ -520,7 +705,11 @@ def apply_theme(theme_id: str, mode: str, custom_hex: str | None = None) -> None
             wf_col = t["wf_active"]
         lines = wf_ini.read_text().splitlines()
         out = [f"active_color = {wf_col}" if l.startswith("active_color =") else l for l in lines]
-        wf_ini.write_text("\n".join(out) + "\n")
+        tmp = wf_ini.with_suffix(".theme")
+        tmp.write_text("\n".join(out) + "\n")
+        tmp.replace(wf_ini)
+
+    tint_wallpaper(t, theme_id, restoring)
 
     if Path("/usr/local/bin/ashlar-ctl").exists():
         subprocess.run(["/usr/local/bin/ashlar-ctl", "reload", "css"], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -533,17 +722,17 @@ def main() -> int:
         return 0
     cfg = load_settings()
     if cmd == "restore":
-        apply_theme(cfg.get("theme", "crystal"), cfg.get("color_mode", "night"), cfg.get("custom_hex"))
+        apply_theme(cfg.get("theme", "crystal"), cfg.get("color_mode", "day"), cfg.get("custom_hex"), restoring=True)
         return 0
     if cmd == "custom":
         hx = sys.argv[2] if len(sys.argv) > 2 else cfg.get("custom_hex", "#0d9488")
-        mode = sys.argv[3] if len(sys.argv) > 3 else cfg.get("color_mode", "night")
+        mode = sys.argv[3] if len(sys.argv) > 3 else cfg.get("color_mode", "day")
         apply_theme("custom", mode, custom_hex=hx)
         print(f"Applied custom color '{hx}' in {mode} mode.")
         return 0
     if cmd == "apply":
         tid = sys.argv[2] if len(sys.argv) > 2 else cfg.get("theme", "crystal")
-        mode = sys.argv[3] if len(sys.argv) > 3 else cfg.get("color_mode", "night")
+        mode = sys.argv[3] if len(sys.argv) > 3 else cfg.get("color_mode", "day")
         apply_theme(tid, mode)
         print(f"Applied theme '{tid}' in {mode} mode.")
         return 0

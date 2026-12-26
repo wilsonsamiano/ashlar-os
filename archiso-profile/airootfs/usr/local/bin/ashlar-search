@@ -1,0 +1,548 @@
+#!/usr/bin/env python3
+"""ashlar-search — Instant Super+Space universal Spotlight search for Ashlar OS.
+
+Searches across:
+- Installed apps (with unified icons)
+- Ashlar Settings pages (Themes, Display, Sound, Wi-Fi, Power, Security, Updates)
+- AI Agent CLIs & Voice (Antigravity `agy`, Claude Code, Grok, Gemini CLI, Airborne Voice AI)
+- Personal files (~/Documents, ~/Downloads, ~/Pictures, ~/Music, ~)
+- Quick calculator (`1920/1.5`, `=2+2`) & shell commands (`>htop`)
+- Web search & direct URLs in Brave
+
+Runs inside the resident `ashlar-shell` host (~15 ms wake, 0 MB idle RAM when closed).
+"""
+
+from __future__ import annotations
+
+import ast
+import ctypes
+import math
+import operator
+import os
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import urllib.parse
+from pathlib import Path
+
+sys.path.insert(0, "/usr/local/lib/ashlar")
+import apps  # noqa: E402
+import shell_ipc  # noqa: E402
+
+if __name__ == "__main__":
+    _act = sys.argv[1] if len(sys.argv) > 1 else "toggle"
+    if shell_ipc.send_shell_cmd("search", _act, *sys.argv[2:]):
+        raise SystemExit(0)
+
+for _lib in ("libgtk4-layer-shell.so.0", "libgtk4-layer-shell.so"):
+    try:
+        ctypes.CDLL(_lib, mode=ctypes.RTLD_GLOBAL)
+        break
+    except OSError:
+        pass
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+gi.require_version("Gtk4LayerShell", "1.0")
+from gi.repository import Adw, Gdk, GLib, Gtk, Gtk4LayerShell  # noqa: E402
+
+HOME = Path.home()
+RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+PID_FILE = RUNTIME / "ashlar-search.pid"
+AGENT_PATH = (
+    f"{HOME}/.local/bin:{HOME}/.antigravity/bin:{HOME}/.grok/bin:"
+    f"{HOME}/.opencode/bin:{HOME}/.npm-global/bin:/usr/local/bin:/usr/bin:/bin"
+)
+
+
+def running_pid() -> int | None:
+    if not PID_FILE.exists():
+        return None
+    try:
+        pid = int(PID_FILE.read_text().strip())
+        os.kill(pid, 0)
+        return pid
+    except (ValueError, OSError):
+        PID_FILE.unlink(missing_ok=True)
+        return None
+
+
+SETTINGS_ITEMS = [
+    ("Appearance & Themes", "Day/Night mode, colors, wallpaper, Glass vs Tile mode", "/usr/share/ashlar/icons/app-settings.svg", "/usr/local/bin/ashlar-settings --look", "theme color dark light wallpaper glass"),
+    ("Display & Brightness", "Screen brightness, Night Eye Protection, auto-rotate", "/usr/share/ashlar/icons/app-settings.svg", "/usr/local/bin/ashlar-settings --display", "brightness night light rotate portrait screen"),
+    ("Sound & Studio Speakers", "Master volume, Surface Go 2 Studio Speaker DSP", "/usr/share/ashlar/icons/app-settings.svg", "/usr/local/bin/ashlar-settings --audio", "volume audio speaker dsp sound mute"),
+    ("Wi-Fi, Bluetooth & LocalSend", "Connect Wi-Fi, pair Bluetooth devices, LocalSend", "/usr/share/ashlar/icons/app-settings.svg", "/usr/local/bin/ashlar-settings --wifi", "wifi network internet bluetooth localsend"),
+    ("Battery & Power", "Power Saver, Balanced, Performance profiles, battery health", "/usr/share/ashlar/icons/app-settings.svg", "/usr/local/bin/ashlar-settings --power", "battery power saver performance energy"),
+    ("Face Unlock & PIN", "Surface Go 2 IR Face Unlock, lock screen PIN", "/usr/share/ashlar/icons/app-settings.svg", "/usr/local/bin/ashlar-settings --security", "face unlock pin lock password security"),
+    ("Apps, AI & Gaming", "App Store, AI CLI subscriptions, Portrait Game Mode", "/usr/share/ashlar/icons/app-settings.svg", "/usr/local/bin/ashlar-settings --apps", "apps store games brightguard ember ai agents"),
+    ("System, Updates & Timezone", "Update AshlarOS, show my changes, timezone, RAM", "/usr/share/ashlar/icons/app-settings.svg", "/usr/local/bin/ashlar-settings --system", "update system changes timezone clock ram"),
+]
+
+AI_CLI_ITEMS = [
+    ("agy", "Antigravity CLI (agy)", "Launch interactive Antigravity AI coding session in Terminal", "foot", "foot -e bash -lc 'agy; exec bash'", "ai agent antigravity agy gemini code cli"),
+    ("claude", "Claude Code CLI", "Launch interactive Claude Code session in Terminal", "foot", "foot -e bash -lc 'claude; exec bash'", "ai agent claude anthropic code cli"),
+    ("grok", "Grok CLI", "Launch interactive Grok CLI session in Terminal", "foot", "foot -e bash -lc 'grok; exec bash'", "ai agent grok xai cli"),
+    ("gemini", "Gemini CLI", "Launch interactive Gemini CLI session in Terminal", "foot", "foot -e bash -lc 'gemini; exec bash'", "ai agent gemini google cli"),
+    ("airborne", "Airborne Voice AI", "Talk hands-free to your on-device AI assistant", "/usr/share/ashlar/icons/app-airborne.svg", "/usr/local/bin/airborne-voice open", "voice ai assistant airborne talk mic"),
+]
+
+CSS = """
+window.search-win { background: transparent; }
+.search-card {
+    background-color: rgba(14, 22, 34, 0.96);
+    color: #f4f8fe;
+    border: 1.5px solid rgba(195, 228, 255, 0.55);
+    border-radius: 14px;
+    padding: 14px;
+    box-shadow: 0 20px 56px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.30);
+}
+.search-input {
+    font-size: 18px;
+    min-height: 46px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.09);
+    color: #ffffff;
+    border: 1px solid rgba(200, 232, 255, 0.32);
+    padding: 4px 12px;
+}
+.search-row {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 8px 12px;
+    color: #f4f8fe;
+}
+.search-row:hover {
+    background: rgba(255, 255, 255, 0.10);
+}
+.search-row-sel {
+    background: rgba(56, 168, 245, 0.28);
+    border-color: rgba(160, 222, 255, 0.62);
+}
+.search-row-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: #ffffff;
+}
+.search-row-sub {
+    font-size: 11.5px;
+    color: rgba(210, 226, 244, 0.75);
+}
+.search-badge {
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 5px;
+    background: rgba(255, 255, 255, 0.12);
+    color: rgba(226, 240, 255, 0.92);
+}
+.search-hint {
+    font-size: 11.5px;
+    color: rgba(200, 220, 240, 0.65);
+}
+"""
+
+_OPS = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+    ast.FloorDiv: operator.floordiv,
+    ast.Mod: operator.mod,
+    ast.Pow: operator.pow,
+    ast.USub: operator.neg,
+    ast.UAdd: operator.pos,
+}
+_FUNCS = {"sqrt": math.sqrt, "abs": abs, "round": round, "sin": math.sin, "cos": math.cos, "tan": math.tan, "log": math.log}
+_CONSTS = {"pi": math.pi, "e": math.e}
+
+
+def safe_calc(expr: str) -> str | None:
+    s = expr.strip()
+    if s.startswith("="):
+        s = s[1:].strip()
+    if not s or not re.search(r"[0-9]", s) or not re.fullmatch(r"[0-9a-zA-Z_+\-*/().%\s^]+", s):
+        return None
+    if not any(ch in s for ch in "+-*/%^("):
+        return None
+    try:
+        tree = ast.parse(s.replace("^", "**"), mode="eval")
+    except SyntaxError:
+        return None
+
+    def _ev(node):
+        if isinstance(node, ast.Expression):
+            return _ev(node.body)
+        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+            return node.value
+        if isinstance(node, ast.Name) and node.id in _CONSTS:
+            return _CONSTS[node.id]
+        if isinstance(node, ast.UnaryOp) and type(node.op) in _OPS:
+            return _OPS[type(node.op)](_ev(node.operand))
+        if isinstance(node, ast.BinOp) and type(node.op) in _OPS:
+            if isinstance(node.op, ast.Pow):
+                b = _ev(node.right)
+                if abs(b) > 1000:
+                    raise ValueError("exp")
+            return _OPS[type(node.op)](_ev(node.left), _ev(node.right))
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in _FUNCS:
+            return _FUNCS[node.func.id](*(_ev(a) for a in node.args))
+        raise ValueError("unsupported")
+
+    try:
+        val = _ev(tree)
+        if isinstance(val, float) and val.is_integer():
+            return str(int(val))
+        return f"{val:.8g}" if isinstance(val, float) else str(val)
+    except Exception:
+        return None
+
+
+def scan_user_files() -> list[tuple[str, str]]:
+    found: list[tuple[str, str]] = []
+    for folder in (HOME / "Documents", HOME / "Downloads", HOME / "Pictures", HOME / "Music", HOME):
+        if not folder.is_dir():
+            continue
+        try:
+            for p in sorted(folder.iterdir()):
+                if p.name.startswith("."):
+                    continue
+                if folder == HOME and p.is_dir() and p.name in ("Documents", "Downloads", "Pictures", "Music"):
+                    continue
+                found.append((p.name, str(p)))
+                if len(found) >= 180:
+                    return found
+        except OSError:
+            continue
+    return found
+
+
+def spawn(cmd: str) -> None:
+    subprocess.Popen(
+        ["/bin/bash", "-lc", cmd],
+        start_new_session=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
+class AshlarSearchApp(Adw.Application):
+    _css_provider = None
+
+    def __init__(self, host_app=None, on_closed=None):
+        super().__init__(application_id="com.ashlar.Search")
+        self._host_app = host_app
+        self._on_closed = on_closed
+        self._dismissed = False
+        self.win: Gtk.ApplicationWindow | None = None
+        self.entry: Gtk.SearchEntry | None = None
+        self.list_box: Gtk.Box | None = None
+        self.results: list[dict] = []
+        self.row_btns: list[Gtk.Button] = []
+        self.selected = 0
+        self.desktop_apps = apps.scan_desktop_apps()
+        self.user_files = scan_user_files()
+
+    def dismiss(self):
+        if self._dismissed:
+            return
+        self._dismissed = True
+        if self._host_app is None:
+            self.quit()
+            return
+        if self.win:
+            try:
+                self.win.destroy()
+            except Exception:
+                pass
+        if self._on_closed:
+            self._on_closed()
+
+    def do_activate(self):
+        if self._host_app is None:
+            PID_FILE.write_text(str(os.getpid()))
+        if AshlarSearchApp._css_provider is None:
+            provider = Gtk.CssProvider()
+            provider.load_from_data(CSS.encode("utf-8"))
+            Gtk.StyleContext.add_provider_for_display(
+                Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+            )
+            AshlarSearchApp._css_provider = provider
+        shell_ipc.apply_user_css()
+
+        win = Gtk.ApplicationWindow(application=self._host_app or self, title="Ashlar Search")
+        self.win = win
+        win.add_css_class("search-win")
+        Gtk4LayerShell.init_for_window(win)
+        Gtk4LayerShell.set_namespace(win, "ashlar-search")
+        Gtk4LayerShell.set_layer(win, Gtk4LayerShell.Layer.OVERLAY)
+        for edge in (
+            Gtk4LayerShell.Edge.TOP,
+            Gtk4LayerShell.Edge.BOTTOM,
+            Gtk4LayerShell.Edge.LEFT,
+            Gtk4LayerShell.Edge.RIGHT,
+        ):
+            Gtk4LayerShell.set_anchor(win, edge, True)
+        Gtk4LayerShell.set_exclusive_zone(win, -1)
+        Gtk4LayerShell.set_keyboard_mode(win, Gtk4LayerShell.KeyboardMode.EXCLUSIVE)
+
+        kc = Gtk.EventControllerKey()
+        kc.connect("key-pressed", self._on_key)
+        win.add_controller(kc)
+
+        ov = Gtk.Overlay()
+        backdrop = Gtk.Box()
+        away = Gtk.GestureClick()
+        away.connect("released", lambda *_: self.dismiss())
+        backdrop.add_controller(away)
+        ov.set_child(backdrop)
+
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        card.add_css_class("search-card")
+        card.set_size_request(620, -1)
+        card.set_halign(Gtk.Align.CENTER)
+        card.set_valign(Gtk.Align.START)
+        card.set_margin_top(92)
+
+        self.entry = Gtk.SearchEntry(placeholder_text="Search apps, settings, files, web, AI CLI, or calculate…")
+        self.entry.add_css_class("search-input")
+        self.entry.connect("search-changed", lambda *_: self._rebuild())
+        self.entry.connect("activate", lambda *_: self._activate_selected())
+        self.entry.connect("stop-search", lambda *_: self.dismiss())
+        card.append(self.entry)
+
+        scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, propagate_natural_height=True)
+        scroll.set_max_content_height(420)
+        self.list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        scroll.set_child(self.list_box)
+        card.append(scroll)
+
+        hint = Gtk.Label(
+            label="↑↓ Navigate  •  Enter Open  •  > Run command  •  Esc Close",
+            xalign=0,
+            css_classes=["search-hint"],
+        )
+        card.append(hint)
+
+        ov.add_overlay(card)
+        win.set_child(ov)
+        self._rebuild()
+        win.present()
+        GLib.idle_add(lambda: (self.entry.grab_focus(), False)[1])
+
+    def _on_key(self, _ctrl, keyval, _keycode, _state):
+        if keyval == Gdk.KEY_Escape:
+            self.dismiss()
+            return True
+        if keyval == Gdk.KEY_Down:
+            if self.results:
+                self.selected = (self.selected + 1) % len(self.results)
+                self._highlight()
+            return True
+        if keyval == Gdk.KEY_Up:
+            if self.results:
+                self.selected = (self.selected - 1) % len(self.results)
+                self._highlight()
+            return True
+        if keyval == Gdk.KEY_Return or keyval == Gdk.KEY_KP_Enter:
+            self._activate_selected()
+            return True
+        return False
+
+    def _query_results(self, raw_q: str) -> list[dict]:
+        q = raw_q.strip()
+        ql = q.lower()
+        out: list[dict] = []
+
+        if not q:
+            # Show quick-access favorites: AI CLIs, key apps, and Settings
+            for bin_name, title, sub, icon, cmd, _kw in AI_CLI_ITEMS:
+                if bin_name == "airborne" or shutil.which(bin_name, path=AGENT_PATH):
+                    out.append({"title": title, "sub": sub, "icon": icon, "badge": "AI", "cmd": cmd})
+            for aid in ("ashlar-brave", "thunar", "foot", "ashlar-store", "ashlar-settings", "localsend"):
+                for app in self.desktop_apps:
+                    if app["id"] == aid:
+                        out.append({
+                            "title": app["title"],
+                            "sub": "Application",
+                            "icon": app["icon"] or apps.icon_for_app(app["id"], app["title"]),
+                            "badge": "App",
+                            "cmd": app["cmd"],
+                        })
+                        break
+            return out[:10]
+
+        # 1) Direct shell command (`>cmd`)
+        if q.startswith(">") and len(q) > 1:
+            shell_cmd = q[1:].strip()
+            out.append({
+                "title": f"Run: {shell_cmd}",
+                "sub": "Execute command in Foot Terminal",
+                "icon": "foot",
+                "badge": "Terminal",
+                "cmd": f"foot -e bash -lc {shlex.quote(shell_cmd + '; echo; read -n 1 -s -r -p \"Press any key to close…\"')}",
+            })
+
+        # 2) Calculator
+        ans = safe_calc(q)
+        if ans is not None:
+            out.append({
+                "title": f"= {ans}",
+                "sub": f"Copy result ({q}) to clipboard",
+                "icon": "accessories-calculator",
+                "badge": "Calc",
+                "cmd": f"printf '%s' {shlex.quote(ans)} | wl-copy && notify-send -t 1500 'Copied' {shlex.quote(ans)}",
+            })
+
+        # 3) Apps
+        app_hits = []
+        for app in self.desktop_apps:
+            tl = app["title"].lower()
+            if ql in tl or ql in app["id"]:
+                rank = 0 if tl.startswith(ql) else 1
+                app_hits.append((rank, {
+                    "title": app["title"],
+                    "sub": "Application",
+                    "icon": app["icon"] or apps.icon_for_app(app["id"], app["title"]),
+                    "badge": "App",
+                    "cmd": app["cmd"],
+                }))
+        app_hits.sort(key=lambda x: (x[0], x[1]["title"].lower()))
+        out.extend(x[1] for x in app_hits[:6])
+
+        # 4) AI Agent CLIs
+        for bin_name, title, sub, icon, cmd, kw in AI_CLI_ITEMS:
+            if ql in title.lower() or ql in kw:
+                installed = bin_name == "airborne" or bool(shutil.which(bin_name, path=AGENT_PATH))
+                out.append({
+                    "title": title,
+                    "sub": sub if installed else f"Install & sign in to {title}",
+                    "icon": icon,
+                    "badge": "AI CLI",
+                    "cmd": cmd if installed else f"foot -e /usr/local/bin/ashlar-agents signin {bin_name}",
+                })
+
+        # 5) Settings pages
+        for title, sub, icon, cmd, kw in SETTINGS_ITEMS:
+            if ql in title.lower() or ql in sub.lower() or ql in kw:
+                out.append({"title": title, "sub": sub, "icon": icon, "badge": "Settings", "cmd": cmd})
+
+        # 6) Personal files
+        file_hits = 0
+        for fname, fpath in self.user_files:
+            if ql in fname.lower():
+                p = Path(fpath)
+                out.append({
+                    "title": fname,
+                    "sub": fpath.replace(str(HOME), "~", 1),
+                    "icon": "org.xfce.thunar" if p.is_dir() else "text-x-generic",
+                    "badge": "Folder" if p.is_dir() else "File",
+                    "cmd": f"xdg-open {shlex.quote(fpath)}",
+                })
+                file_hits += 1
+                if file_hits >= 4:
+                    break
+
+        # 7) Direct URL or Web Search + Ask AI CLI
+        if re.match(r"^(https?://|www\.|[a-z0-9-]+\.(com|org|net|io|dev|ai|gg|tv|edu|gov)(/|$))", ql):
+            url = q if q.startswith(("http://", "https://")) else f"https://{q}"
+            out.append({
+                "title": f"Open {url}",
+                "sub": "Open website in Brave Browser",
+                "icon": "brave",
+                "badge": "Web",
+                "cmd": f"/usr/local/bin/ashlar-browser {shlex.quote(url)}",
+            })
+
+        # Always offer Ask AI + Web Search at the bottom so Super+Space searches EVERYTHING
+        out.append({
+            "title": f"Search Web: {q}",
+            "sub": "Search in Brave Browser",
+            "icon": "brave",
+            "badge": "Web",
+            "cmd": f"/usr/local/bin/ashlar-browser {shlex.quote('https://duckduckgo.com/?q=' + urllib.parse.quote_plus(q))}",
+        })
+        ai_bin = "agy" if shutil.which("agy", path=AGENT_PATH) else ("claude" if shutil.which("claude", path=AGENT_PATH) else "")
+        if ai_bin:
+            out.append({
+                "title": f"Ask {ai_bin.upper()}: {q}",
+                "sub": f"Send prompt to {ai_bin} CLI in Terminal",
+                "icon": "/usr/share/ashlar/icons/app-airborne.svg",
+                "badge": "AI CLI",
+                "cmd": f"foot -e bash -lc {shlex.quote(f'{ai_bin} {shlex.quote(q)}; exec bash')}",
+            })
+        return out[:14]
+
+    def _rebuild(self):
+        assert self.list_box is not None and self.entry is not None
+        while c := self.list_box.get_first_child():
+            self.list_box.remove(c)
+        self.results = self._query_results(self.entry.get_text())
+        self.row_btns = []
+        self.selected = 0
+
+        for idx, item in enumerate(self.results):
+            btn = Gtk.Button()
+            btn.add_css_class("search-row")
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+            row.append(apps.make_icon_widget(item["icon"], 26))
+            col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1, hexpand=True)
+            col.append(Gtk.Label(label=item["title"], xalign=0, ellipsize=3, css_classes=["search-row-title"]))
+            col.append(Gtk.Label(label=item["sub"], xalign=0, ellipsize=3, css_classes=["search-row-sub"]))
+            row.append(col)
+            badge = Gtk.Label(label=item["badge"], valign=Gtk.Align.CENTER, css_classes=["search-badge"])
+            row.append(badge)
+            btn.set_child(row)
+            btn.connect("clicked", lambda _w, i=idx: self._run_index(i))
+            self.list_box.append(btn)
+            self.row_btns.append(btn)
+        self._highlight()
+
+    def _highlight(self):
+        for i, btn in enumerate(self.row_btns):
+            if i == self.selected:
+                btn.add_css_class("search-row-sel")
+            else:
+                btn.remove_css_class("search-row-sel")
+
+    def _activate_selected(self):
+        if 0 <= self.selected < len(self.results):
+            self._run_index(self.selected)
+
+    def _run_index(self, idx: int):
+        if not (0 <= idx < len(self.results)):
+            return
+        cmd = self.results[idx]["cmd"]
+        self.dismiss()
+        spawn(cmd)
+
+
+def open_in_shell(host_app, _action: str, _args: list[str], on_closed=None):
+    ctrl = AshlarSearchApp(host_app=host_app, on_closed=on_closed)
+    ctrl.do_activate()
+    return ctrl
+
+
+def main() -> int:
+    action = sys.argv[1] if len(sys.argv) > 1 else "toggle"
+    pid = running_pid()
+    if pid:
+        if action in ("close", "toggle"):
+            os.kill(pid, signal.SIGTERM)
+        return 0
+    if action == "close":
+        return 0
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    try:
+        return AshlarSearchApp().run([])
+    finally:
+        PID_FILE.unlink(missing_ok=True)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

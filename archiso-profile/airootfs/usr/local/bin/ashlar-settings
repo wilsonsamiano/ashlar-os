@@ -8,29 +8,36 @@ Sidebar Sections:
   --wifi      Wi-Fi, Bluetooth (controllers/headphones), LocalSend & Tailscale
   --power     Battery Status & Power Profiles (Battery Saver / Balanced Auto / Performance)
   --security  Surface Go 2 IR Face Unlock, Touch PIN & Auto-Lock on Boot
-  --apps      App Store, Downloaded App Installer, SleepyDive AI Subscriptions, Brightguard, Ember OS & Steam
+  --apps      App Store, Downloaded App Installer, Airborne AI Subscriptions, Brightguard, Ember OS & Steam
   --system    Live RAM Meter, Unified Updater, About & Support, Power Actions
 """
 
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import threading
+import zoneinfo
 from pathlib import Path
+
+sys.path.insert(0, "/usr/local/lib/ashlar")
+from single_window import bring_forward  # noqa: E402
 
 import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, GLib, GObject, Gtk  # noqa: E402
+from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk  # noqa: E402
+
+import wifi_panel  # noqa: E402
 
 HOME = Path.home()
 SETTINGS_FILE = HOME / ".config/ashlar/settings.json"
 PIN_FILE = HOME / ".config/ashlar/pin.sha256"
-FACE_FILE = Path("/etc/keyboardpop/face/ashlar")
+FACE_FILE = Path("/etc/keyboardpop/face/ashlar.npy")
 
 TOUCH_CSS = """
 .settings-content button { min-height: 40px; }
@@ -63,7 +70,7 @@ def load_settings() -> dict:
     except (OSError, json.JSONDecodeError):
         return {
             "theme": "crystal",
-            "color_mode": "night",
+            "color_mode": "day",
             "start_bg": "#001f33",
             "custom_hex": "#0d9488",
             "night_light_mode": "off",
@@ -85,6 +92,36 @@ def run_out(cmd: list[str], timeout: int = 8) -> str:
         return subprocess.check_output(cmd, text=True, stderr=subprocess.STDOUT, timeout=timeout).strip()
     except (subprocess.SubprocessError, OSError) as exc:
         return str(exc)
+
+
+def volume_pct() -> float:
+    m = re.search(r"([0-9.]+)", run_out(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], timeout=2))
+    return min(100.0, float(m.group(1)) * 100) if m else 55.0
+
+
+def brightness_pct() -> float:
+    try:
+        cur, top = (float(run_out(["brightnessctl", a], timeout=2)) for a in ("get", "max"))
+        return max(5.0, min(100.0, cur / top * 100))
+    except (ValueError, ZeroDivisionError):
+        return 70.0
+
+
+def zoneinfo_exists(name: str) -> bool:
+    try:
+        zoneinfo.ZoneInfo(name)
+        return True
+    except (ValueError, OSError, zoneinfo.ZoneInfoNotFoundError):
+        return False
+
+
+def in_background(work, done) -> None:
+    """Run work() off the UI thread, then done(result) back on it."""
+    def worker():
+        result = work()
+        GLib.idle_add(lambda: (done(result), False)[1])
+
+    threading.Thread(target=worker, daemon=True).start()
 
 
 def spawn_bg(cmd: list[str]) -> None:
@@ -165,7 +202,9 @@ def get_ram_summary() -> str:
 
 class AshlarSettingsApp(Adw.Application):
     def __init__(self, initial_tab: str = "look"):
-        super().__init__(application_id="com.ashlar.Settings")
+        # Command lines go to the first instance, so there is only ever one Settings window
+        super().__init__(application_id="com.ashlar.Settings", flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+        self.win = None
         self.initial_tab = initial_tab
         self.cfg = load_settings()
         self._upd_busy = False
@@ -174,15 +213,35 @@ class AshlarSettingsApp(Adw.Application):
         sm = Adw.StyleManager.get_default()
         sm.set_color_scheme(Adw.ColorScheme.FORCE_LIGHT if mode == "day" else Adw.ColorScheme.FORCE_DARK)
 
+    def do_command_line(self, cmdline) -> int:
+        args = cmdline.get_arguments()[1:]
+        tab = tab_from_args(args)
+        if self.win is None:
+            self.initial_tab = tab
+            self.activate()
+        else:
+            if args:
+                self.nav_list.select_row(self.nav_rows[tab])
+            bring_forward("com.ashlar.Settings")
+        return 0
+
+    def _load_theme(self):
+        """Themes are written to gtk.css, which GTK reads only at startup: load it here to see them live."""
+        self._theme_provider.load_from_path(str(HOME / ".config/gtk-4.0/gtk.css"))
+
     def do_activate(self):
-        self._sync_color_scheme(self.cfg.get("color_mode", "night"))
+        self._sync_color_scheme(self.cfg.get("color_mode", "day"))
         prov = Gtk.CssProvider()
-        prov.load_from_data(TOUCH_CSS.encode())
+        prov.load_from_data((TOUCH_CSS + wifi_panel.CSS).encode())
         disp = Gdk.Display.get_default()
+        self._theme_provider = Gtk.CssProvider()
+        self._load_theme()
         if disp:
+            Gtk.StyleContext.add_provider_for_display(disp, self._theme_provider, Gtk.STYLE_PROVIDER_PRIORITY_USER + 1)
             Gtk.StyleContext.add_provider_for_display(disp, prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
         win = Adw.ApplicationWindow(application=self, title="Ashlar Settings")
+        self.win = win
         win.set_default_size(940, 640)
         win.set_size_request(360, 420)
 
@@ -239,7 +298,7 @@ class AshlarSettingsApp(Adw.Application):
         nav_rows: dict[str, Gtk.ListBoxRow] = {}
         for pid, svg_name, title, widget in pages:
             sc = Gtk.ScrolledWindow()
-            sc.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+            sc.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
             sc.set_child(widget)
             stack.add_titled(sc, pid, title)
 
@@ -273,10 +332,12 @@ class AshlarSettingsApp(Adw.Application):
         nav_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         nav_scroll.set_child(nav_list)
 
+        nav_scroll.add_css_class("sidebar-pane")
         split_view.set_sidebar(nav_scroll)
         split_view.set_content(stack)
         root.append(split_view)
 
+        self.nav_list, self.nav_rows = nav_list, nav_rows
         init_row = nav_rows.get(self.initial_tab) or nav_rows["look"]
         nav_list.select_row(init_row)
         stack.set_visible_child_name(init_row._page_id)
@@ -297,7 +358,7 @@ class AshlarSettingsApp(Adw.Application):
     def _page_look(self) -> Gtk.Widget:
         box = self._box()
         cur_theme = self.cfg.get("theme", "crystal")
-        cur_mode = self.cfg.get("color_mode", "night")
+        cur_mode = self.cfg.get("color_mode", "day")
         cur_custom = self.cfg.get("custom_hex", "#0d9488")
 
         box.append(Gtk.Label(label="Day Mode & Night Mode", xalign=0, css_classes=["title-2"]))
@@ -321,14 +382,20 @@ class AshlarSettingsApp(Adw.Application):
         )
 
         theme_btns: dict[str, Gtk.Button] = {}
+        b_apply_custom_ref: list[Gtk.Button] = []
+        theme_state = {"tid": cur_theme, "mode": cur_mode, "gen": 0, "lock": threading.Lock()}
 
-        def refresh_highlights(active_tid: str, active_mode: str):
-            self._sync_color_scheme(active_mode)
+        def mark_theme_buttons(active_tid: str, active_mode: str):
             for tid, btn in theme_btns.items():
                 if tid == active_tid:
                     btn.add_css_class("suggested-action")
                 else:
                     btn.remove_css_class("suggested-action")
+            if b_apply_custom_ref:
+                if active_tid == "custom":
+                    b_apply_custom_ref[0].add_css_class("suggested-action")
+                else:
+                    b_apply_custom_ref[0].remove_css_class("suggested-action")
             if active_mode == "day":
                 b_day.add_css_class("suggested-action")
                 b_night.remove_css_class("suggested-action")
@@ -336,18 +403,41 @@ class AshlarSettingsApp(Adw.Application):
                 b_night.add_css_class("suggested-action")
                 b_day.remove_css_class("suggested-action")
 
+        def run_theme(args: list[str], t: str, m: str):
+            theme_state["tid"] = t
+            theme_state["mode"] = m
+            theme_state["gen"] += 1
+            my_gen = theme_state["gen"]
+            # Highlight strictly the new selection immediately so two buttons never look active at once
+            mark_theme_buttons(t, m)
+            name = "Custom" if t == "custom" else t.title()
+            lbl_status.set_text(f"Applying {name} · {m.title()} Mode…")
+
+            def work():
+                with theme_state["lock"]:
+                    if my_gen != theme_state["gen"]:
+                        return None  # superseded by a newer click
+                    return subprocess.run(["/usr/local/bin/ashlar-theme", *args], check=False).returncode == 0
+
+            def done(ok):
+                if ok is None or my_gen != theme_state["gen"]:
+                    return
+                if ok:
+                    self._load_theme()
+                    self._sync_color_scheme(m)
+                    mark_theme_buttons(t, m)
+                    lbl_status.set_text(f"Active: {name} · {m.title()} Mode")
+                else:
+                    lbl_status.set_text("Could not apply that theme.")
+
+            in_background(work, done)
+
         def set_theme_mode(tid=None, mode=None):
+            t = tid or theme_state["tid"]
+            m = mode or theme_state["mode"]
             self.cfg = load_settings()
-            t = tid or self.cfg.get("theme", "crystal")
-            m = mode or self.cfg.get("color_mode", "night")
-            if t == "custom":
-                hx = self.cfg.get("custom_hex", "#0d9488")
-                subprocess.run(["/usr/local/bin/ashlar-theme", "custom", hx, m], check=False)
-                lbl_status.set_text(f"Applied Custom ({hx.upper()}) in {m.title()} Mode — live across Tile Home & Glass Desktop!")
-            else:
-                subprocess.run(["/usr/local/bin/ashlar-theme", "apply", t, m], check=False)
-                lbl_status.set_text(f"Applied {t.title()} ({m.title()} Mode) — live across Tile Home & Glass Desktop!")
-            refresh_highlights(t, m)
+            hx = self.cfg.get("custom_hex", "#0d9488")
+            run_theme(["custom", hx, m] if t == "custom" else ["apply", t, m], t, m)
 
         b_day.connect("clicked", lambda *_: set_theme_mode(mode="day"))
         b_night.connect("clicked", lambda *_: set_theme_mode(mode="night"))
@@ -432,13 +522,13 @@ class AshlarSettingsApp(Adw.Application):
                 return
             cbtn.set_rgba(parsed)
             self.cfg = load_settings()
-            m = self.cfg.get("color_mode", "night")
-            subprocess.run(["/usr/local/bin/ashlar-theme", "custom", raw, m], check=False)
-            lbl_status.set_text(f"Applied Custom ({raw.upper()}) in {m.title()} Mode — live across Tile Home & Glass Desktop!")
-            refresh_highlights("custom", m)
+            m = self.cfg.get("color_mode", "day")
+            run_theme(["custom", raw, m], "custom", m)
 
         b_apply_custom = Gtk.Button(label="Apply Color")
-        b_apply_custom.add_css_class("suggested-action")
+        if cur_theme == "custom":
+            b_apply_custom.add_css_class("suggested-action")
+        b_apply_custom_ref.append(b_apply_custom)
         b_apply_custom.connect("clicked", apply_custom_color)
         hex_entry.connect("activate", apply_custom_color)
         c_inner.append(b_apply_custom)
@@ -449,23 +539,44 @@ class AshlarSettingsApp(Adw.Application):
         box.append(Gtk.Separator())
         box.append(Gtk.Label(label="Workspace Mode", xalign=0, css_classes=["title-2"]))
         w_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        is_desktop = (Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / "ashlar-desktop-mode").exists()
         b_desk = Gtk.Button(label="◫ Glass Desktop")
-        b_desk.add_css_class("suggested-action")
-        b_desk.set_hexpand(True)
-        b_desk.connect("clicked", lambda *_: spawn_bg(["/usr/local/bin/ashlar-desktop", "enter"]))
         b_tile = Gtk.Button(label="⊞ Tile Mode")
+        b_desk.set_hexpand(True)
         b_tile.set_hexpand(True)
-        b_tile.connect("clicked", lambda *_: spawn_bg(["/usr/local/bin/ashlar-desktop", "tile"]))
+
+        def mark_workspace(desk: bool):
+            (b_desk if desk else b_tile).add_css_class("suggested-action")
+            (b_tile if desk else b_desk).remove_css_class("suggested-action")
+
+        mark_workspace(is_desktop)
+        b_desk.connect("clicked", lambda *_: (mark_workspace(True), spawn_bg(["/usr/local/bin/ashlar-desktop", "enter"])))
+        b_tile.connect("clicked", lambda *_: (mark_workspace(False), spawn_bg(["/usr/local/bin/ashlar-desktop", "tile"])))
         w_row.append(b_desk)
         w_row.append(b_tile)
         box.append(w_row)
 
         box.append(Gtk.Label(label="Portrait Game Orientation (Controller)", xalign=0, css_classes=["title-3"]))
         p_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        cur_deg = str(self.cfg.get("portrait_game_transform", "90"))
+        p_btns: dict[str, Gtk.Button] = {}
+
+        def select_deg(d: str):
+            for k, btn in p_btns.items():
+                if k == d:
+                    btn.add_css_class("suggested-action")
+                else:
+                    btn.remove_css_class("suggested-action")
+            save_settings({"portrait_game_transform": d})
+            lbl_status.set_text(f"Portrait Game Mode locked angle set to {d}°")
+
         for deg, lbl in (("90", "90° (USB-C Down)"), ("270", "270° (Left Down)")):
             pb = Gtk.Button(label=lbl)
             pb.set_hexpand(True)
-            pb.connect("clicked", lambda _w, d=deg: (save_settings({"portrait_game_transform": d}), lbl_status.set_text(f"Portrait Game Mode locked angle set to {d}°")))
+            if deg == cur_deg:
+                pb.add_css_class("suggested-action")
+            pb.connect("clicked", lambda _w, d=deg: select_deg(d))
+            p_btns[deg] = pb
             p_row.append(pb)
         box.append(p_row)
         return box
@@ -484,15 +595,25 @@ class AshlarSettingsApp(Adw.Application):
         scale.set_hexpand(True)
 
         nl_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        nl_btns: dict[str, Gtk.Button] = {}
+
+        def select_nl(m: str):
+            for k, btn in nl_btns.items():
+                if k == m:
+                    btn.add_css_class("suggested-action")
+                else:
+                    btn.remove_css_class("suggested-action")
+            save_settings({"night_light_mode": m, "night_light_temp": int(scale.get_value())})
+            spawn_bg(["/usr/local/bin/ashlar-nightlight", m, str(int(scale.get_value()))])
+            lbl_nl.set_text(f"Warmth: {int(scale.get_value())} K  (Mode: {m.upper()})")
+
         for mode, lbl in (("off", "Off"), ("on", "🌙 Enable Now"), ("auto", "🌇 Auto Night (7pm–7am)")):
             b = Gtk.Button(label=lbl)
             b.set_hexpand(True)
             if self.cfg.get("night_light_mode", "off") == mode:
                 b.add_css_class("suggested-action")
-            b.connect("clicked", lambda _w, m=mode: (
-                spawn_bg(["/usr/local/bin/ashlar-nightlight", m, str(int(scale.get_value()))]),
-                lbl_nl.set_text(f"Warmth: {int(scale.get_value())} K  (Mode: {m.upper()})"),
-            ))
+            b.connect("clicked", lambda _w, m=mode: select_nl(m))
+            nl_btns[mode] = b
             nl_row.append(b)
         box.append(nl_row)
         box.append(lbl_nl)
@@ -537,7 +658,7 @@ class AshlarSettingsApp(Adw.Application):
         box.append(ab_row)
 
         b_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 5, 100, 5)
-        b_scale.set_value(70)
+        b_scale.set_value(brightness_pct())
         b_scale.connect("value-changed", lambda sc: spawn_bg(["brightnessctl", "set", f"{int(sc.get_value())}%"]))
         box.append(b_scale)
 
@@ -562,21 +683,43 @@ class AshlarSettingsApp(Adw.Application):
             xalign=0, wrap=True, css_classes=["dim-label"],
         ))
 
-        lbl_dsp = Gtk.Label(label="Speaker Enhancement: Active (ashlar_surface_eq)", xalign=0)
+        dsp_on = bool(self.cfg.get("speaker_dsp", True))
+        lbl_dsp = Gtk.Label(label=f"Speaker Enhancement: {'ON (Studio DSP active)' if dsp_on else 'OFF (Raw hardware output)'}", xalign=0)
         dsp_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         b_on = Gtk.Button(label="✨ Enhanced Studio Speakers (Recommended)")
-        b_on.add_css_class("suggested-action")
         b_on.set_hexpand(True)
         b_off = Gtk.Button(label="Raw Flat Output")
         b_off.set_hexpand(True)
 
+        def mark_dsp(enabled: bool):
+            (b_on if enabled else b_off).add_css_class("suggested-action")
+            (b_off if enabled else b_on).remove_css_class("suggested-action")
+
+        mark_dsp(dsp_on)
+
         def set_dsp(enabled: bool):
+            mark_dsp(enabled)
             save_settings({"speaker_dsp": enabled})
+            hw_awk = "/Sinks:/{s=1;next} /Sources:|Filters:|Streams:|Video/{s=0} s && /Built-in Audio|ALC298/{for(i=1;i<=NF;i++) if($i ~ /^[0-9]+\\.$/){sub(/\\.$/,\"\",$i); print $i; exit}}"
+            eq_awk = "/ashlar_surface_eq/ && /Audio\\/Sink/{for(i=1;i<=NF;i++) if($i ~ /^[0-9]+\\.$/){sub(/\\.$/,\"\",$i); print $i; exit}}"
             if enabled:
-                spawn_bg(["/bin/bash", "-lc", "ID=$(wpctl status | awk '/ashlar_surface_eq/{print $2; exit}' | tr -d '.*'); [[ -n \"$ID\" ]] && wpctl set-default \"$ID\""])
+                cmd = (
+                    f"VOL=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null | awk '{{print $2}}'); "
+                    f"ST=$(wpctl status); "
+                    f"HW_ID=$(awk '{hw_awk}' <<<\"$ST\"); "
+                    f"EQ_ID=$(awk '{eq_awk}' <<<\"$ST\"); "
+                    f"[[ -n \"$HW_ID\" ]] && wpctl set-mute \"$HW_ID\" 0 && wpctl set-volume \"$HW_ID\" 1.0; "
+                    f"if [[ -n \"$EQ_ID\" ]]; then wpctl set-default \"$EQ_ID\"; wpctl set-mute \"$EQ_ID\" 0; [[ -n \"$VOL\" ]] && wpctl set-volume \"$EQ_ID\" \"$VOL\"; fi"
+                )
+                spawn_bg(["/bin/bash", "-lc", cmd])
                 lbl_dsp.set_text("Speaker Enhancement: ON (Studio DSP active)")
             else:
-                spawn_bg(["/bin/bash", "-lc", "ID=$(wpctl status | awk '/Built-in Audio|ALC298/{print $2; exit}' | tr -d '.*'); [[ -n \"$ID\" ]] && wpctl set-default \"$ID\""])
+                cmd = (
+                    f"VOL=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null | awk '{{print $2}}'); "
+                    f"HW_ID=$(wpctl status | awk '{hw_awk}'); "
+                    f"if [[ -n \"$HW_ID\" ]]; then wpctl set-default \"$HW_ID\"; wpctl set-mute \"$HW_ID\" 0; [[ -n \"$VOL\" ]] && wpctl set-volume \"$HW_ID\" \"$VOL\"; fi"
+                )
+                spawn_bg(["/bin/bash", "-lc", cmd])
                 lbl_dsp.set_text("Speaker Enhancement: OFF (Raw hardware output)")
 
         b_on.connect("clicked", lambda *_: set_dsp(True))
@@ -589,7 +732,7 @@ class AshlarSettingsApp(Adw.Application):
         box.append(Gtk.Separator())
         box.append(Gtk.Label(label="Master Volume", xalign=0, css_classes=["title-2"]))
         v_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 5)
-        v_scale.set_value(55)
+        v_scale.set_value(volume_pct())
         v_scale.connect("value-changed", lambda sc: spawn_bg(["/bin/bash", "-lc", f"wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 && wpctl set-volume @DEFAULT_AUDIO_SINK@ {int(sc.get_value())}%"]))
         box.append(v_scale)
         b_mute = Gtk.Button(label="🔇 Toggle Mute")
@@ -601,45 +744,7 @@ class AshlarSettingsApp(Adw.Application):
     def _page_wifi(self) -> Gtk.Widget:
         box = self._box()
         box.append(Gtk.Label(label="Wi-Fi Networks", xalign=0, css_classes=["title-2"]))
-        status = Gtk.Label(label="Tap Scan to discover nearby Wi-Fi networks.", xalign=0, wrap=True, css_classes=["dim-label"])
-        pw_entry = Gtk.PasswordEntry(placeholder_text="Wi-Fi password (if needed)")
-        pw_entry.set_show_peek_icon(True)
-        net_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-
-        def scan_wifi(*_):
-            status.set_text("Scanning Wi-Fi…")
-            while c := net_box.get_first_child():
-                net_box.remove(c)
-            out = run_out(["nmcli", "-t", "-f", "SSID,SIGNAL,SECURITY,ACTIVE", "dev", "wifi", "list", "--rescan", "yes"])
-            seen = set()
-            for line in out.splitlines():
-                parts = line.split(":")
-                if len(parts) < 4 or not parts[0] or parts[0] in seen:
-                    continue
-                seen.add(parts[0])
-                ssid, sig, sec, active = parts[0], parts[1], parts[2], parts[3] == "yes"
-                b = Gtk.Button(label=f"{'✓ ' if active else ''}{ssid}   ({sig}%  {sec or 'Open'})")
-                if active:
-                    b.add_css_class("suggested-action")
-                b.connect("clicked", lambda _w, s=ssid: connect_wifi(s))
-                net_box.append(b)
-            status.set_text("Tap a network above to connect.")
-
-        def connect_wifi(ssid: str):
-            pw = pw_entry.get_text().strip()
-            cmd = ["nmcli", "dev", "wifi", "connect", ssid]
-            if pw:
-                cmd += ["password", pw]
-            res = run_out(cmd, timeout=20)
-            status.set_text(res or f"Connected to {ssid}")
-
-        b_scan = Gtk.Button(label="↻ Scan Wi-Fi Networks")
-        b_scan.add_css_class("suggested-action")
-        b_scan.connect("clicked", scan_wifi)
-        box.append(b_scan)
-        box.append(pw_entry)
-        box.append(net_box)
-        box.append(status)
+        box.append(wifi_panel.WifiPanel())
 
         box.append(Gtk.Separator())
         box.append(Gtk.Label(label="LocalSend & Bluetooth", xalign=0, css_classes=["title-2"]))
@@ -650,10 +755,51 @@ class AshlarSettingsApp(Adw.Application):
         b_ls.connect("clicked", lambda *_: spawn_bg(["/usr/local/bin/localsend"]))
         b_bt = Gtk.Button(label="🎧 Pair Bluetooth Device")
         b_bt.set_hexpand(True)
-        b_bt.connect("clicked", lambda *_: spawn_term("bluetoothctl power on && echo 'Scanning for controllers & headphones...' && bluetoothctl scan on"))
         row.append(b_ls)
         row.append(b_bt)
         box.append(row)
+
+        bt_status = Gtk.Label(label="", xalign=0, wrap=True, css_classes=["dim-label"])
+        bt_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box.append(bt_status)
+        box.append(bt_box)
+
+        def scan_bt(*_):
+            b_bt.set_sensitive(False)
+            bt_status.set_text("Searching for 10 seconds. Put the device in pairing mode…")
+            while c := bt_box.get_first_child():
+                bt_box.remove(c)
+
+            def work():
+                run_out(["bluetoothctl", "power", "on"])
+                run_out(["bluetoothctl", "--timeout", "10", "scan", "on"], timeout=15)
+                return run_out(["bluetoothctl", "devices"])
+
+            def done(out: str):
+                b_bt.set_sensitive(True)
+                found = re.findall(r"^Device ([0-9A-F:]{17}) (.+)$", out, re.M)
+                # Devices with no name are listed by address; they are never what the user is after
+                named = [(mac, name) for mac, name in found if name.replace("-", ":") != mac]
+                for mac, name in named:
+                    b = Gtk.Button(label=name)
+                    b.connect("clicked", lambda _w, m=mac, n=name: pair_bt(m, n))
+                    bt_box.append(b)
+                bt_status.set_text("Tap a device to pair it." if named else "No devices found. Check pairing mode and try again.")
+
+            in_background(work, done)
+
+        def pair_bt(mac: str, name: str):
+            bt_status.set_text(f"Pairing with {name}…")
+
+            def work():
+                run_out(["bluetoothctl", "--agent", "NoInputNoOutput", "--timeout", "20", "pair", mac], timeout=25)
+                run_out(["bluetoothctl", "trust", mac])
+                run_out(["bluetoothctl", "--timeout", "10", "connect", mac], timeout=15)
+                return "Connected: yes" in run_out(["bluetoothctl", "info", mac])
+
+            in_background(work, lambda ok: bt_status.set_text(f"{name} is connected." if ok else f"Could not connect to {name}. Put it in pairing mode and try again."))
+
+        b_bt.connect("clicked", scan_bt)
         return box
 
     # 5) Battery & AC/Battery Power Optimizer
@@ -665,15 +811,33 @@ class AshlarSettingsApp(Adw.Application):
             label="Balanced Auto automatically switches Intel CPU EPP, PCIe ASPM, audio codec power-save, and AX200 Wi-Fi power-save whenever you unplug.",
             xalign=0, wrap=True, css_classes=["dim-label"],
         ))
-        lbl = Gtk.Label(label=run_out(["/usr/local/sbin/ashlar-power", "status"]), xalign=0)
+        pwr_st = run_out(["/usr/local/sbin/ashlar-power", "status"])
+        lbl = Gtk.Label(label=pwr_st, xalign=0)
+        cur_prof = "balanced"
+        st_low = pwr_st.lower()
+        if "performance" in st_low:
+            cur_prof = "performance"
+        elif "power" in st_low or "battery" in st_low:
+            cur_prof = "battery"
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        pwr_btns: dict[str, Gtk.Button] = {}
+
+        def select_pwr(p: str):
+            for k, btn in pwr_btns.items():
+                if k == p:
+                    btn.add_css_class("suggested-action")
+                else:
+                    btn.remove_css_class("suggested-action")
+            subprocess.run(["sudo", "/usr/local/sbin/ashlar-power", p], check=False)
+            lbl.set_text(run_out(["/usr/local/sbin/ashlar-power", "status"]))
+
         for prof, title in (("battery", "🌿 Battery Saver"), ("balanced", "⚡ Balanced (Auto)"), ("performance", "🚀 Performance")):
             b = Gtk.Button(label=title)
             b.set_hexpand(True)
-            b.connect("clicked", lambda _w, p=prof: (
-                subprocess.run(["sudo", "/usr/local/sbin/ashlar-power", p], check=False),
-                lbl.set_text(run_out(["/usr/local/sbin/ashlar-power", "status"])),
-            ))
+            if prof == cur_prof:
+                b.add_css_class("suggested-action")
+            b.connect("clicked", lambda _w, p=prof: select_pwr(p))
+            pwr_btns[prof] = b
             row.append(b)
         box.append(row)
         box.append(lbl)
@@ -728,7 +892,7 @@ class AshlarSettingsApp(Adw.Application):
         box.append(pin_status)
         return box
 
-    # 7) Apps, SleepyDive AI & Gaming
+    # 7) Apps, Airborne AI & Gaming
     def _page_apps(self) -> Gtk.Widget:
         box = self._box()
         box.append(Gtk.Label(label="Apps & Graphical Store", xalign=0, css_classes=["title-2"]))
@@ -758,17 +922,119 @@ class AshlarSettingsApp(Adw.Application):
         box.append(g_row)
 
         box.append(Gtk.Separator())
-        box.append(Gtk.Label(label="SleepyDive Voice AI & Subscriptions", xalign=0, css_classes=["title-2"]))
+        box.append(Gtk.Label(label="Airborne Voice AI & Subscriptions", xalign=0, css_classes=["title-2"]))
         v_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         for lbl, cmd in (
-            ("🎙 Open SleepyDive", ["/usr/local/bin/sleepydive-voice", "open"]),
-            ("🤖 Sign In AI Agents", ["foot", "-e", "/bin/bash", "-lc", "/usr/local/bin/ashlar-agents status; echo; read -n1 -r -p 'Press any key...'"]),
+            ("🎙 Open Airborne", ["/usr/local/bin/airborne-voice", "open"]),
         ):
             b = Gtk.Button(label=lbl)
             b.set_hexpand(True)
             b.connect("clicked", lambda _w, c=cmd: spawn_bg(c))
             v_row.append(b)
         box.append(v_row)
+        box.append(Gtk.Label(label="Install & sign in to an AI agent:", xalign=0, css_classes=["dim-label"]))
+        agents = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True, column_spacing=8, row_spacing=8)
+        agents.set_max_children_per_line(3)
+        for aid, name in (("claude", "Claude Code"), ("agy", "Antigravity"), ("grok", "Grok"), ("gemini", "Gemini CLI"), ("codex", "Codex"), ("opencode", "OpenCode")):
+            b = Gtk.Button(label=name)
+            b.connect("clicked", lambda _w, a=aid: spawn_term(f"/usr/local/bin/ashlar-agents signin {a}"))
+            agents.append(b)
+        box.append(agents)
+        return box
+
+    def _own_changes(self) -> Gtk.Widget:
+        """Shows which AshlarOS files were edited on this tablet, and saves the chosen ones as one file to send."""
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        box.append(Gtk.Label(label="Changes Made on This Tablet", xalign=0, css_classes=["title-2"]))
+        box.append(Gtk.Label(
+            label="If you or an AI changed AshlarOS here, save those changes as one file and attach it in the Claude chat. "
+                  "You see everything first. Passwords, Wi-Fi details, sign-ins and personal files are left out.",
+            xalign=0, wrap=True, css_classes=["dim-label"],
+        ))
+        b_show = Gtk.Button(label="Show my changes")
+        rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        b_save = Gtk.Button(label="Save to Downloads")
+        b_save.add_css_class("suggested-action")
+        b_save.set_visible(False)
+        b_folder = Gtk.Button(label="Open Downloads")
+        b_folder.set_visible(False)
+        b_folder.connect("clicked", lambda *_: spawn_bg(["thunar", str(Path.home() / "Downloads")]))
+        status = Gtk.Label(label="", xalign=0, wrap=True)
+        ticks: dict[str, Gtk.CheckButton] = {}
+        tool = "/usr/local/bin/ashlar-changes"
+
+        def run(*args: str) -> tuple[bool, str]:
+            try:
+                done = subprocess.run([tool, *args], capture_output=True, text=True, timeout=180)
+            except (OSError, subprocess.TimeoutExpired):
+                return False, "That did not work. Try again."
+            return done.returncode == 0, (done.stdout if done.returncode == 0 else done.stderr).strip()
+
+        def update_save(*_):
+            b_save.set_sensitive(any(t.get_active() for t in ticks.values()))
+
+        def shown(answer: tuple[bool, str]):
+            ok, text = answer
+            b_show.set_sensitive(True)
+            if not ok:
+                status.set_text(text.splitlines()[-1] if text else "That did not work. Try again.")
+                return
+            found = json.loads(text)
+            sendable = [c for c in found["changes"] if not c["skipped"]]
+            for change in sendable:
+                row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+                tick = Gtk.CheckButton(active=True, valign=Gtk.Align.START)
+                tick.connect("toggled", update_save)
+                ticks[change["path"]] = tick
+                name = Gtk.Expander(label=f"/{change['path']} ({change['kind']})", hexpand=True)
+                text_view = Gtk.TextView(editable=False, monospace=True, wrap_mode=Gtk.WrapMode.WORD_CHAR)
+                text_view.get_buffer().set_text(change["diff"])
+                scroll = Gtk.ScrolledWindow(min_content_height=220, child=text_view)
+                name.set_child(scroll)
+                row.append(tick)
+                row.append(name)
+                rows.append(row)
+            for change in found["changes"]:
+                if change["skipped"]:
+                    rows.append(Gtk.Label(
+                        label=f"Left out: /{change['path']}, because {change['skipped']}.",
+                        xalign=0, wrap=True, css_classes=["dim-label"],
+                    ))
+            if found["packages"] and sendable:
+                rows.append(Gtk.Label(
+                    label="The names of these added packages are included: " + ", ".join(found["packages"]),
+                    xalign=0, wrap=True, css_classes=["dim-label"],
+                ))
+            b_save.set_visible(bool(sendable))
+            update_save()
+            status.set_text("Untick what you don't want to send. Tap a name to see the exact text."
+                            if sendable else "No changes to send.")
+
+        def show(*_):
+            while (child := rows.get_first_child()) is not None:
+                rows.remove(child)
+            ticks.clear()
+            b_save.set_visible(False)
+            b_folder.set_visible(False)
+            b_show.set_sensitive(False)
+            status.set_text("Comparing with the original AshlarOS files…")
+            in_background(lambda: run("--json"), shown)
+
+        def saved(answer: tuple[bool, str]):
+            ok, text = answer
+            update_save()
+            b_folder.set_visible(ok)
+            status.set_text(f"Saved in Downloads as {text}. Attach it in the Claude chat." if ok else "Could not save the file. Try again.")
+
+        def save(*_):
+            chosen = [path for path, tick in ticks.items() if tick.get_active()]
+            b_save.set_sensitive(False)
+            in_background(lambda: run("--save", *chosen), saved)
+
+        b_show.connect("clicked", show)
+        b_save.connect("clicked", save)
+        for widget in (b_show, rows, b_save, status, b_folder):
+            box.append(widget)
         return box
 
     # 8) System & Graphical Updater (Zero Terminal)
@@ -779,13 +1045,43 @@ class AshlarSettingsApp(Adw.Application):
         box.append(Gtk.Label(label=f"Live Memory: {get_ram_summary()}", xalign=0, css_classes=["heading"]))
 
         box.append(Gtk.Separator())
+        box.append(Gtk.Label(label="Time Zone", xalign=0, css_classes=["title-2"]))
+        zones = sorted(z for z in zoneinfo.available_timezones() if "/" in z and not z.startswith(("Etc/", "posix", "right")))
+        current = run_out(["timedatectl", "show", "-p", "Timezone", "--value"], timeout=3)
+        if current not in zones:
+            zones.insert(0, current if zoneinfo_exists(current) else "UTC")
+        tz_drop = Gtk.DropDown.new_from_strings(zones)
+        tz_drop.set_expression(Gtk.PropertyExpression.new(Gtk.StringObject, None, "string"))
+        tz_drop.set_enable_search(True)
+        tz_drop.set_search_match_mode(Gtk.StringFilterMatchMode.SUBSTRING)
+        tz_drop.set_hexpand(True)
+        tz_drop.set_selected(zones.index(current) if current in zones else 0)
+        tz_status = Gtk.Label(label="", xalign=0, wrap=True, css_classes=["dim-label"])
+
+        def apply_tz(*_):
+            zone = zones[tz_drop.get_selected()]
+
+            def work():
+                rc = subprocess.run(["sudo", "/usr/local/sbin/ashlar-timesync", "set-tz", zone], check=False).returncode
+                subprocess.run(["sudo", "touch", "/var/lib/ashlar/timezone-set"], check=False)
+                return rc == 0
+
+            in_background(work, lambda ok: tz_status.set_text(f"Time zone set to {zone}." if ok else "Could not change the time zone."))
+
+        tz_drop.connect("notify::selected", apply_tz)
+        box.append(tz_drop)
+        box.append(tz_status)
+
+        box.append(Gtk.Separator())
         box.append(Gtk.Label(label="Graphical System & App Updates", xalign=0, css_classes=["title-2"]))
         box.append(Gtk.Label(
-            label="Update Ashlar OS, Arch packages, Flatpak apps, Brave, Brightguard & Ember OS graphically — no terminal needed.",
+            label="Update AshlarOS brings in the newest fixes. It is a small download. "
+                  "Your files, and changes you made to AshlarOS on this tablet, are kept. "
+                  "Update All also updates every app and system package, which can be a large download.",
             xalign=0, wrap=True, css_classes=["dim-label"],
         ))
 
-        upd_status = Gtk.Label(label="Ready — tap Check for Updates or Install All Updates.", xalign=0, wrap=True)
+        upd_status = Gtk.Label(label="Tap Check Updates to see what is new.", xalign=0, wrap=True)
         upd_bar = Gtk.ProgressBar()
         upd_bar.set_visible(False)
 
@@ -816,14 +1112,23 @@ class AshlarSettingsApp(Adw.Application):
         def check_updates(*_):
             if self._upd_busy:
                 return
-            set_busy(True, "Checking Arch repos & Flathub for updates…")
+            set_busy(True, "Checking for updates…")
             append_log("→ Checking for available updates…")
 
             def worker():
                 found: list[str] = []
+                failed = False
+                try:
+                    res = subprocess.run(["/usr/local/sbin/ashlar-self-update", "--check"], capture_output=True, text=True, timeout=30)
+                    if res.stdout.strip() == "update":
+                        found.append("[AshlarOS] New version — tap Update AshlarOS")
+                    failed = res.stdout.strip() == "unknown"
+                except Exception:
+                    pass
                 if shutil.which("pacman"):
                     try:
-                        res = subprocess.run(["pacman", "-Qu"], capture_output=True, text=True, timeout=20)
+                        res = subprocess.run(["sudo", "/usr/local/sbin/ashlar-updater", "list"], capture_output=True, text=True, timeout=90)
+                        failed = failed or res.returncode != 0
                         for line in res.stdout.splitlines():
                             if line.strip():
                                 found.append(f"[Arch] {line.strip()}")
@@ -842,30 +1147,34 @@ class AshlarSettingsApp(Adw.Application):
                     if found:
                         for line in found[:40]:
                             append_log(f"  • {line}")
-                        set_busy(False, f"{len(found)} updates available — tap 'Install All Updates' below!")
+                        set_busy(False, f"{len(found)} update{'s' if len(found) != 1 else ''} available.")
+                    elif failed:
+                        append_log("✗ Could not reach the package servers.")
+                        set_busy(False, "Update check failed. Check Wi-Fi, then try again.")
                     else:
-                        append_log("✓ No pending Arch or Flatpak updates found.")
-                        set_busy(False, "System is up to date! You can still tap 'Install All Updates' to refresh Brave & Games.")
+                        append_log("✓ Nothing to update.")
+                        set_busy(False, "Everything is up to date. Update All can still refresh Brave and the games.")
 
                 GLib.idle_add(done)
 
             threading.Thread(target=worker, daemon=True).start()
 
-        def apply_updates(*_):
+        def apply_updates(only_os: bool):
             if self._upd_busy:
                 return
-            set_busy(True, "Installing all Ashlar OS & App updates…")
-            append_log("→ Starting full graphical system & app update…")
+            set_busy(True, "Updating AshlarOS…" if only_os else "Installing all updates…")
+            append_log("→ Starting the update…")
 
             def worker():
                 steps: list[tuple[str, list[str]]] = []
-                if Path("/usr/local/sbin/ashlar-updater").exists():
-                    steps.append(("Ashlar OS Unified Updater", ["sudo", "/usr/local/sbin/ashlar-updater", "apply"]))
-                if shutil.which("flatpak"):
+                steps.append(("AshlarOS", ["sudo", "/usr/local/sbin/ashlar-updater", "os"]))
+                if not only_os:
+                    steps.append(("system packages, Brave and games", ["sudo", "/usr/local/sbin/ashlar-updater", "apply"]))
+                if not only_os and shutil.which("flatpak"):
                     steps.append(("Flathub App Updates", ["flatpak", "update", "--user", "-y"]))
                 ok = True
                 for name, cmd in steps:
-                    GLib.idle_add(append_log, f"==> Running {name}…")
+                    GLib.idle_add(append_log, f"==> Updating {name}…")
                     try:
                         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
                         assert proc.stdout is not None
@@ -878,8 +1187,8 @@ class AshlarSettingsApp(Adw.Application):
                     except OSError as exc:
                         ok = False
                         GLib.idle_add(append_log, f"[warn] {name}: {exc}")
-                msg = "All Ashlar OS & App updates completed!" if ok else "Update finished with warnings — see log below."
-                GLib.idle_add(lambda: (append_log(f"✓ {msg}"), set_busy(False, msg)))
+                msg = "Updated. Restart the tablet to finish." if ok else "Something did not update. The details are below."
+                GLib.idle_add(lambda: (append_log(msg), set_busy(False, msg), b_restart.set_visible(ok))[0])
 
             threading.Thread(target=worker, daemon=True).start()
 
@@ -888,19 +1197,30 @@ class AshlarSettingsApp(Adw.Application):
         b_chk.set_hexpand(True)
         b_chk.connect("clicked", check_updates)
         b_upd = Gtk.Button(label="⬇ Update All")
-        b_upd.add_css_class("suggested-action")
         b_upd.set_hexpand(True)
-        b_upd.connect("clicked", apply_updates)
+        b_upd.connect("clicked", lambda *_: apply_updates(False))
+        b_os = Gtk.Button(label="⬇ Update AshlarOS")
+        b_os.add_css_class("suggested-action")
+        b_os.connect("clicked", lambda *_: apply_updates(True))
+        b_restart = Gtk.Button(label="Restart now")
+        b_restart.add_css_class("suggested-action")
+        b_restart.set_visible(False)
+        b_restart.connect("clicked", lambda *_: spawn_bg(["systemctl", "reboot"]))
         b_store_upd = Gtk.Button(label="🛒 Store Updates")
         b_store_upd.connect("clicked", lambda *_: spawn_bg(["/usr/local/bin/ashlar-store", "--updates"]))
         u_row.append(b_chk)
         u_row.append(b_upd)
         u_row.append(b_store_upd)
 
+        box.append(b_os)
         box.append(u_row)
         box.append(upd_bar)
         box.append(upd_status)
+        box.append(b_restart)
         box.append(log_scroll)
+
+        box.append(Gtk.Separator())
+        box.append(self._own_changes())
 
         box.append(Gtk.Separator())
         box.append(Gtk.Label(label="About & Support", xalign=0, css_classes=["title-2"]))
@@ -951,17 +1271,21 @@ class AshlarSettingsApp(Adw.Application):
         return box
 
 
-def main() -> int:
+def tab_from_args(args: list[str]) -> str:
     tab = "look"
-    if len(sys.argv) > 1:
-        arg = sys.argv[1].lstrip("-").lower()
+    if args:
+        arg = args[0].lstrip("-").lower()
         if arg in ("look", "display", "audio", "wifi", "power", "security", "apps", "system"):
             tab = arg
         elif arg in ("updates", "update", "about", "support"):
             tab = "system"
         elif arg in ("agents", "games"):
             tab = "apps"
-    return AshlarSettingsApp(initial_tab=tab).run([])
+    return tab
+
+
+def main() -> int:
+    return AshlarSettingsApp().run(sys.argv)
 
 
 if __name__ == "__main__":

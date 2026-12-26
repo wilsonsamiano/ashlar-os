@@ -1,0 +1,187 @@
+#!/usr/bin/env bash
+# ashlar-self-update — Updates AshlarOS itself in place: a download of a few MB from GitHub, no USB and no ISO.
+#
+#   ashlar-self-update           install the newest AshlarOS files
+#   ashlar-self-update --check   print "current", "update" or "unknown"
+#   ashlar-self-update --undo    put back the system files the last update replaced
+#
+# Everything is downloaded and compiled in a temporary folder first, so a failure changes nothing.
+# AshlarOS files that were edited on this tablet keep those edits (see os_changes.py).
+# Personal files are never touched. Arch packages, Brave and games are ashlar-updater's job.
+set -euo pipefail
+
+ROOT="${ASHLAR_ROOT_DIR:-}"
+STATE="$ROOT/var/lib/ashlar"
+CONF="$ROOT/etc/ashlar-update.conf"
+REPO="wilsonsamiano/ashlar-os"
+BRANCH="main"
+# shellcheck disable=SC1090
+[[ -f "$CONF" ]] && source "$CONF"
+BRANCH="${ASHLAR_BRANCH:-$BRANCH}"
+
+die() {
+    echo "ERROR: $*" >&2
+    exit 1
+}
+
+# Once a test branch has been merged and deleted, updates come from main again.
+pick_branch() {
+    local code
+    code="$(curl -sSL -o /dev/null -w '%{http_code}' "https://api.github.com/repos/$REPO/branches/$BRANCH")" || return 0
+    if [[ "$code" == "404" ]]; then BRANCH="main"; fi
+}
+
+newest_commit() {
+    curl -fsSL -H "Accept: application/vnd.github.sha" "https://api.github.com/repos/$REPO/commits/$BRANCH"
+}
+
+check() {
+    local newest
+    pick_branch
+    newest="$(newest_commit 2>/dev/null)" || { echo unknown; return 0; }
+    if [[ "$newest" == "$(cat "$STATE/commit" 2>/dev/null)" ]]; then echo current; else echo update; fi
+}
+
+# Owners and modes come from the same list the ISO build uses.
+apply_modes() {
+    local tree="$1" stage="$2" path mode
+    local -A file_permissions=()
+    chown -Rh 0:0 "$stage"
+    chmod -R u=rwX,go=rX "$stage"
+    # shellcheck disable=SC1091
+    source "$tree/archiso-profile/profiledef.sh"
+    for path in "${!file_permissions[@]}"; do
+        [[ -e "$stage$path" ]] || continue
+        mode="${file_permissions[$path]}"
+        chown "${mode%:*}" "$stage$path"
+        chmod "${mode##*:}" "$stage$path"
+    done
+    chown -Rh 1000:1000 "$stage/home/ashlar"
+}
+
+install_tree() {
+    local tree="$1" commit="$2" stage backup changes merged=0
+    stage="$tree/archiso-profile/airootfs"
+    # A publish through the file API stores scripts as mode 644, so the tarball
+    # arrives without the executable bit even when the download is complete.
+    chmod a+x "$stage/usr/src/ashlar/build-native.sh" 2>/dev/null || true
+    [[ -s "$stage/usr/src/ashlar/build-native.sh" ]] || die "The download is incomplete. Nothing was changed."
+
+    # Before anything else: put the edits made on this tablet into the new version, or stop.
+    changes="$tree/archiso-profile/airootfs/usr/local/lib/ashlar/os_changes.py"
+    [[ ! -f "$STATE/commit" ]] || cp "$STATE/commit" "$tree/commit-before"
+    cp -a "$tree/archiso-profile" "$tree/unedited"
+    python3 -B "$changes" merge "$ROOT" "$tree" || merged=$?
+    [[ "$merged" == 0 || "$merged" == 3 ]] || exit 1
+
+    echo "==> Preparing the new version..."
+    apply_modes "$tree" "$stage"
+    bash "$stage/usr/src/ashlar/build-native.sh" "$stage/usr/src/ashlar" "$stage/usr/local/bin" "$stage/usr/lib/wayfire" \
+        || die "The new version did not compile. Nothing was changed."
+
+    backup="$STATE/before-update"
+    echo "==> Installing..."
+    if [[ -d "$backup" && ! -f "$STATE/commit-before" ]]; then
+        # The last update came from a version that replaced edited files, so these may be the only copies.
+        mkdir -p -m 700 "$STATE/my-changes"
+        mv "$backup" "$STATE/my-changes/older-$(date +%Y%m%d-%H%M%S)"
+    fi
+    rm -rf "$backup"
+    mkdir -p "$backup"
+    # No --delete: this only ever adds and replaces files that AshlarOS ships.
+    rsync -aHi --omit-dir-times --checksum --backup --backup-dir="$backup" \
+        "--exclude=/home/*" \
+        "--exclude=/etc/ashlar-update.conf" \
+        "--exclude=/etc/hostname" \
+        "--exclude=/etc/hosts" \
+        "--exclude=/etc/locale.conf" \
+        "--exclude=/etc/locale.gen" \
+        "--exclude=/etc/localtime" \
+        "--exclude=/etc/mkinitcpio.conf.d" \
+        "--exclude=/etc/mkinitcpio.d" \
+        "--exclude=/etc/pacman.d" \
+        "--exclude=/etc/vconsole.conf" \
+        "$stage/" "$ROOT/" > "$STATE/last-update.log" \
+        || die "Copying failed. Run this again, or run: sudo ashlar-self-update --undo"
+
+    if [[ -f "$tree/commit-before" ]]; then
+        install -m 644 "$tree/commit-before" "$STATE/commit-before"
+    else
+        rm -f "$STATE/commit-before"
+    fi
+    if [[ "$merged" == 3 ]]; then
+        mkdir -p -m 700 "$STATE/my-changes"
+        cp -a "$backup" "$STATE/my-changes/replaced-$(date +%Y%m%d-%H%M%S)"
+    fi
+
+    # renew_home removes the voice assistant's old programs, so keep them for --undo.
+    local old
+    for old in "$ROOT"/usr/local/bin/sleepydive-* "$ROOT/usr/share/applications/ashlar-sleepydive.desktop"; do
+        [[ ! -f "$old" ]] || install -Dp "$old" "$backup${old#"$ROOT"}"
+    done
+    # shellcheck disable=SC1091
+    source "$stage/usr/local/sbin/ashlar-install-backend"
+    renew_home "$stage" "$ROOT/"
+    chown -R 1000:1000 "$ROOT/home/ashlar/.config/ashlar"
+
+    printf 'CHANNEL=%s\nREPO=%s\nBRANCH=%s\n' "${CHANNEL:-prerelease}" "$REPO" "$BRANCH" > "$CONF"
+    mkdir "$tree/clean"
+    mv "$tree/unedited" "$tree/clean/archiso-profile"
+    python3 -B "$changes" remember "$ROOT" "$tree/clean" "$commit"
+    echo "$commit" > "$STATE/commit"
+    if [[ -z "$ROOT" ]]; then
+        systemd-sysusers >/dev/null 2>&1 || true
+        systemctl daemon-reload >/dev/null 2>&1 || true
+        /usr/local/sbin/ashlar-updater check >/dev/null 2>&1 || true
+    fi
+    sync
+    echo "==> AshlarOS is updated. Restart the tablet to finish."
+}
+
+undo() {
+    [[ -d "$STATE/before-update" ]] || die "There is no earlier update to undo."
+    rsync -aH --omit-dir-times "$STATE/before-update/" "$ROOT/"
+    # Files the update added would otherwise look like the person's own at the next one.
+    local added
+    sed -n 's/^>f+++++++++ //p; s/^cL+++++++++ \(.*\) -> .*/\1/p' "$STATE/last-update.log" 2>/dev/null \
+        | while IFS= read -r added; do rm -f "$ROOT/$added"; done
+    local home_backup
+    home_backup="$(find "$ROOT/home/ashlar/.config/ashlar" -maxdepth 1 -name 'before-upgrade-*' 2>/dev/null | sort | tail -n 1)"
+    [[ -z "$home_backup" ]] || rsync -aH --omit-dir-times "$home_backup/" "$ROOT/"
+    rm -rf "$STATE/commit" "$STATE/base"
+    [[ ! -f "$STATE/commit-before" ]] || mv "$STATE/commit-before" "$STATE/commit"
+    echo "==> The previous AshlarOS files are back. Restart the tablet to finish."
+}
+
+main() {
+    if [[ "${1:-}" == "--check" ]]; then
+        check
+        return
+    fi
+    [[ "$EUID" -eq 0 ]] || die "Run this with sudo."
+    [[ ! -d /run/archiso || -n "$ROOT" ]] || die "This is the live USB. Start AshlarOS from the tablet's own drive first."
+    mkdir -p "$STATE"
+    case "${1:-}" in
+        --undo) undo; return ;;
+        --from) install_tree "$2" "$3"; return ;;
+        "") ;;
+        *) die "Usage: ashlar-self-update [--check|--undo]" ;;
+    esac
+
+    local commit
+    TMP="$(mktemp -d /var/tmp/ashlar-update.XXXXXX)"
+    trap 'rm -rf "$TMP"' EXIT
+    pick_branch
+    commit="$(newest_commit)" || die "Could not reach GitHub. Check the Wi-Fi, then try again."
+    echo "==> Downloading the newest AshlarOS files (a few MB)..."
+    local progress="-sS"
+    if [[ -t 2 ]]; then progress="--progress-bar"; fi
+    curl -fL --retry 5 --retry-all-errors "$progress" "https://codeload.github.com/$REPO/tar.gz/$commit" -o "$TMP/os.tar.gz" \
+        || die "The download failed. Nothing was changed."
+    mkdir "$TMP/tree"
+    tar -xzf "$TMP/os.tar.gz" -C "$TMP/tree" --strip-components=1 || die "The download is damaged. Nothing was changed."
+    # The downloaded copy installs itself, so that an old updater can never hold a new version back.
+    ASHLAR_BRANCH="$BRANCH" bash "$TMP/tree/archiso-profile/airootfs/usr/local/sbin/ashlar-self-update" --from "$TMP/tree" "$commit"
+}
+
+main "$@"

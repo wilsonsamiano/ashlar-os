@@ -1,64 +1,241 @@
 #!/usr/bin/env bash
 # ashlar-install-backend — Installs or upgrades Ashlar OS onto Surface Go 2 internal storage
 # (auto-supports 128GB NVMe /dev/nvme0n1 and 64GB eMMC /dev/mmcblk0).
+#
+# This file is safe to source: helpers run only when the script is executed.
 set -euo pipefail
+
+ESP_TYPE_GUID="c12a7328-f81f-11d2-ba4b-00a0c93ec93b"
+ROOT_MNT="${ROOT_MNT:-/mnt}"
+ESP_MNT="${ESP_MNT:-/mnt/boot}"
+SD_BOOT_CANDIDATES=(
+    "/usr/lib/systemd/boot/efi/systemd-bootx64.efi"
+    "${ROOT_MNT}/usr/lib/systemd/boot/efi/systemd-bootx64.efi"
+)
 
 progress() {
     echo "PROGRESS:$1:$2"
 }
 
-if [[ "$EUID" -ne 0 ]]; then
-    echo "ERROR: Must be run as root." >&2
+die() {
+    echo "ERROR: $*" >&2
     exit 1
-fi
-
-DISK="${1:-}"
-PRESERVE_DATA=0
-UPGRADE=0
-shift || true
-for arg in "$@"; do
-    case "$arg" in
-        --preserve-data) PRESERVE_DATA=1 ;;
-        --upgrade) UPGRADE=1 ;;
-        *) echo "ERROR: Unknown argument: $arg" >&2; exit 1 ;;
-    esac
-done
-
-if [[ -z "$DISK" || ! -b "$DISK" ]]; then
-    echo "ERROR: Invalid target disk: '$DISK'" >&2
-    exit 1
-fi
-
-# Never touch the Live USB disk
-LIVE_SRC="$(findmnt -n -o SOURCE /run/archiso/bootmnt 2>/dev/null || true)"
-if [[ -n "$LIVE_SRC" ]]; then
-    LIVE_PK="$(lsblk -no PKNAME "$LIVE_SRC" 2>/dev/null || true)"
-    LIVE_DISK="/dev/${LIVE_PK:-$(basename "$LIVE_SRC")}"
-    if [[ "$DISK" == "$LIVE_DISK" ]]; then
-        echo "ERROR: Refusing to modify the live USB disk ($DISK)!" >&2
-        exit 1
-    fi
-fi
-
-if [[ "$DISK" =~ [0-9]$ ]]; then
-    EFI_PART="${DISK}p1"
-    ROOT_PART="${DISK}p2"
-else
-    EFI_PART="${DISK}1"
-    ROOT_PART="${DISK}2"
-fi
-
-cleanup() {
-    set +e
-    if mountpoint -q /mnt/boot; then umount /mnt/boot; fi
-    if mountpoint -q /mnt; then umount /mnt; fi
 }
-trap cleanup EXIT
 
-progress 5 "Unmounting existing partitions on $DISK..."
-while read -r mp; do
-    [[ -n "$mp" ]] && umount -f "$mp" || true
-done < <(lsblk -ln -o MOUNTPOINT "$DISK" | awk 'NF')
+is_efi_binary() {
+    local path="$1" magic
+    [[ -s "$path" ]] || return 1
+    magic="$(od -An -tx1 -N2 "$path" 2>/dev/null | tr -d ' \n')"
+    [[ "$magic" == "4d5a" ]]
+}
+
+require_efi_binary() {
+    local path="$1" label="$2"
+    if ! is_efi_binary "$path"; then
+        die "$label is missing or is not a UEFI executable: $path"
+    fi
+}
+
+require_nonempty_file() {
+    local path="$1" label="$2"
+    if [[ ! -s "$path" ]]; then
+        die "$label is missing or empty: $path"
+    fi
+}
+
+find_systemd_boot_binary() {
+    local candidate
+    for candidate in "${SD_BOOT_CANDIDATES[@]}"; do
+        if is_efi_binary "$candidate"; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
+lookup_partuuid() {
+    local dev="$1" uuid="" attempt
+    for attempt in 1 2 3 4 5 6 7 8; do
+        uuid="$(blkid -s PARTUUID -o value "$dev" 2>/dev/null || true)"
+        if [[ -n "$uuid" ]]; then
+            printf '%s\n' "$uuid"
+            return 0
+        fi
+        udevadm settle --timeout=5 2>/dev/null || true
+        sleep 0.5
+    done
+    return 1
+}
+
+lookup_blkid_value() {
+    local tag="$1" dev="$2" value="" attempt
+    for attempt in 1 2 3 4 5 6 7 8; do
+        value="$(blkid -s "$tag" -o value "$dev" 2>/dev/null || true)"
+        if [[ -n "$value" ]]; then
+            printf '%s\n' "$value"
+            return 0
+        fi
+        udevadm settle --timeout=5 2>/dev/null || true
+        sleep 0.5
+    done
+    return 1
+}
+
+verify_esp_partition() {
+    local efi_part="$1" fstype parttype
+    fstype="$(lookup_blkid_value TYPE "$efi_part" || true)"
+    if [[ "$fstype" != "vfat" ]]; then
+        die "EFI partition $efi_part is not FAT32 (found '${fstype:-unknown}'). Surface UEFI cannot boot it."
+    fi
+    parttype="$(lsblk -no PARTTYPE "$efi_part" 2>/dev/null | tr '[:upper:]' '[:lower:]' | awk 'NF { print; exit }')"
+    if [[ "$parttype" != "$ESP_TYPE_GUID" ]]; then
+        die "EFI partition $efi_part is not a GPT EFI System Partition (type '${parttype:-unknown}')."
+    fi
+}
+
+install_systemd_boot_files() {
+    local src="$1"
+    local esp="${2:-$ESP_MNT}"
+    mkdir -p \
+        "$esp/EFI/BOOT" \
+        "$esp/EFI/systemd" \
+        "$esp/EFI/Microsoft/Boot" \
+        "$esp/loader/entries"
+    cp -f "$src" "$esp/EFI/systemd/systemd-bootx64.efi"
+    # Standard UEFI removable-media fallback. Surface firmware uses this when NVRAM is empty.
+    cp -f "$src" "$esp/EFI/BOOT/BOOTX64.EFI"
+    # Surface Go / Go 2 firmware looks for the Windows boot manager path and reports
+    # "No Bootable Device" when it is absent after a full-disk install.
+    cp -f "$src" "$esp/EFI/Microsoft/Boot/bootmgfw.efi"
+}
+
+write_loader_config() {
+    local partuuid="$1"
+    local esp="${2:-$ESP_MNT}"
+    local ucode_line=""
+    if [[ -z "$partuuid" ]]; then
+        die "Root PARTUUID is empty; refusing to write a boot entry that cannot find the installed system."
+    fi
+    mkdir -p "$esp/loader/entries"
+    cat > "$esp/loader/loader.conf" <<'EOF'
+default ashlar.conf
+timeout 1
+console-mode keep
+editor no
+beep off
+EOF
+    if [[ -s "$esp/intel-ucode.img" ]]; then
+        ucode_line="initrd   /intel-ucode.img"
+    fi
+    {
+        echo "title    Ashlar OS (Surface Go 2)"
+        echo "linux    /vmlinuz-linux-surface"
+        if [[ -n "$ucode_line" ]]; then
+            echo "$ucode_line"
+        fi
+        echo "initrd   /initramfs-linux-surface.img"
+        echo "options  root=PARTUUID=${partuuid} rw quiet splash loglevel=3 rd.udev.log_level=3 vt.global_cursor_default=0"
+    } > "$esp/loader/entries/ashlar.conf"
+}
+
+bootctl_supports_variables_flag() {
+    bootctl --help 2>/dev/null | grep -q -- '--variables'
+}
+
+register_firmware_boot_entry() {
+    local disk="$1"
+    local efi_part="$2"
+    local bootctl_ok=0
+
+    # Run bootctl from the live host, not arch-chroot. Default arch-chroot is a PID
+    # namespace, so bootctl treats the environment as a container and skips NVRAM.
+    if command -v bootctl >/dev/null 2>&1; then
+        if [[ -d /sys/firmware/efi/efivars ]]; then
+            if bootctl_supports_variables_flag; then
+                if bootctl --root="$ROOT_MNT" --esp-path="$ESP_MNT" install --variables=yes; then
+                    bootctl_ok=1
+                fi
+            elif bootctl --root="$ROOT_MNT" --esp-path="$ESP_MNT" install; then
+                bootctl_ok=1
+            fi
+        fi
+        if [[ "$bootctl_ok" -eq 0 ]]; then
+            if bootctl_supports_variables_flag; then
+                bootctl --root="$ROOT_MNT" --esp-path="$ESP_MNT" install --variables=no || true
+            else
+                bootctl --root="$ROOT_MNT" --esp-path="$ESP_MNT" install --no-variables || true
+            fi
+        fi
+    fi
+
+    if command -v efibootmgr >/dev/null 2>&1 && [[ -d /sys/firmware/efi/efivars ]]; then
+        local bootnum
+        while read -r bootnum; do
+            [[ -n "$bootnum" ]] || continue
+            efibootmgr --bootnum "$bootnum" --delete-bootnum >/dev/null 2>&1 || true
+        done < <(efibootmgr 2>/dev/null | awk '/Ashlar OS/ { gsub(/\*/, "", $1); sub(/^Boot/, "", $1); print $1 }')
+
+        local part_num=1
+        if [[ "$efi_part" =~ p([0-9]+)$ ]]; then
+            part_num="${BASH_REMATCH[1]}"
+        elif [[ "$efi_part" =~ [^0-9]([0-9]+)$ ]]; then
+            part_num="${BASH_REMATCH[1]}"
+        fi
+        efibootmgr --create \
+            --disk "$disk" \
+            --part "$part_num" \
+            --label "Ashlar OS" \
+            --loader '\EFI\systemd\systemd-bootx64.efi' >/dev/null \
+            || echo "WARNING: Could not write the Ashlar OS UEFI NVRAM entry; firmware fallback paths are still installed." >&2
+    fi
+}
+
+verify_installed_boot() {
+    local esp="${1:-$ESP_MNT}"
+    local entry="$esp/loader/entries/ashlar.conf"
+    local partuuid=""
+
+    require_efi_binary "$esp/EFI/BOOT/BOOTX64.EFI" "UEFI fallback bootloader"
+    require_efi_binary "$esp/EFI/systemd/systemd-bootx64.efi" "systemd-boot loader"
+    require_efi_binary "$esp/EFI/Microsoft/Boot/bootmgfw.efi" "Surface firmware bootloader path"
+    require_nonempty_file "$esp/vmlinuz-linux-surface" "Surface kernel image"
+    require_nonempty_file "$esp/initramfs-linux-surface.img" "Surface initramfs"
+    require_nonempty_file "$esp/loader/loader.conf" "systemd-boot loader.conf"
+    require_nonempty_file "$entry" "Ashlar boot entry"
+
+    if ! grep -q '^default ashlar.conf$' "$esp/loader/loader.conf"; then
+        die "loader.conf does not select ashlar.conf as the default boot entry."
+    fi
+    if ! grep -q '^linux[[:space:]]\+/vmlinuz-linux-surface$' "$entry"; then
+        die "ashlar.conf does not point at /vmlinuz-linux-surface."
+    fi
+    if ! grep -q '^initrd[[:space:]]\+/initramfs-linux-surface.img$' "$entry"; then
+        die "ashlar.conf does not point at /initramfs-linux-surface.img."
+    fi
+
+    partuuid="$(sed -n 's/.*root=PARTUUID=\([^[:space:]]\+\).*/\1/p' "$entry" | head -n 1)"
+    if [[ -z "$partuuid" ]]; then
+        die "ashlar.conf is missing a non-empty root=PARTUUID= value."
+    fi
+    if [[ ! "$partuuid" =~ ^[0-9A-Fa-f-]{8,}$ ]]; then
+        die "ashlar.conf has an invalid root PARTUUID: '$partuuid'"
+    fi
+}
+
+install_bootloader() {
+    local disk="$1"
+    local efi_part="$2"
+    local sd_boot=""
+
+    progress 92 "Installing systemd-boot for Surface Go 2 UEFI..."
+    sd_boot="$(find_systemd_boot_binary)" \
+        || die "systemd-bootx64.efi was not found in the live system or installed root."
+    install_systemd_boot_files "$sd_boot" "$ESP_MNT"
+    register_firmware_boot_entry "$disk" "$efi_part"
+    # bootctl may refresh the canonical copies; rewrite Surface fallbacks afterwards.
+    install_systemd_boot_files "$sd_boot" "$ESP_MNT"
+}
 
 COMMON_EXCLUDES=(
     "--exclude=/dev/*"
@@ -74,170 +251,285 @@ COMMON_EXCLUDES=(
     "--exclude=/etc/systemd/system/getty@tty1.service.d/*"
 )
 
+# The live system keeps running while it is copied, so a file that vanishes midway (rsync code 24) is fine.
+copy_tree() {
+    local rc=0
+    rsync -aAXH "$@" || rc=$?
+    [[ "$rc" -eq 0 || "$rc" -eq 24 ]] || die "Copying files failed (rsync code $rc)."
+}
+
+# The voice assistant used to be called SleepyDive. Give an older system's copy its new name: Airborne.
+rename_voice_assistant() {
+    local dst="${1%/}" backup="$2" home f dir
+    home="$dst/home/ashlar"
+    rm -f "$dst"/usr/local/bin/sleepydive-{voice,mcp,web} "$dst/usr/share/applications/ashlar-sleepydive.desktop"
+    for f in .config/ashlar/tiles.json .claude.json .gemini/settings.json .gemini/antigravity/mcp_config.json; do
+        grep -qi sleepydive "$home/$f" 2>/dev/null || continue
+        mkdir -p "$home/$backup/home/ashlar/$(dirname "$f")"
+        cp -a "$home/$f" "$home/$backup/home/ashlar/$f"
+        sed -i 's/SleepyDive/Airborne/g; s/sleepydive/airborne/g' "$home/$f"
+    done
+    for dir in .config .local/share .local/state; do
+        if [[ -d "$home/$dir/sleepydive" && ! -e "$home/$dir/airborne" ]]; then
+            mv "$home/$dir/sleepydive" "$home/$dir/airborne"
+        fi
+    done
+}
+
+# In the home folder, only the files AshlarOS itself owns are renewed; the old ones are kept in a backup.
+renew_home() {
+    local src="${1%/}" dst="${2%/}" me="home/ashlar" f backup
+    backup=".config/ashlar/before-upgrade-$(date +%Y%m%d-%H%M%S)"
+    rename_voice_assistant "$dst" "$backup"
+    local -a os_files=() defaults=()
+    for f in .bashrc AGENTS.md CLAUDE.md .config/wayfire.ini .config/gtk-3.0 .config/gtk-4.0 .config/foot; do
+        [[ -e "$src/$me/$f" ]] && os_files+=("$src/./$me/$f")
+    done
+    for f in .claude.json .gemini .config/ashlar .config/keyboardpop; do
+        [[ -e "$src/$me/$f" ]] && defaults+=("$src/./$me/$f")
+    done
+    if [[ "${#os_files[@]}" -gt 0 ]]; then
+        copy_tree -R --backup --backup-dir="$me/$backup" \
+            "${os_files[@]}" "$dst/"
+    fi
+    if [[ "${#defaults[@]}" -gt 0 ]]; then
+        copy_tree -R --ignore-existing "${defaults[@]}" "$dst/"
+    fi
+}
+
+# Replace the operating system in $2 with the one in $1. Nothing under /home is ever deleted.
+upgrade_copy() {
+    local src="${1%/}" dst="${2%/}" me="home/ashlar" shadow_line="" added=""
+
+    # Apps added with pacman are part of the old system, so remember which to install again.
+    if [[ -d "$dst/var/lib/pacman/local" ]] && command -v pacman >/dev/null 2>&1; then
+        added="$(comm -23 \
+            <(pacman -Qqe --dbpath "$dst/var/lib/pacman" 2>/dev/null | sort) \
+            <(pacman -Qq --dbpath "$src/var/lib/pacman" 2>/dev/null | sort))" || added=""
+    fi
+    shadow_line="$(grep '^ashlar:' "$dst/etc/shadow" 2>/dev/null || true)"
+
+    # "P" protects whatever only exists on the installed system from --delete.
+    copy_tree --delete "${COMMON_EXCLUDES[@]}" \
+        "--exclude=/home/*" \
+        "--exclude=/root/*" \
+        "--exclude=/srv/*" \
+        "--exclude=/etc/fstab" \
+        "--exclude=/etc/machine-id" \
+        "--exclude=/etc/localtime" \
+        "--exclude=/etc/hostname" \
+        "--exclude=/etc/ashlar-update.conf" \
+        "--exclude=/etc/keyboardpop/face/*" \
+        "--exclude=/etc/NetworkManager/system-connections/*" \
+        "--exclude=/etc/pacman.d/gnupg/*" \
+        "--exclude=/etc/ssh/ssh_host_*" \
+        "--exclude=/var/lib/bluetooth/*" \
+        "--exclude=/var/lib/flatpak/*" \
+        "--exclude=/var/lib/tailscale/*" \
+        "--exclude=/var/lib/NetworkManager/*" \
+        "--filter=R /var/lib/pacman/***" \
+        "--filter=P /var/lib/***" \
+        "--filter=P /usr/local/***" \
+        "--filter=P /opt/*" \
+        "--filter=P /*" \
+        "$src/" "$dst/"
+
+    if [[ -n "$shadow_line" && -f "$dst/etc/shadow" ]]; then
+        { grep -v '^ashlar:' "$dst/etc/shadow" || true; printf '%s\n' "$shadow_line"; } > "$dst/etc/shadow.new"
+        cat "$dst/etc/shadow.new" > "$dst/etc/shadow"
+        rm -f "$dst/etc/shadow.new"
+    fi
+
+    renew_home "$src" "$dst"
+    if [[ -n "$added" ]]; then
+        printf '%s\n' "$added" > "$dst/$me/apps-to-reinstall.txt"
+    fi
+}
+
 configure_boot() {
     progress 72 "Configuring linux-surface kernel and initramfs..."
     KVER="$(uname -r)"
     if [[ -f "/usr/lib/modules/${KVER}/vmlinuz" ]]; then
-        cp "/usr/lib/modules/${KVER}/vmlinuz" /mnt/boot/vmlinuz-linux-surface
+        cp "/usr/lib/modules/${KVER}/vmlinuz" "$ESP_MNT/vmlinuz-linux-surface"
     elif [[ -f "/boot/vmlinuz-linux-surface" ]]; then
-        cp /boot/vmlinuz-linux-surface /mnt/boot/vmlinuz-linux-surface
+        cp /boot/vmlinuz-linux-surface "$ESP_MNT/vmlinuz-linux-surface"
     elif [[ -f "/run/archiso/bootmnt/arch/boot/x86_64/vmlinuz-linux-surface" ]]; then
-        cp /run/archiso/bootmnt/arch/boot/x86_64/vmlinuz-linux-surface /mnt/boot/vmlinuz-linux-surface
+        cp /run/archiso/bootmnt/arch/boot/x86_64/vmlinuz-linux-surface "$ESP_MNT/vmlinuz-linux-surface"
     else
-        echo "ERROR: Could not locate linux-surface kernel image!" >&2
-        exit 1
+        die "Could not locate linux-surface kernel image!"
     fi
     if [[ -f /boot/intel-ucode.img ]]; then
-        cp /boot/intel-ucode.img /mnt/boot/intel-ucode.img
+        cp /boot/intel-ucode.img "$ESP_MNT/intel-ucode.img"
     elif [[ -f /run/archiso/bootmnt/arch/boot/intel-ucode.img ]]; then
-        cp /run/archiso/bootmnt/arch/boot/intel-ucode.img /mnt/boot/intel-ucode.img
+        cp /run/archiso/bootmnt/arch/boot/intel-ucode.img "$ESP_MNT/intel-ucode.img"
     fi
 
-    cat > /mnt/etc/mkinitcpio.conf <<'EOF'
+    cat > "$ROOT_MNT/etc/mkinitcpio.conf" <<'EOF'
 MODULES=(i915 nvme mmc_block sdhci_pci)
 BINARIES=()
 FILES=()
-HOOKS=(base systemd autodetect microcode modconf kms keyboard sd-vconsole block filesystems fsck)
+HOOKS=(base systemd autodetect microcode modconf kms plymouth keyboard sd-vconsole block filesystems fsck)
 COMPRESSION="zstd"
 EOF
 
-    cat > /mnt/etc/mkinitcpio.d/linux-surface.preset <<'EOF'
+    cat > "$ROOT_MNT/etc/mkinitcpio.d/linux-surface.preset" <<'EOF'
 ALL_kver="/boot/vmlinuz-linux-surface"
 PRESETS=('default')
 default_image="/boot/initramfs-linux-surface.img"
 EOF
-    rm -f /mnt/etc/mkinitcpio.conf.d/archiso.conf
+    rm -f "$ROOT_MNT/etc/mkinitcpio.conf.d/archiso.conf"
 
     progress 82 "Generating initramfs, pacman keys, and IR LED DKMS..."
-    arch-chroot /mnt systemd-sysusers || true
-    arch-chroot /mnt locale-gen || true
-    if [[ ! -f /mnt/etc/pacman.d/gnupg/pubring.gpg ]]; then
-        arch-chroot /mnt pacman-key --init
-        arch-chroot /mnt pacman-key --populate archlinux
+    arch-chroot "$ROOT_MNT" systemd-sysusers || true
+    arch-chroot "$ROOT_MNT" locale-gen || true
+    if [[ ! -f "$ROOT_MNT/etc/pacman.d/gnupg/pubring.gpg" ]]; then
+        arch-chroot "$ROOT_MNT" pacman-key --init
+        arch-chroot "$ROOT_MNT" pacman-key --populate archlinux
     fi
-    if [[ -s /mnt/usr/share/ashlar/surface.asc ]]; then
-        arch-chroot /mnt pacman-key --add /usr/share/ashlar/surface.asc || true
-        KEY_FP="$(gpg --show-keys --with-colons /mnt/usr/share/ashlar/surface.asc 2>/dev/null | awk -F: '$1 == "fpr" { print $10; exit }')"
-        [[ -n "$KEY_FP" ]] && arch-chroot /mnt pacman-key --lsign-key "$KEY_FP" || true
+    if [[ -s "$ROOT_MNT/usr/share/ashlar/surface.asc" ]]; then
+        arch-chroot "$ROOT_MNT" pacman-key --add /usr/share/ashlar/surface.asc || true
+        KEY_FP="$(gpg --show-keys --with-colons "$ROOT_MNT/usr/share/ashlar/surface.asc" 2>/dev/null | awk -F: '$1 == "fpr" { print $10; exit }')"
+        [[ -n "$KEY_FP" ]] && arch-chroot "$ROOT_MNT" pacman-key --lsign-key "$KEY_FP" || true
     fi
-    arch-chroot /mnt /usr/local/sbin/ashlar-irled-setup || true
-    arch-chroot /mnt mkinitcpio -p linux-surface
+    arch-chroot "$ROOT_MNT" /usr/local/sbin/ashlar-irled-setup || true
+    arch-chroot "$ROOT_MNT" mkinitcpio -p linux-surface
 
-    progress 92 "Installing systemd-boot..."
-    arch-chroot /mnt bootctl update 2>/dev/null \
-        || arch-chroot /mnt bootctl install 2>/dev/null \
-        || arch-chroot /mnt bootctl install --no-variables
+    ROOT_PARTUUID="$(lookup_partuuid "$ROOT_PART")" \
+        || die "Could not read PARTUUID for $ROOT_PART after partitioning. Refusing to finish a non-bootable install."
+    write_loader_config "$ROOT_PARTUUID" "$ESP_MNT"
+    install_bootloader "$DISK" "$EFI_PART"
 
-    ROOT_PARTUUID="$(blkid -s PARTUUID -o value "$ROOT_PART")"
-    mkdir -p /mnt/boot/loader/entries
-    cat > /mnt/boot/loader/loader.conf <<'EOF'
-default ashlar.conf
-timeout 1
-console-mode keep
-editor no
-beep off
-EOF
-    {
-        echo "title    Ashlar OS (Surface Go 2)"
-        echo "linux    /vmlinuz-linux-surface"
-        echo "initrd   /initramfs-linux-surface.img"
-        echo "options  root=PARTUUID=${ROOT_PARTUUID} rw quiet loglevel=3 vt.global_cursor_default=0"
-    } > /mnt/boot/loader/entries/ashlar.conf
+    progress 96 "Verifying the installed disk is UEFI-bootable..."
+    verify_esp_partition "$EFI_PART"
+    verify_installed_boot "$ESP_MNT"
+    sync
 
-    chown -R 1000:1000 /mnt/home/ashlar
+    chown -R 1000:1000 "$ROOT_MNT/home/ashlar"
 }
 
-if [[ "$UPGRADE" -eq 1 ]]; then
-    if [[ ! -b "$EFI_PART" || ! -b "$ROOT_PART" ]]; then
-        echo "ERROR: Existing Ashlar OS partitions ($EFI_PART, $ROOT_PART) not found on $DISK." >&2
-        exit 1
+ashlar_install_main() {
+    if [[ "$EUID" -ne 0 ]]; then
+        die "Must be run as root."
     fi
-    progress 15 "Mounting existing Ashlar OS partitions..."
+
+    DISK="${1:-}"
+    PRESERVE_DATA=0
+    UPGRADE=0
+    shift || true
+    for arg in "$@"; do
+        case "$arg" in
+            --preserve-data) PRESERVE_DATA=1 ;;
+            --upgrade) UPGRADE=1 ;;
+            *) die "Unknown argument: $arg" ;;
+        esac
+    done
+
+    if [[ -z "$DISK" || ! -b "$DISK" ]]; then
+        die "Invalid target disk: '$DISK'"
+    fi
+
+    # Never touch the Live USB disk
+    LIVE_SRC="$(findmnt -n -o SOURCE /run/archiso/bootmnt 2>/dev/null || true)"
+    if [[ -n "$LIVE_SRC" ]]; then
+        LIVE_PK="$(lsblk -no PKNAME "$LIVE_SRC" 2>/dev/null || true)"
+        LIVE_DISK="/dev/${LIVE_PK:-$(basename "$LIVE_SRC")}"
+        if [[ "$DISK" == "$LIVE_DISK" ]]; then
+            die "Refusing to modify the live USB disk ($DISK)!"
+        fi
+    fi
+
+    if [[ "$DISK" =~ [0-9]$ ]]; then
+        EFI_PART="${DISK}p1"
+        ROOT_PART="${DISK}p2"
+    else
+        EFI_PART="${DISK}1"
+        ROOT_PART="${DISK}2"
+    fi
+
+    cleanup() {
+        set +e
+        if mountpoint -q /mnt/boot; then umount /mnt/boot; fi
+        if mountpoint -q /mnt; then umount /mnt; fi
+    }
+    trap cleanup EXIT
+
+    progress 5 "Unmounting existing partitions on $DISK..."
+    while read -r mp; do
+        [[ -n "$mp" ]] && umount -f "$mp" || true
+    done < <(lsblk -ln -o MOUNTPOINT "$DISK" | awk 'NF')
+
+    if [[ "$UPGRADE" -eq 1 ]]; then
+        if [[ ! -b "$EFI_PART" || ! -b "$ROOT_PART" ]]; then
+            die "Existing Ashlar OS partitions ($EFI_PART, $ROOT_PART) not found on $DISK."
+        fi
+        [[ "$(lookup_blkid_value LABEL "$ROOT_PART" || true)" == "ASHLAR_ROOT" ]] \
+            || die "$ROOT_PART is not an AshlarOS system, so there is nothing to upgrade."
+        progress 15 "Mounting existing Ashlar OS partitions..."
+        mount -o noatime "$ROOT_PART" /mnt
+        mkdir -p /mnt/boot
+        mount "$EFI_PART" /mnt/boot
+
+        progress 28 "Upgrading AshlarOS (your files, sign-ins and settings stay)..."
+        upgrade_copy / /mnt
+        mkdir -p /mnt/dev /mnt/proc /mnt/sys /mnt/run /mnt/tmp /mnt/mnt
+        chmod 1777 /mnt/tmp
+        rm -f /mnt/var/lib/pacman/db.lck
+        configure_boot
+        progress 99 "Syncing writes to SSD..."
+        sync
+        progress 100 "Offline upgrade complete!"
+        exit 0
+    fi
+
+    # Fresh Install Path
+    progress 12 "Creating GPT partition table on $DISK..."
+    wipefs -af "$DISK"
+    parted -s "$DISK" mklabel gpt
+    parted -s "$DISK" mkpart "EFI" fat32 1MiB 513MiB
+    parted -s "$DISK" set 1 esp on
+    parted -s "$DISK" mkpart "ASHLAR_ROOT" ext4 513MiB 100%
+    partprobe "$DISK" || true
+    udevadm settle --timeout=10 2>/dev/null || true
+    sleep 1
+
+    progress 20 "Formatting EFI (FAT32) and Root (ext4)..."
+    mkfs.fat -F 32 -n ASHLAR_EFI "$EFI_PART"
+    mkfs.ext4 -F -L ASHLAR_ROOT "$ROOT_PART"
+
     mount -o noatime "$ROOT_PART" /mnt
     mkdir -p /mnt/boot
     mount "$EFI_PART" /mnt/boot
 
-    progress 28 "Upgrading OS files (keeping Wi-Fi, Brave passwords, saves, face data & AI logins)..."
-    UPGRADE_EXCLUDES=(
-        "${COMMON_EXCLUDES[@]}"
-        "--exclude=/etc/fstab"
-        "--exclude=/etc/machine-id"
-        "--exclude=/etc/localtime"
-        "--exclude=/etc/hostname"
-        "--exclude=/etc/ashlar-update.conf"
-        "--exclude=/etc/keyboardpop/face/*"
-        "--exclude=/etc/NetworkManager/system-connections/*"
-        "--exclude=/etc/pacman.d/gnupg/*"
-        "--exclude=/etc/ssh/ssh_host_*"
-        "--exclude=/var/lib/bluetooth/*"
-        "--exclude=/var/lib/tailscale/*"
-        "--exclude=/var/lib/NetworkManager/*"
-        "--exclude=/home/ashlar/.config/BraveSoftware/*"
-        "--exclude=/home/ashlar/.config/ashlar/*"
-        "--exclude=/home/ashlar/.config/sleepydive/*"
-        "--exclude=/home/ashlar/.local/*"
-        "--exclude=/home/ashlar/.antigravity/*"
-        "--exclude=/home/ashlar/.claude*"
-        "--exclude=/home/ashlar/.grok/*"
-        "--exclude=/home/ashlar/.gemini/*"
-        "--exclude=/home/ashlar/.codex/*"
-        "--exclude=/home/ashlar/.opencode/*"
-        "--exclude=/home/ashlar/.npm-global/*"
-        "--exclude=/home/ashlar/.ssh/*"
-    )
-    rsync -aAXH --delete "${UPGRADE_EXCLUDES[@]}" / /mnt/
+    progress 30 "Copying Ashlar OS to internal storage..."
+    FRESH_EXCLUDES=("${COMMON_EXCLUDES[@]}")
+    if [[ "$PRESERVE_DATA" -eq 0 ]]; then
+        FRESH_EXCLUDES+=(
+            "--exclude=/etc/NetworkManager/system-connections/*"
+            "--exclude=/home/ashlar/.config/BraveSoftware/*"
+            "--exclude=/var/lib/tailscale/*"
+        )
+    fi
+    copy_tree "${FRESH_EXCLUDES[@]}" / /mnt/
     mkdir -p /mnt/dev /mnt/proc /mnt/sys /mnt/run /mnt/tmp /mnt/mnt
     chmod 1777 /mnt/tmp
-    rm -f /mnt/var/lib/pacman/db.lck
-    configure_boot
-    progress 99 "Syncing writes to SSD..."
-    sync
-    progress 100 "Offline upgrade complete!"
-    exit 0
-fi
+    rm -f /mnt/var/lib/pacman/db.lck /mnt/etc/machine-id
 
-# Fresh Install Path
-progress 12 "Creating GPT partition table on $DISK..."
-wipefs -af "$DISK"
-parted -s "$DISK" mklabel gpt
-parted -s "$DISK" mkpart "EFI" fat32 1MiB 513MiB
-parted -s "$DISK" set 1 esp on
-parted -s "$DISK" mkpart "ASHLAR_ROOT" ext4 513MiB 100%
-partprobe "$DISK" || true
-udevadm settle --timeout=10 2>/dev/null || true
-sleep 1
-
-progress 20 "Formatting EFI (FAT32) and Root (ext4)..."
-mkfs.fat -F 32 -n ASHLAR_EFI "$EFI_PART"
-mkfs.ext4 -F -L ASHLAR_ROOT "$ROOT_PART"
-
-mount -o noatime "$ROOT_PART" /mnt
-mkdir -p /mnt/boot
-mount "$EFI_PART" /mnt/boot
-
-progress 30 "Copying Ashlar OS to internal storage..."
-FRESH_EXCLUDES=("${COMMON_EXCLUDES[@]}")
-if [[ "$PRESERVE_DATA" -eq 0 ]]; then
-    FRESH_EXCLUDES+=(
-        "--exclude=/etc/NetworkManager/system-connections/*"
-        "--exclude=/home/ashlar/.config/BraveSoftware/*"
-        "--exclude=/var/lib/tailscale/*"
-    )
-fi
-rsync -aAXH "${FRESH_EXCLUDES[@]}" / /mnt/
-mkdir -p /mnt/dev /mnt/proc /mnt/sys /mnt/run /mnt/tmp /mnt/mnt
-chmod 1777 /mnt/tmp
-rm -f /mnt/var/lib/pacman/db.lck /mnt/etc/machine-id
-
-EFI_UUID="$(blkid -s UUID -o value "$EFI_PART")"
-ROOT_UUID="$(blkid -s UUID -o value "$ROOT_PART")"
-cat > /mnt/etc/fstab <<EOF
+    EFI_UUID="$(lookup_blkid_value UUID "$EFI_PART")" \
+        || die "Could not read UUID for EFI partition $EFI_PART."
+    ROOT_UUID="$(lookup_blkid_value UUID "$ROOT_PART")" \
+        || die "Could not read UUID for root partition $ROOT_PART."
+    cat > /mnt/etc/fstab <<EOF
 UUID=${ROOT_UUID}  /      ext4  rw,noatime,commit=60  0 1
 UUID=${EFI_UUID}   /boot  vfat  rw,relatime,fmask=0022,dmask=0022,codepage=437,iocharset=ascii,shortname=mixed,utf8,errors=remount-ro  0 2
 EOF
 
-configure_boot
+    configure_boot
 
-progress 99 "Syncing writes to Surface Go 2 storage..."
-sync
-progress 100 "Ashlar OS installed! Tap Reboot and remove the USB drive."
+    progress 99 "Syncing writes to Surface Go 2 storage..."
+    sync
+    progress 100 "Ashlar OS installed! Tap Reboot and remove the USB drive."
+}
+
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    ashlar_install_main "$@"
+fi

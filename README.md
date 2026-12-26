@@ -1,6 +1,6 @@
 # Ashlar OS (Surface Go 2 Edition)
 
-A lightweight (**~288 MB RAM on idle** — well under 512 MB), multipurpose, **touch-first** Arch Linux OS crafted for the **Surface Go 2** (`8 GB RAM`, `128 GB SSD`, `1920×1280` 10.5" touch display, Intel UHD 615, Intel AX200 Wi-Fi 6, OV7251 IR camera) — pairing a **taskbar-free Tile Mode** with a luminous **Glass Desktop Mode**, graphical **App Store + Download Installer**, studio-tuned **PipeWire Speaker DSP**, and **full AI agent live hackability**.
+A lightweight (**under 512 MB RAM on idle**), multipurpose, **touch-first** Arch Linux OS crafted for the **Surface Go 2** (`8 GB RAM`, `128 GB SSD`, `1920×1280` 10.5" touch display, Intel UHD 615, Intel AX200 Wi-Fi 6, OV7251 IR camera) — pairing a **taskbar-free Tile Mode** with a luminous **Glass Desktop Mode**, graphical **App Store + Download Installer**, studio-tuned **PipeWire Speaker DSP**, and **full AI agent live hackability**.
 
 ---
 
@@ -10,7 +10,7 @@ A lightweight (**~288 MB RAM on idle** — well under 512 MB), multipurpose, **t
   - **Zero top taskbar**: the top edge is 100% clear for **drag down from top edge to close** (straight down) or **split-snap** (drag down and veer left/right via native Wayfire `$WAYFIRE_SOCKET` IPC).
   - **Pure flat static 1:1 square tiles (`ashlar-home`)**: sharp corners, fluid `cubic-bezier(0.1, 0.9, 0.2, 1.0)` staggered band entrance, tactile `80ms` press depression, and bottom-left circular `↓` A–Z All Apps slide.
   - **Left-Edge Open-Window Switcher (`ashlar-switcher` + native C `ashlar-toplevel`)**: swipe in from the left edge to view live Wayland open windows. **Tap** opens full screen; **touch-and-hold then drag** to Left or Right across the black snap divider snaps **two apps side by side**.
-  - **Right-Edge Side Rail (`ashlar-rail`)**: sleek 108 px matte-black rail (Search, SleepyDive, Home, Desktop, Controls, Settings) + simultaneous bottom-left Clock / Date / Wi-Fi / Battery / live RAM HUD.
+  - **Right-Edge Side Rail (`ashlar-rail`)**: sleek 108 px matte-black rail (Search, Airborne, Home, Desktop, Controls, Settings) + simultaneous bottom-left Clock / Date / Wi-Fi / Battery / live RAM HUD.
   - **Swipe-Up Lock Curtain + Auto-Lock on Boot + IR Face Unlock (`ashlar-lock` + `faceunlock`)**: hands-free IR facial recognition via OV7251 + `tps68470-irled` DKMS plus a built-in touch PIN keypad.
 - **Luminous Glass Desktop Mode (`ashlar-desktop` + `wayfire` + `libashlar-glass-anim.so`)**
   - **Bespoke C++ GPU Window Animations (`ashlar-glass-anim.cpp`)**:
@@ -31,27 +31,42 @@ A lightweight (**~288 MB RAM on idle** — well under 512 MB), multipurpose, **t
   - **Graphical OS & App Updater (`ashlar-settings --updates`)**: check and apply Ashlar OS, Arch, Flatpak, Brave, and Game updates right inside Settings with a live progress bar and activity log (zero terminal).
   - **Surface Go 2 Studio Speaker DSP (`20-surface-go2-audio.conf`)**: PipeWire multiband EQ (+5.5 dB warm bass, 92 Hz rattle filter, vocal clarity & sparkle) with zero extra daemon RAM.
   - **Zero-RAM AC/Battery Power Optimizer (`ashlar-power`)**: automatic `intel_pstate` EPP, PCIe ASPM, i915 PSR/FBC, audio codec power-save, and AX200 Wi-Fi power-save on battery.
+- **Quiet Boot Splash (`plymouth` + Ashlar theme)**
+  - Dark `#001f33` field, dressed-stone emblem, and a light three-dot pulse from initramfs through systemd until `greetd` / Wayfire takes over — so a long `quiet` boot never looks frozen. Debug boot stays verbose.
 - **Native Baseline `x86-64` C/C++ Hot Path + Instant-Wake Shell**
   - `ashlar-gestures` (~1.5 MB RSS, 0.2 ms Unix socket IPC), `ashlar-toplevel` (~3 ms), and `libashlar-glass-anim.so` compiled strictly with `-march=x86-64 -mno-avx -mno-avx2` (safe for both Pentium Gold 4425Y and Core m3-8100Y) paired with the pre-warmed `ashlar-shell` GTK4 host (~12–18 ms swipe response).
-- **Policy-Stripped Brave, SleepyDive Voice AI & Portrait Gaming**
-  - Clean Brave (`/etc/brave/policies/managed/ashlar-clean.json` strips ads/Rewards/Wallet/VPN/Leo/News while keeping **Brave Sync & Password Manager**), on-device **SleepyDive Voice AI** + `sleepydive-mcp` for your AI subscriptions, and **Brightguard & Ember OS** in Portrait Game Mode (with `[multilib]` ready for Steam on demand).
+- **Policy-Stripped Brave, Airborne Voice AI & Portrait Gaming**
+  - Clean Brave (`/etc/brave/policies/managed/ashlar-clean.json` strips ads/Rewards/Wallet/VPN/Leo/News while keeping **Brave Sync & Password Manager**), on-device **Airborne Voice AI** + `airborne-mcp` for your AI subscriptions, and **Brightguard & Ember OS** in Portrait Game Mode (with `[multilib]` ready for Steam on demand).
 
 ---
 
 ## Idle RAM Budget (< 512 MB)
 
-| Component | Idle RAM |
-|---|---|
-| `linux-surface` + systemd + NM + PipeWire (with DSP) + `iptsd@` + `tailscaled` | ~130 MB |
-| `wayfire` (`libashlar-glass-anim.so` + Kawase blur) + `swaybg` + `mako` + `ydotoold` | ~70 MB |
-| `ashlar-shell` (pre-warmed instant-wake GTK4 host + live CSS) | ~38 MB |
-| `keyboardpop hide` (sole Wayland IME) | ~40 MB |
-| `ashlar-gestures` (native C: ~1.5 MB) + `ashlar-autorotate` | ~10 MB |
-| **Total OS Idle (Tile Mode)** | **~288 MB** |
+Measured on 2026-12-26 on an installed system in a virtual machine, at Tile Home with nothing open: **445 MB** as the
+side rail counts it (`MemTotal - MemAvailable`). A Surface adds its touch, Bluetooth and graphics drivers.
 
----
+| Component | Own memory |
+|---|---|
+| Linux, systemd, NetworkManager, PipeWire, portals and the memory the kernel keeps free | ~280 MB |
+| `ashlar-shell` with Tile Home open | ~90 MB |
+| `wayfire` with its plugins | ~50 MB |
+| `keyboardpop hide` | ~25 MB |
+
+`tailscaled` adds about 15 MB, and only runs once somebody has signed in to it.
 
 ## Build & Install
+
+### Update an installed AshlarOS
+Open **Settings → System & Updates → Update AshlarOS** (a few MB). On versions without that button, run once:
+```bash
+curl -fsSL https://raw.githubusercontent.com/wilsonsamiano/ashlar-os/main/update.sh | sudo bash
+```
+`sudo ashlar-self-update --undo` puts the previous version back.
+
+AshlarOS files you edited on the tablet keep your edits: the update combines them with the new version, and changes nothing if both changed the same lines.
+
+### Send changes made on the tablet
+**Settings → System & Updates → Show my changes** lists the AshlarOS files that were edited on the tablet and saves the ones you pick in Downloads as one patch file. Passwords, Wi-Fi details, sign-ins and personal files are left out. To apply it here: `git apply --directory=archiso-profile/airootfs <file>`.
 
 ### Option A: Automated Build via GitHub Actions
 Run **Actions → Build & Release Ashlar OS ISO → Run workflow** to download a one-off ISO artifact, or push a `v*` tag (for example `v0.1.0-alpha.1`) to publish a GitHub Release with the installable ISO and `SHA256SUMS.txt`. Alpha/beta/rc tags are marked as GitHub prereleases.
@@ -59,8 +74,8 @@ Run **Actions → Build & Release Ashlar OS ISO → Run workflow** to download a
 ### Option B: Local Build on Arch Linux
 ```bash
 sudo ./build.sh
-# Optional: pre-bundle Whisper tiny.en + Piper voice models (~95 MB) into the ISO:
-sudo ./build.sh --with-voice-models
+# Leave out the Airborne voice engine (~120 MB); the tablet can download it later:
+sudo ./build.sh --without-voice
 ```
 
 Flash `out/ashlar-os-*.iso` to USB (`dd`), disable Secure Boot in Surface Go 2 UEFI (**Volume Up + Power**), boot USB, connect Wi-Fi, sign into **Brave Sync** for your passwords, and tap **Install Ashlar** on Tile Home (or Side Rail → Controls) to install onto your 128 GB SSD.

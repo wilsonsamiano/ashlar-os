@@ -1,0 +1,315 @@
+#!/usr/bin/env python3
+"""ashlar-start — Start menu for Glass Desktop Mode.
+
+Two panes above the Ashlar Jewel: programs with search on the left, places and settings on the
+right, power and lock at the bottom. Typing searches, Enter opens the first match, and a tap
+outside or Escape closes it.
+"""
+
+import ctypes
+import json
+import os
+import signal
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, "/usr/local/lib/ashlar")
+import shell_ipc  # noqa: E402
+
+if __name__ == "__main__":
+    _act = sys.argv[1] if len(sys.argv) > 1 else "toggle"
+    if shell_ipc.send_shell_cmd("start", _act, *sys.argv[2:]):
+        raise SystemExit(0)
+
+from apps import icon_for_app, make_icon_widget, scan_desktop_apps  # noqa: E402
+
+for _lib in ("libgtk4-layer-shell.so.0", "libgtk4-layer-shell.so"):
+    try:
+        ctypes.CDLL(_lib, mode=ctypes.RTLD_GLOBAL)
+        break
+    except OSError:
+        pass
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+gi.require_version("Gtk4LayerShell", "1.0")
+from gi.repository import Adw, Gdk, GLib, Gtk, Gtk4LayerShell  # noqa: E402
+
+RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+PID_FILE = RUNTIME / "ashlar-start.pid"
+RECENT_FILE = Path.home() / ".local/state/ashlar/start-recent.json"
+PINNED = ("ashlar-brave", "thunar", "ashlar-store", "ashlar-settings", "ashlar-airborne", "foot")
+MAX_RECENT = 5
+
+PLACES = (
+    ("ashlar", "thunar ~"),
+    ("Documents", "mkdir -p ~/Documents; thunar ~/Documents"),
+    ("Pictures", "mkdir -p ~/Pictures; thunar ~/Pictures"),
+    ("Music", "mkdir -p ~/Music; thunar ~/Music"),
+    ("Downloads", "mkdir -p ~/Downloads; thunar ~/Downloads"),
+    None,
+    ("Computer", "thunar /"),
+    ("Network", "/usr/local/bin/ashlar-settings --wifi"),
+    ("Control Panel", "/usr/local/bin/ashlar-settings"),
+    ("Tile Home", "/usr/local/bin/ashlar-desktop exit"),
+)
+
+CSS = """
+.start-window { background: transparent; }
+.start-menu {
+    border-radius: 9px 9px 0 0;
+    border: 1px solid rgba(200, 232, 255, 0.75);
+    background-image: linear-gradient(180deg, rgba(120,176,220,0.80) 0%, rgba(26,58,92,0.92) 14%, rgba(8,22,38,0.95) 100%);
+    box-shadow: 0 0 22px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.6);
+    padding: 8px;
+}
+.start-left { background: #ffffff; border-radius: 5px; border: 1px solid #6c8aa6; color: #1b1b1b; }
+.start-row { background: transparent; border-radius: 3px; border: 1px solid transparent; box-shadow: none;
+    color: #1b1b1b; font-weight: 400; min-height: 42px; padding: 0 8px; }
+.start-row:hover, .start-row:active, .start-row:focus-visible {
+    background-image: linear-gradient(180deg, #f2faff 0%, #cfe9fb 100%); border-color: #9ccbe9; }
+.start-all { font-weight: 700; }
+.start-search { border-radius: 3px; min-height: 38px; background: #ffffff; color: #1b1b1b; }
+.start-place { background: transparent; box-shadow: none; border: 1px solid transparent; border-radius: 3px;
+    color: #ffffff; font-weight: 400; min-height: 40px; padding: 0 12px; }
+.start-place:hover, .start-place:active {
+    background-image: linear-gradient(180deg, rgba(255,255,255,0.32) 0%, rgba(90,160,220,0.30) 100%);
+    border-color: rgba(200,232,255,0.55); }
+.start-power { min-height: 38px; min-width: 44px; padding: 0 10px; border-radius: 4px; color: #ffffff;
+    background-image: linear-gradient(180deg, #5b86ab 0%, #1c4466 50%, #0d2c47 51%, #235a86 100%);
+    border: 1px solid rgba(180,220,250,0.6); }
+.start-power-off { background-image: linear-gradient(180deg, #ea8a7d 0%, #b92c1e 50%, #8d140b 51%, #cf4131 100%); }
+"""
+
+
+def running_pid() -> int | None:
+    try:
+        pid = int(PID_FILE.read_text().strip())
+        os.kill(pid, 0)
+        return pid
+    except (ValueError, OSError):
+        return None
+
+
+def load_recent() -> list[str]:
+    try:
+        return [str(x) for x in json.loads(RECENT_FILE.read_text())][:MAX_RECENT]
+    except (OSError, ValueError):
+        return []
+
+
+class AshlarStartApp(Adw.Application):
+    _css_provider = None
+
+    def __init__(self, host_app=None, on_closed=None):
+        super().__init__(application_id="com.ashlar.Start")
+        self._host_app = host_app
+        self._on_closed = on_closed
+        self._dismissed = False
+        self.win: Gtk.ApplicationWindow | None = None
+        self.apps = scan_desktop_apps()
+        self.show_all = False
+
+    def dismiss(self):
+        if self._dismissed:
+            return
+        self._dismissed = True
+        if self._host_app is None:
+            self.quit()
+            return
+        self.win.destroy()
+        if self._on_closed:
+            self._on_closed()
+
+    def do_activate(self):
+        if self._host_app is None:
+            PID_FILE.write_text(str(os.getpid()))
+        if AshlarStartApp._css_provider is None:
+            provider = Gtk.CssProvider()
+            provider.load_from_data(CSS.encode())
+            Gtk.StyleContext.add_provider_for_display(
+                Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+            )
+            AshlarStartApp._css_provider = provider
+
+        win = Gtk.ApplicationWindow(application=self._host_app or self, title="Start")
+        self.win = win
+        win.add_css_class("start-window")
+        Gtk4LayerShell.init_for_window(win)
+        Gtk4LayerShell.set_namespace(win, "ashlar-start")
+        Gtk4LayerShell.set_layer(win, Gtk4LayerShell.Layer.TOP)
+        for edge in (
+            Gtk4LayerShell.Edge.TOP,
+            Gtk4LayerShell.Edge.BOTTOM,
+            Gtk4LayerShell.Edge.LEFT,
+            Gtk4LayerShell.Edge.RIGHT,
+        ):
+            Gtk4LayerShell.set_anchor(win, edge, True)
+        Gtk4LayerShell.set_keyboard_mode(win, Gtk4LayerShell.KeyboardMode.EXCLUSIVE)
+
+        overlay = Gtk.Overlay()
+        backdrop = Gtk.Box()
+        away = Gtk.GestureClick()
+        away.connect("released", lambda *_: self.dismiss())
+        backdrop.add_controller(away)
+        overlay.set_child(backdrop)
+        overlay.add_overlay(self._build_menu())
+        win.set_child(overlay)
+
+        keys = Gtk.EventControllerKey()
+        keys.connect("key-pressed", lambda _c, k, *_: (self.dismiss(), True)[1] if k == Gdk.KEY_Escape else False)
+        win.add_controller(keys)
+        win.present()
+        # Typing goes to the search box, but it only takes focus then or when tapped:
+        # focus opens the on-screen keyboard, which pushes the menu off the top of the screen.
+        self.search.set_key_capture_widget(win)
+        self.search.connect("search-started", lambda *_: self.search.grab_focus())
+        win.set_focus(None)
+
+    def _build_menu(self) -> Gtk.Widget:
+        menu = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        menu.add_css_class("start-menu")
+        menu.set_halign(Gtk.Align.START)
+        menu.set_valign(Gtk.Align.END)
+
+        left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True)
+        scroll.set_size_request(300, 430)
+        scroll.set_child(self.list)
+        self.scroll = scroll
+        self.all_btn = Gtk.Button()
+        self.all_btn.add_css_class("start-row")
+        self.all_btn.add_css_class("start-all")
+        self.all_btn.connect("clicked", lambda *_: self._toggle_all())
+        pane = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        pane.add_css_class("start-left")
+        pane.append(scroll)
+        pane.append(Gtk.Separator())
+        pane.append(self.all_btn)
+        left.append(pane)
+        self.search = Gtk.SearchEntry(placeholder_text="Start Search")
+        self.search.add_css_class("start-search")
+        self.search.connect("search-changed", lambda *_: self._fill())
+        self.search.connect("activate", lambda *_: self._open_first())
+        self.search.connect("stop-search", lambda *_: self.dismiss())
+        # While searching, the menu is short enough to fit above the on-screen keyboard.
+        focus = Gtk.EventControllerFocus()
+        focus.connect("enter", lambda *_: (scroll.set_size_request(300, 220), places.set_visible(False)))
+        self.search.add_controller(focus)
+        left.append(self.search)
+        menu.append(left)
+
+        right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        right.set_size_request(170, -1)
+        places = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        right.append(places)
+        for place in PLACES:
+            if place is None:
+                places.append(Gtk.Separator())
+                continue
+            name, cmd = place
+            b = Gtk.Button()
+            b.set_child(Gtk.Label(label=name, xalign=0))
+            b.add_css_class("start-place")
+            b.connect("clicked", lambda _w, c=cmd: self._launch(c))
+            places.append(b)
+        right.append(Gtk.Box(vexpand=True))
+        power = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        for icon, tip, cmd, css in (
+            ("system-shutdown-symbolic", "Shut down", "systemctl poweroff", "start-power-off"),
+            ("system-reboot-symbolic", "Restart", "systemctl reboot", ""),
+            ("system-lock-screen-symbolic", "Lock", "/usr/local/bin/ashlar-lock", ""),
+        ):
+            b = Gtk.Button(icon_name=icon, tooltip_text=tip, hexpand=True)
+            b.add_css_class("start-power")
+            if css:
+                b.add_css_class(css)
+            b.connect("clicked", lambda _w, c=cmd: self._launch(c))
+            power.append(b)
+        right.append(power)
+        menu.append(right)
+        self._fill()
+        return menu
+
+    def _toggle_all(self):
+        self.show_all = not self.show_all
+        self.search.set_text("")
+        self._fill()
+        self.scroll.get_vadjustment().set_value(0)
+
+    def _matches(self) -> list[dict]:
+        q = self.search.get_text().strip().lower()
+        if q:
+            hits = [a for a in self.apps if q in a["title"].lower() or q in a["id"]]
+            return sorted(hits, key=lambda a: not a["title"].lower().startswith(q))
+        if self.show_all:
+            return self.apps
+        by_id = {a["id"]: a for a in self.apps}
+        ids = list(dict.fromkeys((*PINNED, *load_recent())))
+        return [by_id[i] for i in ids if i in by_id]
+
+    def _fill(self):
+        while child := self.list.get_first_child():
+            self.list.remove(child)
+        self.all_btn.set_child(Gtk.Label(label="◂  Back" if self.show_all else "All Programs  ▸", xalign=0))
+        found = self._matches()
+        for app in found:
+            row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            icon = app.get("icon") or icon_for_app(app["id"], app["title"], app.get("cmd", ""))
+            img = make_icon_widget(icon, 28)
+            row.append(img)
+            row.append(Gtk.Label(label=app["title"], xalign=0, ellipsize=3))
+            b = Gtk.Button()
+            b.set_child(row)
+            b.add_css_class("start-row")
+            b.connect("clicked", lambda _w, a=app: self._open(a))
+            self.list.append(b)
+        if not found:
+            self.list.append(Gtk.Label(label="No programs match your search.", margin_top=16))
+
+    def _open_first(self):
+        found = self._matches()
+        if found and self.search.get_text().strip():
+            self._open(found[0])
+
+    def _open(self, app: dict):
+        recent = [app["id"], *(i for i in load_recent() if i != app["id"])][:MAX_RECENT]
+        RECENT_FILE.parent.mkdir(parents=True, exist_ok=True)
+        RECENT_FILE.write_text(json.dumps(recent))
+        self._launch(app["cmd"])
+
+    def _launch(self, cmd: str):
+        subprocess.Popen(
+            ["/bin/bash", "-lc", cmd], start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
+        self.dismiss()
+
+
+def open_in_shell(host_app, _action: str, _args: list[str], on_closed=None):
+    ctrl = AshlarStartApp(host_app=host_app, on_closed=on_closed)
+    ctrl.do_activate()
+    return ctrl
+
+
+def main() -> int:
+    action = sys.argv[1] if len(sys.argv) > 1 else "toggle"
+    pid = running_pid()
+    if pid:
+        if action in ("close", "toggle"):
+            os.kill(pid, signal.SIGTERM)
+        return 0
+    if action == "close":
+        return 0
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    try:
+        return AshlarStartApp().run([])
+    finally:
+        PID_FILE.unlink(missing_ok=True)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

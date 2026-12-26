@@ -159,6 +159,20 @@ default_portrait_transform() {
     esac
 }
 
+# Back to the rotation and lock from before the game.
+restore_pre_game() {
+    local prev_t prev_lock
+    rm -f "$GAMEMODE"
+    [[ -f "$STATE/pre-game" ]] || return 0
+    read -r prev_t prev_lock < "$STATE/pre-game" || true
+    rm -f "$STATE/pre-game"
+    if [[ "${prev_lock:-unlocked}" == "unlocked" ]]; then
+        rm -f "$LOCK"
+        echo "unlocked" > "$STATE/status"
+    fi
+    [[ -n "${prev_t:-}" ]] && apply "$prev_t"
+}
+
 case "${1:-}" in
     status)
         [[ -e "$LOCK" ]] && echo "locked" || echo "unlocked"
@@ -216,16 +230,7 @@ case "${1:-}" in
         exit 0
         ;;
     game-portrait-exit)
-        rm -f "$GAMEMODE"
-        if [[ -f "$STATE/pre-game" ]]; then
-            read -r prev_t prev_lock < "$STATE/pre-game" || true
-            rm -f "$STATE/pre-game"
-            if [[ "${prev_lock:-unlocked}" == "unlocked" ]]; then
-                rm -f "$LOCK"
-                echo "unlocked" > "$STATE/status"
-            fi
-            [[ -n "${prev_t:-}" ]] && apply "$prev_t"
-        fi
+        restore_pre_game
         if [[ -e "$RUNTIME/ashlar-desktop-mode" ]]; then
             /usr/local/bin/ashlar-prism-bar open >/dev/null 2>&1 &
         fi
@@ -257,6 +262,8 @@ case "${1:-}" in
                 exit 0
             fi
         fi
+        # Switched off or crashed during a game: the game's locked rotation must not stay
+        [[ -e "$GAMEMODE" ]] || restore_pre_game
         # Keep a rotation the user locked; otherwise start upright until the sensor reports
         [[ -e "$LOCK" && -s "$STATE/transform" ]] || apply normal
         [[ -e "$LOCK" ]] && echo "locked" > "$STATE/status" || echo "unlocked" > "$STATE/status"

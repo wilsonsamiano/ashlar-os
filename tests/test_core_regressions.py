@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 import unittest
+from importlib.machinery import SourceFileLoader
 from pathlib import Path
 from unittest import mock
 
@@ -48,6 +49,35 @@ class IsoPermissions(unittest.TestCase):
             tracked = subprocess.check_output(["git", "ls-files", d], cwd=AIROOTFS, text=True).split()
             for f in tracked:
                 self.assertEqual(self.perms.get(f"/{f}"), "0:0:0755", f)
+
+
+class Games(unittest.TestCase):
+    def setUp(self):
+        loader = SourceFileLoader("ashlar_games", str(BIN / "ashlar-games"))
+        self.games = importlib.util.module_from_spec(importlib.util.spec_from_loader("ashlar_games", loader))
+        loader.exec_module(self.games)
+
+    def test_released_ember_package_is_found(self):
+        """Ember's package starts with AppRun; without it every tap downloaded Ember again."""
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp) / "AppRun"
+            run.write_text("#!/bin/sh\n")
+            run.chmod(0o755)
+            with mock.patch.object(self.games, "USER_EMBER_DIR", Path(tmp) / "none"), \
+                    mock.patch.object(self.games, "SYS_EMBER_DIR", Path(tmp)):
+                self.assertEqual(self.games.find_ember(), run)
+
+    def test_failed_download_says_so_and_returns_home(self):
+        calls = []
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": tmp}), \
+                mock.patch.dict(self.games.GAMES, {"ember": ("Ember OS", lambda: None, lambda: None)}), \
+                mock.patch.object(self.games.subprocess, "run", side_effect=lambda a, **k: calls.append(a)), \
+                mock.patch.object(self.games.subprocess, "Popen", side_effect=lambda a, **k: calls.append(a)):
+            self.assertEqual(self.games.launch_game("ember", True, None), 1)
+        self.assertIn("Downloading Ember OS", calls[0])
+        self.assertIn("Ember OS could not be downloaded", calls[1])
+        self.assertEqual(calls[2], ["/usr/local/bin/ashlar-home", "open"])
 
 
 class FaceUnlock(unittest.TestCase):

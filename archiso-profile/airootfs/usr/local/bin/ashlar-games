@@ -16,6 +16,7 @@ Usage:
     ashlar-games status
 """
 
+import fcntl
 import json
 import os
 import re
@@ -51,6 +52,7 @@ def find_brightguard() -> Path | None:
 def find_ember() -> Path | None:
     for base in (USER_EMBER_DIR, SYS_EMBER_DIR):
         for cand in (
+            base / "AppRun",  # the released package; it sets the paths Ember needs
             base / "ember",
             base / "ember-launcher",
             base / "bin/ember",
@@ -139,17 +141,45 @@ def default_portrait_transform() -> str:
     return "90"
 
 
+def notify(title: str, text: str, ms: int = 5000) -> None:
+    subprocess.run(["notify-send", "-t", str(ms), title, text], check=False)
+
+
+GAMES = {
+    "brightguard": ("Brightguard", find_brightguard, update_brightguard),
+    "ember": ("Ember OS", find_ember, update_ember),
+}
+
+
+def back_home() -> None:
+    """Started from Home, which closed itself and the taskbar: don't leave an empty screen behind."""
+    if not (Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / "ashlar-desktop-mode").exists():
+        subprocess.Popen(["/usr/local/bin/ashlar-home", "open"], start_new_session=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def launch_game(target: str, portrait: bool, transform: str | None) -> int:
-    if target == "brightguard":
-        exe = find_brightguard() or try_update(update_brightguard)
-    elif target == "ember":
-        exe = find_ember() or try_update(update_ember)
-    else:
+    if target not in GAMES:
         print(f"Unknown game target: {target}", file=sys.stderr)
         return 1
+    name, find, update = GAMES[target]
 
+    # Held until the game closes, so a second tap can't download or start it twice.
+    lock = open(Path(os.environ.get("XDG_RUNTIME_DIR", "/tmp")) / f"ashlar-games-{target}.lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        if subprocess.run(["/usr/local/bin/ashlar-ctl", "fullscreen", target], check=False).returncode != 0:
+            notify(f"{name} is on its way", "It is still downloading or starting.")
+        return 0
+
+    exe = find()
     if not exe:
-        subprocess.run(["notify-send", "-t", "4000", "Game not installed", f"Connect to Wi-Fi and run 'ashlar-games update' to fetch {target}."], check=False)
+        notify(f"Downloading {name}", "This happens once and can take a few minutes. It opens by itself when it's ready.", 10000)
+        exe = try_update(update)
+    if not exe:
+        notify(f"{name} could not be downloaded", "Connect to Wi-Fi, then tap it again.")
+        back_home()
         return 1
 
     tr = transform or default_portrait_transform()
@@ -164,7 +194,9 @@ def launch_game(target: str, portrait: bool, transform: str | None) -> int:
     Path(env["BRIGHTGUARD_SAVES"]).mkdir(parents=True, exist_ok=True)
 
     try:
-        proc = subprocess.Popen([str(exe)], cwd=str(exe.parent), env=env)
+        # Ember ignores taps on its window unless it is the one that made it fullscreen.
+        args = ["--fullscreen"] if target == "ember" else []
+        proc = subprocess.Popen([str(exe), *args], cwd=str(exe.parent), env=env)
         # Wayfire window rules cannot set fullscreen, so ask once the window appears.
         for _ in range(40):
             if proc.poll() is not None:
@@ -176,6 +208,7 @@ def launch_game(target: str, portrait: bool, transform: str | None) -> int:
     finally:
         if portrait:
             subprocess.run(["/usr/local/bin/ashlar-autorotate", "game-portrait-exit"], check=False)
+        back_home()
 
 
 def main() -> int:

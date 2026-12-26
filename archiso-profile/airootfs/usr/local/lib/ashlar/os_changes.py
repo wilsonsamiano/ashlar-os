@@ -101,8 +101,9 @@ def tablet_content(rel: str, tablet: bytes, shipped: bytes) -> bytes:
             line = shipped_transforms[0]
         lines.append(line)
     text = b"\n".join(lines) + b"\n"
-    # ashlar-autorotate adds such a section for every screen that has none.
-    for added in re.findall(rb"\n\[output:[^\]\n]+\]\nmode = auto\nscale = 1\.[05]\n", text):
+    # ashlar-autorotate adds such sections for the screens and touchscreens that have none.
+    generated = rb"\n\[output:[^\]\n]+\]\nmode = auto\nscale = 1\.[05]\n|\n\[input-device:[^\]\n]+\]\noutput = \S+\ncalibration = 1 0 0 0 1 0\n"
+    for added in re.findall(generated, text):
         if added not in shipped:
             text = text.replace(added, b"")
     return text

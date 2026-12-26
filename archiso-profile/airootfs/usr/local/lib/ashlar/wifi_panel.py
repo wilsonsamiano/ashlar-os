@@ -1,4 +1,8 @@
-"""The Wi-Fi list in Settings. Each network shows its own state: connecting, connected, or why it failed."""
+"""The Wi-Fi list in Settings and the Prism Bar Wi-Fi flyout.
+
+Each network shows its real signal-strength icon, lock state, and live status:
+connecting, connected, or why it failed.
+"""
 
 from __future__ import annotations
 
@@ -13,14 +17,14 @@ from gi.repository import GLib, Gtk, Pango  # noqa: E402
 
 CSS = """
 .wifi-net { border-radius: 8px; border: 1px solid alpha(currentColor, 0.22); background: alpha(currentColor, 0.05); }
-.wifi-net > button { background: none; box-shadow: none; border: none; min-height: 52px; padding: 4px 14px; }
+.wifi-net > button { background: none; box-shadow: none; border: none; min-height: 48px; padding: 4px 12px; }
 .wifi-net.online { border: 2px solid #22c55e; background: alpha(#22c55e, 0.16); }
 .wifi-net.busy { border: 2px solid #38a8f5; background: alpha(#38a8f5, 0.16); }
 .wifi-net.failed { border: 2px solid #ef4444; background: alpha(#ef4444, 0.14); }
-.wifi-name { font-size: 1.1em; font-weight: 600; }
-.wifi-state { font-size: 0.95em; }
-.wifi-more { padding: 2px 14px 12px 14px; }
-.wifi-now { font-size: 1.15em; font-weight: 600; }
+.wifi-name { font-size: 1.05em; font-weight: 600; }
+.wifi-state { font-size: 0.9em; opacity: 0.86; }
+.wifi-more { padding: 2px 12px 10px 12px; }
+.wifi-now { font-size: 1.05em; font-weight: 600; }
 """
 
 
@@ -80,21 +84,45 @@ def signal_words(signal: int) -> str:
     return "Strong signal" if signal >= 65 else "Good signal" if signal >= 40 else "Weak signal"
 
 
+def signal_icon_name(signal: int) -> str:
+    if signal >= 75:
+        return "network-wireless-signal-excellent-symbolic"
+    if signal >= 50:
+        return "network-wireless-signal-good-symbolic"
+    if signal >= 25:
+        return "network-wireless-signal-ok-symbolic"
+    return "network-wireless-signal-weak-symbolic"
+
+
 class NetworkRow(Gtk.Box):
     """One network, with its password box or Disconnect button folded underneath it."""
 
     def __init__(self, panel: "WifiPanel", net: dict):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, css_classes=["wifi-net"])
         self.panel, self.net = panel, net
-        line = Gtk.Box(spacing=12)
+        line = Gtk.Box(spacing=10)
+        self.sig_icon = Gtk.Image.new_from_icon_name(signal_icon_name(net["signal"]))
+        self.sig_icon.set_pixel_size(18)
+        self.sig_icon.set_valign(Gtk.Align.CENTER)
+        line.append(self.sig_icon)
+
         words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1, valign=Gtk.Align.CENTER, hexpand=True)
         words.append(Gtk.Label(label=net["ssid"], xalign=0, ellipsize=Pango.EllipsizeMode.END, css_classes=["wifi-name"]))
         self.state = Gtk.Label(xalign=0, wrap=True, css_classes=["wifi-state"])
         words.append(self.state)
-        self.spinner = Gtk.Spinner(valign=Gtk.Align.CENTER, visible=False)
-        self.spinner.set_size_request(24, 24)
-        self.mark = Gtk.Label(valign=Gtk.Align.CENTER, css_classes=["wifi-name"])
         line.append(words)
+
+        if net["secure"]:
+            lock_ic = Gtk.Image.new_from_icon_name("system-lock-screen-symbolic")
+            lock_ic.set_pixel_size(13)
+            lock_ic.set_opacity(0.7)
+            lock_ic.set_valign(Gtk.Align.CENTER)
+            lock_ic.set_tooltip_text("Secured network")
+            line.append(lock_ic)
+
+        self.spinner = Gtk.Spinner(valign=Gtk.Align.CENTER, visible=False)
+        self.spinner.set_size_request(20, 20)
+        self.mark = Gtk.Label(valign=Gtk.Align.CENTER, css_classes=["wifi-name"])
         line.append(self.spinner)
         line.append(self.mark)
         self.button = Gtk.Button(child=line)
@@ -128,6 +156,7 @@ class NetworkRow(Gtk.Box):
 
     def show_state(self, kind: str = "", text: str = ""):
         """kind is busy, failed, or empty for how the network was found."""
+        self.sig_icon.set_from_icon_name(signal_icon_name(self.net["signal"]))
         if not kind and self.net["active"]:
             kind, text = "online", "Connected"
         if not kind:
@@ -148,20 +177,30 @@ class NetworkRow(Gtk.Box):
 
 
 class WifiPanel(Gtk.Box):
-    def __init__(self):
+    def __init__(self, compact: bool = False, on_status_changed=None):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.compact = compact
+        self.on_status_changed = on_status_changed
         self.known: set[str] = set()
         self.rows: list[NetworkRow] = []
         self.busy = False
         self.scanning = False
         self.timer = 0
-        top = Gtk.Box(spacing=10)
+        self._syncing_radio = False
+
+        top = Gtk.Box(spacing=8)
         self.now = Gtk.Label(label="Looking for networks…", xalign=0, wrap=True, hexpand=True, css_classes=["wifi-now"])
-        self.b_scan = Gtk.Button(label="↻ Scan", valign=Gtk.Align.CENTER)
+        self.radio_sw = Gtk.Switch(valign=Gtk.Align.CENTER, active=True)
+        self.radio_sw.set_tooltip_text("Turn Wi-Fi on or off")
+        self.radio_sw.connect("state-set", self._on_radio_toggle)
+        self.b_scan = Gtk.Button(label="↻" if compact else "↻ Scan", valign=Gtk.Align.CENTER)
+        self.b_scan.set_tooltip_text("Rescan Wi-Fi networks")
         self.b_scan.connect("clicked", lambda *_: self.refresh(rescan=True))
         top.append(self.now)
+        top.append(self.radio_sw)
         top.append(self.b_scan)
         self.append(top)
+
         self.list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.append(self.list)
         self.connect("map", self._on_map)
@@ -187,46 +226,79 @@ class WifiPanel(Gtk.Box):
             GLib.idle_add(lambda: (done(result), False)[1])
         threading.Thread(target=worker, daemon=True).start()
 
+    def _on_radio_toggle(self, _sw, state: bool) -> bool:
+        if self._syncing_radio:
+            return False
+        self.now.set_text("Turning Wi-Fi on…" if state else "Turning Wi-Fi off…")
+        self.radio_sw.set_sensitive(False)
+
+        def work():
+            return nmcli("radio", "wifi", "on" if state else "off", timeout=10)
+
+        def done(_res):
+            self.radio_sw.set_sensitive(True)
+            if state:
+                GLib.timeout_add(700, lambda: (self.refresh(rescan=True), False)[1])
+            else:
+                self.refresh(rescan=False)
+            if self.on_status_changed:
+                self.on_status_changed()
+
+        self._later(work, done)
+        return False
+
     def refresh(self, rescan: bool, then=None):
         if self.scanning or (self.busy and not then):
             return
         self.scanning = True
         self.b_scan.set_sensitive(False)
-        if rescan:
+        if rescan and not self.compact:
             self.b_scan.set_label("Scanning…")
 
         def work():
+            ok_r, radio_out = nmcli("radio", "wifi", timeout=5)
+            radio_on = (not ok_r) or radio_out.strip().lower() != "disabled"
+            if not radio_on:
+                return True, "", set(), False
             _ok, saved = nmcli("-t", "-f", "NAME,TYPE", "connection", "show")
             known = {p[0] for p in map(split_nmcli, saved.splitlines()) if len(p) == 2 and "wireless" in p[1]}
             ok, out = nmcli("-t", "-f", "SSID,SIGNAL,SECURITY,ACTIVE", "device", "wifi", "list",
                             "--rescan", "yes" if rescan else "no")
-            return ok, out, known
+            return ok, out, known, True
 
         def done(result):
             self.scanning = False
             self.b_scan.set_sensitive(True)
-            self.b_scan.set_label("↻ Scan")
-            ok, out, self.known = result
+            self.b_scan.set_label("↻" if self.compact else "↻ Scan")
+            ok, out, self.known, radio_on = result
+            self._syncing_radio = True
+            self.radio_sw.set_active(radio_on)
+            self._syncing_radio = False
             if then:
                 self.busy = False
             if self.busy:
                 return
-            self._show(parse_networks(out) if ok else [], ok)
+            self._show(parse_networks(out) if (ok and radio_on) else [], ok, radio_on)
             if then:
                 then()
+            if self.on_status_changed:
+                self.on_status_changed()
 
         self._later(work, done)
 
-    def _show(self, nets: list[dict], ok: bool):
-        online = next((n["ssid"] for n in nets if n["active"]), None)
-        if online:
-            self.now.set_text(f"✓ Connected to {online}")
-        elif nets:
-            self.now.set_text("Not connected. Tap your network.")
+    def _show(self, nets: list[dict], ok: bool, radio_on: bool = True):
+        if not radio_on:
+            self.now.set_text("Wi-Fi is turned off")
         else:
-            self.now.set_text("No networks found yet." if ok else "Wi-Fi is off or not available.")
+            online = next((n["ssid"] for n in nets if n["active"]), None)
+            if online:
+                self.now.set_text(f"✓ Connected to {online}")
+            elif nets:
+                self.now.set_text("Not connected. Tap your network.")
+            else:
+                self.now.set_text("No networks found yet." if ok else "Wi-Fi is off or not available.")
         # While a password is being typed, or a failure is on show, keep the rows where they are
-        if any(r.ask.get_reveal_child() or r.has_css_class("failed") for r in self.rows):
+        if radio_on and any(r.ask.get_reveal_child() or r.has_css_class("failed") for r in self.rows):
             fresh = {n["ssid"]: n for n in nets}
             for row in self.rows:
                 if row.net["ssid"] in fresh:

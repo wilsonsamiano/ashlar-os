@@ -215,7 +215,10 @@ class Rotation(unittest.TestCase):
 class Themes(unittest.TestCase):
     def test_every_theme_recolors_the_shell(self):
         with tempfile.TemporaryDirectory() as home:
-            env = {k: v for k, v in os.environ.items() if k != "WAYLAND_DISPLAY"} | {"HOME": home}
+            # Without the screen and the session bus, or it would change the theme of the tablet it runs on
+            env = {k: v for k, v in os.environ.items() if k not in ("WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS")}
+            env |= {"HOME": home, "XDG_RUNTIME_DIR": home, "GSETTINGS_BACKEND": "memory"}
+            env = {k: v for k, v in env.items() if not k.startswith("XDG_") or k == "XDG_RUNTIME_DIR"}
             seen = set()
             for name in ("crystal", "obsidian", "emerald", "amethyst", "ruby", "slate"):
                 for mode in ("day", "night"):
@@ -397,6 +400,37 @@ class StoreAiApps(unittest.TestCase):
             Path(tmp, "tinted.png").write_bytes(b"green")  # another theme
             self.assertEqual(after(page), page)
             self.assertEqual(copy.read_bytes(), b"green")
+
+
+class TerminalDayMode(unittest.TestCase):
+    def setUp(self):
+        source = (AIROOTFS / "usr/local/lib/ashlar/terminal_theme.py").read_text()
+        import sys
+        sys.path.insert(0, str(AIROOTFS / "usr/local/lib/ashlar"))
+        self.tt = {"__name__": "terminal_theme"}
+        exec(source.replace('sys.path.insert(0, "/usr/local/lib/ashlar")\n', ""), self.tt)
+
+    def test_the_apps_keep_their_theme_in_the_other_version(self):
+        twin = self.tt["twin"]
+        for dark, light in (("dark-daltonized", "light-daltonized"), ("dark", "light"),
+                            ("colorblind-friendly dark", "colorblind-friendly light")):
+            self.assertEqual(twin(dark, "day"), light)
+            self.assertEqual(twin(light, "night"), dark)
+            self.assertEqual(twin(light, "day"), light)
+        for other in ("auto", "tokyo night", "custom:my-dark", "one dark"):
+            self.assertEqual(twin(other, "day"), other)
+
+    def test_only_windows_that_stay_readable_switch(self):
+        processes = {1: ("systemd", 0), 10: ("foot", 1), 11: ("bash", 10), 20: ("foot", 1), 21: ("bash", 20),
+                     22: ("claude", 21), 30: ("foot", 1), 31: ("agy", 30), 40: ("foot", 1), 41: ("grok", 40)}
+        self.assertEqual(self.tt["switchable"](processes), [10, 40])
+
+    def test_foot_has_light_colors_and_starts_in_the_current_mode(self):
+        ini = (AIROOTFS / "home/ashlar/.config/foot/foot.ini").read_text()
+        self.assertIn("[colors-light]", ini)
+        self.assertIn("[colors-dark]", ini)
+        self.assertIn("initial-color-theme=$colors", (AIROOTFS / "usr/local/bin/foot").read_text())
+        self.assertIn("terminal_theme.switch(mode)", (AIROOTFS / "usr/local/bin/ashlar-theme").read_text())
 
 
 class SyncRepo(unittest.TestCase):

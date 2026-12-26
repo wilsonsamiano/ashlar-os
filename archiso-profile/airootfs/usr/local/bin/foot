@@ -1,4 +1,14 @@
 #!/bin/sh
 # The whole system opens foot by this name. Once it has been removed, use another one.
-[ -x /usr/bin/foot ] && exec /usr/bin/foot "$@"
+if [ -x /usr/bin/foot ]; then
+    # Day Mode: the light colors, and the AI apps' light themes in case one saved its settings since the last change
+    if grep -q '"color_mode": "day"' "$HOME/.config/ashlar/settings.json" 2>/dev/null; then
+        mode=day colors=light other=dark
+    else
+        mode=night colors=dark other=light
+    fi
+    grep -qsE "\"(theme|colorScheme)\": *\"[^\"]*$other" "$HOME/.claude/settings.json" "$HOME/.gemini/antigravity-cli/settings.json" &&
+        python3 /usr/local/lib/ashlar/terminal_theme.py $mode 2>/dev/null
+    exec /usr/bin/foot -o main.initial-color-theme=$colors "$@"
+fi
 exec python3 /usr/local/lib/ashlar/stand_in.py foot "$@"

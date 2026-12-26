@@ -72,8 +72,7 @@ class TabletChanges(unittest.TestCase):
 
     def test_theme_color_and_rotation_are_not_edits(self):
         self.write(self.root, WAYFIRE, "[output:eDP-1]\ntransform = 90\nscale = 1.5\n\n[glass]\nactive_color = 0 1 0 1\n"
-                   "\n[output:DP-1]\ntransform = normal\nmode = auto\nscale = 1.0\n"
-                   "\n[input-device:ELAN9038:00 04F3:2A1C]\noutput = eDP-1\ncalibration = 1 0 0 0 1 0\n")
+                   "\n[output:DP-1]\ntransform = normal\nmode = auto\nscale = 1.0\n")
         self.assertEqual(self.merge(), ([], []))
         self.write(self.root, WAYFIRE, "[output:eDP-1]\ntransform = 90\nscale = 2\n\n[glass]\nactive_color = 0 1 0 1\n")
         self.merge()

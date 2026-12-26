@@ -4354,5 +4354,77 @@
     "glyph": "\ud83d\udcdd",
     "color": "#1d4ed8",
     "icon_name": "net.mkiol.SpeechNote"
+  },
+  {
+    "id": "dabri",
+    "name": "Dabri",
+    "category": "AI Apps",
+    "desc": "Offline voice typing",
+    "backend": "flatpak",
+    "pkg": "io.github.ashbuk.dabri",
+    "cmd": "flatpak run io.github.ashbuk.dabri",
+    "glyph": "\ud83c\udfa4",
+    "color": "#475569",
+    "icon_name": "io.github.ashbuk.dabri"
+  },
+  {
+    "id": "speed-of-sound",
+    "name": "Speed of Sound",
+    "category": "AI Apps",
+    "desc": "Voice typing on the device",
+    "backend": "flatpak",
+    "pkg": "io.speedofsound.SpeedOfSound",
+    "cmd": "flatpak run io.speedofsound.SpeedOfSound",
+    "glyph": "\ud83d\udd0a",
+    "color": "#0284c7",
+    "icon_name": "io.speedofsound.SpeedOfSound"
+  },
+  {
+    "id": "voicegen",
+    "name": "VoiceGen",
+    "category": "AI Apps",
+    "desc": "Reads text aloud with online voices",
+    "backend": "flatpak",
+    "pkg": "io.gitlab.persiangolf.voicegen",
+    "cmd": "flatpak run io.gitlab.persiangolf.voicegen",
+    "glyph": "\ud83d\udce2",
+    "color": "#ca8a04",
+    "icon_name": "io.gitlab.persiangolf.voicegen"
+  },
+  {
+    "id": "glate",
+    "name": "Glate",
+    "category": "AI Apps",
+    "desc": "Translate and listen online (offline needs its paid Pro version)",
+    "backend": "flatpak",
+    "pkg": "com.ktechpit.glate",
+    "cmd": "flatpak run com.ktechpit.glate",
+    "glyph": "\ud83c\ude2f",
+    "color": "#2563eb",
+    "icon_name": "com.ktechpit.glate"
+  },
+  {
+    "id": "localtranslate",
+    "name": "LocalTranslate",
+    "category": "AI Apps",
+    "desc": "Offline translation (large)",
+    "backend": "flatpak",
+    "pkg": "dev.ters.LocalTranslate",
+    "cmd": "flatpak run dev.ters.LocalTranslate",
+    "glyph": "\ud83c\udf0d",
+    "color": "#047857",
+    "icon_name": "dev.ters.LocalTranslate"
+  },
+  {
+    "id": "catalyst",
+    "name": "Catalyst",
+    "category": "AI Apps",
+    "desc": "To-do list that understands plain sentences",
+    "backend": "flatpak",
+    "pkg": "net.bontal.Catalyst",
+    "cmd": "flatpak run net.bontal.Catalyst",
+    "glyph": "\u2705",
+    "color": "#7c3aed",
+    "icon_name": "net.bontal.Catalyst"
   }
 ]

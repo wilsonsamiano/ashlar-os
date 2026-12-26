@@ -3,6 +3,6 @@ Type=Application
 Name=Brightguard (Portrait)
 Comment=Brightguard 2D RPG in Surface Go 2 Portrait Game Mode
 Exec=/usr/local/bin/ashlar-games launch brightguard --portrait
-Icon=applications-games
+Icon=/usr/share/ashlar/icons/brightguard-icon.png
 Terminal=false
 Categories=Game;RolePlaying;

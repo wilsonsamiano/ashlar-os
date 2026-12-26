@@ -211,15 +211,60 @@ cairo_surface_t*decoration_theme_t::get_button_surface(button_type_t button,
         cairo_clip(cr);
     }
 
-    auto face = cairo_pattern_create_linear(0, 0, 0, h);
-    if (button == BUTTON_CLOSE)
+    auto mix_c = [] (double a, double b, double t) { return std::clamp(a * (1.0 - t) + b * t, 0.0, 1.0); };
+    wf::color_t ac = active_color;
+    // Match ashlar-theme's exact HSL lightness/saturation stops so GTK & server-side buttons look identical
+    double cmax = std::max({ac.r, ac.g, ac.b});
+    double cmin = std::min({ac.r, ac.g, ac.b});
+    double d = cmax - cmin;
+    double l_in = 0.5 * (cmax + cmin);
+    double h_deg = 0.0;
+    double s_in = (d < 1e-6) ? 0.0 : (d / (1.0 - std::fabs(2.0 * l_in - 1.0)));
+    if (d >= 1e-6)
     {
-        add_stops(face, {{0.00, 0.96, 0.69, 0.66, 1}, {0.46, 0.87, 0.32, 0.27, 1},
-            {0.50, 0.61, 0.07, 0.05, 1}, {1.00, 0.82, 0.20, 0.15, 1}});
+        if (cmax == ac.r)      h_deg = std::fmod((ac.g - ac.b) / d + 6.0, 6.0);
+        else if (cmax == ac.g) h_deg = (ac.b - ac.r) / d + 2.0;
+        else                   h_deg = (ac.r - ac.g) / d + 4.0;
+    }
+    auto hsl_rgb = [h_deg] (double l, double s) -> std::array<double, 3>
+    {
+        double c = (1.0 - std::fabs(2.0 * l - 1.0)) * std::clamp(s, 0.0, 1.0);
+        double x = c * (1.0 - std::fabs(std::fmod(h_deg, 2.0) - 1.0));
+        double m = l - 0.5 * c;
+        double r = 0, g = 0, b = 0;
+        if (h_deg < 1.0)      { r = c; g = x; }
+        else if (h_deg < 2.0) { r = x; g = c; }
+        else if (h_deg < 3.0) { g = c; b = x; }
+        else if (h_deg < 4.0) { g = x; b = c; }
+        else if (h_deg < 5.0) { r = x; b = c; }
+        else                  { r = c; b = x; }
+        return {std::clamp(r + m, 0.0, 1.0), std::clamp(g + m, 0.0, 1.0), std::clamp(b + m, 0.0, 1.0)};
+    };
+    double sat = std::min(s_in, 0.72);
+    auto s0 = hsl_rgb(0.78, sat * 0.85);
+    auto s1 = hsl_rgb(0.50, sat);
+    auto s2 = hsl_rgb(0.22, sat);
+    auto s3 = hsl_rgb(0.42, sat);
+
+    auto face = cairo_pattern_create_linear(0, 0, 0, h);
+    if (button == BUTTON_CLOSE && state.hover_progress > 0.02)
+    {
+        // Cohesive theme glass at rest; smoothly glows ruby-crimson on hover
+        double hv = std::clamp(state.hover_progress, 0.0, 1.0);
+        add_stops(face, {
+            {0.00, mix_c(s0[0], 1.00, hv), mix_c(s0[1], 0.81, hv), mix_c(s0[2], 0.78, hv), 1},
+            {0.46, mix_c(s1[0], 0.94, hv), mix_c(s1[1], 0.41, hv), mix_c(s1[2], 0.36, hv), 1},
+            {0.50, mix_c(s2[0], 0.75, hv), mix_c(s2[1], 0.10, hv), mix_c(s2[2], 0.08, hv), 1},
+            {1.00, mix_c(s3[0], 0.90, hv), mix_c(s3[1], 0.24, hv), mix_c(s3[2], 0.18, hv), 1},
+        });
     } else
     {
-        add_stops(face, {{0.00, 0.66, 0.83, 0.94, 1}, {0.46, 0.31, 0.59, 0.80, 1},
-            {0.50, 0.07, 0.25, 0.42, 1}, {1.00, 0.17, 0.47, 0.72, 1}});
+        add_stops(face, {
+            {0.00, s0[0], s0[1], s0[2], 1},
+            {0.46, s1[0], s1[1], s1[2], 1},
+            {0.50, s2[0], s2[1], s2[2], 1},
+            {1.00, s3[0], s3[1], s3[2], 1},
+        });
     }
 
     fill_and_free(cr, face);

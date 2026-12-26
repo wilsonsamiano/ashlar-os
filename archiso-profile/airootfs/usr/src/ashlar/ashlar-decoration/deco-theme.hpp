@@ -71,6 +71,9 @@ class decoration_theme_t
     cairo_surface_t *get_button_surface(button_type_t button,
         const button_state_t& state) const;
 
+    wf::color_t get_active_color() const { return active_color; }
+    wf::color_t get_inactive_color() const { return inactive_color; }
+
   private:
     wf::option_wrapper_t<std::string> font{"decoration/font"};
     wf::option_wrapper_t<wf::color_t> font_color{"decoration/font_color"};

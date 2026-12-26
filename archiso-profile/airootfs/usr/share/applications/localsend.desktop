@@ -3,6 +3,6 @@ Type=Application
 Name=LocalSend
 Comment=Share files offline to nearby phones and computers over Wi-Fi
 Exec=/usr/local/bin/localsend
-Icon=network-transmit-receive
+Icon=localsend
 Categories=Network;FileTransfer;
 Terminal=false

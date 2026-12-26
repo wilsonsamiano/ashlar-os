@@ -3,6 +3,6 @@ Type=Application
 Name=Airborne Voice AI
 Comment=On-device Voice AI connected to your AI subscriptions
 Exec=/usr/local/bin/airborne-voice open
-Icon=audio-input-microphone
+Icon=/usr/share/ashlar/icons/app-airborne.svg
 Terminal=false
 Categories=Utility;

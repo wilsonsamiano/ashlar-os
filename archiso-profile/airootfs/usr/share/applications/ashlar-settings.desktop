@@ -3,6 +3,6 @@ Type=Application
 Name=Ashlar Settings
 Comment=Wi-Fi, Bluetooth, Static Tiles, IR Face Unlock, Airborne AI & Updates
 Exec=/usr/local/bin/ashlar-settings
-Icon=preferences-system
+Icon=/usr/share/ashlar/icons/app-settings.svg
 Terminal=false
 Categories=Settings;System;

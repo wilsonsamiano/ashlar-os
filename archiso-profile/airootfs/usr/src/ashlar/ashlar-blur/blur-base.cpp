@@ -231,6 +231,11 @@ static wf::pointf_t get_center(wf::geometry_t g)
  */
 static glm::mat4 rotated_projection(const wf::render_target_t& target)
 {
+    if (target.subbuffer)
+    {
+        return wf::gles::render_target_orthographic_projection(target);
+    }
+
     auto size = target.get_size();
     if (target.wl_transform & WL_OUTPUT_TRANSFORM_90)
     {

@@ -16,7 +16,8 @@ A lightweight (**under 512 MB RAM on idle**), multipurpose, **touch-first** Arch
   - **Bespoke C++ GPU Window Animations (`ashlar-glass-anim.cpp`)**:
     - **Open & Close (`glass-pop`)**: subtle gentle scale (`0.90 ↔ 1.00`) + soft alpha dissolve (`210–240ms`).
     - **Minimize & Restore (`glass-dock`)**: smooth glide & shrink down into the bottom Prism Bar and rise back up on restore (`260ms`).
-    - **Maximize, Restore & Split Snap (`grid crossfade`)**: smooth GPU crossfade-and-scale interpolation (`250ms`).
+    - **Side-by-side windows like iPadOS (`ashlar-snap`)**: flick a window left or right to fill that half, flick it up to fill the screen. It keeps the speed of the finger and settles like a spring. The window behind takes the other half, flicking across swaps the two, and a handle between them shares the width.
+    - **Drag from the top edge**: picks up a full-screen window and floats it. Drop it on the taskbar to close it.
   - **See-Through Frosted Top Bezels + 45° Glassy Glare + Luminous Window Trim**: live Kawase GPU blur shining behind translucent 45°-glare top bezels, glowing glass outer borders, and **1:1 square glossy candy Minimize, Maximize & Ruby-Red Close buttons** (`ashlar-theme`).
   - **Prism Bar (`ashlar-prism-bar`)**: glossy 45°-glare bottom bar with the **3D glowing Ashlar Jewel**, **Cascade 3D** Quick Launch button, live window pills, 2-line clock, and Show Desktop sliver over the **Aurora** wallpaper.
   - **Cascade 3D (`ashlar-cascade`)**: cascading diagonal 3D glass window stack over the clean Aurora backdrop (zero ghost windows behind cards).

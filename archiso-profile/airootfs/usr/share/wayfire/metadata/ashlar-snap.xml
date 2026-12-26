@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<wayfire>
+  <plugin name="ashlar-snap">
+    <_short>Ashlar Snap</_short>
+    <_long>Side-by-side windows like iPadOS: flick to a half, spring motion, and a handle between two halves. Reads the [grid] and [move] options.</_long>
+    <category>Window Management</category>
+  </plugin>
+</wayfire>

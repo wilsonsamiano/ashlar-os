@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import types
 import unittest
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
@@ -243,6 +244,37 @@ class WayfireConfig(unittest.TestCase):
         self.assertEqual(listed, built)
         for name in listed:
             self.assertTrue((AIROOTFS / f"usr/share/wayfire/metadata/{name}.xml").exists(), name)
+
+    def test_flicked_windows_have_one_owner(self):
+        """Both Wayfire's grid and ashlar-snap would place a dropped window. And Wayfire stops the session when
+        something still listens to a window that is gone."""
+        ini = (AIROOTFS / "home/ashlar/.config/wayfire.ini").read_text()
+        self.assertIsNone(re.search(r"(?m)^  grid\b", ini))
+        snap = (AIROOTFS / "usr/src/ashlar/ashlar-snap/ashlar-snap.cpp").read_text()
+        self.assertRegex(snap, r"view_unmapped_signal \*ev\) \{\s+ev->view->erase_data<move_listener_t>")
+
+    def test_a_window_dragged_from_the_top_only_closes_on_the_taskbar(self):
+        source = (AIROOTFS / "usr/local/bin/ashlar-shell").read_text()
+        body = source[source.index("    def _pull_window"):source.index("    def _handle_super_nav")]
+        body += source[source.index("    def _finish_window"):source.index("    # ---- A new window must never")]
+        for desktop, y, action, closes in ((True, 0.5, "close", False), (True, 0.95, "close", True),
+                                           (True, 0.5, "left", False), (False, 0.5, "close", True)):
+            with self.subTest(desktop=desktop, y=y, action=action), tempfile.TemporaryDirectory() as tmp:
+                if desktop:
+                    (Path(tmp) / "ashlar-desktop-mode").touch()
+                started, calls = [], []
+                fake = types.SimpleNamespace(Popen=lambda cmd, **_: started.append(cmd), DEVNULL=None)
+                space = {"RUNTIME": Path(tmp), "subprocess": fake}
+                exec("class Shell:\n" + body, space)
+                shell = space["Shell"]()
+                shell.pulling = shell.carrying = False
+                shell._over_windows = lambda: False
+                shell.wayfire = types.SimpleNamespace(call=lambda method, **kw: calls.append(method) or {"result": "ok"})
+                shell._pull_window("begin", 0.5, 0.01)
+                shell._pull_window("move", 0.5, y)
+                shell._finish_window(action)
+                self.assertEqual(bool(started), closes)
+                self.assertEqual(calls[0], "ashlar/grab-window" if desktop else "ashlar/pull-window")
 
     def test_blur_knows_about_rotated_screens(self):
         """Wayfire 0.11.0's own blur draws every window squeezed in portrait."""

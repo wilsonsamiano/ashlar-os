@@ -3,6 +3,7 @@
  * left Switcher, top Close/Snap, bottom Keyboard/Home) from triggering interactive
  * window resizes on Surface Go 2, while preserving mouse/touchpad resizing everywhere
  * and floating-window touch resizing away from screen edges.
+ * A finger on the thin top border of a window means its title bar, so it moves the window instead.
  *
  * Compiled strictly for baseline x86-64 (NO AVX/AVX2) for Surface Go 2 compatibility.
  */
@@ -16,6 +17,7 @@
 #include <wayfire/touch/touch.hpp>
 #include <wayfire/util.hpp>
 #include <wayfire/util/log.hpp>
+#include <wayfire/window-manager.hpp>
 
 #include <algorithm>
 #include <unordered_map>
@@ -76,6 +78,13 @@ class ashlar_touch_guard_plugin_t : public wf::plugin_interface_t {
     wf::signal::connection_t<wf::view_resize_request_signal> on_resize_request =
         [this] (wf::view_resize_request_signal *ev) {
         if (!ev || !ev->view) return;
+
+        if (ev->edges == WLR_EDGE_TOP && !wf::get_core().get_touch_state().fingers.empty()) {
+            auto view = ev->view;
+            ev->view = nullptr;
+            wf::get_core().default_wm->move_request(view);
+            return;
+        }
 
         auto *out = ev->view->get_output();
         const auto& touch = wf::get_core().get_touch_state();

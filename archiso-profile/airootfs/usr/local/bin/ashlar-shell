@@ -86,6 +86,8 @@ class AshlarShellDaemon(Adw.Application):
                 os.environ["WAYFIRE_SOCKET"] = str(wf_socks[0])
         self.wayfire = Wayfire()
         self.pulling = False
+        self.carrying = False
+        self.pull_y = 0.0
         self.tidy_tid = 0
 
     def do_activate(self):
@@ -165,12 +167,21 @@ class AshlarShellDaemon(Adw.Application):
         return shell_ipc.screen_locked() or any(s in self.active for s in ("home", "cascade", "switcher"))
 
     def _pull_window(self, phase: str, x: float, y: float):
+        self.pull_y = y
         if phase == "begin":
-            self.pulling = not self._over_windows() and bool(
+            # On the glass desktop the finger picks the window up, as on iPadOS. In Tile Mode it hangs from the
+            # top edge, to be closed or snapped.
+            desktop = (RUNTIME / "ashlar-desktop-mode").exists()
+            self.carrying = desktop and not self._over_windows()
+            if self.carrying:
+                self.wayfire.call("ashlar/grab-window")
+            self.pulling = not desktop and not self._over_windows() and bool(
                 self.wayfire.call("ashlar/pull-window", phase="begin", x=x, y=y))
         elif self.pulling:
             self.wayfire.call("ashlar/pull-window", phase=phase, x=x, y=y)
             self.pulling = phase == "move"
+        elif phase == "cancel":
+            self.carrying = False
 
     def _handle_super_nav(self, action: str) -> str:
         """Route Super+Tab / Super+Arrows to Cascade 3D while open, or native grid snap / switcher otherwise."""
@@ -216,6 +227,11 @@ class AshlarShellDaemon(Adw.Application):
         """The finger lifted: close the window, or snap it to a side."""
         if self._over_windows():
             return "ok"
+        if self.carrying:
+            # The compositor has put the window where it was let go. Only one dropped on the taskbar closes.
+            self.carrying = False
+            if action != "close" or self.pull_y < 0.92:
+                return "ok"
         # A snap needs the window back at its real size at once; a closing one stays where it was let go.
         self._pull_window("close" if action == "close" else "drop", 0.0, 0.0)
         if action == "close":

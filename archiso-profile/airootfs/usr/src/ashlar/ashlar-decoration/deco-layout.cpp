@@ -8,6 +8,7 @@ extern "C"
 #include <wlr/xcursor.h>
 }
 #include <wayfire/util.hpp>
+#include <cmath>
 #include <sstream>
 
 namespace wf
@@ -202,15 +203,20 @@ decoration_layout_t::action_response_t decoration_layout_t::handle_motion(
     auto previous_area = find_area_at(current_input);
     auto current_area  = find_area_at(wf::pointf_t{(double)x, (double)y});
 
-    if (previous_area == current_area)
+    /* What counts is where the press began: a quick finger is out of the thin title bar at its first movement. */
+    if (is_grabbed)
     {
-        if (is_grabbed && current_area &&
-            (current_area->get_type() & DECORATION_AREA_MOVE_BIT))
+        auto begin_area = find_area_at(grab_origin);
+        if (begin_area && (begin_area->get_type() & DECORATION_AREA_MOVE_BIT) &&
+            (std::hypot(x - grab_origin.x, y - grab_origin.y) >= 3.0))
         {
             is_grabbed = false;
+            double_click_at_release = false;
             return {DECORATION_ACTION_MOVE, 0};
         }
-    } else
+    }
+
+    if (previous_area != current_area)
     {
         unset_hover(current_input);
         if (current_area && (current_area->get_type() == DECORATION_AREA_BUTTON))

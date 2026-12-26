@@ -65,6 +65,7 @@ if [[ -f /usr/include/wayfire/plugin.hpp && -d /usr/include/glm ]]; then
     build_plugin ashlar-glass-anim "$SRC_DIR/ashlar-glass-anim.cpp"
     build_plugin ashlar-touch-guard "$SRC_DIR/ashlar-touch-guard.cpp"
     build_plugin ashlar-blur "$SRC_DIR"/ashlar-blur/*.cpp
+    build_plugin ashlar-snap "$SRC_DIR"/ashlar-snap/*.cpp
     read -ra PANGO <<< "$(pkg-config --cflags --libs pangocairo)"
     build_plugin ashlar-decoration "$SRC_DIR"/ashlar-decoration/*.cpp "${PANGO[@]}"
 fi

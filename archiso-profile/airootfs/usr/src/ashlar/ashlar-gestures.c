@@ -150,6 +150,9 @@ static int read_transform_deg(void) {
     return 0;
 }
 
+/* Raw panel axes to the upright picture, the same map Wayfire uses.
+ * 90° is (1-y, x) and 270° is (y, 1-x). The other pair puts the finger
+ * on the opposite corner. */
 static void rotate_norm(double rx, double ry, int deg, double *sx, double *sy) {
     switch (deg) {
         case 90:

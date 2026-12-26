@@ -150,19 +150,21 @@ static int read_transform_deg(void) {
     return 0;
 }
 
+/* Native panel axes -> upright picture. 90 and 270 follow the output scanout
+ * (the inverse of a plain axis swap), so edge swipes track the finger. */
 static void rotate_norm(double rx, double ry, int deg, double *sx, double *sy) {
     switch (deg) {
         case 90:
-            *sx = 1.0 - ry;
-            *sy = rx;
+            *sx = ry;
+            *sy = 1.0 - rx;
             break;
         case 180:
             *sx = 1.0 - rx;
             *sy = 1.0 - ry;
             break;
         case 270:
-            *sx = ry;
-            *sy = 1.0 - rx;
+            *sx = 1.0 - ry;
+            *sy = rx;
             break;
         default:
             *sx = rx;

@@ -180,6 +180,19 @@ class AshlarCascadeApp(Adw.Application):
             self._refresh_id = 0
         if self.pictures is not None:
             self.pictures.close()
+            self.pictures = None
+        self.picture_widgets.clear()
+        self.card_entries.clear()
+        if AshlarCascadeApp._xform_provider is not None:
+            try:
+                AshlarCascadeApp._xform_provider.load_from_data(b"")
+            except Exception:
+                pass
+        if AshlarCascadeApp._css_provider is not None:
+            disp = Gdk.Display.get_default()
+            if disp is not None:
+                Gtk.StyleContext.remove_provider_for_display(disp, AshlarCascadeApp._css_provider)
+            AshlarCascadeApp._css_provider = None
         if self._tick_id and self.win is not None:
             try:
                 self.win.remove_tick_callback(self._tick_id)

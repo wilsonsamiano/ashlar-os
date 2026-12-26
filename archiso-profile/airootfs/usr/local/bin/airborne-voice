@@ -438,25 +438,32 @@ def frame_rms(raw: bytes) -> float:
 
 
 class WarmSpeaker:
-    """Pre-warmed sentence-streaming Piper neural TTS engine with instant barge-in."""
+    """Lazy-warmed sentence-streaming Piper neural TTS engine with zero leak & 45s idle unload."""
+
+    IDLE_UNLOAD_SEC = 45.0
 
     def __init__(self):
         self._lock = threading.Lock()
+        self._spawn_lock = threading.Lock()
         self._piper: subprocess.Popen | None = None
         self._player: subprocess.Popen | None = None
         self._queue: queue.Queue[str | None] = queue.Queue()
         self._stop_flag = threading.Event()
         self._speaking = threading.Event()
         self._closed = False
+        self._last_used = 0.0
         self._on_done_cb = None
         self._worker = threading.Thread(target=self._loop, daemon=True)
         self._worker.start()
 
     def _start_piper_pair(self) -> bool:
+        if self._closed:
+            return False
         pbin, pmodel = find_piper()
         if not (pbin and pmodel):
             return False
         env = tool_env()
+        p1 = p2 = None
         try:
             p1 = subprocess.Popen(
                 [pbin, "--model", str(pmodel), "--output-raw"],
@@ -472,11 +479,23 @@ class WarmSpeaker:
                 stderr=subprocess.DEVNULL,
                 env=env,
             )
+            if p1.stdout is not None:
+                p1.stdout.close()
             with self._lock:
+                if self._closed:
+                    raise OSError("closed during spawn")
                 self._piper = p1
                 self._player = p2
+                self._last_used = time.monotonic()
             return True
         except OSError:
+            for proc in (p2, p1):
+                if proc is not None:
+                    try:
+                        proc.kill()
+                        proc.wait(timeout=0.3)
+                    except Exception:
+                        pass
             return False
 
     def _kill_pair(self):
@@ -491,23 +510,30 @@ class WarmSpeaker:
                 except Exception:
                     try:
                         proc.kill()
+                        proc.wait(timeout=0.3)
                     except Exception:
                         pass
 
     def prewarm(self):
-        threading.Thread(target=self._ensure_warm, daemon=True).start()
+        # Lazy warm: only keep Piper resident while actually speaking (saves ~95 MB RAM at idle!)
+        pass
 
     def _ensure_warm(self):
-        with self._lock:
-            alive = self._piper is not None and self._piper.poll() is None and self._player is not None and self._player.poll() is None
-        if not alive and not self._closed:
-            self._kill_pair()
-            self._start_piper_pair()
+        with self._spawn_lock:
+            with self._lock:
+                alive = (
+                    self._piper is not None and self._piper.poll() is None
+                    and self._player is not None and self._player.poll() is None
+                )
+            if not alive and not self._closed:
+                self._kill_pair()
+                self._start_piper_pair()
 
     def speak_sentence(self, text: str):
         clean = clean_for_speech(text)[:450]
         if clean:
             self._stop_flag.clear()
+            self._last_used = time.monotonic()
             self._queue.put(clean)
 
     def finish_turn(self, on_done):
@@ -525,8 +551,6 @@ class WarmSpeaker:
                 break
         self._kill_pair()
         self._speaking.clear()
-        if not self._closed:
-            self.prewarm()
 
     def is_speaking(self) -> bool:
         return self._speaking.is_set()
@@ -534,13 +558,16 @@ class WarmSpeaker:
     def close(self):
         self._closed = True
         self.interrupt()
+        with self._spawn_lock:
+            self._kill_pair()
 
     def _loop(self):
-        self._ensure_warm()
         while not self._closed:
             try:
-                item = self._queue.get(timeout=0.5)
+                item = self._queue.get(timeout=1.0)
             except queue.Empty:
+                if self._piper is not None and (time.monotonic() - self._last_used) > self.IDLE_UNLOAD_SEC:
+                    self._kill_pair()
                 continue
             if self._closed:
                 break

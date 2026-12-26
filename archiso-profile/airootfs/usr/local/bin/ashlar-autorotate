@@ -26,6 +26,34 @@ find_output() {
 
 # The rotation lives in wayfire.ini, which Wayfire applies as soon as it is saved. Setting it with
 # wlr-randr did not last: any later config reload, such as picking a theme, silently undid it.
+# Wayfire applies a touchscreen calibration matrix only when the device is added, not when
+# wayfire.ini changes, so the panel is reattached after the matrix changes.
+rebind_elan_touch() {
+    local uevent id i
+    id=""
+    for uevent in /sys/bus/hid/devices/*/uevent; do
+        if grep -q '^HID_ID=0018:000004F3:00002A1C$' "$uevent" 2>/dev/null; then
+            id="$(basename "$(dirname "$uevent")")"
+            break
+        fi
+    done
+    [[ -n "$id" ]] || return 1
+    echo "$id" | sudo tee /sys/bus/hid/drivers/hid-multitouch/unbind >/dev/null || return 1
+    sleep 0.2
+    for i in 1 2 3 4 5; do
+        echo "$id" | sudo tee /sys/bus/hid/drivers/hid-multitouch/bind >/dev/null && break
+        sleep 0.1
+    done
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+        if grep -q 'ELAN9038:00 04F3:2A1C' /sys/class/input/event*/device/name 2>/dev/null; then
+            sleep 0.15
+            return 0
+        fi
+        sleep 0.05
+    done
+    return 1
+}
+
 apply() {
     local t="$1" out
     out="$(find_output)"
@@ -42,7 +70,10 @@ end = next((i for i in range(start, len(lines)) if lines[i].startswith("[")), le
 body = [l for l in lines[start:end] if not l.replace(" ", "").startswith("transform=")]
 lines[start:end] = [f"transform = {transform}", *body]
 
-# Ensure Wayfire maps built-in touchscreens & styluses to the rotated output so touch aligns in portrait.
+# Wayfire 0.11 turns touch with the panel, but 90° and 270° land 180° away from
+# the picture (measured on the ELAN9038). Those two orientations need a 180°
+# libinput matrix; 0° and 180° already match, so they stay on the identity.
+calibration = "-1 0 1 0 -1 1" if transform in ("90", "270") else "1 0 0 0 1 0"
 touch_names = []
 for name_file in sorted(pathlib.Path("/sys/class/input").glob("event*/device/name")):
     try:
@@ -52,10 +83,31 @@ for name_file in sorted(pathlib.Path("/sys/class/input").glob("event*/device/nam
     low = nm.lower()
     if any(k in low for k in ("elan9038", "ipts", "touchscreen")) and nm not in touch_names:
         touch_names.append(nm)
-for nm in touch_names:
-    sec = f"[input-device:{nm}]"
+
+def upsert(sec, keys):
     if sec not in lines:
-        lines += ["", sec, f"output = {output}"]
+        lines.append("")
+        lines.append(sec)
+        lines.extend(f"{k} = {v}" for k, v in keys.items())
+        return
+    start = lines.index(sec) + 1
+    end = next((i for i in range(start, len(lines)) if lines[i].startswith("[")), len(lines))
+    body, seen = [], set()
+    for line in lines[start:end]:
+        key = line.split("=", 1)[0].strip() if "=" in line else ""
+        if key in keys:
+            if key not in seen:
+                body.append(f"{key} = {keys[key]}")
+                seen.add(key)
+            continue
+        body.append(line)
+    for key, val in keys.items():
+        if key not in seen:
+            body.append(f"{key} = {val}")
+    lines[start:end] = body
+
+for nm in touch_names:
+    upsert(f"[input-device:{nm}]", {"output": output, "calibration": calibration})
 
 tmp = path + ".rotate"
 with open(tmp, "w") as f:
@@ -63,6 +115,20 @@ with open(tmp, "w") as f:
 os.replace(tmp, path)
 PY
     echo "$t" > "$STATE/transform"
+    local cal="1 0 0 0 1 0"
+    case "$t" in
+        90|270) cal="-1 0 1 0 -1 1" ;;
+    esac
+    local prev
+    prev="$(cat "$STATE/calibration" 2>/dev/null || echo "1 0 0 0 1 0")"
+    if [[ "$prev" != "$cal" ]]; then
+        if rebind_elan_touch; then
+            echo "$cal" > "$STATE/calibration"
+        else
+            echo "ashlar-autorotate: touchscreen rebind failed" >&2
+            return 1
+        fi
+    fi
 }
 
 transform_for() {

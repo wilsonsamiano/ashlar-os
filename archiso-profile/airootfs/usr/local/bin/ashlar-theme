@@ -210,6 +210,7 @@ def build_shell_css(t: dict) -> str:
 .sd-mic {{ background-image: radial-gradient(circle at 50% 88%, alpha({shade(acc, 0.7)}, 0.95) 0%, transparent 62%), linear-gradient(180deg, {shade(acc, 0.62)} 0%, {dark} 50%, {deep} 52%, {acc} 100%); border: 1px solid {t['trim']}; }}
 .sd-mic-live {{ background-image: linear-gradient(180deg, #ea8a7d 0%, #b92c1e 50%, #8d140b 51%, #cf4131 100%); }}
 .sd-btn {{ background-image: linear-gradient(180deg, rgba(255,255,255,0.34) 0%, rgba(255,255,255,0.12) 48%, rgba(0,0,0,0.12) 50%, rgba(255,255,255,0.10) 100%); border: 1px solid {t['trim']}; border-radius: 3px; color: #ffffff; }}
+.candy-mini, .candy-mini-close {{ background-image: linear-gradient(180deg, {shade(acc, 0.72)} 0%, {acc} 48%, {dark} 50%, {shade(acc, 0.40)} 100%); border-bottom-color: {t['trim']}; }}
 .lock-bg {{ background: linear-gradient(155deg, {dark} 0%, {deep} 60%, #04080d 100%); }}
 """
 
@@ -261,7 +262,7 @@ def palette(t: dict, mode: str) -> dict:
         "side": "linear-gradient(180deg, #26313f 0%, #1a222d 100%)",
         "bar": "linear-gradient(180deg, #3a4859 0%, #2b3745 48%, #1d2733 50%, #283442 100%)",
         "btn": "linear-gradient(180deg, #4a596b 0%, #38465a 48%, #263242 50%, #314053 100%)",
-        "btn_hot": f"linear-gradient(180deg, {shade(acc, 0.55)} 0%, {shade(acc, 0.42)} 48%, {shade(acc, 0.28)} 50%, {shade(acc, 0.38)} 100%)",
+        "btn_hot": "linear-gradient(180deg, #5c6d82 0%, #48586d 48%, #344356 50%, #425368 100%)",
         "btn_down": f"linear-gradient(180deg, {shade(acc, 0.24)} 0%, {shade(acc, 0.30)} 100%)",
         "line": "#0c1219", "soft": "#3a4859", "hot_line": shade(acc, 0.62), "gloss": "rgba(255,255,255,0.20)",
         "sel": f"linear-gradient(180deg, alpha({acc}, 0.35) 0%, alpha({acc}, 0.60) 100%)", "sel_line": shade(acc, 0.60),
@@ -336,10 +337,9 @@ def _button_gradients(t: dict | None) -> tuple[str, str, str, str]:
         f"linear-gradient(180deg, {hls_hex(0.88, sat * 0.90)} 0%, {hls_hex(0.64, min(1.0, sat * 1.08))} 46%, "
         f"{hls_hex(0.34, min(1.0, sat * 1.05))} 50%, {hls_hex(0.56, min(1.0, sat * 1.08))} 100%)"
     )
-    # Harmonize Close crimson shade with active theme accent (subtle 22% tint blend)
-    c0, c1, c2, c3 = (_mix_hex(base, acc, 0.22) for base in ("#f6b0a8", "#dd5246", "#9c130d", "#d23326"))
-    h0, h1, h2, h3 = (_mix_hex(base, acc, 0.16) for base in ("#ffcfc8", "#ff7e70", "#ce1c15", "#ff4c38"))
-    close = f"linear-gradient(180deg, {c0} 0%, {c1} 46%, {c2} 50%, {c3} 100%)"
+    # All 3 buttons match the active theme seamlessly at rest; Close glows ruby-crimson on hover
+    close = btn
+    h0, h1, h2, h3 = (_mix_hex(base, acc, 0.14) for base in ("#ffcfc8", "#f0685b", "#be1a14", "#e63c2d"))
     close_hover = f"linear-gradient(180deg, {h0} 0%, {h1} 46%, {h2} 50%, {h3} 100%)"
     return btn, btn_hover, close, close_hover
 

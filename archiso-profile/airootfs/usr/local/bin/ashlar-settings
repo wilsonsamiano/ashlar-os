@@ -644,11 +644,26 @@ class AshlarSettingsApp(Adw.Application):
         def set_dsp(enabled: bool):
             mark_dsp(enabled)
             save_settings({"speaker_dsp": enabled})
+            hw_awk = "/Sinks:/{s=1;next} /Sources:|Filters:|Streams:|Video/{s=0} s && /Built-in Audio|ALC298/{for(i=1;i<=NF;i++) if($i ~ /^[0-9]+\\.$/){sub(/\\.$/,\"\",$i); print $i; exit}}"
+            eq_awk = "/ashlar_surface_eq/ && /Audio\\/Sink/{for(i=1;i<=NF;i++) if($i ~ /^[0-9]+\\.$/){sub(/\\.$/,\"\",$i); print $i; exit}}"
             if enabled:
-                spawn_bg(["/bin/bash", "-lc", "ID=$(wpctl status | awk '/ashlar_surface_eq/{print $2; exit}' | tr -d '.*'); [[ -n \"$ID\" ]] && wpctl set-default \"$ID\""])
+                cmd = (
+                    f"VOL=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null | awk '{{print $2}}'); "
+                    f"ST=$(wpctl status); "
+                    f"HW_ID=$(awk '{hw_awk}' <<<\"$ST\"); "
+                    f"EQ_ID=$(awk '{eq_awk}' <<<\"$ST\"); "
+                    f"[[ -n \"$HW_ID\" ]] && wpctl set-mute \"$HW_ID\" 0 && wpctl set-volume \"$HW_ID\" 1.0; "
+                    f"if [[ -n \"$EQ_ID\" ]]; then wpctl set-default \"$EQ_ID\"; wpctl set-mute \"$EQ_ID\" 0; [[ -n \"$VOL\" ]] && wpctl set-volume \"$EQ_ID\" \"$VOL\"; fi"
+                )
+                spawn_bg(["/bin/bash", "-lc", cmd])
                 lbl_dsp.set_text("Speaker Enhancement: ON (Studio DSP active)")
             else:
-                spawn_bg(["/bin/bash", "-lc", "ID=$(wpctl status | awk '/Built-in Audio|ALC298/{print $2; exit}' | tr -d '.*'); [[ -n \"$ID\" ]] && wpctl set-default \"$ID\""])
+                cmd = (
+                    f"VOL=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null | awk '{{print $2}}'); "
+                    f"HW_ID=$(wpctl status | awk '{hw_awk}'); "
+                    f"if [[ -n \"$HW_ID\" ]]; then wpctl set-default \"$HW_ID\"; wpctl set-mute \"$HW_ID\" 0; [[ -n \"$VOL\" ]] && wpctl set-volume \"$HW_ID\" \"$VOL\"; fi"
+                )
+                spawn_bg(["/bin/bash", "-lc", cmd])
                 lbl_dsp.set_text("Speaker Enhancement: OFF (Raw hardware output)")
 
         b_on.connect("clicked", lambda *_: set_dsp(True))

@@ -34,9 +34,17 @@ sudo -n /usr/local/sbin/ashlar-power auto >/dev/null 2>&1 &
 (
     for _ in $(seq 1 15); do
         if wpctl get-volume @DEFAULT_AUDIO_SINK@ >/dev/null 2>&1; then
+            WP_ST="$(wpctl status 2>/dev/null)"
+            HW_ID="$(awk '/Sinks:/{s=1;next} /Sources:|Filters:|Streams:|Video/{s=0} s && /Built-in Audio|ALC298/{for(i=1;i<=NF;i++) if($i ~ /^[0-9]+\.$/){sub(/\.$/,"",$i); print $i; exit}}' <<<"$WP_ST")"
             if [[ "$(jq -r '.speaker_dsp' "$HOME/.config/ashlar/settings.json" 2>/dev/null)" != "false" ]]; then
-                EQ_ID="$(wpctl status 2>/dev/null | awk '/ashlar_surface_eq/{print $2; exit}' | tr -d '.*')"
-                [[ -n "$EQ_ID" ]] && wpctl set-default "$EQ_ID" 2>/dev/null || true
+                EQ_ID="$(awk '/ashlar_surface_eq/ && /Audio\/Sink/{for(i=1;i<=NF;i++) if($i ~ /^[0-9]+\.$/){sub(/\.$/,"",$i); print $i; exit}}' <<<"$WP_ST")"
+                if [[ -n "$EQ_ID" ]]; then
+                    # Keep underlying ALSA hardware sink at 100% (0.0 dB) so the DSP sink has full volume range
+                    [[ -n "$HW_ID" ]] && wpctl set-mute "$HW_ID" 0 >/dev/null 2>&1 && wpctl set-volume "$HW_ID" 1.0 >/dev/null 2>&1 || true
+                    wpctl set-default "$EQ_ID" 2>/dev/null || true
+                fi
+            elif [[ -n "$HW_ID" ]]; then
+                wpctl set-default "$HW_ID" 2>/dev/null || true
             fi
             wpctl set-mute @DEFAULT_AUDIO_SINK@ 0
             wpctl set-volume @DEFAULT_AUDIO_SINK@ 0.55

@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<wayfire>
+  <plugin name="ashlar-touch-guard">
+    <_short>Ashlar Touch Guard</_short>
+    <_long>Prevents touchscreen edge swipes from accidentally triggering interactive window resizes on Surface Go 2.</_long>
+    <category>General</category>
+  </plugin>
+</wayfire>

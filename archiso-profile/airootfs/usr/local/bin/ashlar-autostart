@@ -34,9 +34,17 @@ sudo -n /usr/local/sbin/ashlar-power auto >/dev/null 2>&1 &
 (
     for _ in $(seq 1 15); do
         if wpctl get-volume @DEFAULT_AUDIO_SINK@ >/dev/null 2>&1; then
+            WP_ST="$(wpctl status 2>/dev/null)"
+            HW_ID="$(awk '/Sinks:/{s=1;next} /Sources:|Filters:|Streams:|Video/{s=0} s && /Built-in Audio|ALC298/{for(i=1;i<=NF;i++) if($i ~ /^[0-9]+\.$/){sub(/\.$/,"",$i); print $i; exit}}' <<<"$WP_ST")"
             if [[ "$(jq -r '.speaker_dsp' "$HOME/.config/ashlar/settings.json" 2>/dev/null)" != "false" ]]; then
-                EQ_ID="$(wpctl status 2>/dev/null | awk '/ashlar_surface_eq/{print $2; exit}' | tr -d '.*')"
-                [[ -n "$EQ_ID" ]] && wpctl set-default "$EQ_ID" 2>/dev/null || true
+                EQ_ID="$(awk '/ashlar_surface_eq/ && /Audio\/Sink/{for(i=1;i<=NF;i++) if($i ~ /^[0-9]+\.$/){sub(/\.$/,"",$i); print $i; exit}}' <<<"$WP_ST")"
+                if [[ -n "$EQ_ID" ]]; then
+                    # Keep underlying ALSA hardware sink at 100% (0.0 dB) so the DSP sink has full volume range
+                    [[ -n "$HW_ID" ]] && wpctl set-mute "$HW_ID" 0 >/dev/null 2>&1 && wpctl set-volume "$HW_ID" 1.0 >/dev/null 2>&1 || true
+                    wpctl set-default "$EQ_ID" 2>/dev/null || true
+                fi
+            elif [[ -n "$HW_ID" ]]; then
+                wpctl set-default "$HW_ID" 2>/dev/null || true
             fi
             wpctl set-mute @DEFAULT_AUDIO_SINK@ 0
             wpctl set-volume @DEFAULT_AUDIO_SINK@ 0.55
@@ -52,14 +60,14 @@ mako --background-color '#0c1f33ee' --text-color '#eef6ff' --border-color '#5cb8
 
 # Start KeyboardPOP hidden so it auto-pops on tapped text fields (sole Wayland IME)
 # Without the GTK theme plugin, which it does not use and which loads all of GTK into it
-env -u QT_QPA_PLATFORMTHEME /usr/local/bin/keyboardpop hide >"${XDG_RUNTIME_DIR:-/tmp}/keyboardpop.log" 2>&1 &
+env -u QT_QPA_PLATFORMTHEME MALLOC_ARENA_MAX=2 QT_QUICK_BACKEND=software /usr/local/bin/keyboardpop hide >"${XDG_RUNTIME_DIR:-/tmp}/keyboardpop.log" 2>&1 &
 
 # Surface Go 2 accelerometer auto-rotation (wlr-randr) & smooth anti-flicker Auto-Brightness (~1.1 MB C)
 /usr/local/bin/ashlar-autorotate >"${XDG_RUNTIME_DIR:-/tmp}/autorotate.log" 2>&1 &
 /usr/local/bin/ashlar-autobrightness >"${XDG_RUNTIME_DIR:-/tmp}/autobrightness.log" 2>&1 &
 
 # Resident instant-wake GTK4 shell host (~38 MB shared, < 15 ms swipe response + live CSS reload)
-/usr/local/bin/ashlar-shell >"${XDG_RUNTIME_DIR:-/tmp}/ashlar-shell.log" 2>&1 &
+MALLOC_ARENA_MAX=2 /usr/local/bin/ashlar-shell >"${XDG_RUNTIME_DIR:-/tmp}/ashlar-shell.log" 2>&1 &
 # Recorded at once, so nothing below starts a duplicate before Python is up
 echo $! >"${XDG_RUNTIME_DIR:-/tmp}/ashlar-shell.pid"
 

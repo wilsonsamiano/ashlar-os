@@ -23,7 +23,7 @@ from pathlib import Path
 sys.path.insert(0, "/usr/local/lib/ashlar")
 import net_status  # noqa: E402
 import shell_ipc  # noqa: E402
-from apps import scan_desktop_apps  # noqa: E402
+from apps import icon_for_app, make_icon_widget, scan_desktop_apps  # noqa: E402
 
 if __name__ == "__main__":
     _act = sys.argv[1] if len(sys.argv) > 1 else "toggle"
@@ -52,16 +52,16 @@ SETTINGS_FILE = CONF_DIR / "settings.json"
 IS_LIVE_USB = Path("/run/archiso").exists()
 
 DEFAULT_TILES = [
-    {"id": "desktop", "title": "Desktop", "glyph": "◫", "icon": "/usr/share/ashlar/icons/rail-desktop.svg", "color": "#0078d7", "cmd": "/usr/local/bin/ashlar-desktop enter"},
-    {"id": "brave", "title": "Brave", "glyph": "🌐", "color": "#da532c", "cmd": "/usr/local/bin/ashlar-desktop tile /usr/local/bin/ashlar-browser"},
-    {"id": "youtube", "title": "YouTube", "glyph": "▶", "color": "#b91d47", "cmd": "/usr/local/bin/ashlar-desktop tile /usr/local/bin/ashlar-browser --app=https://www.youtube.com"},
-    {"id": "airborne", "title": "Airborne", "glyph": "🎙", "color": "#603cba", "cmd": "/usr/local/bin/airborne-voice open"},
-    {"id": "brightguard", "title": "Brightguard", "glyph": "⚔", "color": "#008299", "cmd": "/usr/local/bin/ashlar-games launch brightguard --portrait"},
-    {"id": "emberos", "title": "Ember OS", "glyph": "🎮", "color": "#d24726", "cmd": "/usr/local/bin/ashlar-games launch ember --portrait"},
-    {"id": "files", "title": "Files", "glyph": "📁", "color": "#2d89ef", "cmd": "/usr/local/bin/ashlar-desktop enter thunar"},
-    {"id": "terminal", "title": "Terminal", "glyph": "❯_", "color": "#1d1d1d", "cmd": "/usr/local/bin/ashlar-desktop enter foot"},
-    {"id": "settings", "title": "Settings", "glyph": "⚙", "color": "#5133ab", "cmd": "/usr/local/bin/ashlar-settings"},
-    {"id": "blackout", "title": "Screen Off", "glyph": "🌙", "color": "#094ab2", "cmd": "/usr/local/bin/ashlar-blackout"},
+    {"id": "desktop", "title": "Desktop", "glyph": "◫", "icon": "/usr/share/ashlar/icons/app-desktop.svg", "color": "#0078d7", "cmd": "/usr/local/bin/ashlar-desktop enter"},
+    {"id": "brave", "title": "Brave", "glyph": "🌐", "icon_name": "brave", "color": "#da532c", "cmd": "/usr/local/bin/ashlar-desktop tile /usr/local/bin/ashlar-browser"},
+    {"id": "youtube", "title": "YouTube", "glyph": "▶", "icon_name": "youtube", "color": "#b91d47", "cmd": "/usr/local/bin/ashlar-desktop tile /usr/local/bin/ashlar-browser --app=https://www.youtube.com"},
+    {"id": "airborne", "title": "Airborne", "glyph": "🎙", "icon": "/usr/share/ashlar/icons/app-airborne.svg", "color": "#603cba", "cmd": "/usr/local/bin/airborne-voice open"},
+    {"id": "brightguard", "title": "Brightguard", "glyph": "⚔", "icon": "/usr/share/ashlar/icons/brightguard-icon.png", "color": "#008299", "cmd": "/usr/local/bin/ashlar-games launch brightguard --portrait"},
+    {"id": "emberos", "title": "Ember OS", "glyph": "🎮", "icon": "/usr/share/ashlar/icons/app-ember.svg", "color": "#d24726", "cmd": "/usr/local/bin/ashlar-games launch ember --portrait"},
+    {"id": "files", "title": "Files", "glyph": "📁", "icon_name": "org.xfce.thunar", "color": "#2d89ef", "cmd": "/usr/local/bin/ashlar-desktop enter thunar"},
+    {"id": "terminal", "title": "Terminal", "glyph": "❯_", "icon_name": "foot", "color": "#1d1d1d", "cmd": "/usr/local/bin/ashlar-desktop enter foot"},
+    {"id": "settings", "title": "Settings", "glyph": "⚙", "icon": "/usr/share/ashlar/icons/app-settings.svg", "color": "#5133ab", "cmd": "/usr/local/bin/ashlar-settings"},
+    {"id": "blackout", "title": "Screen Off", "glyph": "🌙", "icon": "/usr/share/ashlar/icons/app-blackout.svg", "color": "#094ab2", "cmd": "/usr/local/bin/ashlar-blackout"},
 ]
 
 TILE_PALETTE = ["#0078d7", "#008299", "#00a300", "#b91d47", "#da532c", "#603cba", "#2d89ef", "#5133ab"]
@@ -272,6 +272,7 @@ class AshlarHomeApp(Adw.Application):
         self.grid.set_valign(Gtk.Align.START)
         tiles_scroll.set_child(self.grid)
         tiles_scroll.set_vexpand(True)
+        self._add_scroll_edge_flip(tiles_scroll, to_all_apps=True)
         self.pages.append(tiles_scroll)
 
         # Page 2: A–Z All Apps list
@@ -280,30 +281,36 @@ class AshlarHomeApp(Adw.Application):
         self.apps_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         apps_scroll.set_child(self.apps_box)
         apps_scroll.set_vexpand(True)
+        self._add_scroll_edge_flip(apps_scroll, to_all_apps=False)
         self.pages.append(apps_scroll)
         self.apps_scroll = apps_scroll
 
         root.append(self.pages)
 
-        # A list that scrolls keeps vertical swipes for itself, so the header and footer always flip
+        # Header, search bar, and footer always allow direct vertical swipe between Home and All Apps
         self._add_flip_swipe(header)
+        self._add_flip_swipe(self.search_entry)
 
-        # Bottom-left circular All Apps arrow button + gesture hint
+        # Bottom-left circular arrow button (↑ on Home -> swipe up to Apps; ↓ on Apps -> swipe down to Home)
         foot = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
-        self.btn_all_arrow = Gtk.Button(label="↑" if self.showing_all else "↓")
+        self.btn_all_arrow = Gtk.Button(label="↓" if self.showing_all else "↑")
         self.btn_all_arrow.add_css_class("ashlar-circle-arrow")
-        self.btn_all_arrow.set_tooltip_text("All Apps / Start Tiles")
+        self.btn_all_arrow.set_tooltip_text("Back to Home" if self.showing_all else "All Apps")
         self.btn_all_arrow.connect("clicked", lambda *_: self._set_all_apps(not self.showing_all))
         foot.append(self.btn_all_arrow)
 
-        hint = Gtk.Label(
-            label="Swipe up: All apps  •  From the right edge: Menu  •  From the left edge: Open windows"
+        self.lbl_hint = Gtk.Label(
+            label=(
+                "Swipe down (or tap ↓): Back to Home  •  Type to search apps"
+                if self.showing_all
+                else "Swipe up (or tap ↑): All apps  •  From the right edge: Menu  •  From the left edge: Open windows"
+            )
         )
-        hint.add_css_class("ashlar-hint")
-        hint.set_wrap(True)
-        hint.set_xalign(0)
-        hint.set_hexpand(True)
-        foot.append(hint)
+        self.lbl_hint.add_css_class("ashlar-hint")
+        self.lbl_hint.set_wrap(True)
+        self.lbl_hint.set_xalign(0)
+        self.lbl_hint.set_hexpand(True)
+        foot.append(self.lbl_hint)
         root.append(foot)
         self._add_flip_swipe(foot)
 
@@ -355,11 +362,46 @@ class AshlarHomeApp(Adw.Application):
         drag = Gtk.GestureDrag()
 
         def on_end(_g, dx, dy):
-            if abs(dy) > 50 and abs(dy) > abs(dx):
+            if abs(dy) > 45 and abs(dy) > abs(dx):
                 self._set_all_apps(dy < 0)
 
         drag.connect("drag-end", on_end)
         widget.add_controller(drag)
+
+    def _add_scroll_edge_flip(self, scroller: Gtk.ScrolledWindow, to_all_apps: bool):
+        """Allow swiping up at the bottom of Home (to All Apps) and swiping down at the top of All Apps (back to Home)."""
+        def on_overshot(_sw, pos):
+            if to_all_apps and pos == Gtk.PositionType.BOTTOM and not self.showing_all:
+                self._set_all_apps(True)
+            elif not to_all_apps and pos == Gtk.PositionType.TOP and self.showing_all:
+                self._set_all_apps(False)
+
+        scroller.connect("edge-overshot", on_overshot)
+
+        drag = Gtk.GestureDrag()
+        drag.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        state = {"at_edge": False}
+
+        def on_begin(_g, _x, _y):
+            vadj = scroller.get_vadjustment()
+            if to_all_apps:
+                max_v = max(0.0, vadj.get_upper() - vadj.get_page_size())
+                state["at_edge"] = (not self.showing_all) and (vadj.get_value() >= max_v - 4.0)
+            else:
+                state["at_edge"] = self.showing_all and (vadj.get_value() <= 4.0)
+
+        def on_end(_g, dx, dy):
+            if not state["at_edge"]:
+                return
+            if abs(dy) > 55 and abs(dy) > abs(dx) * 1.15:
+                if to_all_apps and dy < 0:
+                    self._set_all_apps(True)
+                elif not to_all_apps and dy > 0:
+                    self._set_all_apps(False)
+
+        drag.connect("drag-begin", on_begin)
+        drag.connect("drag-end", on_end)
+        scroller.add_controller(drag)
 
     def _animate_enter(self):
         if self.root_box:
@@ -558,33 +600,39 @@ class AshlarHomeApp(Adw.Application):
         """Bring the header in line with the page that is showing."""
         self.showing_all = show
         self.lbl_heading.set_text("Apps" if show else "Ashlar")
-        self.btn_all_arrow.set_label("↑" if show else "↓")
+        self.btn_all_arrow.set_label("↓" if show else "↑")
+        self.btn_all_arrow.set_tooltip_text("Back to Home" if show else "All Apps")
+        if hasattr(self, "lbl_hint"):
+            self.lbl_hint.set_text(
+                "Swipe down (or tap ↓): Back to Home  •  Type to search apps"
+                if show
+                else "Swipe up (or tap ↑): All apps  •  From the right edge: Menu  •  From the left edge: Open windows"
+            )
         self.search_entry.set_visible(show)
         self.btn_edit.set_visible(not show)
         if show:
             self.btn_edit.set_active(False)
+        else:
+            # Reset All Apps scroll position back to top when returning Home
+            if hasattr(self, "apps_scroll"):
+                self.apps_scroll.get_vadjustment().set_value(0.0)
 
     def _on_toggle_edit(self, btn):
         self.edit_mode = btn.get_active()
         self._rebuild_tiles()
 
     def _resolve_tile_icon(self, tile: dict, px: int) -> Gtk.Widget:
-        icon_path = tile.get("icon")
-        if icon_path and Path(icon_path).exists():
-            img = Gtk.Image.new_from_file(icon_path)
-            img.set_pixel_size(px)
-            return img
-        icon_name = tile.get("icon_name")
-        if icon_name:
-            disp = Gdk.Display.get_default()
-            theme = Gtk.IconTheme.get_for_display(disp) if disp else None
-            if theme and theme.has_icon(icon_name):
-                img = Gtk.Image.new_from_icon_name(icon_name)
-                img.set_pixel_size(px)
-                return img
-        lbl = Gtk.Label(label=tile.get("glyph", "▪"))
-        lbl.add_css_class("tile-glyph")
-        return lbl
+        canonical = icon_for_app(tile.get("id", ""), tile.get("title", ""), tile.get("cmd", ""))
+        spec = tile.get("icon") or tile.get("icon_name") or ""
+        # Always prefer canonical unified icon over legacy monochrome sys-/rail- tile icons or missing icons
+        if not spec or (canonical and canonical != "application-x-executable" and (
+            not spec or spec.startswith("/usr/share/ashlar/icons/sys-") or spec.startswith("/usr/share/ashlar/icons/rail-")
+        )):
+            spec = canonical
+        w = make_icon_widget(spec, px, fallback_glyph=tile.get("glyph", "▪"))
+        if isinstance(w, Gtk.Label):
+            w.add_css_class("tile-glyph")
+        return w
 
     def _screen_width(self) -> int:
         monitors = Gdk.Display.get_default().get_monitors()
@@ -767,10 +815,16 @@ class AshlarHomeApp(Adw.Application):
             row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
             row.add_css_class("app-row")
 
-            launch_btn = Gtk.Button(label=app["title"])
+            launch_btn = Gtk.Button()
             launch_btn.set_hexpand(True)
             launch_btn.add_css_class("flat")
-            launch_btn.get_child().set_xalign(0)
+            btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+            icon_spec = app.get("icon") or icon_for_app(app["id"], app["title"], app.get("cmd", ""))
+            btn_box.append(make_icon_widget(icon_spec, 28))
+            btn_lbl = Gtk.Label(label=app["title"], xalign=0)
+            btn_lbl.set_ellipsize(3)
+            btn_box.append(btn_lbl)
+            launch_btn.set_child(btn_box)
             launch_btn.connect("clicked", lambda _w, c=app["cmd"]: self._launch_and_close(c))
             row.append(launch_btn)
 
@@ -786,15 +840,20 @@ class AshlarHomeApp(Adw.Application):
         if existing:
             self.tiles.pop(existing[0])
         else:
-            self.tiles.append(
-                {
-                    "id": app["id"],
-                    "title": app["title"][:16],
-                    "glyph": app["title"][:1].upper(),
-                    "color": TILE_PALETTE[idx % len(TILE_PALETTE)],
-                    "cmd": app["cmd"],
-                }
-            )
+            entry = {
+                "id": app["id"],
+                "title": app["title"][:16],
+                "glyph": app["title"][:1].upper(),
+                "color": TILE_PALETTE[idx % len(TILE_PALETTE)],
+                "cmd": app["cmd"],
+            }
+            icon_spec = app.get("icon") or icon_for_app(app["id"], app["title"], app.get("cmd", ""))
+            if icon_spec:
+                if icon_spec.startswith("/"):
+                    entry["icon"] = icon_spec
+                else:
+                    entry["icon_name"] = icon_spec
+            self.tiles.append(entry)
         save_tiles(self.tiles)
         self._rebuild_tiles()
         self._rebuild_all_apps()

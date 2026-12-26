@@ -4,7 +4,7 @@
 Zero terminal commands required:
 - Pre-populated with 100 popular apps in ~/.config/ashlar/store-catalog.json (agent-editable!)
 - Agent CLI so AI agents can add/edit/remove apps on the fly:
-    ashlar-store --add '{"id":"...","name":"...","category":"...","desc":"...","backend":"pacman|flatpak|ai","pkg":"...","cmd":"...","glyph":"...","color":"#..."}'
+    ashlar-store --add '{"id":"...","name":"...","category":"...","desc":"...","backend":"pacman|flatpak|ai","pkg":"...","cmd":"...","glyph":"...","color":"#...","icon_name":"..."}'
     ashlar-store --remove <id>
   Backend "ai" is for tools listed in /usr/local/lib/ashlar/ai_apps.py ("pkg" is the id there; run with `ashlar-ai run <id>`).
     ashlar-store --list-catalog
@@ -117,6 +117,8 @@ def cli_add_app(raw_json: str) -> int:
         "glyph": str(entry.get("glyph") or "📦"),
         "color": str(entry.get("color") or "#0078d7"),
     }
+    if entry.get("icon_name"):
+        normalized["icon_name"] = str(entry["icon_name"]).strip()
     catalog = load_catalog()
     updated = False
     for i, item in enumerate(catalog):
@@ -174,6 +176,43 @@ def item_is_installed(item: dict, pacman_set: set[str], flatpak_set: set[str]) -
     if backend == "ai":
         return ai_apps.installed(first)
     return False
+
+
+def sync_launchers(catalog: list[dict], exports: Path = HOME / ".local/share/flatpak/exports/share/applications",
+                   launchers: Path = HOME / ".local/share/applications") -> None:
+    """Make Start, search and All Apps open Flathub apps with the Store's own command.
+
+    Some apps only work here with extra options (VPN Unlimited needs "-platform wayland", as there
+    is no Xwayland), and the launcher they ship leaves those out. Only launchers marked
+    X-Ashlar-Store are ever replaced or deleted, never one the user made.
+    """
+    mark = "X-Ashlar-Store=true"
+    wanted: dict[str, str] = {}
+    for item in catalog:
+        pkg, cmd = str(item.get("pkg", "")), str(item.get("cmd", ""))
+        shipped = exports / f"{pkg}.desktop"
+        if item.get("backend") != "flatpak" or not cmd.startswith(f"flatpak run {pkg} ") or not shipped.is_file():
+            continue
+        lines, main = [], False
+        for line in shipped.read_text(errors="replace").splitlines():
+            if line.startswith("["):
+                main = line == "[Desktop Entry]"
+            lines.append(f"Exec={cmd}" if main and line.startswith("Exec=") else line)
+            if line == "[Desktop Entry]":
+                lines.append(mark)
+        wanted[f"{pkg}.desktop"] = "\n".join(lines) + "\n"
+    for path in launchers.glob("*.desktop"):
+        try:
+            text = path.read_text(errors="replace")
+        except OSError:
+            continue
+        if mark not in text.splitlines() or wanted.get(path.name) == text:
+            wanted.pop(path.name, None)
+        elif path.name not in wanted:
+            path.unlink()
+    for name, text in wanted.items():
+        launchers.mkdir(parents=True, exist_ok=True)
+        (launchers / name).write_text(text)
 
 
 def ensure_flathub() -> None:
@@ -346,6 +385,10 @@ class AshlarStoreApp(Adw.Application):
 
     def _refresh_installed(self):
         self.pacman_set, self.flatpak_set = get_installed_sets()
+        try:
+            sync_launchers(self.catalog)
+        except OSError as exc:
+            print(f"ashlar-store: could not write a launcher: {exc}", file=sys.stderr)
 
     def do_command_line(self, cmdline) -> int:
         args = cmdline.get_arguments()[1:]

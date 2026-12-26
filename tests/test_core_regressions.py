@@ -316,5 +316,38 @@ class StoreAiApps(unittest.TestCase):
             self.assertEqual(cmd, app_id if app_id in ai.DESKTOP else f"foot -e ashlar-ai run {app_id}")
 
 
+class StoreLaunchers(unittest.TestCase):
+    def test_flathub_apps_with_extra_options_start_the_same_everywhere(self):
+        import json
+        import tempfile
+        source = (AIROOTFS / "usr/local/bin/ashlar-store").read_text()
+        body = source[source.index("def sync_launchers("):source.index("def ensure_flathub(")]
+        space = {"Path": Path, "HOME": Path("/nonexistent")}
+        exec(body, space)
+        catalog = json.loads((AIROOTFS / "home/ashlar/.config/ashlar/store-catalog.json").read_text())
+        vpn = next(a for a in catalog if a["id"] == "vpn-unlimited")
+        plain = {"backend": "flatpak", "pkg": "org.x.Plain", "cmd": "flatpak run org.x.Plain"}
+        own = {"backend": "flatpak", "pkg": "org.x.Own", "cmd": "flatpak run org.x.Own --flag"}
+        with tempfile.TemporaryDirectory() as tmp:
+            exports, launchers = Path(tmp, "exports"), Path(tmp, "launchers")
+            exports.mkdir()
+            launchers.mkdir()
+            for app in (vpn, plain, own):
+                (exports / f"{app['pkg']}.desktop").write_text(
+                    "[Desktop Entry]\nName=X\nExec=shipped\n[Desktop Action new]\nExec=shipped --new\n")
+            (launchers / "org.x.Own.desktop").write_text("[Desktop Entry]\nExec=mine\n")
+            sync = lambda: space["sync_launchers"]([vpn, plain, own], exports, launchers)
+            sync()
+            sync()
+            made = launchers / f"{vpn['pkg']}.desktop"
+            self.assertIn("Exec=flatpak run com.keepsolid.VpnUnlimited -platform wayland\n", made.read_text())
+            self.assertIn("Exec=shipped --new\n", made.read_text())
+            self.assertFalse((launchers / "org.x.Plain.desktop").exists())
+            (exports / made.name).unlink()  # the app was removed
+            sync()
+            self.assertFalse(made.exists())
+            self.assertEqual((launchers / "org.x.Own.desktop").read_text(), "[Desktop Entry]\nExec=mine\n")
+
+
 if __name__ == "__main__":
     unittest.main()

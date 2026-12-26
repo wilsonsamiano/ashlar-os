@@ -1,5 +1,17 @@
 [
   {
+    "id": "vpn-unlimited",
+    "name": "VPN Unlimited",
+    "category": "Utilities",
+    "desc": "KeepSolid VPN over WireGuard, 80+ locations (account needed)",
+    "backend": "flatpak",
+    "pkg": "com.keepsolid.VpnUnlimited",
+    "cmd": "flatpak run com.keepsolid.VpnUnlimited -platform wayland",
+    "glyph": "\ud83d\udee1",
+    "color": "#0a9bf5",
+    "icon_name": "com.keepsolid.VpnUnlimited"
+  },
+  {
     "id": "localsend",
     "name": "LocalSend",
     "category": "Essentials",

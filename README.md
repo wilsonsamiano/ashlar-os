@@ -63,4 +63,4 @@ sudo ./build.sh
 sudo ./build.sh --with-voice-models
 ```
 
-Flash `out/ashlar-os-*.iso` to USB (`dd`), disable Secure Boot in Surface Go 2 UEFI (**Volume Up + Power**), boot USB, connect Wi-Fi, sign into **Brave Sync** for your passwords, and tap **Install Ashlar** on Tile Home (or Side Rail → Controls) to install onto your 128 GB SSD.
+Flash `out/ashlar-os-*.iso` to USB (`dd`), disable Secure Boot in Surface Go 2 UEFI (**Volume Up + Power**), boot USB, connect Wi-Fi, sign into **Brave Sync** for your passwords, and tap **Install Ashlar** on Tile Home (or Side Rail → Controls) to install onto your 128 GB SSD. Fresh installs ask for an account password and a LUKS2 disk passphrase. After install, see [`docs/SECURITY-SURFACE-GO-2.md`](docs/SECURITY-SURFACE-GO-2.md) for UEFI password, Secure Boot (shim + MOK), and TPM2 PIN enrollment.

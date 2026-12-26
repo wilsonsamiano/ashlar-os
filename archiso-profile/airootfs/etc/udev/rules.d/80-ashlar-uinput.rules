@@ -1,1 +1,3 @@
-KERNEL=="uinput", GROUP="input", MODE="0660", OPTIONS+="static_node=uinput"
+# ydotoold runs as the seated user. Grant uinput via uaccess (ACL) instead of
+# a world-writable node or a blanket input-group device.
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput", MODE="0660", GROUP="input"

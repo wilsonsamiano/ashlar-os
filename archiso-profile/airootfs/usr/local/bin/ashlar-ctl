@@ -366,7 +366,9 @@ def main() -> int:
         return 0
 
     if cmd == "rebuild":
-        rc = subprocess.run(["sudo", "/usr/src/ashlar/build-native.sh", "/usr/src/ashlar", "/usr/local/bin", "/usr/lib/wayfire"], check=False).returncode
+        sys.path.insert(0, "/usr/local/lib/ashlar")
+        from priv import privileged_cmd
+        rc = subprocess.run(privileged_cmd(["/usr/src/ashlar/build-native.sh", "/usr/src/ashlar", "/usr/local/bin", "/usr/lib/wayfire"]), check=False).returncode
         if rc == 0:
             subprocess.run(["pkill", "-x", "ashlar-gestures"], check=False)
             subprocess.Popen(["/usr/local/bin/ashlar-gestures"], env=env, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -410,15 +412,17 @@ def main() -> int:
         if not snap_dir.exists():
             print(f"Snapshot missing: {snap_dir}", file=sys.stderr)
             return 1
+        sys.path.insert(0, "/usr/local/lib/ashlar")
+        from priv import privileged_cmd
         s_bin = snap_dir / "usr/local/bin"
         if s_bin.exists():
-            subprocess.run(["sudo", "cp", "-a", f"{s_bin}/.", "/usr/local/bin/"], check=False)
+            subprocess.run(privileged_cmd(["cp", "-a", f"{s_bin}/.", "/usr/local/bin/"]), check=False)
         s_lib = snap_dir / "usr/local/lib/ashlar"
         if s_lib.exists():
-            subprocess.run(["sudo", "cp", "-a", f"{s_lib}/.", "/usr/local/lib/ashlar/"], check=False)
+            subprocess.run(privileged_cmd(["cp", "-a", f"{s_lib}/.", "/usr/local/lib/ashlar/"]), check=False)
         s_src = snap_dir / "usr/src/ashlar"
         if s_src.exists():
-            subprocess.run(["sudo", "cp", "-a", f"{s_src}/.", "/usr/src/ashlar/"], check=False)
+            subprocess.run(privileged_cmd(["cp", "-a", f"{s_src}/.", "/usr/src/ashlar/"]), check=False)
         home_rel = home_dir.lstrip("/")
         wf_bak = snap_dir / home_rel / ".config/wayfire.ini"
         if wf_bak.exists():
@@ -492,7 +496,9 @@ def main() -> int:
         return subprocess.run(["/usr/local/bin/keyboardpop", *(args or ["toggle"])], env=env, check=False).returncode
 
     if cmd == "update":
-        return subprocess.run(["sudo", "/usr/local/sbin/ashlar-updater", *(args or ["apply"])], env=env, check=False).returncode
+        sys.path.insert(0, "/usr/local/lib/ashlar")
+        from priv import privileged_cmd
+        return subprocess.run(privileged_cmd(["/usr/local/sbin/ashlar-updater", *(args or ["apply"])]), env=env, check=False).returncode
 
     if cmd == "power":
         sub = args[0] if args else "status"

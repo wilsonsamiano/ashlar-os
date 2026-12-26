@@ -19,9 +19,13 @@ alsa-ucm-conf
 dosfstools
 e2fsprogs
 parted
+cryptsetup
 rsync
 arch-install-scripts
 sudo
+nftables
+tpm2-tools
+cage
 polkit
 kbd
 util-linux

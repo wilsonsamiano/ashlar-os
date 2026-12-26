@@ -1,4 +1,4 @@
-# Lets the wheel group switch the IR light for face unlock; the lock screen
-# runs as the user. Only that one file opens up, not the power chip.
+# IR illuminator stays root-only. faceunlock verify/enroll run as root and
+# toggle /sys/class/leds/tps68470::ir_illuminator/brightness themselves.
 ACTION=="add", SUBSYSTEM=="leds", KERNEL=="tps68470::ir_illuminator", \
-  RUN+="/bin/chgrp wheel /sys%p/brightness", RUN+="/bin/chmod g+w /sys%p/brightness"
+  RUN+="/bin/chgrp root /sys%p/brightness", RUN+="/bin/chmod 0600 /sys%p/brightness"

@@ -15,6 +15,7 @@ Sidebar Sections:
 import hashlib
 import json
 import os
+import secrets
 import shutil
 import subprocess
 import sys
@@ -705,16 +706,19 @@ class AshlarSettingsApp(Adw.Application):
         box.append(Gtk.Separator())
         box.append(Gtk.Label(label="Touch Lock Screen PIN", xalign=0, css_classes=["title-2"]))
         pin_entry = Gtk.PasswordEntry(placeholder_text="Enter 4–12 digit PIN")
-        pin_status = Gtk.Label(label="PIN set ✓" if PIN_FILE.exists() else "No PIN set (unlocks on swipe)", xalign=0)
+        pin_status = Gtk.Label(label="PIN set ✓" if PIN_FILE.exists() else "No PIN set (lock screen asks for the account password)", xalign=0)
         p_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         b_save = Gtk.Button(label="Save PIN")
         b_save.add_css_class("suggested-action")
 
         def save_pin(*_):
             val = pin_entry.get_text().strip()
-            if len(val) >= 4:
+            if len(val) >= 4 and val.isdigit():
                 PIN_FILE.parent.mkdir(parents=True, exist_ok=True)
-                PIN_FILE.write_text(hashlib.sha256(val.encode()).hexdigest() + "\n")
+                salt = secrets.token_bytes(16)
+                digest = hashlib.pbkdf2_hmac("sha256", val.encode("utf-8"), salt, 200_000)
+                PIN_FILE.write_text(f"pbkdf2$sha256$200000${salt.hex()}${digest.hex()}\n")
+                os.chmod(PIN_FILE, 0o600)
                 pin_entry.set_text("")
                 pin_status.set_text("PIN saved ✓ (Auto-lock on boot enabled)")
 
@@ -726,6 +730,16 @@ class AshlarSettingsApp(Adw.Application):
         box.append(pin_entry)
         box.append(p_row)
         box.append(pin_status)
+
+        box.append(Gtk.Separator())
+        box.append(Gtk.Label(label="Account password", xalign=0, css_classes=["title-2"]))
+        box.append(Gtk.Label(
+            label="Installed systems ask for this password at login and for administration. Live USB keeps auto-login.",
+            xalign=0, wrap=True, css_classes=["dim-label"],
+        ))
+        b_pw = Gtk.Button(label="Set account password")
+        b_pw.connect("clicked", lambda *_: spawn_term("passwd"))
+        box.append(b_pw)
         return box
 
     # 7) Apps, SleepyDive AI & Gaming
@@ -860,7 +874,9 @@ class AshlarSettingsApp(Adw.Application):
             def worker():
                 steps: list[tuple[str, list[str]]] = []
                 if Path("/usr/local/sbin/ashlar-updater").exists():
-                    steps.append(("Ashlar OS Unified Updater", ["sudo", "/usr/local/sbin/ashlar-updater", "apply"]))
+                    sys.path.insert(0, "/usr/local/lib/ashlar")
+                    from priv import privileged_cmd
+                    steps.append(("Ashlar OS Unified Updater", privileged_cmd(["/usr/local/sbin/ashlar-updater", "apply"])))
                 if shutil.which("flatpak"):
                     steps.append(("Flathub App Updates", ["flatpak", "update", "--user", "-y"]))
                 ok = True

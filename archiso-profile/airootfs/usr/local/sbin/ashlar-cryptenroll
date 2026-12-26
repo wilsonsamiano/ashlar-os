@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Enroll Surface Go 2 TPM2 + PIN unlock for an existing LUKS2 root volume.
+# Run AFTER Secure Boot is in its final state: PCR 7 measures Secure Boot.
+set -euo pipefail
+
+if [[ "${EUID}" -ne 0 ]]; then
+    echo "Run as root: sudo ashlar-cryptenroll" >&2
+    exit 1
+fi
+
+ROOT_SRC="$(findmnt -n -o SOURCE / || true)"
+LUKS_DEV=""
+if [[ -n "$ROOT_SRC" ]]; then
+    if cryptsetup isLuks "$ROOT_SRC" 2>/dev/null; then
+        LUKS_DEV="$ROOT_SRC"
+    else
+        # root is the mapper; resolve the backing LUKS partition
+        backing="$(cryptsetup status "${ROOT_SRC##*/}" 2>/dev/null | awk '/device:/ { print $2; exit }')"
+        if [[ -n "$backing" ]] && cryptsetup isLuks "$backing" 2>/dev/null; then
+            LUKS_DEV="$backing"
+        fi
+    fi
+fi
+
+if [[ -z "$LUKS_DEV" ]]; then
+    # Fall back to the internal Surface disks.
+    for cand in /dev/nvme0n1p2 /dev/mmcblk0p2; do
+        if [[ -b "$cand" ]] && cryptsetup isLuks "$cand" 2>/dev/null; then
+            LUKS_DEV="$cand"
+            break
+        fi
+    done
+fi
+
+if [[ -z "$LUKS_DEV" ]]; then
+    echo "No LUKS2 root volume found. Fresh installs enable encryption; upgrades keep the existing layout." >&2
+    exit 1
+fi
+
+if [[ ! -e /dev/tpmrm0 && ! -e /dev/tpm0 ]]; then
+    echo "Intel PTT TPM 2.0 device not found." >&2
+    exit 1
+fi
+
+echo "==> LUKS volume: $LUKS_DEV"
+echo "==> Enrolling TPM2 with PCR 7 (Secure Boot state) and a boot PIN."
+echo "    Finish Secure Boot (shim + MOK) BEFORE this step, or TPM unlock will fail after SB is enabled."
+systemd-cryptenroll --tpm2-device=auto --tpm2-pcrs=7 --tpm2-with-pin=yes "$LUKS_DEV"
+
+if ! systemd-cryptenroll "$LUKS_DEV" | grep -q recovery; then
+    echo "==> Adding a recovery key slot..."
+    systemd-cryptenroll --recovery-key "$LUKS_DEV"
+fi
+
+echo "==> TPM2 PIN enrollment complete. Keep the recovery key offline."
+cryptsetup luksDump "$LUKS_DEV" | sed -n '1,20p'

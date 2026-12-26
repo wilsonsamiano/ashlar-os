@@ -212,5 +212,13 @@ def make_handler(token: str):
 
 if __name__ == "__main__":
     tok = ensure_token()
-    srv = ThreadingHTTPServer(("0.0.0.0", PORT), make_handler(tok))
+    # Default to loopback. Set SLEEPYDIVE_BIND=tailscale or an explicit address
+    # when the phone dashboard should be reachable off-device.
+    bind = os.environ.get("SLEEPYDIVE_BIND", "127.0.0.1")
+    if bind == "tailscale":
+        try:
+            bind = subprocess.check_output(["tailscale", "ip", "-4"], text=True).strip().splitlines()[0]
+        except (subprocess.SubprocessError, OSError, IndexError):
+            bind = "127.0.0.1"
+    srv = ThreadingHTTPServer((bind, PORT), make_handler(tok))
     srv.serve_forever()

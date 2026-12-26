@@ -1,6 +1,6 @@
 # Ashlar OS (Surface Go 2) — Live-Hackable Agent Handbook
 
-You have **full root (`sudo`, passwordless) and live Wayland session access** on **Ashlar OS** so you can customize, tweak, restyle, or add features on the fly whenever the user asks.
+On the Live USB you have passwordless `sudo` and live Wayland session access. Installed systems require the account password for administration; GUI tools use `pkexec` when passwordless sudo is unavailable.
 
 ## Safe Live-Edit Workflow (Always Follow)
 1. **Checkpoint first** before editing system UI/themes/scripts/native code:

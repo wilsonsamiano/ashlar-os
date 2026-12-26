@@ -114,7 +114,9 @@ def setup_voice() -> int:
         print("==> Building baseline x86_64 whisper-cli (no AVX/AVX2)...")
         src = Path("/tmp/whisper-cpp-build")
         shutil.rmtree(src, ignore_errors=True)
-        subprocess.run(["sudo", "pacman", "-S", "--needed", "--noconfirm", "cmake"], check=False)
+        sys.path.insert(0, "/usr/local/lib/ashlar")
+        from priv import privileged_cmd
+        subprocess.run(privileged_cmd(["/usr/local/sbin/ashlar-pkg-helper", "install", "cmake"]), check=False)
         subprocess.run(["git", "clone", "--depth=1", "https://github.com/ggml-org/whisper.cpp.git", str(src)], check=True)
         subprocess.run(
             [

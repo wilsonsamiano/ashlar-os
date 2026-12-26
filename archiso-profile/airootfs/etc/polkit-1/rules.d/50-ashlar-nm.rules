@@ -1,8 +1,24 @@
+// Tablet controls that must work without a password prompt.
+// login1 is scoped to power actions; other login1 methods still require auth.
 polkit.addRule(function(action, subject) {
-    if ((action.id.indexOf("org.freedesktop.NetworkManager.") == 0 ||
-         action.id.indexOf("org.freedesktop.login1.") == 0 ||
-         action.id.indexOf("org.bluez.") == 0) &&
-        subject.isInGroup("wheel")) {
+    if (!subject.isInGroup("wheel")) {
+        return;
+    }
+    if (action.id.indexOf("org.freedesktop.NetworkManager.") == 0 ||
+        action.id.indexOf("org.bluez.") == 0) {
+        return polkit.Result.YES;
+    }
+    var power = {
+        "org.freedesktop.login1.power-off": true,
+        "org.freedesktop.login1.power-off-multiple-sessions": true,
+        "org.freedesktop.login1.reboot": true,
+        "org.freedesktop.login1.reboot-multiple-sessions": true,
+        "org.freedesktop.login1.suspend": true,
+        "org.freedesktop.login1.suspend-multiple-sessions": true,
+        "org.freedesktop.login1.hibernate": true,
+        "org.freedesktop.login1.hibernate-multiple-sessions": true
+    };
+    if (power[action.id]) {
         return polkit.Result.YES;
     }
 });

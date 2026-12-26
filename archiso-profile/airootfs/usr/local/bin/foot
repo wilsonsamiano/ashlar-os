@@ -1,0 +1,4 @@
+#!/bin/sh
+# The whole system opens foot by this name. Once it has been removed, use another one.
+[ -x /usr/bin/foot ] && exec /usr/bin/foot "$@"
+exec python3 /usr/local/lib/ashlar/stand_in.py foot "$@"

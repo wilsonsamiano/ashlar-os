@@ -12,6 +12,10 @@
 #include <linux/input-event-codes.h>
 
 #include <wayfire/nonstd/wlroots.hpp>
+extern "C"
+{
+#include <wlr/types/wlr_xdg_shell.h>
+}
 #include <wayfire/output.hpp>
 #include <wayfire/opengl.hpp>
 #include <wayfire/core.hpp>
@@ -129,9 +133,23 @@ class simple_decoration_node_t : public wf::scene::node_t, public wf::pointer_in
         update_decoration_size();
     }
 
+    /** Some apps keep an invisible edge around their window, which they grab to resize it. The frame goes inside. */
+    wf::pointf_t get_client_inset()
+    {
+        auto view     = _view.lock();
+        auto surface  = view ? view->get_wlr_surface() : nullptr;
+        auto toplevel = surface ? wlr_xdg_toplevel_try_from_wlr_surface(surface) : nullptr;
+        if (!toplevel)
+        {
+            return {0, 0};
+        }
+
+        return {(double)toplevel->base->geometry.x, (double)toplevel->base->geometry.y};
+    }
+
     wf::pointf_t get_offset()
     {
-        return {(double)-current_thickness, (double)-current_titlebar};
+        return get_client_inset() + wf::pointf_t{(double)-current_thickness, (double)-current_titlebar};
     }
 
     void render(const wf::scene::render_instruction_t& data)
@@ -395,12 +413,33 @@ class simple_decoration_node_t : public wf::scene::node_t, public wf::pointer_in
     }
 };
 
+/**
+ * The frame is drawn behind the app, but gets touches first: the invisible edge of some apps lies over the
+ * lower part of the title bar and would take them.
+ */
+class decoration_input_node_t : public wf::scene::node_t
+{
+    std::weak_ptr<simple_decoration_node_t> deco;
+
+  public:
+    decoration_input_node_t(std::shared_ptr<simple_decoration_node_t> deco) : node_t(false), deco(deco)
+    {}
+
+    std::optional<wf::scene::input_node_t> find_node_at(const wf::pointf_t& at) override
+    {
+        auto frame = deco.lock();
+        return frame ? frame->find_node_at(at) : std::nullopt;
+    }
+};
+
 wf::simple_decorator_t::simple_decorator_t(wayfire_toplevel_view view)
 {
     this->view = view;
     deco = std::make_shared<simple_decoration_node_t>(view);
     deco->resize(wf::dimensions(view->get_pending_geometry()));
     wf::scene::add_back(view->get_surface_root_node(), deco);
+    deco_input = std::make_shared<decoration_input_node_t>(deco);
+    wf::scene::add_front(view->get_surface_root_node(), deco_input);
 
     view->connect(&on_view_activated);
     view->connect(&on_view_geometry_changed);
@@ -429,6 +468,7 @@ wf::simple_decorator_t::simple_decorator_t(wayfire_toplevel_view view)
 
 wf::simple_decorator_t::~simple_decorator_t()
 {
+    wf::scene::remove_child(deco_input);
     wf::scene::remove_child(deco);
 }
 

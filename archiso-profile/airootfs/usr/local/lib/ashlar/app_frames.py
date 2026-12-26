@@ -1,0 +1,116 @@
+"""Give every app the theme's title bar instead of one of its own.
+
+Most apps follow the theme by themselves, and `ashlar-decoration` puts its frame around those that don't.
+Some of those would then show two rows of window buttons. The ones with a setting for it are told here to
+leave theirs out. A choice someone made in the app itself is never changed.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+HOME = Path.home()
+
+# What apps from Flathub need to look and behave like the others
+FLATPAK_DEFAULTS = [
+    "--filesystem=xdg-config/gtk-3.0:ro",
+    "--filesystem=xdg-config/gtk-4.0:ro",
+    "--socket=wayland",
+    "--env=MOZ_ENABLE_WAYLAND=1",
+    "--env=MOZ_USE_XINPUT2=1",
+    # Firefox, LibreWolf, Zen, Thunderbird and the like: a normal title bar above the tabs
+    "--env=MOZ_GTK_TITLEBAR_DECORATION=none",
+    "--env=ELECTRON_OZONE_PLATFORM_HINT=auto",
+    "--env=QT_QPA_PLATFORM=wayland;xcb",
+    "--env=QT_WAYLAND_DISABLE_WINDOWDECORATION=1",
+]
+
+FLATPAK_APPS = HOME / ".local/share/flatpak/app"
+OPT = HOME / ".local/opt"
+
+# Browsers: the program, the folder with its profiles, and its setting for "Use system title bar and borders"
+CHROMIUM = [
+    (Path("/usr/bin/chromium"), HOME / ".config/chromium", ("browser", "custom_chrome_frame"), False),
+    (Path("/opt/brave-bin"), HOME / ".config/BraveSoftware/Brave-Browser", ("browser", "custom_chrome_frame"), False),
+    (FLATPAK_APPS / "com.vivaldi.Vivaldi", HOME / ".var/app/com.vivaldi.Vivaldi/config/vivaldi",
+     ("vivaldi", "windows", "use_native_decoration"), True),
+]
+
+# VS Code and the editors made from it, and Obsidian: the program, its settings file, and the setting
+NATIVE_FRAME = [
+    (Path("/usr/bin/code"), HOME / ".config/Code - OSS/User/settings.json", "window.titleBarStyle"),
+    (OPT / "cursor", HOME / ".config/Cursor/User/settings.json", "window.titleBarStyle"),
+    (OPT / "kiro", HOME / ".config/Kiro/User/settings.json", "window.titleBarStyle"),
+    (OPT / "antigravity-ide", HOME / ".config/Antigravity IDE/User/settings.json", "window.titleBarStyle"),
+    (OPT / "devin-desktop", HOME / ".config/Devin/User/settings.json", "window.titleBarStyle"),
+    (FLATPAK_APPS / "com.vscodium.codium", HOME / ".var/app/com.vscodium.codium/config/VSCodium/User/settings.json",
+     "window.titleBarStyle"),
+    (FLATPAK_APPS / "md.obsidian.Obsidian", HOME / ".var/app/md.obsidian.Obsidian/config/obsidian/obsidian.json", "frame"),
+]
+
+
+def _set_default(path: Path, keys: tuple[str, ...], value) -> bool:
+    """Add one setting to a JSON file, unless it is there already or the file can't be read."""
+    try:
+        data = json.loads(path.read_text()) if path.exists() and path.stat().st_size else {}
+    except (OSError, ValueError):
+        return False
+    here = data
+    for key in keys[:-1]:
+        here = here.setdefault(key, {}) if isinstance(here, dict) else None
+    if not isinstance(here, dict) or keys[-1] in here:
+        return False
+    here[keys[-1]] = value
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".ashlar")
+    tmp.write_text(json.dumps(data, indent=2 if len(keys) == 1 else None))
+    if path.exists():
+        shutil.copymode(path, tmp)
+    else:
+        tmp.chmod(0o600)
+    tmp.replace(path)
+    return True
+
+
+def _is_running(profiles: Path) -> bool:
+    """A browser writes its settings when it closes, over anything changed in the meantime."""
+    try:
+        pid = int(os.readlink(profiles / "SingletonLock").rpartition("-")[2])
+    except (OSError, ValueError):
+        return False
+    # Inside Flatpak the number belongs to the sandbox, so it says nothing here: assume it is open.
+    return ".var" in profiles.parts or Path(f"/proc/{pid}").exists()
+
+
+def set_app_defaults() -> None:
+    for program, root, keys, value in CHROMIUM:
+        if program.exists() and not _is_running(root):
+            for profile in {p.parent for p in root.glob("*/Preferences")} | {root / "Default"}:
+                _set_default(profile / "Preferences", keys, value)
+    for program, settings, key in NATIVE_FRAME:
+        if program.exists():
+            _set_default(settings, (key,), "native")
+
+
+def set_flatpak_defaults() -> None:
+    if not shutil.which("flatpak"):
+        return
+    subprocess.run(["flatpak", "override", "--user", *FLATPAK_DEFAULTS],
+                   check=False, timeout=20, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def prepare() -> None:
+    for step in (set_flatpak_defaults, set_app_defaults):
+        try:
+            step()
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+
+if __name__ == "__main__":
+    set_app_defaults() if sys.argv[1:] == ["apps"] else prepare()

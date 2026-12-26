@@ -49,6 +49,7 @@ stacksidebar row { min-height: 44px; padding: 4px 10px; font-weight: 500; }
 .dot-amethyst { background-color: #7c3aed; }
 .dot-ruby { background-color: #e11d48; }
 .dot-slate { background-color: #64748b; }
+.update-done { color: #2fb457; font-weight: 700; }
 .support-url { font-family: monospace; }
 """
 
@@ -208,6 +209,7 @@ class AshlarSettingsApp(Adw.Application):
         self.initial_tab = initial_tab
         self.cfg = load_settings()
         self._upd_busy = False
+        self._confirm_only_os = True
 
     def _sync_color_scheme(self, mode: str) -> None:
         sm = Adw.StyleManager.get_default()
@@ -980,7 +982,10 @@ class AshlarSettingsApp(Adw.Application):
                 status.set_text(text.splitlines()[-1] if text else "That did not work. Try again.")
                 return
             found = json.loads(text)
-            sendable = [c for c in found["changes"] if not c["skipped"]]
+            uploaded = [c for c in found["changes"] if c["uploaded"]]
+            sendable = [c for c in found["changes"] if not c["skipped"] and not c["uploaded"]]
+            for change in uploaded:
+                rows.append(Gtk.Label(label=f"✓ /{change['path']} is on GitHub", xalign=0, wrap=True, css_classes=["update-done"]))
             for change in sendable:
                 row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
                 tick = Gtk.CheckButton(active=True, valign=Gtk.Align.START)
@@ -995,7 +1000,7 @@ class AshlarSettingsApp(Adw.Application):
                 row.append(name)
                 rows.append(row)
             for change in found["changes"]:
-                if change["skipped"]:
+                if change["skipped"] and not change["uploaded"]:
                     rows.append(Gtk.Label(
                         label=f"Left out: /{change['path']}, because {change['skipped']}.",
                         xalign=0, wrap=True, css_classes=["dim-label"],
@@ -1008,7 +1013,8 @@ class AshlarSettingsApp(Adw.Application):
             b_save.set_visible(bool(sendable))
             update_save()
             status.set_text("Untick what you don't want to send. Tap a name to see the exact text."
-                            if sendable else "No changes to send.")
+                            if sendable else "✓ All your changes are on GitHub." if uploaded else "No changes to send.")
+            status.set_css_classes(["update-done"] if uploaded and not sendable else [])
 
         def show(*_):
             while (child := rows.get_first_child()) is not None:
@@ -1090,11 +1096,12 @@ class AshlarSettingsApp(Adw.Application):
         log_tv = Gtk.TextView(editable=False, monospace=True, wrap_mode=Gtk.WrapMode.WORD_CHAR)
         log_buf = log_tv.get_buffer()
         log_buf.set_text("Updater ready.\n")
+        log_done = log_buf.create_tag("done", foreground="#2fb457", weight=700)
         log_scroll.set_child(log_tv)
 
         def append_log(text: str):
-            end = log_buf.get_end_iter()
-            log_buf.insert(end, text.rstrip() + "\n")
+            done = text.startswith("✓")
+            log_buf.insert_with_tags(log_buf.get_end_iter(), text.rstrip() + "\n", *([log_done] if done else []))
 
         def pulse_bar() -> bool:
             if self._upd_busy:
@@ -1105,6 +1112,8 @@ class AshlarSettingsApp(Adw.Application):
         def set_busy(busy: bool, msg: str):
             self._upd_busy = busy
             upd_status.set_text(msg)
+            upd_status.set_css_classes(["update-done"] if msg.startswith("✓") else [])
+            b_confirm.set_visible(False)
             upd_bar.set_visible(busy)
             if busy:
                 GLib.timeout_add(120, pulse_bar)
@@ -1117,9 +1126,10 @@ class AshlarSettingsApp(Adw.Application):
 
             def worker():
                 found: list[str] = []
-                failed = False
+                failed = mine = False
                 try:
-                    res = subprocess.run(["/usr/local/sbin/ashlar-self-update", "--check"], capture_output=True, text=True, timeout=30)
+                    res = subprocess.run(["/usr/local/sbin/ashlar-self-update", "--check"], capture_output=True, text=True, timeout=90)
+                    mine = res.stdout.strip() == "mine"
                     if res.stdout.strip() == "update":
                         found.append("[AshlarOS] New version — tap Update AshlarOS")
                     failed = res.stdout.strip() == "unknown"
@@ -1144,6 +1154,8 @@ class AshlarSettingsApp(Adw.Application):
                         pass
 
                 def done():
+                    if mine:
+                        append_log("✓ AshlarOS: your changes from this tablet are on GitHub, and nothing else is new.")
                     if found:
                         for line in found[:40]:
                             append_log(f"  • {line}")
@@ -1153,13 +1165,13 @@ class AshlarSettingsApp(Adw.Application):
                         set_busy(False, "Update check failed. Check Wi-Fi, then try again.")
                     else:
                         append_log("✓ Nothing to update.")
-                        set_busy(False, "Everything is up to date. Update All can still refresh Brave and the games.")
+                        set_busy(False, "✓ Everything is up to date. Update All can still refresh Brave and the games.")
 
                 GLib.idle_add(done)
 
             threading.Thread(target=worker, daemon=True).start()
 
-        def apply_updates(only_os: bool):
+        def apply_updates(only_os: bool, ask: bool = True):
             if self._upd_busy:
                 return
             set_busy(True, "Updating AshlarOS…" if only_os else "Installing all updates…")
@@ -1167,12 +1179,12 @@ class AshlarSettingsApp(Adw.Application):
 
             def worker():
                 steps: list[tuple[str, list[str]]] = []
-                steps.append(("AshlarOS", ["sudo", "/usr/local/sbin/ashlar-updater", "os"]))
+                steps.append(("AshlarOS", ["sudo", "/usr/local/sbin/ashlar-updater", "os", *(["--ask"] if ask else [])]))
                 if not only_os:
                     steps.append(("system packages, Brave and games", ["sudo", "/usr/local/sbin/ashlar-updater", "apply"]))
                 if not only_os and shutil.which("flatpak"):
                     steps.append(("Flathub App Updates", ["flatpak", "update", "--user", "-y"]))
-                ok = True
+                ok, confirm = True, False
                 for name, cmd in steps:
                     GLib.idle_add(append_log, f"==> Updating {name}…")
                     try:
@@ -1182,13 +1194,28 @@ class AshlarSettingsApp(Adw.Application):
                             if line.strip():
                                 GLib.idle_add(append_log, line.rstrip())
                         proc.wait()
+                        if proc.returncode == 4 and name == "AshlarOS":
+                            confirm = True
+                            break
                         if proc.returncode != 0:
                             ok = False
                     except OSError as exc:
                         ok = False
                         GLib.idle_add(append_log, f"[warn] {name}: {exc}")
-                msg = "Updated. Restart the tablet to finish." if ok else "Something did not update. The details are below."
-                GLib.idle_add(lambda: (append_log(msg), set_busy(False, msg), b_restart.set_visible(ok))[0])
+
+                def finished():
+                    if confirm:
+                        set_busy(False, "Some files were changed here and on GitHub. Confirm to use the GitHub version. "
+                                        "A copy of yours is saved in Downloads.")
+                        self._confirm_only_os = only_os
+                        b_confirm.set_visible(True)
+                        return
+                    msg = "✓ Updated. Restart the tablet to finish." if ok else "Something did not update. The details are below."
+                    append_log(msg)
+                    set_busy(False, msg)
+                    b_restart.set_visible(ok)
+
+                GLib.idle_add(finished)
 
             threading.Thread(target=worker, daemon=True).start()
 
@@ -1206,6 +1233,10 @@ class AshlarSettingsApp(Adw.Application):
         b_restart.add_css_class("suggested-action")
         b_restart.set_visible(False)
         b_restart.connect("clicked", lambda *_: spawn_bg(["systemctl", "reboot"]))
+        b_confirm = Gtk.Button(label="Confirm")
+        b_confirm.add_css_class("suggested-action")
+        b_confirm.set_visible(False)
+        b_confirm.connect("clicked", lambda *_: apply_updates(self._confirm_only_os, ask=False))
         b_store_upd = Gtk.Button(label="🛒 Store Updates")
         b_store_upd.connect("clicked", lambda *_: spawn_bg(["/usr/local/bin/ashlar-store", "--updates"]))
         u_row.append(b_chk)
@@ -1216,6 +1247,7 @@ class AshlarSettingsApp(Adw.Application):
         box.append(u_row)
         box.append(upd_bar)
         box.append(upd_status)
+        box.append(b_confirm)
         box.append(b_restart)
         box.append(log_scroll)
 

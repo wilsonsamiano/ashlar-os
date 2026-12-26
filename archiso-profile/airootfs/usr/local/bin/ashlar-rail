@@ -18,6 +18,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, "/usr/local/lib/ashlar")
+import builtin_apps  # noqa: E402
 import local_clock  # noqa: E402
 import net_status  # noqa: E402
 import shell_ipc  # noqa: E402
@@ -392,6 +393,8 @@ class AshlarRailApp(Adw.Application):
             ("rail-controls.svg", "≡", "Controls", lambda *_: self._show_controls()),
             ("app-settings.svg", "⬡", "Settings", lambda *_: self._dismiss("/usr/local/bin/ashlar-settings")),
         ]
+        if "airborne" in builtin_apps.removed():
+            items = [i for i in items if i[2] != "Airborne"]
         for svg, fb, lbl, cb in items:
             box.append(self._rail_button(svg, fb, lbl, cb))
         scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vscrollbar_policy=Gtk.PolicyType.AUTOMATIC)

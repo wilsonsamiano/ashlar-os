@@ -27,6 +27,7 @@ from pathlib import Path
 
 sys.path.insert(0, "/usr/local/lib/ashlar")
 import apps  # noqa: E402
+import builtin_apps  # noqa: E402
 import local_clock  # noqa: E402
 import net_status  # noqa: E402
 import shell_ipc  # noqa: E402
@@ -268,6 +269,7 @@ class AshlarPrismBarApp(Adw.Application):
         self._last_sig = ""
         self._ticks = 0
         self.config = load_taskbar_config()
+        self.pins_shown: list[int] = []
 
         # Active LayerShell flyout overlay window (Wi-Fi / Battery / Calendar / Customize / Context)
         self._flyout_win: Gtk.ApplicationWindow | None = None
@@ -761,7 +763,9 @@ class AshlarPrismBarApp(Adw.Application):
             self.ql_box.remove(c)
 
         pinned = self.config.get("pinned", [])
-        for idx, item in enumerate(pinned):
+        self.pins_shown = self._launchable_pins()
+        for idx in self.pins_shown:
+            item = pinned[idx]
             title = item.get("title") or item.get("id") or "App"
             cmd = item.get("cmd") or ""
             icon = item.get("icon") or apps.icon_for_app(item.get("id", ""), title, cmd)
@@ -781,6 +785,10 @@ class AshlarPrismBarApp(Adw.Application):
             b.add_controller(rc)
 
             self.ql_box.append(b)
+
+    def _launchable_pins(self) -> list[int]:
+        """Leaves out apps that were removed in the App Store. They come back when installed again."""
+        return [i for i, item in enumerate(self.config.get("pinned", [])) if builtin_apps.launchable(item.get("cmd") or "")]
 
     def _open_pinned_context(self, idx: int):
         pinned = self.config.get("pinned", [])
@@ -1166,6 +1174,8 @@ class AshlarPrismBarApp(Adw.Application):
             return False
         if self.win:
             self.win.set_visible(not GAMEMODE_FILE.exists())
+        if self._launchable_pins() != self.pins_shown:
+            self._rebuild_quick_launch()
         now = local_clock.now()
         if self.lbl_clock:
             self.lbl_clock.set_text(now.strftime("%-I:%M %p\n%-m/%-d/%Y"))

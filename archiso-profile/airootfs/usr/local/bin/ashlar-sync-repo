@@ -110,7 +110,7 @@ def sync_changes(changes: list[dict]) -> int:
     synced = 0
     for item in changes:
         rel = item["path"].lstrip("/")
-        if item.get("skipped") or rel in EXCLUDED_PATHS or rel.startswith(EXCLUDED_PREFIXES):
+        if item.get("skipped") or item.get("uploaded") or rel in EXCLUDED_PATHS or rel.startswith(EXCLUDED_PREFIXES):
             continue
         dst = overlay / rel
         if item["kind"] == "removed":

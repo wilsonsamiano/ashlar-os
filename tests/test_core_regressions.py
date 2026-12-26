@@ -322,7 +322,7 @@ class StoreLaunchers(unittest.TestCase):
         import tempfile
         source = (AIROOTFS / "usr/local/bin/ashlar-store").read_text()
         body = source[source.index("def sync_launchers("):source.index("def ensure_flathub(")]
-        space = {"Path": Path, "HOME": Path("/nonexistent")}
+        space = {"Path": Path, "HOME": Path("/nonexistent"), "re": re}
         exec(body, space)
         catalog = json.loads((AIROOTFS / "home/ashlar/.config/ashlar/store-catalog.json").read_text())
         vpn = next(a for a in catalog if a["id"] == "vpn-unlimited")
@@ -334,19 +334,47 @@ class StoreLaunchers(unittest.TestCase):
             launchers.mkdir()
             for app in (vpn, plain, own):
                 (exports / f"{app['pkg']}.desktop").write_text(
-                    "[Desktop Entry]\nName=X\nExec=shipped\n[Desktop Action new]\nExec=shipped --new\n")
+                    "[Desktop Entry]\nName=X\nExec=shipped @@u %U @@\n[Desktop Action new]\nExec=shipped --new\n")
             (launchers / "org.x.Own.desktop").write_text("[Desktop Entry]\nExec=mine\n")
             sync = lambda: space["sync_launchers"]([vpn, plain, own], exports, launchers)
             sync()
             sync()
             made = launchers / f"{vpn['pkg']}.desktop"
-            self.assertIn("Exec=flatpak run com.keepsolid.VpnUnlimited -platform wayland\n", made.read_text())
+            self.assertIn("Exec=flatpak run com.keepsolid.VpnUnlimited -platform wayland @@u %U @@\n", made.read_text())
             self.assertIn("Exec=shipped --new\n", made.read_text())
             self.assertFalse((launchers / "org.x.Plain.desktop").exists())
             (exports / made.name).unlink()  # the app was removed
             sync()
             self.assertFalse(made.exists())
             self.assertEqual((launchers / "org.x.Own.desktop").read_text(), "[Desktop Entry]\nExec=mine\n")
+
+
+class BuiltinApps(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("builtin_apps", AIROOTFS / "usr/local/lib/ashlar/builtin_apps.py")
+        self.builtin = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.builtin)
+
+    def test_every_one_can_be_removed_and_its_launcher_exists(self):
+        updater = (AIROOTFS / "usr/local/sbin/ashlar-updater").read_text()
+        ids = {i["pkg"] for i in self.builtin.STORE_ITEMS if i["backend"] == "builtin"}
+        self.assertEqual(ids, set(self.builtin.APPS))
+        for app_id, app in self.builtin.APPS.items():
+            self.assertRegex(updater, rf"(?m)^ +{app_id}\) rm -r?f /")
+            for launcher in app["launchers"]:
+                self.assertTrue((AIROOTFS / f"usr/share/applications/{launcher}.desktop").is_file())
+        store = (AIROOTFS / "usr/local/bin/ashlar-store").read_text()
+        self.assertNotIn('app_id != "localsend"', store)
+
+    def test_tiles_of_removed_apps_are_left_out(self):
+        self.builtin.removed = lambda: {"brave", "ember"}
+        opens = self.builtin.launchable
+        self.assertFalse(opens("/usr/local/bin/ashlar-desktop tile /usr/local/bin/ashlar-browser"))
+        self.assertFalse(opens("/usr/local/bin/ashlar-games launch ember --portrait"))
+        self.assertTrue(opens("/usr/local/bin/ashlar-games launch brightguard --portrait"))
+        self.assertTrue(opens("/usr/local/bin/ashlar-desktop enter"))
+        self.assertTrue(opens("/usr/local/bin/ashlar-browser --app=https://www.youtube.com"))
+        self.assertEqual(self.builtin.hidden_launchers(), {"ashlar-brave", "ashlar-emberos"})
 
 
 class StoreWebApps(unittest.TestCase):

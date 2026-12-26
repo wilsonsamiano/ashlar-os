@@ -52,6 +52,7 @@ python-opencv
 python-numpy
 greetd
 wayfire
+xorg-xwayland
 wlr-randr
 swaybg
 wlsunset

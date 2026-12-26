@@ -38,23 +38,26 @@ def main(args: list[str]) -> int:
             print("It is not known which AshlarOS version this tablet came from. Run Update AshlarOS once first.", file=sys.stderr)
             return 1
         changes = os_changes.collect(ROOT, base / os_changes.OVERLAY)
+        os_changes.mark_uploaded(ROOT, changes)
         packages = os_changes.added_packages(ROOT, base)
 
         if args[:1] == ["--json"]:
             print(json.dumps({
                 "packages": packages,
-                "changes": [{"path": c.path, "kind": c.kind, "skipped": c.skipped,
-                             "diff": "" if c.skipped else os_changes.diff([c])} for c in changes],
+                "changes": [{"path": c.path, "kind": c.kind, "skipped": c.skipped, "uploaded": c.uploaded,
+                             "diff": "" if c.skipped or c.uploaded else os_changes.diff([c])} for c in changes],
             }))
         elif args[:1] == ["--save"]:
             chosen = {a.lstrip("/") for a in args[1:]}
             if chosen:
                 changes = [c for c in changes if c.path in chosen]
+            else:
+                changes = [c for c in changes if not c.uploaded]
             saved = os_changes.save_report(ROOT, os_changes.report(changes, os_changes.recorded_commit(ROOT), packages))
             print(saved.name)
         else:
             for c in changes:
-                print(f"{c.kind:8} /{c.path}" + (f"  (left out: {c.skipped})" if c.skipped else ""))
+                print(f"{c.kind:8} /{c.path}" + ("  (on GitHub)" if c.uploaded else f"  (left out: {c.skipped})" if c.skipped else ""))
             if not changes:
                 print("No AshlarOS files were changed on this tablet.")
     return 0

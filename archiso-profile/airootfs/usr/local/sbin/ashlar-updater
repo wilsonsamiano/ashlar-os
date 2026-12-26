@@ -8,9 +8,30 @@ set -euo pipefail
 
 STATE_DIR="/var/lib/ashlar"
 STATUS_FILE="$STATE_DIR/update-status.json"
+REMOVED="$STATE_DIR/removed-apps"  # built-in apps the user took off, one id per line
 mkdir -p "$STATE_DIR"
 
 cmd="${1:-check}"
+
+is_removed() {
+    grep -qx "$1" "$REMOVED" 2>/dev/null
+}
+
+forget_removal() {
+    [[ ! -f "$REMOVED" ]] || sed -i "/^$1\$/d" "$REMOVED"
+}
+
+remove_app() {
+    case "$1" in
+        localsend) rm -rf /opt/localsend ;;
+        brave) rm -rf /opt/brave-bin ;;
+        brightguard) rm -f /usr/local/bin/brightguard ;;
+        ember) rm -rf /opt/emberos ;;
+        airborne) rm -rf /usr/share/ashlar/voice ;;
+        *) echo "Unknown app: $1" >&2; return 1 ;;
+    esac
+    is_removed "$1" || echo "$1" >> "$REMOVED"
+}
 
 update_brave() {
     echo "==> Updating Brave Browser (official Linux amd64)..."
@@ -74,7 +95,7 @@ list_package_updates() {
 
 case "$cmd" in
     os)
-        /usr/local/sbin/ashlar-self-update
+        /usr/local/sbin/ashlar-self-update "${@:2}"
         ;;
     prepare)
         prepare_pacman
@@ -98,20 +119,27 @@ case "$cmd" in
         ;;
     brave)
         update_brave
+        forget_removal brave
+        ;;
+    remove-app)
+        remove_app "${2:-}"
+        ;;
+    restore-app)
+        [[ "${2:-}" =~ ^[a-z]+$ ]] || { echo "Usage: ashlar-updater restore-app <app>" >&2; exit 1; }
+        forget_removal "$2"
         ;;
     apply)
         prepare_pacman
         wayfire_before="$(pacman -Q wayfire 2>/dev/null || true)"
         echo "==> Updating Arch & linux-surface packages..."
-        pacman -Syu --noconfirm
+        pacman -Syu --needed --noconfirm xorg-xwayland  # apps made for the older X11 need it to open
         if [[ "$(pacman -Q wayfire 2>/dev/null || true)" != "$wayfire_before" ]]; then
             echo "==> Wayfire changed: rebuilding the Glass animation plugin to match..."
             /usr/src/ashlar/build-native.sh || echo "WARNING: could not rebuild the Glass animations." >&2
         fi
         echo "==> Ensuring TPS68470 IR LED DKMS is built for current kernel..."
         /usr/local/sbin/ashlar-irled-setup || true
-        echo "==> Updating Brave Browser..."
-        update_brave || true
+        is_removed brave || update_brave || true
         echo "==> Updating Brightguard & Ember OS..."
         su - ashlar -c "/usr/local/bin/ashlar-games update" || true
         echo "==> Cleaning pacman cache..."
@@ -120,7 +148,7 @@ case "$cmd" in
         echo "==> Package, browser and game updates applied!"
         ;;
     *)
-        echo "Usage: ashlar-updater <os|check|list|prepare|install <package...>|apply|brave>" >&2
+        echo "Usage: ashlar-updater <os|check|list|prepare|install <package...>|apply|brave|remove-app <app>|restore-app <app>>" >&2
         exit 1
         ;;
 esac

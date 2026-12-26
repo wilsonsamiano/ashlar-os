@@ -2,7 +2,10 @@
 # ashlar-self-update — Updates AshlarOS itself in place: a download of a few MB from GitHub, no USB and no ISO.
 #
 #   ashlar-self-update           install the newest AshlarOS files
-#   ashlar-self-update --check   print "current", "update" or "unknown"
+#   ashlar-self-update --ask     the same, but stop with code 4 where the tablet and GitHub changed the same lines.
+#                                Without it, GitHub's version of such a file is used and a copy of the tablet's kept
+#   ashlar-self-update --check   print "current", "update", "unknown", or "mine": the newest version is what was
+#                                changed on this tablet, so there is nothing to install
 #   ashlar-self-update --undo    put back the system files the last update replaced
 #
 # Everything is downloaded and compiled in a temporary folder first, so a failure changes nothing.
@@ -39,7 +42,11 @@ check() {
     local newest
     pick_branch
     newest="$(newest_commit 2>/dev/null)" || { echo unknown; return 0; }
-    if [[ "$newest" == "$(cat "$STATE/commit" 2>/dev/null)" ]]; then echo current; else echo update; fi
+    if [[ "$newest" == "$(cat "$STATE/commit" 2>/dev/null)" ]]; then
+        echo current
+    else
+        python3 -B "$ROOT/usr/local/lib/ashlar/os_changes.py" check "$ROOT" "$newest" 2>/dev/null || echo update
+    fi
 }
 
 # Owners and modes come from the same list the ISO build uses.
@@ -71,8 +78,8 @@ install_tree() {
     changes="$tree/archiso-profile/airootfs/usr/local/lib/ashlar/os_changes.py"
     [[ ! -f "$STATE/commit" ]] || cp "$STATE/commit" "$tree/commit-before"
     cp -a "$tree/archiso-profile" "$tree/unedited"
-    python3 -B "$changes" merge "$ROOT" "$tree" || merged=$?
-    [[ "$merged" == 0 || "$merged" == 3 ]] || exit 1
+    python3 -B "$changes" merge "$ROOT" "$tree" "$commit" || merged=$?
+    [[ "$merged" == 0 || "$merged" == 3 ]] || exit "$merged"
 
     echo "==> Preparing the new version..."
     apply_modes "$tree" "$stage"
@@ -133,6 +140,12 @@ install_tree() {
         systemd-sysusers >/dev/null 2>&1 || true
         systemctl daemon-reload >/dev/null 2>&1 || true
         /usr/local/sbin/ashlar-updater check >/dev/null 2>&1 || true
+        # Systems installed before this was part of AshlarOS can't open apps made for the older X11.
+        if [[ ! -x /usr/bin/Xwayland ]]; then
+            echo "==> Adding support for more apps..."
+            /usr/local/sbin/ashlar-updater prepare && pacman -S --needed --noconfirm xorg-xwayland \
+                || echo "That did not work. Update All will try it again."
+        fi
     fi
     sync
     echo "==> AshlarOS is updated. Restart the tablet to finish."
@@ -164,8 +177,9 @@ main() {
     case "${1:-}" in
         --undo) undo; return ;;
         --from) install_tree "$2" "$3"; return ;;
+        --ask) export ASHLAR_ASK=1 ;;
         "") ;;
-        *) die "Usage: ashlar-self-update [--check|--undo]" ;;
+        *) die "Usage: ashlar-self-update [--check|--ask|--undo]" ;;
     esac
 
     local commit

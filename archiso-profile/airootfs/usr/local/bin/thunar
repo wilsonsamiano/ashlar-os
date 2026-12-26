@@ -1,0 +1,4 @@
+#!/bin/sh
+# The whole system opens thunar by this name. Once it has been removed, use another one.
+[ -x /usr/bin/thunar ] && exec /usr/bin/thunar "$@"
+exec python3 /usr/local/lib/ashlar/stand_in.py thunar "$@"

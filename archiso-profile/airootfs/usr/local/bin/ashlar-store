@@ -28,6 +28,8 @@ from pathlib import Path
 
 sys.path.insert(0, "/usr/local/lib/ashlar")
 import ai_apps  # noqa: E402
+import app_frames  # noqa: E402
+import builtin_apps  # noqa: E402
 import web_apps  # noqa: E402
 
 HOME = Path.home()
@@ -82,7 +84,29 @@ searchentry.touch-search { min-height: 44px; font-size: 14px; }
 """
 
 
+# Updates leave the catalog on the tablet alone, as it can hold apps added there, so correct old entries here.
+OPTIONS = {"org.onlyoffice.desktopeditors": "--system-title-bar"}  # no second set of window buttons
+MOVED = {"org.zulip.Desktop": "org.zulip.Zulip"}
+GONE = {"com.beeper.Beeper", "net.mullvad.MullvadVPN", "org.gnome.Pomodoro"}  # no longer on Flathub
+
+
 def load_catalog() -> list[dict]:
+    """Everything the Store shows: the catalog, and the apps AshlarOS came with."""
+    builtin = {item["id"] for item in builtin_apps.STORE_ITEMS}
+    items = [dict(item) for item in builtin_apps.STORE_ITEMS]
+    for item in read_catalog():
+        pkg = str(item.get("pkg", ""))
+        if item.get("id") in builtin or pkg in GONE or item.get("id") == "bluebubbles":  # a second Ferdium
+            continue
+        if new := MOVED.get(pkg):
+            item = {**item, "pkg": new, "cmd": str(item.get("cmd", "")).replace(pkg, new)}
+        if pkg in OPTIONS and item.get("cmd") == f"flatpak run {pkg}":
+            item = {**item, "cmd": f"{item['cmd']} {OPTIONS[pkg]}"}
+        items.append(item)
+    return items
+
+
+def read_catalog() -> list[dict]:
     if CATALOG_FILE.exists():
         try:
             data = json.loads(CATALOG_FILE.read_text())
@@ -122,7 +146,7 @@ def cli_add_app(raw_json: str) -> int:
     }
     if entry.get("icon_name"):
         normalized["icon_name"] = str(entry["icon_name"]).strip()
-    catalog = load_catalog()
+    catalog = read_catalog()
     updated = False
     for i, item in enumerate(catalog):
         if item.get("id") == normalized["id"]:
@@ -137,7 +161,7 @@ def cli_add_app(raw_json: str) -> int:
 
 
 def cli_remove_app(app_id: str) -> int:
-    catalog = load_catalog()
+    catalog = read_catalog()
     new_cat = [it for it in catalog if it.get("id") != app_id]
     if len(new_cat) == len(catalog):
         print(f"ashlar-store --remove: '{app_id}' not found.", file=sys.stderr)
@@ -166,8 +190,6 @@ def get_installed_sets() -> tuple[set[str], set[str]]:
 
 
 def item_is_installed(item: dict, pacman_set: set[str], flatpak_set: set[str]) -> bool:
-    if item.get("id") == "localsend" and Path("/opt/localsend/localsend_app").exists():
-        return True
     backend = item.get("backend", "pacman")
     first = str(item.get("pkg", "")).split()[0] if item.get("pkg") else ""
     if not first:
@@ -180,6 +202,8 @@ def item_is_installed(item: dict, pacman_set: set[str], flatpak_set: set[str]) -
         return ai_apps.installed(first)
     if backend == "web":
         return web_apps.installed(first)
+    if backend == "builtin":
+        return builtin_apps.installed(first)
     return False
 
 
@@ -187,8 +211,8 @@ def sync_launchers(catalog: list[dict], exports: Path = HOME / ".local/share/fla
                    launchers: Path = HOME / ".local/share/applications") -> None:
     """Make Start, search and All Apps open Flathub apps with the Store's own command.
 
-    Some apps only work here with extra options (VPN Unlimited needs "-platform wayland", as there
-    is no Xwayland), and the launcher they ship leaves those out. Only launchers marked
+    Some apps only work here with extra options (VPN Unlimited needs "-platform wayland", as
+    X11 breaks its window), and the launcher they ship leaves those out. Only launchers marked
     X-Ashlar-Store are ever replaced or deleted, never one the user made.
     """
     mark = "X-Ashlar-Store=true"
@@ -202,7 +226,10 @@ def sync_launchers(catalog: list[dict], exports: Path = HOME / ".local/share/fla
         for line in shipped.read_text(errors="replace").splitlines():
             if line.startswith("["):
                 main = line == "[Desktop Entry]"
-            lines.append(f"Exec={cmd}" if main and line.startswith("Exec=") else line)
+            if main and line.startswith("Exec="):
+                files = re.search(r"( @@u? %\w @@| %\w)?$", line)[0]  # so that opening a document still works
+                line = f"Exec={cmd}{files}"
+            lines.append(line)
             if line == "[Desktop Entry]":
                 lines.append(mark)
         wanted[f"{pkg}.desktop"] = "\n".join(lines) + "\n"
@@ -231,25 +258,7 @@ def ensure_flathub() -> None:
             check=False,
             timeout=15,
         )
-        # Optimize all Flathub apps to inherit Ashlar's Glass theme, Papirus icons, touch scaling & Wayland animations
-        subprocess.run(
-            [
-                "flatpak", "override", "--user",
-                "--filesystem=xdg-config/gtk-3.0:ro",
-                "--filesystem=xdg-config/gtk-4.0:ro",
-                "--filesystem=/usr/share/icons:ro",
-                "--socket=wayland",
-                "--env=MOZ_ENABLE_WAYLAND=1",
-                "--env=MOZ_USE_XINPUT2=1",
-                "--env=ELECTRON_OZONE_PLATFORM_HINT=auto",
-                "--env=QT_QPA_PLATFORM=wayland;xcb",
-                "--env=QT_WAYLAND_DISABLE_WINDOWDECORATION=1",
-            ],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            check=False,
-            timeout=10,
-        )
+        app_frames.set_flatpak_defaults()
     except Exception:
         pass
 
@@ -260,6 +269,8 @@ def failure_reason(output: list[str]) -> str:
     if re.search(r"resolve host|name resolution|could not connect|failed to connect|unable to connect|network is unreachable|"
                  r"connection timed out|operation too slow|failed retrieving file|ENOTFOUND|EAI_AGAIN", text, re.I):
         return "Check the internet connection, then try again."
+    if needs := sorted(set(re.findall(r"required by ([\w.+-]+)", text))):
+        return f"Another app needs it: {', '.join(needs)[:120]}."
     if re.search(r"no space left|not enough (free )?disk space", text, re.I):
         return "There isn't enough free space."
     return next((line.strip().removeprefix("ashlar-ai: ")[:160] for line in reversed(output) if line.strip()), "The installer stopped without saying why.")
@@ -720,7 +731,7 @@ class AshlarStoreApp(Adw.Application):
 
         head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         head.append(Gtk.Label(label=name, xalign=0, css_classes=["heading"]))
-        badge = Gtk.Label(label=f"{cat} · { {'flatpak': 'Flathub', 'ai': 'Official', 'web': 'By Wilson'}.get(backend, 'Arch') }")
+        badge = Gtk.Label(label=f"{cat} · { {'flatpak': 'Flathub', 'ai': 'Official', 'web': 'By Wilson', 'builtin': 'AshlarOS'}.get(backend, 'Arch') }")
         badge.add_css_class("store-badge")
         head.append(badge)
         info.append(head)
@@ -796,8 +807,7 @@ class AshlarStoreApp(Adw.Application):
         elif card["installed"]:
             box.append(self._button("Launch", lambda: self._launch(item), "suggested-action"))
             box.append(self._button("Pin", lambda: self._pin(item)))
-            if app_id != "localsend":
-                box.append(self._button("Remove", lambda: self._remove_app(item), "destructive-action"))
+            box.append(self._button("Remove", lambda: self._remove_app(item), "destructive-action"))
         else:
             card["main"] = self._button("Try again" if failed else "Install", lambda: self._install_app(item), "suggested-action")
             box.append(card["main"])
@@ -877,7 +887,7 @@ class AshlarStoreApp(Adw.Application):
         app_id = item.get("id", "")
         backend = item.get("backend", "pacman")
         pkg = item.get("pkg", app_id)
-        tool = {"pacman": "pacman", "ai": "ashlar-ai", "web": "ashlar-webapp"}.get(backend, "flatpak")
+        tool = {"pacman": "pacman", "ai": "ashlar-ai", "web": "ashlar-webapp", "builtin": "python3"}.get(backend, "flatpak")
         if not shutil.which(tool):
             return f"{tool} is not installed on this system."
         if action == "remove":
@@ -886,6 +896,7 @@ class AshlarStoreApp(Adw.Application):
                 "pacman": ["sudo", "pacman", "-Rns", "--noconfirm", first],
                 "ai": ["ashlar-ai", "remove", first],
                 "web": ["ashlar-webapp", "remove", first],
+                "builtin": ["python3", builtin_apps.__file__, "remove", first],
             }.get(backend, ["flatpak", "uninstall", "--user", "-y", first])
         elif backend == "pacman":
             cmd = ["sudo", UPDATER, "install", *pkg.split()]
@@ -893,6 +904,9 @@ class AshlarStoreApp(Adw.Application):
             cmd = ["ashlar-ai", "install", pkg]
         elif backend == "web":
             cmd = ["ashlar-webapp", "install", pkg]
+        elif backend == "builtin":
+            ensure_flathub()
+            cmd = ["python3", builtin_apps.__file__, "install", pkg]
         else:
             ensure_flathub()
             cmd = ["flatpak", "install", "--user", "-y", "flathub", pkg]
@@ -907,7 +921,11 @@ class AshlarStoreApp(Adw.Application):
             if now and now != phase:
                 phase = now
                 GLib.idle_add(self._set_job, app_id, "running", phase)
-        return failure_reason(output) if proc.wait() else ""
+        if proc.wait():
+            return failure_reason(output)
+        if action == "install":
+            app_frames.set_app_defaults()
+        return ""
 
     def _job_finished(self, item: dict, action: str, error: str) -> bool:
         app_id = item.get("id", "")

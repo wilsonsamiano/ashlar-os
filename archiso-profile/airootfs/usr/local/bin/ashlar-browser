@@ -12,8 +12,7 @@ for cand in /opt/brave-bin/brave /usr/bin/brave /usr/bin/brave-browser; do
 done
 
 if [[ -z "$BRAVE_BIN" ]]; then
-    notify-send -t 5000 "Brave not staged" "Run 'sudo ashlar-updater brave' to install Brave Browser." 2>/dev/null || true
-    exit 1
+    exec python3 /usr/local/lib/ashlar/stand_in.py browser "$@"
 fi
 
 FLAGS=()
@@ -26,5 +25,8 @@ for cfg in /etc/brave/ashlar-flags.conf "$HOME/.config/brave-flags.conf"; do
         done < "$cfg"
     fi
 done
+
+# The theme's title bar instead of Brave's own, unless that was chosen in Brave's settings
+python3 /usr/local/lib/ashlar/app_frames.py apps 2>/dev/null || true
 
 exec "$BRAVE_BIN" "${FLAGS[@]}" "$@"

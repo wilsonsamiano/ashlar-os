@@ -23,6 +23,7 @@ from pathlib import Path
 sys.path.insert(0, "/usr/local/lib/ashlar")
 import net_status  # noqa: E402
 import shell_ipc  # noqa: E402
+import builtin_apps  # noqa: E402
 from apps import icon_for_app, make_icon_widget, scan_desktop_apps  # noqa: E402
 
 if __name__ == "__main__":
@@ -90,10 +91,10 @@ def load_tiles() -> list[dict]:
     try:
         tiles = json.loads(TILES_FILE.read_text())
         if isinstance(tiles, list) and tiles:
-            return tiles
+            return [t for t in tiles if builtin_apps.launchable(t.get("cmd", ""))]
     except (OSError, json.JSONDecodeError):
         pass
-    return list(DEFAULT_TILES)
+    return [t for t in DEFAULT_TILES if builtin_apps.launchable(t["cmd"])]
 
 
 def save_tiles(tiles: list[dict]) -> None:

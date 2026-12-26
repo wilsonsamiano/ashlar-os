@@ -30,6 +30,7 @@ from pathlib import Path
 
 sys.path.insert(0, "/usr/local/lib/ashlar")
 import apps  # noqa: E402
+import builtin_apps  # noqa: E402
 import shell_ipc  # noqa: E402
 
 if __name__ == "__main__":
@@ -354,6 +355,10 @@ class AshlarSearchApp(Adw.Application):
             return True
         return False
 
+    def _ai_items(self) -> list[tuple]:
+        gone = builtin_apps.removed()
+        return [item for item in AI_CLI_ITEMS if item[0] not in gone]
+
     def _query_results(self, raw_q: str) -> list[dict]:
         q = raw_q.strip()
         ql = q.lower()
@@ -361,7 +366,7 @@ class AshlarSearchApp(Adw.Application):
 
         if not q:
             # Show quick-access favorites: AI CLIs, key apps, and Settings
-            for bin_name, title, sub, icon, cmd, _kw in AI_CLI_ITEMS:
+            for bin_name, title, sub, icon, cmd, _kw in self._ai_items():
                 if bin_name == "airborne" or shutil.which(bin_name, path=AGENT_PATH):
                     out.append({"title": title, "sub": sub, "icon": icon, "badge": "AI", "cmd": cmd})
             for aid in ("ashlar-brave", "thunar", "foot", "ashlar-store", "ashlar-settings", "localsend"):
@@ -416,7 +421,7 @@ class AshlarSearchApp(Adw.Application):
         out.extend(x[1] for x in app_hits[:6])
 
         # 4) AI Agent CLIs
-        for bin_name, title, sub, icon, cmd, kw in AI_CLI_ITEMS:
+        for bin_name, title, sub, icon, cmd, kw in self._ai_items():
             if ql in title.lower() or ql in kw:
                 installed = bin_name == "airborne" or bool(shutil.which(bin_name, path=AGENT_PATH))
                 out.append({

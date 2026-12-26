@@ -1,4 +1,7 @@
 Wayfire 0.11's own `decoration` plugin (MIT, see LICENSE) with AshlarOS's glass title bar and square
-corner buttons. It frames the apps that do not draw their own title bar, such as the terminal and Qt apps,
-and reads the usual `[decoration]` section of wayfire.ini. The look lives in `deco-theme.cpp` and matches
-the GTK title bars from `ashlar-theme`.
+corner buttons. It frames every app that is not a GTK app, and reads the usual `[decoration]` section of
+wayfire.ini. The look lives in `deco-theme.cpp` and matches the GTK title bars from `ashlar-theme`.
+
+Different from Wayfire's: an app that asks to draw its own title bar (browsers, Electron apps) gets this
+one anyway (`frame_for_everyone_t`), and its shadow is left out so that both line up. Small windows of
+another window and splash screens stay without a frame.

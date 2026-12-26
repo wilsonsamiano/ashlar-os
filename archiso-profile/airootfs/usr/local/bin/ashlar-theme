@@ -17,13 +17,18 @@ import colorsys
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib/ashlar"))
+import app_frames
+
 HOME = Path.home()
+WINDOW_ICONS = Path("/usr/share/ashlar/icons")
 SETTINGS_FILE = HOME / ".config/ashlar/settings.json"
 GTK4_CSS = HOME / ".config/gtk-4.0/gtk.css"
 GTK3_CSS = HOME / ".config/gtk-3.0/gtk.css"
@@ -363,13 +368,14 @@ def _button_gradients(t: dict | None) -> tuple[str, str, str, str]:
 def window_buttons_css(button: str, t: dict | None = None) -> str:
     """The square minimize, maximize and close buttons that fill the title bar.
 
-    The symbols are drawn as backgrounds, because GTK takes the usual ones from the icon theme, where they
+    The symbols sit next to the style sheet, because Flathub apps can't see /usr/share/ashlar.
+    They are drawn as backgrounds, because GTK takes the usual ones from the icon theme, where they
     are thin and tiny. Edges are inset shadows, not borders, which would make the buttons larger than the bar.
     """
     btn, btn_hover, close, close_hover = _button_gradients(t)
 
     def face(which: str, symbol: str, colour: str) -> str:
-        return (f'{which} {{ background-image: url("file:///usr/share/ashlar/icons/win-{symbol}.svg"), {colour}; }}\n')
+        return (f'{which} {{ background-image: url("ashlar/win-{symbol}.svg"), {colour}; }}\n')
 
     size = f"min-width: {BAR}px; min-height: {BAR}px; padding: 0px; margin: 0px"
     css = f"""{button} {{
@@ -654,6 +660,10 @@ def apply_theme(theme_id: str, mode: str, custom_hex: str | None = None, restori
 
     GTK4_CSS.parent.mkdir(parents=True, exist_ok=True)
     GTK3_CSS.parent.mkdir(parents=True, exist_ok=True)
+    for folder in (GTK3_CSS.parent, GTK4_CSS.parent):
+        (folder / "ashlar").mkdir(exist_ok=True)
+        for icon in WINDOW_ICONS.glob("win-*.svg"):
+            shutil.copyfile(icon, folder / "ashlar" / icon.name)
     GTK4_CSS.write_text(build_gtk4_css(t, mode))
     THEME_CSS.write_text(build_shell_css(t))
     GTK3_CSS.write_text(build_gtk3_css(t, mode))
@@ -674,25 +684,7 @@ def apply_theme(theme_id: str, mode: str, custom_hex: str | None = None, restori
         subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "color-scheme", scheme], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "icon-theme", icon_theme], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-    # Ensure sandboxed Flatpak apps inherit Ashlar's Glass CSS, Papirus icons, Wayland touch scaling & animations
-    if Path("/usr/bin/flatpak").exists():
-        subprocess.run(
-            [
-                "flatpak", "override", "--user",
-                "--filesystem=xdg-config/gtk-3.0:ro",
-                "--filesystem=xdg-config/gtk-4.0:ro",
-                "--filesystem=/usr/share/icons:ro",
-                "--socket=wayland",
-                "--env=MOZ_ENABLE_WAYLAND=1",
-                "--env=MOZ_USE_XINPUT2=1",
-                "--env=ELECTRON_OZONE_PLATFORM_HINT=auto",
-                "--env=QT_QPA_PLATFORM=wayland;xcb",
-                "--env=QT_WAYLAND_DISABLE_WINDOWDECORATION=1",
-            ],
-            check=False,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
+    app_frames.prepare()
 
     # Update Wayfire server-side Glass decoration color live via inotify!
     wf_ini = HOME / ".config/wayfire.ini"

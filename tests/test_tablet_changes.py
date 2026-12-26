@@ -135,6 +135,55 @@ class TabletChanges(unittest.TestCase):
         self.assertIn("echo mine", combine(mine).decode())
         self.assertIsNone(combine(SCRIPT.replace("echo 17\n", "echo other\n")))
 
+    def with_history(self, *versions: str) -> os_changes.History:
+        """A repository in which the script had these versions, starting with the one the tablet came from."""
+        repo = self.root.parent / "repo"
+        git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com"]
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        commits = []
+        for text in versions:
+            self.write(repo / os_changes.OVERLAY, RAIL, text)
+            subprocess.run([*git, "add", "-A"], check=True)
+            subprocess.run([*git, "commit", "-q", "-m", "x"], check=True)
+            commits.append(subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip())
+        self.write(self.base, RAIL, versions[0])
+        self.write(self.new, RAIL, versions[-1])
+        return os_changes.History(self.root.parent / "history.git", str(repo), commits[0], commits[-1])
+
+    def test_a_change_that_is_on_github_is_no_clash_with_itself(self):
+        mine = SCRIPT.replace("echo 5\n", "echo mine\n")
+        later = mine.replace("echo mine\n", "echo mine, improved\n")
+        self.write(self.root, RAIL, mine)
+        history = self.with_history(SCRIPT, mine, later)
+        self.assertEqual(self.merge()[1], [RAIL])  # what used to stop the update
+        self.write(self.new, RAIL, later)
+        changes, clashes = os_changes.merge_into(self.root, self.base, self.new, history)
+        self.assertEqual((clashes, changes[0].uploaded), ([], True))
+        self.assertEqual((self.new / RAIL).read_text(), later)
+
+    def test_newer_edits_on_top_of_what_is_on_github_are_kept(self):
+        mine = SCRIPT.replace("echo 5\n", "echo mine\n")
+        later = mine.replace("echo mine\n", "echo mine, improved\n")
+        self.write(self.root, RAIL, mine.replace("echo 15\n", "echo newest edit\n"))
+        history = self.with_history(SCRIPT, mine, later)
+        changes, clashes = os_changes.merge_into(self.root, self.base, self.new, history)
+        self.assertEqual((clashes, changes[0].uploaded), ([], False))
+        self.assertEqual((self.new / RAIL).read_text(), later.replace("echo 15\n", "echo newest edit\n"))
+
+    def test_a_real_clash_is_still_found(self):
+        mine = SCRIPT.replace("echo 5\n", "echo mine\n")
+        self.write(self.root, RAIL, mine)
+        history = self.with_history(SCRIPT, SCRIPT.replace("echo 5\n", "echo theirs\n"))
+        self.assertEqual(os_changes.merge_into(self.root, self.base, self.new, history)[1], [RAIL])
+
+    def test_nothing_to_install_when_the_newest_version_came_from_here(self):
+        mine = SCRIPT.replace("echo 5\n", "echo mine\n")
+        self.write(self.root, RAIL, mine)
+        history = self.with_history(SCRIPT, mine)
+        self.assertFalse(history.differs_from(self.root))
+        self.write(self.root, RAIL, SCRIPT)
+        self.assertTrue(history.differs_from(self.root))
+
 
 if __name__ == "__main__":
     unittest.main()

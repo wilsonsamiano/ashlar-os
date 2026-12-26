@@ -13,6 +13,8 @@ import shlex
 import time
 from pathlib import Path
 
+import builtin_apps
+
 APP_DIRS = (
     "/usr/share/applications",
     "/var/lib/flatpak/exports/share/applications",
@@ -122,6 +124,10 @@ def scan_desktop_apps() -> list[dict]:
                 "wm_class": wm_class,
                 "cmd": " ".join(shlex.quote(p) for p in parts),
             }
+    for app_id in builtin_apps.hidden_launchers():
+        seen.pop(app_id, None)
+    if "localsend" in seen:  # installed again from Flathub, which adds a launcher of its own
+        seen.pop("org.localsend.localsend_app", None)
     return sorted(seen.values(), key=lambda x: x["title"].lower())
 
 

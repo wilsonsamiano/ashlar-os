@@ -58,6 +58,7 @@ class Change:
     new: bytes = b""
     skipped: str = ""  # why it must not be sent
     replaced: bool = False  # the update brings its own newer version
+    uploaded: bool = False  # the repository has had exactly this file, so it needs no combining and no sending
 
     @property
     def binary(self) -> bool:
@@ -285,13 +286,106 @@ def _combine(tablet: bytes, base: bytes, new: bytes) -> bytes | None:
     return done.stdout if done.returncode == 0 else None
 
 
-def merge_into(root: Path, base: Path, stage: Path) -> tuple[list[Change], list[str]]:
+class History:
+    """Every version of a file that the repository had since the tablet's last update."""
+
+    def __init__(self, folder: Path, source: str, old: str, new: str):
+        """Fetch the list of versions, without their content. Raises CalledProcessError when that fails."""
+        self.folder = folder
+        subprocess.run(["git", "init", "-q", "--bare", str(folder)], check=True)
+        # git asks this remote for the content of a file when it is needed
+        for key, value in (("url", source), ("promisor", "true"), ("partialclonefilter", "blob:none")):
+            self._git("config", f"remote.origin.{key}", value)
+        self._git("fetch", "-q", "--no-tags", "--filter=blob:none", "origin", new)
+        self.new = self._git("rev-parse", "FETCH_HEAD").decode().strip()
+        self.old = old if old and self._has(old) else ""
+
+    def _git(self, *args: str, data: bytes | None = None) -> bytes:
+        return subprocess.run(["git", "-C", str(self.folder), *args], input=data, check=True, timeout=120,
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                              env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}).stdout
+
+    def _has(self, commit: str) -> bool:
+        try:
+            self._git("merge-base", "--is-ancestor", commit, self.new)
+        except subprocess.CalledProcessError:
+            return False
+        return True
+
+    def _blobs(self, rel: str, *options: str) -> list[str]:
+        """The git names of a file's versions, oldest first."""
+        span = f"{self.old}..{self.new}" if self.old else self.new
+        log = self._git("log", "--reverse", "--format=", "--raw", "--no-abbrev", "--no-renames", *options,
+                        span, "--", f"{OVERLAY}/{rel}")
+        blobs = [line.split()[3] for line in log.decode(errors="replace").splitlines() if line.startswith(":")]
+        return [b for b in blobs if b.strip("0")]
+
+    def _name(self, content: bytes) -> str:
+        return self._git("hash-object", "--stdin", data=content).decode().strip()
+
+    def had(self, rel: str, content: bytes) -> bool:
+        return self._name(content) in self._blobs(rel, "-m", "--full-history")
+
+    def combine(self, rel: str, tablet: bytes, base: bytes | None) -> bytes | None:
+        """Follow the repository version by version. What the tablet sent to it is then no clash with itself."""
+        steps = [self._git("cat-file", "blob", b) for b in self._blobs(rel, "--first-parent", "-m")]
+        if base is None and steps:
+            base = steps.pop(0)
+        while steps:
+            for skip, step in enumerate(steps):
+                combined = _combine(tablet, base, step)
+                if combined is not None:
+                    tablet, base, steps = combined, step, steps[skip + 1:]
+                    break
+            else:
+                return None
+        return tablet
+
+    def differs_from(self, root: Path) -> bool:
+        """Whether the newest version has anything that is not on the tablet yet."""
+        if not self.old:
+            return True
+        for line in self._git("diff", "--raw", "--no-abbrev", "--no-renames", self.old, self.new).decode().splitlines():
+            info, _, path = line.partition("\t")
+            if path == "archiso-profile/packages.x86_64":
+                return True
+            rel = path.removeprefix(f"{OVERLAY}/")
+            if rel == path or not _merged_by_update(rel):
+                continue
+            if rel.startswith("usr/src/"):
+                return True  # it has to be compiled
+            blob = info.split()[3]
+            here = root / rel
+            if not blob.strip("0"):
+                continue
+            if not here.is_file() or self._name(tablet_content(rel, here.read_bytes(), self._git("cat-file", "blob", blob))) != blob:
+                return True
+        return False
+
+
+def fetch_history(root: Path, scratch: Path, new: str) -> History | None:
+    """None when it can't be fetched. Everything then works as if the repository's past were unknown."""
+    try:
+        source = os.environ.get("ASHLAR_HISTORY") or f"https://github.com/{update_source(root)[0]}"
+        return History(scratch / "history.git", source, recorded_commit(root), new)
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def merge_into(root: Path, base: Path, stage: Path, history: History | None = None) -> tuple[list[Change], list[str]]:
     """Put the tablet's edits into the new version in stage.
 
     Returns the edits, and the files where the tablet and the new version changed the same thing.
     """
     changes = [c for c in shipped_changes(root, base) if _merged_by_update(c.path)]
     clashes = []
+
+    def in_history(method: str, *args):
+        try:
+            return getattr(history, method)(*args) if history else None
+        except (OSError, subprocess.SubprocessError):
+            return None
+
     for change in changes:
         target = stage / change.path
         if change.kind == "removed":
@@ -305,6 +399,10 @@ def merge_into(root: Path, base: Path, stage: Path) -> tuple[list[Change], list[
             continue  # The new version no longer has this file, so nothing replaces the tablet's.
         new = _read(target)
         if new == change.new:
+            change.uploaded = True
+            continue
+        if new != change.old and not (root / change.path).is_symlink() and in_history("had", change.path, change.new):
+            change.uploaded = True  # and the repository has changed it further since
             continue
         source = root / change.path
         if source.is_symlink() or target.is_symlink():
@@ -319,6 +417,8 @@ def merge_into(root: Path, base: Path, stage: Path) -> tuple[list[Change], list[
             change.replaced = True
             continue
         combined = change.new if new == change.old else _combine(change.new, change.old, new)
+        if new != change.old and (combined is None or not _runs(change.path, combined)):
+            combined = in_history("combine", change.path, change.new, change.old)
         if combined is None or (new != change.old and not _runs(change.path, combined)):
             clashes.append(change.path)
         else:
@@ -329,10 +429,20 @@ def merge_into(root: Path, base: Path, stage: Path) -> tuple[list[Change], list[
     for rel in _files(stage):
         if rel in shipped or not _merged_by_update(rel) or not _exists(root / rel):
             continue
-        if (root / rel).is_dir() or _read(root / rel) == _read(stage / rel):
+        if (root / rel).is_dir():
             continue
-        clashes.append(rel)
-        changes.append(Change(rel, "new", new=_read(root / rel)))
+        change = Change(rel, "new", new=_read(root / rel))
+        if change.new == _read(stage / rel):
+            continue
+        changes.append(change)
+        if in_history("had", rel, change.new):
+            change.uploaded = True
+            continue
+        combined = None if change.binary else in_history("combine", rel, change.new, None)
+        if combined is None or not _runs(rel, combined):
+            clashes.append(rel)
+        else:
+            (stage / rel).write_bytes(combined)
     return changes, clashes
 
 
@@ -356,6 +466,18 @@ def recorded_commit(root: Path) -> str:
     return saved.read_text().strip() if saved.is_file() else ""
 
 
+def update_source(root: Path) -> tuple[str, str]:
+    """The repository and branch that updates come from."""
+    found = {"REPO": "wilsonsamiano/ashlar-os", "BRANCH": "main"}
+    conf = root / "etc/ashlar-update.conf"
+    if conf.is_file():
+        for line in conf.read_text().splitlines():
+            key, _, value = line.partition("=")
+            if key in found:
+                found[key] = value.strip().strip("\"'")
+    return found["REPO"], found["BRANCH"]
+
+
 def base_tree(root: Path, scratch: Path) -> Path | None:
     """The unedited AshlarOS version this tablet was last updated to, or None when that is not known."""
     commit = recorded_commit(root)
@@ -364,12 +486,7 @@ def base_tree(root: Path, scratch: Path) -> Path | None:
         return kept
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         return None
-    repo = "wilsonsamiano/ashlar-os"
-    conf = root / "etc/ashlar-update.conf"
-    if conf.is_file():
-        for line in conf.read_text().splitlines():
-            if line.startswith("REPO="):
-                repo = line[5:].strip().strip("\"'")
+    repo = update_source(root)[0]
     archive = scratch / "base.tar.gz"
     done = subprocess.run(
         ["curl", "-sSL", "--retry", "3", "--retry-all-errors", "-w", "%{http_code}", "-o", str(archive),
@@ -394,8 +511,12 @@ def remember_base(root: Path, tree: Path, commit: str) -> None:
     (kept / "commit").write_text(commit + "\n")
 
 
-def merge(root: Path, tree: Path) -> int:
-    """Called by ashlar-self-update on the downloaded version, before anything is installed."""
+def merge(root: Path, tree: Path, commit: str = "", ask: bool = False) -> int:
+    """Called by ashlar-self-update on the downloaded version, before anything is installed.
+
+    Where both sides changed the same lines, the repository's version is used and a copy of the tablet's is kept.
+    With ask, nothing is changed in that case: Settings then lets the person confirm it.
+    """
     with tempfile.TemporaryDirectory(dir="/var/tmp") as tmp:
         try:
             base = base_tree(root, Path(tmp))
@@ -407,21 +528,31 @@ def merge(root: Path, tree: Path) -> int:
             print("==> It is not known which version this tablet came from, so changes made on it can't be combined.")
             print("    Copies of the replaced files are kept in /var/lib/ashlar/my-changes.")
             return 3
-        changes, clashes = merge_into(root, base / OVERLAY, tree / OVERLAY)
+        edited = any(_merged_by_update(c.path) for c in shipped_changes(root, base / OVERLAY) + added_files(root, base / OVERLAY))
+        history = fetch_history(root, Path(tmp), commit) if commit and edited else None
+        changes, clashes = merge_into(root, base / OVERLAY, tree / OVERLAY, history)
         if not changes:
             return 0
         folder = root / "var/lib/ashlar/my-changes" / f"{datetime.datetime.now():%Y%m%d-%H%M%S}"
-        keep_copies(root, changes, folder)
+        keep_copies(root, [c for c in changes if not c.uploaded], folder)
+        uploaded = [c for c in changes if c.uploaded]
+        if uploaded:
+            print(f"✓ {len(uploaded)} file{'s' if len(uploaded) != 1 else ''} changed on this tablet "
+                  f"{'are' if len(uploaded) != 1 else 'is'} already on GitHub. Nothing to do for {'them' if len(uploaded) != 1 else 'it'}.")
         if clashes:
             everything = collect(root, base / OVERLAY)
             saved = save_report(root, report(everything, recorded_commit(root), added_packages(root, base)))
-            print("ERROR: You and the new version changed the same part of these files:")
+            print("These files were changed on this tablet and also on GitHub, in the same place:")
             for rel in clashes:
                 print(f"    /{rel}")
-            print("Nothing was changed, and your version still works as before.")
-            print(f"Your changes are saved in Downloads as {saved.name}. Attach that file in the Claude chat to have them combined.")
-            return 1
-        kept = [c for c in changes if not c.replaced]
+            print(f"Your version of them is saved in Downloads as {saved.name}.")
+            if ask:
+                print("Nothing was changed yet. Confirm to use the GitHub version of these files.")
+                return 4
+        for change in changes:
+            if change.path in clashes:
+                change.replaced = True
+        kept = [c for c in changes if not c.replaced and not c.uploaded]
         if kept:
             print(f"==> Keeping {len(kept)} file{'s' if len(kept) != 1 else ''} that you changed on this tablet:")
         for change in kept:
@@ -432,13 +563,39 @@ def merge(root: Path, tree: Path) -> int:
     return 0
 
 
+def check(root: Path, commit: str) -> str:
+    """"mine" when the newest version only has what this tablet has already, for example because it came from here."""
+    with tempfile.TemporaryDirectory(dir="/var/tmp") as tmp:
+        history = fetch_history(root, Path(tmp), commit)
+        try:
+            return "update" if history is None or history.differs_from(root) else "mine"
+        except (OSError, subprocess.SubprocessError):
+            return "update"
+
+
+def mark_uploaded(root: Path, changes: list[Change]) -> None:
+    """Find the changes that are on GitHub already."""
+    if not changes:
+        return
+    with tempfile.TemporaryDirectory(dir="/var/tmp") as tmp:
+        history = fetch_history(root, Path(tmp), update_source(root)[1])
+        for change in changes if history else []:
+            try:
+                change.uploaded = change.kind != "removed" and history.had(change.path, change.new)
+            except (OSError, subprocess.SubprocessError):
+                return
+
+
 def main(args: list[str]) -> int:
-    if len(args) == 3 and args[0] == "merge":
-        return merge(Path(args[1] or "/"), Path(args[2]))
+    if len(args) in (3, 4) and args[0] == "merge":
+        return merge(Path(args[1] or "/"), Path(args[2]), *args[3:], ask=bool(os.environ.get("ASHLAR_ASK")))
+    if len(args) == 3 and args[0] == "check":
+        print(check(Path(args[1] or "/"), args[2]))
+        return 0
     if len(args) == 4 and args[0] == "remember":
         remember_base(Path(args[1] or "/"), Path(args[2]), args[3])
         return 0
-    print("Usage: os_changes.py merge ROOT TREE | remember ROOT TREE COMMIT", file=sys.stderr)
+    print("Usage: os_changes.py merge ROOT TREE [COMMIT] | check ROOT COMMIT | remember ROOT TREE COMMIT", file=sys.stderr)
     return 2
 
 

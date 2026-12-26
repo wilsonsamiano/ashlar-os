@@ -12,7 +12,7 @@ Handles:
 Usage:
     ashlar-games launch brightguard [--portrait|--landscape|--transform 90|270]
     ashlar-games launch ember       [--portrait|--landscape|--transform 90|270]
-    ashlar-games update
+    ashlar-games update [brightguard|ember]
     ashlar-games status
 """
 
@@ -26,6 +26,9 @@ import sys
 import time
 import urllib.request
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib/ashlar"))
+import builtin_apps  # noqa: E402
 
 HOME = Path.home()
 USER_GAMES_DIR = HOME / ".local/share/ashlar-games"
@@ -227,7 +230,8 @@ def main() -> int:
         }, indent=2))
         return 0
     if cmd == "update":
-        failed = [fn for fn in (update_brightguard, update_ember) if try_update(fn) is None]
+        wanted = sys.argv[2:3] if sys.argv[2:] else [g for g in GAMES if g not in builtin_apps.removed()]
+        failed = [g for g in wanted if g not in GAMES or try_update(GAMES[g][2]) is None]
         return 1 if failed else 0
     if cmd == "launch" and len(sys.argv) >= 3:
         target = sys.argv[2]

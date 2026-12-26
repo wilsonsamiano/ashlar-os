@@ -83,6 +83,8 @@ def switchable(processes: dict[int, tuple[str, int]]) -> list[int]:
 
 def switch(mode: str) -> None:
     set_apps(mode)
+    if not os.environ.get("WAYLAND_DISPLAY"):
+        return
     for pid in switchable(_processes()):
         try:
             os.kill(pid, signal.SIGUSR2 if mode == "day" else signal.SIGUSR1)

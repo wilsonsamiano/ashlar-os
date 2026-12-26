@@ -215,7 +215,10 @@ class Rotation(unittest.TestCase):
 class Themes(unittest.TestCase):
     def test_every_theme_recolors_the_shell(self):
         with tempfile.TemporaryDirectory() as home:
-            env = {k: v for k, v in os.environ.items() if k != "WAYLAND_DISPLAY"} | {"HOME": home}
+            # Without the screen and the session bus, or it would change the theme of the tablet it runs on
+            env = {k: v for k, v in os.environ.items() if k not in ("WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS")}
+            env |= {"HOME": home, "XDG_RUNTIME_DIR": home, "GSETTINGS_BACKEND": "memory"}
+            env = {k: v for k, v in env.items() if not k.startswith("XDG_") or k == "XDG_RUNTIME_DIR"}
             seen = set()
             for name in ("crystal", "obsidian", "emerald", "amethyst", "ruby", "slate"):
                 for mode in ("day", "night"):

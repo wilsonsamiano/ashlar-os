@@ -62,7 +62,10 @@ apply_modes() {
 install_tree() {
     local tree="$1" commit="$2" stage backup changes merged=0
     stage="$tree/archiso-profile/airootfs"
-    [[ -f "$stage/usr/src/ashlar/build-native.sh" ]] || die "The download is incomplete. Nothing was changed."
+    # A publish through the file API stores scripts as mode 644, so the tarball
+    # arrives without the executable bit even when the download is complete.
+    chmod a+x "$stage/usr/src/ashlar/build-native.sh" 2>/dev/null || true
+    [[ -s "$stage/usr/src/ashlar/build-native.sh" ]] || die "The download is incomplete. Nothing was changed."
 
     # Before anything else: put the edits made on this tablet into the new version, or stop.
     changes="$tree/archiso-profile/airootfs/usr/local/lib/ashlar/os_changes.py"

@@ -53,8 +53,8 @@ IS_LIVE_USB = Path("/run/archiso").exists()
 
 DEFAULT_TILES = [
     {"id": "desktop", "title": "Desktop", "glyph": "◫", "icon": "/usr/share/ashlar/icons/app-desktop.svg", "color": "#0078d7", "cmd": "/usr/local/bin/ashlar-desktop enter"},
-    {"id": "brave", "title": "Brave", "glyph": "🌐", "icon_name": "brave", "color": "#da532c", "cmd": "/usr/local/bin/ashlar-desktop tile /usr/local/bin/ashlar-browser"},
-    {"id": "youtube", "title": "YouTube", "glyph": "▶", "icon_name": "youtube", "color": "#b91d47", "cmd": "/usr/local/bin/ashlar-desktop tile /usr/local/bin/ashlar-browser --app=https://www.youtube.com"},
+    {"id": "brave", "title": "Brave", "glyph": "🌐", "icon_name": "brave", "color": "#da532c", "cmd": "/usr/local/bin/ashlar-desktop enter /usr/local/bin/ashlar-browser"},
+    {"id": "youtube", "title": "YouTube", "glyph": "▶", "icon_name": "youtube", "color": "#b91d47", "cmd": "/usr/local/bin/ashlar-desktop enter /usr/local/bin/ashlar-browser --app=https://www.youtube.com"},
     {"id": "airborne", "title": "Airborne", "glyph": "🎙", "icon": "/usr/share/ashlar/icons/app-airborne.svg", "color": "#603cba", "cmd": "/usr/local/bin/airborne-voice open"},
     {"id": "brightguard", "title": "Brightguard", "glyph": "⚔", "icon": "/usr/share/ashlar/icons/brightguard-icon.png", "color": "#008299", "cmd": "/usr/local/bin/ashlar-games launch brightguard --portrait"},
     {"id": "emberos", "title": "Ember OS", "glyph": "🎮", "icon": "/usr/share/ashlar/icons/app-ember.svg", "color": "#d24726", "cmd": "/usr/local/bin/ashlar-games launch ember --portrait"},
@@ -111,6 +111,21 @@ def launch_command(cmd: str) -> None:
         )
     except OSError:
         pass
+
+
+DESKTOP = "/usr/local/bin/ashlar-desktop"
+# Full-screen or not an app: these don't bring the taskbar back.
+NO_TASKBAR = ("ashlar-games", "ashlar-blackout", "ashlar-lock", "ashlar-rail")
+
+
+def with_taskbar(cmd: str) -> str:
+    """Opening Home closes the taskbar, so an app started from Home brings it back."""
+    if cmd.startswith(f"{DESKTOP} tile "):  # tiles saved before the taskbar stayed on
+        return f"{DESKTOP} enter " + cmd[len(f"{DESKTOP} tile "):]
+    program = os.path.basename(cmd.split(maxsplit=1)[0]) if cmd.strip() else ""
+    if not program or program == "ashlar-desktop" or program in NO_TASKBAR:
+        return cmd
+    return f"{DESKTOP} enter; {cmd}"
 
 
 class AshlarHomeApp(Adw.Application):
@@ -802,7 +817,7 @@ class AshlarHomeApp(Adw.Application):
             self._rebuild_tiles()
 
     def _launch_and_close(self, cmd: str):
-        self._exit_fast(after_cmd=cmd)
+        self._exit_fast(after_cmd=with_taskbar(cmd))
 
     def _rebuild_all_apps(self):
         while child := self.apps_box.get_first_child():

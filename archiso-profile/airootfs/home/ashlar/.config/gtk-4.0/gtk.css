@@ -10,7 +10,7 @@
 @define-color accent_fg_color #ffffff;
 @define-color accent_color #006cc2;
 
-/* See-through title bar only: below its 36px every window is solid, so text is always readable.
+/* See-through title bar only: below its 31px every window is solid, so text is always readable.
  * Transparent CSD shell so the wallpaper and windows shine right through the slim frosted glass bezel */
 window.csd {
     border: 2px solid rgba(188, 232, 255, 0.80);
@@ -19,7 +19,7 @@ window.csd {
         inset 0 0 0 1px rgba(255, 255, 255, 0.46),
         0 14px 34px rgba(0, 0, 0, 0.50);
     background-color: transparent;
-    background-image: linear-gradient(180deg, transparent 36px, #f0f4f9 36px);
+    background-image: linear-gradient(180deg, transparent 31px, #f0f4f9 31px);
     color: #1a1a1a;
 }
 
@@ -60,7 +60,7 @@ textview text {
     border-radius: 8px;
 }
 
-/* Slim (34px) genuinely see-through translucent top bezel with 45° diagonal crystal glass glare */
+/* Slim (30px) genuinely see-through translucent top bezel with 45° diagonal crystal glass glare */
 headerbar,
 window.csd > headerbar,
 headerbar.titlebar {
@@ -94,7 +94,7 @@ headerbar.titlebar {
         inset 0 1px 0 rgba(255, 255, 255, 0.78),
         inset 0 -1px 0 rgba(255, 255, 255, 0.16);
     color: #ffffff;
-    min-height: 34px;
+    min-height: 30px;
     padding: 0px 0px 0px 8px;
 }
 
@@ -111,10 +111,10 @@ headerbar > windowhandle > box {
 
 /* Keep in-header action/tab buttons compact so the glass panel stays slim */
 headerbar button:not(.close):not(.maximize):not(.minimize) {
-    min-height: 24px;
-    padding: 2px 10px;
-    margin-top: 4px;
-    margin-bottom: 4px;
+    min-height: 20px;
+    padding: 1px 10px;
+    margin-top: 3px;
+    margin-bottom: 3px;
     font-size: 12px;
 }
 
@@ -158,101 +158,41 @@ headerbar windowcontrols {
 }
 
 headerbar windowcontrols > button {
-    min-width: 28px;
-    min-height: 24px;
-    padding: 0px;
-    margin-top: 0px;
-    margin-bottom: 8px;
-    margin-left: 0px;
-    margin-right: 0px;
-    border-top: none;
-    border-bottom: 1px solid rgba(200, 234, 255, 0.84);
-    border-left: 1px solid rgba(200, 234, 255, 0.78);
-    border-right: 1px solid rgba(10, 28, 48, 0.55);
+    min-width: 30px; min-height: 30px; padding: 0px; margin: 0px;
+    border: none;
     border-radius: 0px;
-    color: #ffffff;
-    background-image: linear-gradient(
-        180deg,
-        #e4f4ff 0%,
-        #74b2e0 46%,
-        #194978 50%,
-        #3480be 100%
-    );
-    background-color: #194978;
+    outline: none;
+    background-color: transparent;
+    background-size: 18px 18px, 100% 100%;
+    background-position: center;
+    background-repeat: no-repeat;
     box-shadow:
+        inset 1px 0 0 rgba(10, 28, 48, 0.55),
+        inset 2px 0 0 rgba(200, 234, 255, 0.45),
         inset 0 1px 0 rgba(255, 255, 255, 0.80),
-        0 1px 3px rgba(0, 0, 0, 0.42);
-    transition: all 110ms ease-out;
+        inset 0 -1px 0 rgba(200, 234, 255, 0.60);
 }
+headerbar windowcontrols > button image { opacity: 0; }
+headerbar windowcontrols > button:active { opacity: 0.88; }
+headerbar windowcontrols > button.close { border-top-right-radius: 7px; }
+window.maximized headerbar windowcontrols > button.close { border-top-right-radius: 0px; }
+headerbar windowcontrols > button.minimize { background-image: url("file:///usr/share/ashlar/icons/win-minimize.svg"), linear-gradient(180deg, #a9d3f0 0%, #4f97cd 46%, #123f6b 50%, #2c78b8 100%); }
+headerbar windowcontrols > button.minimize:hover { background-image: url("file:///usr/share/ashlar/icons/win-minimize.svg"), linear-gradient(180deg, #d2efff 0%, #6cc4fb 46%, #1e6eb4 50%, #48b4f8 100%); }
+headerbar windowcontrols > button.maximize { background-image: url("file:///usr/share/ashlar/icons/win-maximize.svg"), linear-gradient(180deg, #a9d3f0 0%, #4f97cd 46%, #123f6b 50%, #2c78b8 100%); }
+headerbar windowcontrols > button.maximize:hover { background-image: url("file:///usr/share/ashlar/icons/win-maximize.svg"), linear-gradient(180deg, #d2efff 0%, #6cc4fb 46%, #1e6eb4 50%, #48b4f8 100%); }
+headerbar windowcontrols > button.close { background-image: url("file:///usr/share/ashlar/icons/win-close.svg"), linear-gradient(180deg, #f6b0a8 0%, #dd5246 46%, #9c130d 50%, #d23326 100%); }
+headerbar windowcontrols > button.close:hover { background-image: url("file:///usr/share/ashlar/icons/win-close.svg"), linear-gradient(180deg, #ffcfc8 0%, #ff7e70 46%, #ce1c15 50%, #ff4c38 100%); }
+window.maximized headerbar windowcontrols > button.maximize { background-image: url("file:///usr/share/ashlar/icons/win-restore.svg"), linear-gradient(180deg, #a9d3f0 0%, #4f97cd 46%, #123f6b 50%, #2c78b8 100%); }
+window.maximized headerbar windowcontrols > button.maximize:hover { background-image: url("file:///usr/share/ashlar/icons/win-restore.svg"), linear-gradient(180deg, #d2efff 0%, #6cc4fb 46%, #1e6eb4 50%, #48b4f8 100%); }
 
-headerbar windowcontrols > button.minimize {
-    border-bottom-left-radius: 5px;
+/* Windows in the background keep readable buttons */
+headerbar:backdrop > windowhandle, headerbar:backdrop windowcontrols {
+    opacity: 1;
+    filter: none;
 }
-
-headerbar windowcontrols > button.maximize {
-    border-left: none;
-}
-
-headerbar windowcontrols > button image {
-    -gtk-icon-size: 12px;
-    min-width: 12px;
-    min-height: 12px;
-}
-
-headerbar windowcontrols > button:hover {
-    border-color: #def6ff;
-    background-image: linear-gradient(
-        180deg,
-        #f5fcff 0%,
-        #86d2ff 46%,
-        #1e6eb4 50%,
-        #48b4f8 100%
-    );
-    box-shadow:
-        0 0 10px rgba(96, 214, 255, 0.90),
-        inset 0 1px 0 rgba(255, 255, 255, 0.94);
-}
-
-headerbar windowcontrols > button.close {
-    min-width: 34px;
-    border-left: none;
-    border-right: none;
-    border-top-right-radius: 7px;
-    border-bottom-right-radius: 5px;
-    border-bottom-color: #ffc8c0;
-    background-image: linear-gradient(
-        180deg,
-        #ffd8d2 0%,
-        #ea685c 46%,
-        #a81711 50%,
-        #de382a 100%
-    );
-    background-color: #a81711;
-    box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.84),
-        0 1px 3px rgba(0, 0, 0, 0.46);
-}
-
-window.csd.maximized headerbar windowcontrols > button.close {
-    border-top-right-radius: 0px;
-}
-
-headerbar windowcontrols > button.close:hover {
-    border-bottom-color: #ffe6e1;
-    background-image: linear-gradient(
-        180deg,
-        #ffebe7 0%,
-        #ff7e70 46%,
-        #ce1c15 50%,
-        #ff4c38 100%
-    );
-    box-shadow:
-        0 0 12px rgba(255, 96, 74, 0.94),
-        inset 0 1px 0 rgba(255, 255, 255, 0.94);
-}
-
-headerbar windowcontrols > button:active {
-    opacity: 0.88;
+headerbar:backdrop windowcontrols > button:not(:hover) {
+    opacity: 1;
+    filter: saturate(0.45);
 }
 
 .navigation-sidebar, .sidebar-pane { background-image: linear-gradient(180deg, #fcfdfe 0%, #dfe9f5 100%); background-color: transparent; color: #1a1a1a; }
@@ -286,12 +226,12 @@ popover > contents, menu, .menu { background-color: #ffffff; background-image: n
 
 /* Buttons in the glass title bar stay see-through */
 headerbar .heading, headerbar .title { color: #ffffff; }
-window.csd headerbar button:not(.close):not(.maximize):not(.minimize) {
+window.csd headerbar button:not(.flat):not(.titlebutton):not(.close):not(.minimize):not(.maximize) {
     background-image: linear-gradient(180deg, rgba(255,255,255,0.34) 0%, rgba(255,255,255,0.14) 48%, rgba(0,0,0,0.10) 50%, rgba(255,255,255,0.12) 100%);
     border-color: rgba(255,255,255,0.45);
     color: #ffffff;
     box-shadow: none;
 }
-window.csd headerbar button.suggested-action:not(.close):not(.maximize):not(.minimize) {
+window.csd headerbar button.suggested-action:not(.flat):not(.titlebutton):not(.close):not(.minimize):not(.maximize) {
     background-image: linear-gradient(180deg, rgba(255,255,255,0.75) 0%, rgba(255,255,255,0.45) 48%, rgba(255,255,255,0.25) 50%, rgba(255,255,255,0.45) 100%);
 }

@@ -77,12 +77,17 @@ echo $! >"${XDG_RUNTIME_DIR:-/tmp}/ashlar-shell.pid"
 # Set the clock's time zone from the network once, unless it was chosen in Settings
 (
     [[ -e /var/lib/ashlar/timezone-set ]] && exit 0
-    for _ in $(seq 1 120); do
+    for _ in $(seq 1 1200); do
+        # Offline this costs nothing, so look often: the clock is wrong until the zone is known
+        if [[ "$(nmcli -t -f STATE general 2>/dev/null)" != connected* ]]; then
+            sleep 3
+            continue
+        fi
         if sudo -n /usr/local/sbin/ashlar-timesync auto-tz; then
             sudo -n touch /var/lib/ashlar/timezone-set
             break
         fi
-        sleep 30
+        sleep 10
     done
 ) >/dev/null 2>&1 &
 

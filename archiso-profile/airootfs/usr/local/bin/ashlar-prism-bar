@@ -13,7 +13,6 @@ Features:
 """
 
 import ctypes
-import datetime
 import json
 import os
 import signal
@@ -22,6 +21,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, "/usr/local/lib/ashlar")
+import local_clock  # noqa: E402
 import net_status  # noqa: E402
 import shell_ipc  # noqa: E402
 
@@ -433,7 +433,7 @@ class AshlarPrismBarApp(Adw.Application):
             return False
         if self.win:
             self.win.set_visible(not GAMEMODE_FILE.exists())
-        now = datetime.datetime.now()
+        now = local_clock.now()
         if self.lbl_clock:
             self.lbl_clock.set_text(now.strftime("%-I:%M %p\n%-m/%-d/%Y"))
         if self.lbl_bat:

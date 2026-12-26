@@ -201,6 +201,39 @@ class WayfireConfig(unittest.TestCase):
         self.assertRegex(ini, r"(?m)^always_binding_power = KEY_POWER$")
         self.assertIsNone(re.search(r"(?m)^rule_.*set fullscreen", ini), "Wayfire has no such rule action")
 
+    def test_every_ashlar_plugin_is_built_and_described(self):
+        ini = (AIROOTFS / "home/ashlar/.config/wayfire.ini").read_text()
+        listed = set(re.findall(r"(?m)^  (ashlar-[a-z-]+)", ini))
+        built = set(re.findall(r"build_plugin (ashlar-[a-z-]+)", (AIROOTFS / "usr/src/ashlar/build-native.sh").read_text()))
+        self.assertEqual(listed, built)
+        for name in listed:
+            self.assertTrue((AIROOTFS / f"usr/share/wayfire/metadata/{name}.xml").exists(), name)
+
+    def test_blur_knows_about_rotated_screens(self):
+        """Wayfire 0.11.0's own blur draws every window squeezed in portrait."""
+        ini = (AIROOTFS / "home/ashlar/.config/wayfire.ini").read_text()
+        self.assertIsNone(re.search(r"(?m)^  blur\b", ini))
+        self.assertNotIn('"mvp", wf::gles::render_target_aligned', (AIROOTFS / "usr/src/ashlar/ashlar-blur/blur-base.cpp").read_text())
+
+
+class WifiPanel(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        source = (AIROOTFS / "usr/local/lib/ashlar/wifi_panel.py").read_text()
+        cls.m = {"re": re, "subprocess": subprocess}
+        exec(source[source.index("def split_nmcli"):source.index("class NetworkRow")], cls.m)  # the part without GTK
+
+    def test_one_row_per_network_with_the_connected_one_first(self):
+        nets = self.m["parse_networks"]("Cafe:90::no\nHome\\: 5G:40:WPA2:no\nHome\\: 5G:30:WPA2:yes\n:70:WPA2:no\n")
+        self.assertEqual([(n["ssid"], n["active"], n["secure"], n["signal"]) for n in nets],
+                         [("Home: 5G", True, True, 40), ("Cafe", False, False, 90)])
+
+    def test_failures_say_what_to_do(self):
+        why = self.m["explain_failure"]
+        self.assertEqual(why("Error: Secrets were required, but not provided.", True), ("That password did not work. Check it and try again.", True))
+        self.assertTrue(why("Error: Secrets were required, but not provided.", False)[1])
+        self.assertFalse(why("Error: No network with SSID 'x' found.", True)[1])
+
 
 if __name__ == "__main__":
     unittest.main()

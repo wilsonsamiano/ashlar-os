@@ -279,6 +279,50 @@ popover > contents, menu, .menu {{ background-color: {p['view']}; background-ima
 """
 
 
+BAR = 30  # height of every title bar, and the side of its square buttons
+BLUE = "linear-gradient(180deg, #a9d3f0 0%, #4f97cd 46%, #123f6b 50%, #2c78b8 100%)"
+BLUE_HOVER = "linear-gradient(180deg, #d2efff 0%, #6cc4fb 46%, #1e6eb4 50%, #48b4f8 100%)"
+RED = "linear-gradient(180deg, #f6b0a8 0%, #dd5246 46%, #9c130d 50%, #d23326 100%)"
+RED_HOVER = "linear-gradient(180deg, #ffcfc8 0%, #ff7e70 46%, #ce1c15 50%, #ff4c38 100%)"
+
+
+def window_buttons_css(button: str) -> str:
+    """The square minimize, maximize and close buttons that fill the title bar.
+
+    The symbols are drawn as backgrounds, because GTK takes the usual ones from the icon theme, where they
+    are thin and tiny. Edges are inset shadows, not borders, which would make the buttons larger than the bar.
+    """
+    def face(which: str, symbol: str, colour: str) -> str:
+        return (f'{which} {{ background-image: url("file:///usr/share/ashlar/icons/win-{symbol}.svg"), {colour}; }}\n')
+
+    size = f"min-width: {BAR}px; min-height: {BAR}px; padding: 0px; margin: 0px"
+    css = f"""{button} {{
+    {size};
+    border: none;
+    border-radius: 0px;
+    outline: none;
+    background-color: transparent;
+    background-size: 18px 18px, 100% 100%;
+    background-position: center;
+    background-repeat: no-repeat;
+    box-shadow:
+        inset 1px 0 0 rgba(10, 28, 48, 0.55),
+        inset 2px 0 0 rgba(200, 234, 255, 0.45),
+        inset 0 1px 0 rgba(255, 255, 255, 0.80),
+        inset 0 -1px 0 rgba(200, 234, 255, 0.60);
+}}
+{button} image {{ opacity: 0; }}
+{button}:active {{ opacity: 0.88; }}
+{button}.close {{ border-top-right-radius: 7px; }}
+window.maximized {button}.close {{ border-top-right-radius: 0px; }}
+"""
+    for name in ("minimize", "maximize", "close"):
+        normal, hover = (RED, RED_HOVER) if name == "close" else (BLUE, BLUE_HOVER)
+        css += face(f"{button}.{name}", name, normal) + face(f"{button}.{name}:hover", name, hover)
+    return css + (face(f"window.maximized {button}.maximize", "restore", BLUE)
+                  + face(f"window.maximized {button}.maximize:hover", "restore", BLUE_HOVER))
+
+
 def build_gtk4_css(t: dict, mode: str) -> str:
     is_day = mode == "day"
     p = palette(t, mode)
@@ -299,7 +343,7 @@ def build_gtk4_css(t: dict, mode: str) -> str:
 @define-color accent_fg_color #ffffff;
 @define-color accent_color {shade(t['accent'], 0.38 if is_day else 0.70)};
 
-/* See-through title bar only: below its 36px every window is solid, so text is always readable.
+/* See-through title bar only: below its {BAR + 1}px every window is solid, so text is always readable.
  * Transparent CSD shell so the wallpaper and windows shine right through the slim frosted glass bezel */
 window.csd {{
     border: 2px solid {t['trim']};
@@ -308,7 +352,7 @@ window.csd {{
         inset 0 0 0 1px rgba(255, 255, 255, 0.46),
         0 14px 34px rgba(0, 0, 0, 0.50);
     background-color: transparent;
-    background-image: linear-gradient(180deg, transparent 36px, {win_bg} 36px);
+    background-image: linear-gradient(180deg, transparent {BAR + 1}px, {win_bg} {BAR + 1}px);
     color: {win_fg};
 }}
 
@@ -349,7 +393,7 @@ textview text {{
     border-radius: 8px;
 }}
 
-/* Slim (34px) genuinely see-through translucent top bezel with 45° diagonal crystal glass glare */
+/* Slim ({BAR}px) genuinely see-through translucent top bezel with 45° diagonal crystal glass glare */
 headerbar,
 window.csd > headerbar,
 headerbar.titlebar {{
@@ -383,7 +427,7 @@ headerbar.titlebar {{
         inset 0 1px 0 rgba(255, 255, 255, 0.78),
         inset 0 -1px 0 rgba(255, 255, 255, 0.16);
     color: #ffffff;
-    min-height: 34px;
+    min-height: {BAR}px;
     padding: 0px 0px 0px 8px;
 }}
 
@@ -400,10 +444,10 @@ headerbar > windowhandle > box {{
 
 /* Keep in-header action/tab buttons compact so the glass panel stays slim */
 headerbar button:not(.close):not(.maximize):not(.minimize) {{
-    min-height: 24px;
-    padding: 2px 10px;
-    margin-top: 4px;
-    margin-bottom: 4px;
+    min-height: 20px;
+    padding: 1px 10px;
+    margin-top: 3px;
+    margin-bottom: 3px;
     font-size: 12px;
 }}
 
@@ -446,102 +490,15 @@ headerbar windowcontrols {{
     border-spacing: 0px;
 }}
 
-headerbar windowcontrols > button {{
-    min-width: 28px;
-    min-height: 24px;
-    padding: 0px;
-    margin-top: 0px;
-    margin-bottom: 8px;
-    margin-left: 0px;
-    margin-right: 0px;
-    border-top: none;
-    border-bottom: 1px solid rgba(200, 234, 255, 0.84);
-    border-left: 1px solid rgba(200, 234, 255, 0.78);
-    border-right: 1px solid rgba(10, 28, 48, 0.55);
-    border-radius: 0px;
-    color: #ffffff;
-    background-image: linear-gradient(
-        180deg,
-        #e4f4ff 0%,
-        #74b2e0 46%,
-        #194978 50%,
-        #3480be 100%
-    );
-    background-color: #194978;
-    box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.80),
-        0 1px 3px rgba(0, 0, 0, 0.42);
-    transition: all 110ms ease-out;
+{window_buttons_css("headerbar windowcontrols > button")}
+/* Windows in the background keep readable buttons */
+headerbar:backdrop > windowhandle, headerbar:backdrop windowcontrols {{
+    opacity: 1;
+    filter: none;
 }}
-
-headerbar windowcontrols > button.minimize {{
-    border-bottom-left-radius: 5px;
-}}
-
-headerbar windowcontrols > button.maximize {{
-    border-left: none;
-}}
-
-headerbar windowcontrols > button image {{
-    -gtk-icon-size: 12px;
-    min-width: 12px;
-    min-height: 12px;
-}}
-
-headerbar windowcontrols > button:hover {{
-    border-color: #def6ff;
-    background-image: linear-gradient(
-        180deg,
-        #f5fcff 0%,
-        #86d2ff 46%,
-        #1e6eb4 50%,
-        #48b4f8 100%
-    );
-    box-shadow:
-        0 0 10px rgba(96, 214, 255, 0.90),
-        inset 0 1px 0 rgba(255, 255, 255, 0.94);
-}}
-
-headerbar windowcontrols > button.close {{
-    min-width: 34px;
-    border-left: none;
-    border-right: none;
-    border-top-right-radius: 7px;
-    border-bottom-right-radius: 5px;
-    border-bottom-color: #ffc8c0;
-    background-image: linear-gradient(
-        180deg,
-        #ffd8d2 0%,
-        #ea685c 46%,
-        #a81711 50%,
-        #de382a 100%
-    );
-    background-color: #a81711;
-    box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.84),
-        0 1px 3px rgba(0, 0, 0, 0.46);
-}}
-
-window.csd.maximized headerbar windowcontrols > button.close {{
-    border-top-right-radius: 0px;
-}}
-
-headerbar windowcontrols > button.close:hover {{
-    border-bottom-color: #ffe6e1;
-    background-image: linear-gradient(
-        180deg,
-        #ffebe7 0%,
-        #ff7e70 46%,
-        #ce1c15 50%,
-        #ff4c38 100%
-    );
-    box-shadow:
-        0 0 12px rgba(255, 96, 74, 0.94),
-        inset 0 1px 0 rgba(255, 255, 255, 0.94);
-}}
-
-headerbar windowcontrols > button:active {{
-    opacity: 0.88;
+headerbar:backdrop windowcontrols > button:not(:hover) {{
+    opacity: 1;
+    filter: saturate(0.45);
 }}
 
 .navigation-sidebar, .sidebar-pane {{ background-image: {p['side']}; background-color: transparent; color: {win_fg}; }}
@@ -550,13 +507,13 @@ headerbar windowcontrols > button:active {{
 """ + controls_css(t, mode, 4) + """
 /* Buttons in the glass title bar stay see-through */
 headerbar .heading, headerbar .title { color: #ffffff; }
-window.csd headerbar button:not(.close):not(.maximize):not(.minimize) {
+window.csd headerbar button:not(.flat):not(.titlebutton):not(.close):not(.minimize):not(.maximize) {
     background-image: linear-gradient(180deg, rgba(255,255,255,0.34) 0%, rgba(255,255,255,0.14) 48%, rgba(0,0,0,0.10) 50%, rgba(255,255,255,0.12) 100%);
     border-color: rgba(255,255,255,0.45);
     color: #ffffff;
     box-shadow: none;
 }
-window.csd headerbar button.suggested-action:not(.close):not(.maximize):not(.minimize) {
+window.csd headerbar button.suggested-action:not(.flat):not(.titlebutton):not(.close):not(.minimize):not(.maximize) {
     background-image: linear-gradient(180deg, rgba(255,255,255,0.75) 0%, rgba(255,255,255,0.45) 48%, rgba(255,255,255,0.25) 50%, rgba(255,255,255,0.45) 100%);
 }
 """
@@ -575,39 +532,13 @@ headerbar.titlebar {{
     border-bottom: 1px solid rgba(10, 28, 48, 0.56);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.76);
     color: #ffffff;
-    min-height: 34px;
+    min-height: {BAR}px;
     padding: 0px 0px 0px 8px;
 }}
 
-headerbar button.titlebutton {{
-    min-width: 28px;
-    min-height: 24px;
-    padding: 0px;
-    margin: 0px 0px 8px 0px;
-    border-radius: 0px;
-    border-top: none;
-    border-bottom: 1px solid rgba(200, 234, 255, 0.84);
-    border-left: 1px solid rgba(200, 234, 255, 0.78);
-    border-right: 1px solid rgba(10, 28, 48, 0.55);
-    color: #ffffff;
-    background-image: linear-gradient(180deg, #e4f4ff 0%, #74b2e0 46%, #194978 50%, #3480be 100%);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.82), 0 1px 3px rgba(0, 0, 0, 0.44);
-}}
-
-headerbar button.titlebutton.minimize {{
-    border-bottom-left-radius: 5px;
-}}
-
-headerbar button.titlebutton.close {{
-    min-width: 34px;
-    border-left: none;
-    border-right: none;
-    border-top-right-radius: 7px;
-    border-bottom-right-radius: 5px;
-    border-bottom-color: #ffc8c0;
-    background-image: linear-gradient(180deg, #ffd8d2 0%, #ea685c 46%, #a81711 50%, #de382a 100%);
-}}
-
+{window_buttons_css("headerbar button.titlebutton")}
+/* GTK3 puts 6px between title bar buttons; the three belong together */
+headerbar button.titlebutton.maximize, headerbar button.titlebutton.close {{ margin-left: -6px; }}
 window.background {{ background-color: {p['win']}; color: {p['fg']}; }}
 .view, iconview, treeview.view, textview text {{ background-color: {p['view']}; color: {p['fg']}; }}
 menubar, toolbar, .primary-toolbar {{ background-image: {p['bar']}; background-color: transparent; color: {p['fg']}; border-bottom: 1px solid {p['soft']}; box-shadow: none; }}

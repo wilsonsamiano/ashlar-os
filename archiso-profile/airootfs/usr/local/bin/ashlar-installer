@@ -58,7 +58,7 @@ class InstallerApp(Adw.Application):
         css = Gtk.CssProvider()
         css.load_from_data(b"window.installer { background-color: #ffffff; background-image: none; color: #17202b; }"
                            b".installer-step { font-weight: 700; color: #0067b8; }"
-                           b".installer button { min-height: 48px; font-size: 15px; }")
+                           b".installer-page button { min-height: 48px; font-size: 15px; }")
         Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_USER + 2)
         Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_LIGHT)
         win = Adw.ApplicationWindow(application=self, title="Install Ashlar OS")
@@ -72,6 +72,7 @@ class InstallerApp(Adw.Application):
         box.set_margin_start(24)
         box.set_margin_end(24)
 
+        box.add_css_class("installer-page")
         title = Gtk.Label(label="Install AshlarOS on this Surface", xalign=0)
         title.add_css_class("title-1")
         sub = Gtk.Label(

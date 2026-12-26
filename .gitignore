@@ -18,3 +18,5 @@ archiso-profile/airootfs/usr/lib/wayfire/libashlar-glass-anim.so
 
 __pycache__/
 *.pyc
+archiso-profile/airootfs/usr/lib/wayfire/libashlar-decoration.so
+archiso-profile/airootfs/usr/lib/wayfire/libashlar-blur.so

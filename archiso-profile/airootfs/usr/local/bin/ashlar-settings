@@ -32,6 +32,8 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk  # noqa: E402
 
+import wifi_panel  # noqa: E402
+
 HOME = Path.home()
 SETTINGS_FILE = HOME / ".config/ashlar/settings.json"
 PIN_FILE = HOME / ".config/ashlar/pin.sha256"
@@ -111,11 +113,6 @@ def zoneinfo_exists(name: str) -> bool:
         return True
     except (ValueError, OSError, zoneinfo.ZoneInfoNotFoundError):
         return False
-
-
-def split_nmcli(line: str) -> list[str]:
-    """Split `nmcli -t` output, where a colon inside a field is written as backslash-colon."""
-    return [re.sub(r"\\(.)", r"\1", p) for p in re.split(r"(?<!\\):", line)]
 
 
 def in_background(work, done) -> None:
@@ -235,7 +232,7 @@ class AshlarSettingsApp(Adw.Application):
     def do_activate(self):
         self._sync_color_scheme(self.cfg.get("color_mode", "day"))
         prov = Gtk.CssProvider()
-        prov.load_from_data(TOUCH_CSS.encode())
+        prov.load_from_data((TOUCH_CSS + wifi_panel.CSS).encode())
         disp = Gdk.Display.get_default()
         self._theme_provider = Gtk.CssProvider()
         self._load_theme()
@@ -676,61 +673,7 @@ class AshlarSettingsApp(Adw.Application):
     def _page_wifi(self) -> Gtk.Widget:
         box = self._box()
         box.append(Gtk.Label(label="Wi-Fi Networks", xalign=0, css_classes=["title-2"]))
-        status = Gtk.Label(label="Tap Scan to discover nearby Wi-Fi networks.", xalign=0, wrap=True, css_classes=["dim-label"])
-        pw_entry = Gtk.PasswordEntry(placeholder_text="Wi-Fi password (if needed)")
-        pw_entry.set_show_peek_icon(True)
-        net_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-
-        def scan_wifi(*_):
-            status.set_text("Scanning Wi-Fi…")
-            b_scan.set_sensitive(False)
-            while c := net_box.get_first_child():
-                net_box.remove(c)
-            cmd = ["nmcli", "-t", "-f", "SSID,SIGNAL,SECURITY,ACTIVE", "dev", "wifi", "list", "--rescan", "yes"]
-            in_background(lambda: run_out(cmd, timeout=20), show_networks)
-
-        def show_networks(out: str):
-            b_scan.set_sensitive(True)
-            seen = set()
-            for line in out.splitlines():
-                parts = split_nmcli(line)
-                if len(parts) != 4 or not parts[0] or parts[0] in seen:
-                    continue
-                seen.add(parts[0])
-                ssid, sig, sec, active = parts[0], parts[1], parts[2], parts[3] == "yes"
-                b = Gtk.Button(label=f"{'✓ ' if active else ''}{ssid}   ({sig}%  {sec or 'Open'})")
-                if active:
-                    b.add_css_class("suggested-action")
-                b.connect("clicked", lambda _w, s=ssid: connect_wifi(s))
-                net_box.append(b)
-            status.set_text("Tap a network above to connect." if seen else "No networks found. Tap Scan to try again.")
-
-        def connect_wifi(ssid: str):
-            pw = pw_entry.get_text().strip()
-            cmd = ["nmcli", "dev", "wifi", "connect", ssid]
-            if pw:
-                cmd += ["password", pw]
-
-            def work():
-                # Not run_out(): its error text would repeat the command, password included.
-                try:
-                    res = subprocess.run(cmd, capture_output=True, text=True, timeout=45)
-                except (subprocess.SubprocessError, OSError):
-                    return f"Connecting to {ssid} timed out."
-                if res.returncode == 0:
-                    return f"Connected to {ssid}"
-                return (res.stderr or res.stdout).strip() or f"Could not connect to {ssid}"
-
-            status.set_text(f"Connecting to {ssid}…")
-            in_background(work, status.set_text)
-
-        b_scan = Gtk.Button(label="↻ Scan Wi-Fi Networks")
-        b_scan.add_css_class("suggested-action")
-        b_scan.connect("clicked", scan_wifi)
-        box.append(b_scan)
-        box.append(pw_entry)
-        box.append(net_box)
-        box.append(status)
+        box.append(wifi_panel.WifiPanel())
 
         box.append(Gtk.Separator())
         box.append(Gtk.Label(label="LocalSend & Bluetooth", xalign=0, css_classes=["title-2"]))

@@ -11,7 +11,6 @@ Fluid edge-reveal choreography:
 """
 
 import ctypes
-import datetime
 import os
 import signal
 import subprocess
@@ -19,6 +18,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, "/usr/local/lib/ashlar")
+import local_clock  # noqa: E402
 import net_status  # noqa: E402
 import shell_ipc  # noqa: E402
 
@@ -192,7 +192,7 @@ class AshlarRailApp(Adw.Application):
         hud_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         self.hud_box = hud_box
         hud_box.add_css_class("rail-hud")
-        now = datetime.datetime.now()
+        now = local_clock.now()
         lbl_time = Gtk.Label(label=now.strftime("%-I:%M"))
         lbl_time.add_css_class("hud-time")
         lbl_time.set_xalign(0)

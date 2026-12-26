@@ -255,8 +255,8 @@ class AshlarCascadeApp(Adw.Application):
         }
         /* Top-right corner-flush miniature candy cluster on each Cascade 3D card */
         .candy-mini {
-            min-width: 22px;
-            min-height: 18px;
+            min-width: 20px;
+            min-height: 20px;
             border-radius: 0px;
             border-top: none;
             border-bottom: 1px solid rgba(210, 238, 255, 0.80);
@@ -270,15 +270,9 @@ class AshlarCascadeApp(Adw.Application):
             margin-top: 0;
             margin-bottom: 8px;
         }
-        .candy-mini-first {
-            border-bottom-left-radius: 4px;
-        }
         .candy-mini-close {
-            min-width: 26px;
             border-left: none;
             border-right: none;
-            border-top-right-radius: 6px;
-            border-bottom-right-radius: 4px;
             border-bottom-color: #ffc2ba;
             background: linear-gradient(180deg, #ffd2cc 0%, #e46357 48%, #a61610 50%, #d63528 100%);
         }
@@ -631,11 +625,9 @@ class AshlarCascadeApp(Adw.Application):
             t_lbl.set_ellipsize(3)
             t_lbl.set_valign(Gtk.Align.CENTER)
             tbar.append(t_lbl)
-            for b_i, (sym, is_close) in enumerate((("—", False), ("□", False), ("✕", True))):
+            for sym, is_close in (("—", False), ("□", False), ("✕", True)):
                 gem = Gtk.Label(label=sym)
                 gem.add_css_class("candy-mini")
-                if b_i == 0:
-                    gem.add_css_class("candy-mini-first")
                 if is_close:
                     gem.add_css_class("candy-mini-close")
                 tbar.append(gem)

@@ -37,6 +37,8 @@ You have **full root (`sudo`, passwordless) and live Wayland session access** on
 - **Glass Desktop Mode (Translucent 45° Glare Glass + Bespoke GPU Animations + Live Kawase Blur)**:
   - Wayfire Compositor Config (`glass-pop` gentle open/close dissolve+scale, `glass-dock` downward Prism Bar minimize/restore, `crossfade` maximize/snap, Kawase `blur`, live 3D `switcher`, `ipc`): `~/.config/wayfire.ini`
   - Native C++ Wayfire Glass DWM Animation Plugin: `/usr/src/ashlar/ashlar-glass-anim.cpp` → `/usr/lib/wayfire/libashlar-glass-anim.so`
+  - Title bars for apps without their own (terminal, Qt): `/usr/src/ashlar/ashlar-decoration/`. GTK title bars and buttons: `window_buttons_css` in `/usr/local/bin/ashlar-theme`. Keep the two looking alike.
+  - Glass blur: `/usr/src/ashlar/ashlar-blur/`. Do not go back to Wayfire's own `blur` plugin: version 0.11.0 draws windows squeezed in portrait.
   - Session Autostart: `/usr/local/bin/ashlar-autostart`
   - Mode Switcher (`enter|tile|exit|toggle`): `/usr/local/bin/ashlar-desktop`
   - Glossy Glass Bottom Bar + 3D Glowing Ashlar Jewel + Cascade 3D icon: `/usr/local/bin/ashlar-prism-bar`

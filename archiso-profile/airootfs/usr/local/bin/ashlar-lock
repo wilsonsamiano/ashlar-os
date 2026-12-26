@@ -15,13 +15,15 @@ crashes, the screen stays locked and the supervisor in main() starts it again.
 """
 
 import ctypes
-import datetime
 import hashlib
 import os
 import subprocess
 import sys
 import threading
 from pathlib import Path
+
+sys.path.insert(0, "/usr/local/lib/ashlar")
+import local_clock  # noqa: E402
 
 for _lib in ("libgtk4-layer-shell.so.0", "libgtk4-layer-shell.so"):
     try:
@@ -135,7 +137,7 @@ class AshlarLockApp(Adw.Application):
         curtain.set_margin_start(56)
         curtain.set_margin_bottom(64)
 
-        now = datetime.datetime.now()
+        now = local_clock.now()
         self.lbl_clock = Gtk.Label(label=now.strftime("%-I:%M"), xalign=0)
         self.lbl_clock.add_css_class("lock-time")
         lbl_date = Gtk.Label(label=now.strftime("%A, %B %-d"), xalign=0)
@@ -263,7 +265,7 @@ class AshlarLockApp(Adw.Application):
 
     def _tick_clock(self) -> bool:
         if self.lbl_clock:
-            self.lbl_clock.set_text(datetime.datetime.now().strftime("%-I:%M"))
+            self.lbl_clock.set_text(local_clock.now().strftime("%-I:%M"))
         return True
 
     def _start_face_verify(self):

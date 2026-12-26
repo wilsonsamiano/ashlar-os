@@ -14,6 +14,9 @@
  *   - ashlar/window-picture: a small picture of a window, for Cascade 3D and the left-edge switcher
  *   - ashlar/pull-window:    moves the active window under the finger during a swipe from the top edge
  *
+ * And it keeps windows on the screen when the tablet is turned: a window too big for the new shape is made to
+ * fit, and gets its own size and place back when the tablet is turned back.
+ *
  * Compiled strictly for baseline x86-64 (NO AVX/AVX2) for Surface Go 2 compatibility.
  */
 
@@ -32,12 +35,15 @@
 #include <wayfire/seat.hpp>
 #include <wayfire/util.hpp>
 #include <wayfire/util/log.hpp>
+#include <wayfire/workarea.hpp>
+#include <wayfire/workspace-set.hpp>
 
 #include <drm_fourcc.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -394,10 +400,95 @@ wf::json_t save_window_picture(const wf::json_t& data) {
     return reply;
 }
 
+/* The size and place a window had before turning the tablet made it too big for the screen. */
+struct size_before_turn_t : public wf::custom_data_t {
+    wf::geometry_t original{};
+    wf::geometry_t fitted{};
+    wf::geometry_t area{};
+    bool portrait = false;
+};
+
+/* Wayfire moves windows when the screen changes shape, but does not resize them, so a wide window hung off
+ * the side of a portrait screen with its close button out of reach. */
+class fit_after_turn_t {
+    std::map<wf::output_t*, wf::dimensionsf_t> last_size;
+
+    static bool same_size(const wf::geometry_t& a, const wf::geometry_t& b) {
+        return std::abs(a.width - b.width) < 2 && std::abs(a.height - b.height) < 2;
+    }
+
+    void fit(wayfire_toplevel_view view, const wf::geometry_t& area, bool portrait) {
+        auto now = view->get_geometry();
+        auto want = now;
+        auto saved = view->get_data<size_before_turn_t>();
+        bool resized_since = saved && !same_size(now, saved->fitted);
+        if (saved && (resized_since || saved->portrait == portrait)) {
+            if (!resized_since) {
+                want = saved->original;
+                want.x *= area.width / saved->area.width;
+                want.y *= area.height / saved->area.height;
+            }
+            view->erase_data<size_before_turn_t>();
+            saved = nullptr;
+        }
+
+        auto fitted = want;
+        fitted.width = std::min(want.width, area.width);
+        fitted.height = std::min(want.height, area.height);
+        fitted.x = std::clamp(want.x, area.x, area.x + area.width - fitted.width);
+        fitted.y = std::clamp(want.y, area.y, area.y + area.height - fitted.height);
+        if (!same_size(fitted, want) && !saved) {
+            auto before = std::make_unique<size_before_turn_t>();
+            before->original = want;
+            before->fitted = fitted;
+            before->area = area;
+            before->portrait = !portrait;
+            view->store_data(std::move(before));
+        }
+        if (fitted != now) view->set_geometry(fitted);
+    }
+
+    wf::signal::connection_t<wf::output_layout_configuration_changed_signal> on_change =
+        [this] (wf::output_layout_configuration_changed_signal*) {
+        /* Panels take their new place first */
+        settle.set_timeout(250, [this] () { check(); });
+    };
+
+    void check() {
+        for (auto output : wf::get_core().output_layout->get_outputs()) {
+            auto size = output->get_screen_size();
+            auto known = last_size.find(output);
+            bool turned = known != last_size.end() && known->second != size;
+            last_size[output] = size;
+            if (!turned) continue;
+            auto area = output->workarea->get_workarea();
+            for (auto& view : output->wset()->get_views(wf::WSET_MAPPED_ONLY)) {
+                auto state = view->toplevel()->current();
+                if (!state.fullscreen && !state.tiled_edges) fit(view, area, size.height > size.width);
+            }
+        }
+    }
+
+  public:
+    void start() {
+        wf::get_core().output_layout->connect(&on_change);
+        check();
+    }
+
+    void stop() {
+        on_change.disconnect();
+        settle.disconnect();
+    }
+
+  private:
+    wf::wl_timer<false> settle;
+};
+
 class ashlar_glass_anim_plugin_t : public wf::plugin_interface_t {
     wf::shared_data::ref_ptr_t<wf::animate::animate_effects_registry_t> registry;
     wf::shared_data::ref_ptr_t<wf::ipc::method_repository_t> ipc;
     pulled_window_t pulled;
+    fit_after_turn_t fit_after_turn;
 
     /* A finger on the last pixel reports exactly 1.0, which Wayfire maps to just outside the
      * screen. Its move plugin then drops the snap, so dragging a window to the right (or bottom)
@@ -411,6 +502,7 @@ class ashlar_glass_anim_plugin_t : public wf::plugin_interface_t {
   public:
     void init() override {
         wf::get_core().connect(&on_touch_motion);
+        fit_after_turn.start();
         registry->register_effect("glass-pop", wf::animate::effect_description_t{
             .generator = []() { return std::make_unique<glass_pop_animation_t>(); },
             .default_duration = []() {
@@ -452,6 +544,7 @@ class ashlar_glass_anim_plugin_t : public wf::plugin_interface_t {
 
     void fini() override {
         pulled.drop();
+        fit_after_turn.stop();
         ipc->unregister_method("ashlar/window-picture");
         ipc->unregister_method("ashlar/pull-window");
         registry->unregister_effect("glass-pop");

@@ -42,25 +42,30 @@ for name in ashlar-gestures ashlar-toplevel ashlar-autobrightness; do
     mv -f "$dst.tmp" "$dst"
 done
 
-# Compile bespoke Wayfire Glass DWM animation plugin when Wayfire C++ headers are installed
-PLUGIN_SRC="$SRC_DIR/ashlar-glass-anim.cpp"
-if [[ -f "$PLUGIN_SRC" && -f /usr/include/wayfire/plugin.hpp && -d /usr/include/glm ]]; then
+# Compile the Wayfire plugins (window animations, glass blur and title bars) when Wayfire's C++ headers are installed
+build_plugin() {
+    local name="$1" dst="$PLUGIN_DIR/lib$1.so"
+    shift
+    echo "==> Compiling lib$name.so (Wayfire plugin, baseline x86-64)..."
+    g++ -std=c++20 -shared -fPIC "${BASE_FLAGS[@]}" -Wno-unused-parameter \
+        "${WF_CFLAGS[@]}" -o "$dst.tmp" "$@"
+    verify_baseline_isa "$dst.tmp"
+    chmod 755 "$dst.tmp"
+    mv -f "$dst.tmp" "$dst"
+}
+
+if [[ -f /usr/include/wayfire/plugin.hpp && -d /usr/include/glm ]]; then
     mkdir -p "$PLUGIN_DIR"
-    PLUGIN_DST="$PLUGIN_DIR/libashlar-glass-anim.so"
     WF_CFLAGS=()
     if command -v pkg-config >/dev/null 2>&1 && pkg-config --exists wayfire; then
         read -ra WF_CFLAGS <<< "$(pkg-config --cflags wayfire)"
     else
         WF_CFLAGS=(-I/usr/include -I/usr/include/pixman-1 -I/usr/include/wlroots-0.20)
     fi
-    echo "==> Compiling libashlar-glass-anim.so (Wayfire Glass DWM animations, baseline x86-64)..."
-    g++ -std=c++20 -shared -fPIC "${BASE_FLAGS[@]}" -Wno-unused-parameter \
-        "${WF_CFLAGS[@]}" \
-        -o "$PLUGIN_DST.tmp" "$PLUGIN_SRC"
-    verify_baseline_isa "$PLUGIN_DST.tmp"
-    chmod 755 "$PLUGIN_DST.tmp"
-    mv -f "$PLUGIN_DST.tmp" "$PLUGIN_DST"
-    echo "==> Installed $PLUGIN_DST!"
+    build_plugin ashlar-glass-anim "$SRC_DIR/ashlar-glass-anim.cpp"
+    build_plugin ashlar-blur "$SRC_DIR"/ashlar-blur/*.cpp
+    read -ra PANGO <<< "$(pkg-config --cflags --libs pangocairo)"
+    build_plugin ashlar-decoration "$SRC_DIR"/ashlar-decoration/*.cpp "${PANGO[@]}"
 fi
 
 echo "==> Baseline x86-64 native utilities ready in $OUT_DIR!"

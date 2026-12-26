@@ -20,3 +20,4 @@ __pycache__/
 *.pyc
 archiso-profile/airootfs/usr/lib/wayfire/libashlar-decoration.so
 archiso-profile/airootfs/usr/lib/wayfire/libashlar-blur.so
+archiso-profile/airootfs/usr/lib/wayfire/libashlar-touch-guard.so

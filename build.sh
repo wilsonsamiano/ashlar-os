@@ -41,7 +41,7 @@ if [[ -s "$PROFILE_DIR/airootfs/usr/share/ashlar/surface.asc" ]]; then
 fi
 
 # Compile baseline x86-64 C/C++ hot-path utilities and Wayfire Glass animation plugin
-"$PROFILE_DIR/airootfs/usr/src/ashlar/build-native.sh" \
+bash "$PROFILE_DIR/airootfs/usr/src/ashlar/build-native.sh" \
     "$PROFILE_DIR/airootfs/usr/src/ashlar" \
     "$PROFILE_DIR/airootfs/usr/local/bin" \
     "$PROFILE_DIR/airootfs/usr/lib/wayfire"

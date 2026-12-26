@@ -62,7 +62,7 @@ apply_modes() {
 install_tree() {
     local tree="$1" commit="$2" stage backup changes merged=0
     stage="$tree/archiso-profile/airootfs"
-    [[ -x "$stage/usr/src/ashlar/build-native.sh" ]] || die "The download is incomplete. Nothing was changed."
+    [[ -f "$stage/usr/src/ashlar/build-native.sh" ]] || die "The download is incomplete. Nothing was changed."
 
     # Before anything else: put the edits made on this tablet into the new version, or stop.
     changes="$tree/archiso-profile/airootfs/usr/local/lib/ashlar/os_changes.py"
@@ -73,7 +73,7 @@ install_tree() {
 
     echo "==> Preparing the new version..."
     apply_modes "$tree" "$stage"
-    "$stage/usr/src/ashlar/build-native.sh" "$stage/usr/src/ashlar" "$stage/usr/local/bin" "$stage/usr/lib/wayfire" \
+    bash "$stage/usr/src/ashlar/build-native.sh" "$stage/usr/src/ashlar" "$stage/usr/local/bin" "$stage/usr/lib/wayfire" \
         || die "The new version did not compile. Nothing was changed."
 
     backup="$STATE/before-update"

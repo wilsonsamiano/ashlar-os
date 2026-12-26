@@ -1,10 +1,11 @@
-"""AI apps that are in neither the Arch repos nor Flathub, for the App Store and `ashlar-ai`.
+"""AI and creative apps that are in neither the Arch repos nor Flathub, for the App Store and `ashlar-ai`.
 
 Every recipe fetches from the maker's own site or npm package and installs into the
 user's home folder, without root:
 - SCRIPTS: tools whose maker ships an install script (agy, Claude Code, ...).
 - NPM:     tools published on npm.
 - DESKTOP: desktop apps, unpacked to ~/.local/opt/<id> with a launcher.
+- BUNDLES: Flatpak apps whose maker publishes them as a file on GitHub, not on Flathub.
 
 Left out on purpose: apps that need AVX/AVX2, which this tablet's processor lacks
 (Jan and LM Studio say so themselves).
@@ -74,6 +75,13 @@ NPM = {
     "abacus-cli": ("abacusai", "@abacus-ai/cli"),
     "ccusage": ("ccusage", "ccusage"),
 }
+
+# id: (name, Flatpak app id, GitHub repository, what the file's name ends with)
+BUNDLES = {
+    "artcraft-launcher": ("ArtCraft Launcher", "ai.storyteller.artcraft-launcher", "storytold/craft-launcher",
+                          "-linux-x86_64.flatpak"),
+}
+FLATPAKS = HOME / ".local/share/flatpak/app"
 
 # Arch packages whose bare command is not enough to start using them.
 START = {
@@ -248,15 +256,53 @@ def install_desktop(app_id: str) -> None:
     subprocess.run(["update-desktop-database", str(APPLICATIONS)], check=False, stderr=subprocess.DEVNULL)
 
 
+def bundle_version(flatpak_id: str) -> str:
+    """The installed version, or "". Asked of Flatpak, as the app may also update itself."""
+    out = subprocess.run(["flatpak", "info", "--user", flatpak_id], capture_output=True, text=True,
+                         env={**os.environ, "LC_ALL": "C"}).stdout
+    found = re.search(r"^\s*Version: (\S+)", out, re.M)
+    return found.group(1) if found else ""
+
+
+def install_bundle(app_id: str) -> None:
+    name, flatpak_id, repo, ending = BUNDLES[app_id]
+    release = json.loads(fetch(f"https://api.github.com/repos/{repo}/releases/latest"))
+    if bundle_version(flatpak_id) == release["tag_name"].removeprefix("v"):
+        print(f"{name} is already up to date.")
+        return
+    asset = next(a for a in release["assets"] if a["name"].endswith(ending))
+    sha = (asset.get("digest") or "").removeprefix("sha256:")
+    if not sha:
+        raise RuntimeError("the maker gives no checksum for this download")
+    # The runtime it needs comes from Flathub.
+    subprocess.run(["flatpak", "remote-add", "--if-not-exists", "--user", "flathub",
+                    "https://flathub.org/repo/flathub.flatpakrepo"], check=True)
+    with tempfile.TemporaryDirectory(prefix="ashlar-ai-", dir="/var/tmp") as tmp:
+        file = Path(tmp) / "app.flatpak"
+        print(f"==> Downloading {name}...", flush=True)
+        subprocess.run(["curl", "-fsSL", "--proto", "=https", "--retry", "3", asset["browser_download_url"],
+                        "-o", str(file)], check=True)
+        with file.open("rb") as f:
+            if hashlib.file_digest(f, "sha256").hexdigest() != sha:
+                raise RuntimeError("the download does not match the maker's checksum")
+        print(f"==> Installing {name}...", flush=True)
+        subprocess.run(["flatpak", "install", "--user", "-y", "--noninteractive", "--or-update", "--bundle", str(file)],
+                       check=True)
+
+
 # ---- What the store and `ashlar-ai` use ----
 
 def command_of(app_id: str) -> str:
+    if app_id in BUNDLES:
+        return f"flatpak run {BUNDLES[app_id][1]}"
     return (SCRIPTS.get(app_id) or NPM.get(app_id) or (app_id,))[0]
 
 
 def installed(app_id: str) -> bool:
     if app_id in DESKTOP:
         return (OPT / app_id / ".ashlar-version").is_file()
+    if app_id in BUNDLES:
+        return (FLATPAKS / BUNDLES[app_id][1] / "current").exists()
     if app_id in NPM:
         return (NPM_PREFIX / "bin" / NPM[app_id][0]).exists()
     if app_id in SCRIPTS:
@@ -267,6 +313,8 @@ def installed(app_id: str) -> bool:
 def install(app_id: str) -> None:
     if app_id in DESKTOP:
         install_desktop(app_id)
+    elif app_id in BUNDLES:
+        install_bundle(app_id)
     elif app_id in NPM:
         if not shutil.which("npm"):
             subprocess.run(["sudo", "/usr/local/sbin/ashlar-updater", "install", "npm"], check=True)
@@ -292,6 +340,8 @@ def remove(app_id: str) -> None:
         shutil.rmtree(OPT / app_id, ignore_errors=True)
         for path in (BIN / app_id, APPLICATIONS / f"{app_id}.desktop", ICONS / f"ashlar-ai-{app_id}.png"):
             path.unlink(missing_ok=True)
+    elif app_id in BUNDLES:
+        subprocess.run(["flatpak", "uninstall", "--user", "-y", "--noninteractive", BUNDLES[app_id][1]], check=True)
     elif app_id in NPM:
         subprocess.run(["npm", "uninstall", "-g", NPM[app_id][1]], env=ENV, check=True)
     elif app_id in SCRIPTS:
@@ -306,9 +356,9 @@ def remove(app_id: str) -> None:
 
 
 def update_all() -> bool:
-    """Bring npm tools and desktop apps up to date; tools with an install script update themselves."""
+    """Bring npm tools, desktop apps and bundles up to date; tools with an install script update themselves."""
     ok = True
-    for app_id in [*NPM, *DESKTOP]:
+    for app_id in [*NPM, *DESKTOP, *BUNDLES]:
         if installed(app_id):
             try:
                 install(app_id)
@@ -332,7 +382,7 @@ def main(argv: list[str]) -> int:
             os.chdir(HOME)
             os.execvpe("bash", ["bash", "-c", f"{START.get(app_id) or command_of(app_id)}; exec bash"], ENV)
         elif action == "list":
-            for a in [*SCRIPTS, *NPM, *DESKTOP]:
+            for a in [*SCRIPTS, *NPM, *DESKTOP, *BUNDLES]:
                 print(f"{a}\t{'installed' if installed(a) else '-'}\t{command_of(a)}")
         else:
             print("Usage: ashlar-ai <install|remove|run> <app> | update | list")

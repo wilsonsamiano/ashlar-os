@@ -311,9 +311,17 @@ class StoreAiApps(unittest.TestCase):
         catalog = json.loads((AIROOTFS / "home/ashlar/.config/ashlar/store-catalog.json").read_text())
         self.assertEqual(len({a["id"] for a in catalog}), len(catalog))
         entries = {a["pkg"]: a["cmd"] for a in catalog if a["backend"] == "ai"}
-        self.assertEqual(set(entries), {*ai.SCRIPTS, *ai.NPM, *ai.DESKTOP})
+        self.assertEqual(set(entries), {*ai.SCRIPTS, *ai.NPM, *ai.DESKTOP, *ai.BUNDLES})
         for app_id, cmd in entries.items():
-            self.assertEqual(cmd, app_id if app_id in ai.DESKTOP else f"foot -e ashlar-ai run {app_id}")
+            if app_id in ai.BUNDLES:
+                self.assertEqual(cmd, ai.command_of(app_id))
+            else:
+                self.assertEqual(cmd, app_id if app_id in ai.DESKTOP else f"foot -e ashlar-ai run {app_id}")
+
+    def test_artcraft_launcher_gets_the_themed_title_bar(self):
+        ini = (AIROOTFS / "home/ashlar/.config/wayfire.ini").read_text()
+        forced = next(line for line in ini.splitlines() if line.startswith("forced_views"))
+        self.assertIn('app_id is "ai.storyteller.artcraft-launcher"', forced)
 
 
 class StoreLaunchers(unittest.TestCase):

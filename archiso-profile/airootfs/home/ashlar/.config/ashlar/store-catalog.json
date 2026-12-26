@@ -1,5 +1,17 @@
 [
   {
+    "id": "ai.storyteller.artcraft-launcher",
+    "name": "ArtCraft Launcher",
+    "category": "Creative",
+    "desc": "Install, update and open the Craft apps: photo, video, audio, documents, 3D and more",
+    "backend": "ai",
+    "pkg": "artcraft-launcher",
+    "cmd": "flatpak run ai.storyteller.artcraft-launcher",
+    "glyph": "\ud83c\udfa8",
+    "color": "#2f6bff",
+    "icon_name": "ai.storyteller.artcraft-launcher"
+  },
+  {
     "id": "tic-tac-toe",
     "name": "Tic-Tac-Toe",
     "category": "My Apps",

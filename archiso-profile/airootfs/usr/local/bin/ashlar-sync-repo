@@ -41,6 +41,7 @@ EXCLUDED_PATHS = {
 }
 EXCLUDED_PREFIXES = (
     "home/ashlar/.local/share/applications/",
+    "home/ashlar/.local/bin/",  # launchers the Store made for apps installed on this tablet
 )
 
 

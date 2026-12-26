@@ -54,6 +54,13 @@ class TabletChanges(unittest.TestCase):
         self.write(self.new, RAIL, SCRIPT.replace("echo 5\n", "echo theirs\n"))
         self.assertEqual(self.merge()[1], [RAIL])
 
+    def test_newer_build_of_a_program_replaces_the_tablets(self):
+        for side, content in ((self.base, b"\0old"), (self.root, b"\0mine"), (self.new, b"\0newer")):
+            (side / RAIL).write_bytes(content)
+        changes, clashes = self.merge()
+        self.assertEqual((clashes, changes[0].replaced), ([], True))
+        self.assertEqual((self.new / RAIL).read_bytes(), b"\0newer")
+
     def test_combination_that_does_not_run_stops_the_update(self):
         self.write(self.root, RAIL, SCRIPT.replace("echo 2\n", "if true; then\necho 2\nfi\n"))
         self.write(self.new, RAIL, SCRIPT.replace("echo 17\n", "fi\n"))

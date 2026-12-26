@@ -135,6 +135,7 @@ class AshlarRailApp(Adw.Application):
         self._dismissed = False
         self.start_devices = start_devices
         self.from_drag = from_drag
+        self._swipe_active = from_drag
         self._closing = False
         self.hud_box: Gtk.Widget | None = None
 
@@ -250,11 +251,13 @@ class AshlarRailApp(Adw.Application):
         if self._closing:
             return
         if phase == "end":
+            GLib.timeout_add(120, lambda: (setattr(self, "_swipe_active", False), False)[1])
             if self.panel.release(velocity):
                 self.hud_box.add_css_class("rail-hud-in")
             else:
                 self._dismiss()
             return
+        self._swipe_active = True
         self.panel.drag_to(distance * (self._windows[0].get_width() or 1280))
 
     def _show_controls(self):
@@ -354,8 +357,20 @@ class AshlarRailApp(Adw.Application):
         box.append(ic)
         box.append(tx)
         btn.set_child(box)
-        btn.connect("clicked", callback)
+        btn.connect("clicked", lambda *a: None if self._swipe_active else callback(*a))
         return btn
+
+    def _is_home_open(self) -> bool:
+        if self._host_app is not None and hasattr(self._host_app, "active"):
+            return "home" in self._host_app.active
+        home_pid = RUNTIME / "ashlar-home.pid"
+        if not home_pid.exists():
+            return False
+        try:
+            os.kill(int(home_pid.read_text().strip()), 0)
+            return True
+        except (ValueError, OSError):
+            return False
 
     def _build_rail_strip(self) -> Gtk.Widget:
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
@@ -365,17 +380,25 @@ class AshlarRailApp(Adw.Application):
         box.set_margin_top(16)
         box.set_margin_bottom(16)
 
+        if self._is_home_open():
+            center_item = ("app-desktop.svg", "◫", "Desktop", lambda *_: self._dismiss("/usr/local/bin/ashlar-desktop enter"))
+        else:
+            center_item = ("ashlar-logo.svg", "▤", "Home", lambda *_: self._dismiss("/usr/local/bin/ashlar-desktop exit"))
+
         items = [
             ("rail-search.svg", "⌕", "Search", lambda *_: self._dismiss("/usr/local/bin/ashlar-home search")),
-            ("rail-voice.svg", "◉", "Airborne", lambda *_: self._dismiss("/usr/local/bin/airborne-voice open")),
-            ("ashlar-mono.svg", "▤", "Home", lambda *_: self._dismiss("/usr/local/bin/ashlar-home toggle")),
-            ("rail-desktop.svg", "◫", "Desktop", lambda *_: self._dismiss("/usr/local/bin/ashlar-desktop toggle")),
+            ("app-airborne.svg", "◉", "Airborne", lambda *_: self._dismiss("/usr/local/bin/airborne-voice open")),
+            center_item,
             ("rail-controls.svg", "≡", "Controls", lambda *_: self._show_controls()),
-            ("rail-settings.svg", "⬡", "Settings", lambda *_: self._dismiss("/usr/local/bin/ashlar-settings")),
+            ("app-settings.svg", "⬡", "Settings", lambda *_: self._dismiss("/usr/local/bin/ashlar-settings")),
         ]
         for svg, fb, lbl, cb in items:
             box.append(self._rail_button(svg, fb, lbl, cb))
-        return box
+        scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vscrollbar_policy=Gtk.PolicyType.AUTOMATIC)
+        scroll.set_vexpand(True)
+        scroll.set_propagate_natural_width(True)
+        scroll.set_child(box)
+        return scroll
 
     def _build_devices_pane(self) -> Gtk.Widget:
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)

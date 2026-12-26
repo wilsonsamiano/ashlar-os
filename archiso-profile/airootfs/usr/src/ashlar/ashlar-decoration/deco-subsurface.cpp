@@ -458,6 +458,7 @@ static const own_buttons_t apps_with_own_buttons[] = {
     {"dev.edfloreshz.WritingTools", 126, 46},
     {"rocket-chat", 138, 39},
     {"podman-desktop", 102, 36},
+    {"Logseq", 144, 47},
     {"ai.storyteller.craft-anything", 140, 40}, // the same buttons, in a header 40 high
 };
 

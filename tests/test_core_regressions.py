@@ -346,6 +346,29 @@ class StoreAiApps(unittest.TestCase):
                 self.assertFalse(frames._set_toml_default(path, "window_frame", "system"))
                 self.assertEqual(path.read_text(), kept)
 
+    def test_brave_takes_the_theme_colors_unless_another_look_was_picked(self):
+        import json
+        import tempfile
+        spec = importlib.util.spec_from_file_location("app_frames", AIROOTFS / "usr/local/lib/ashlar/app_frames.py")
+        frames = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(frames)
+        self.assertIn("--gtk-version=3", (AIROOTFS / "etc/brave/ashlar-flags.conf").read_text().splitlines())
+        with tempfile.TemporaryDirectory() as tmp:
+            root, prefs = Path(tmp), Path(tmp, "Default/Preferences")
+            frames.CHROMIUM = [(root, root, ("browser", "custom_chrome_frame"), False)]
+            frames.GTK_COLORS, frames.NATIVE_FRAME, frames.FLATPAK_APPS = [root], [], root / "none"
+
+            def after(saved):
+                prefs.parent.mkdir(exist_ok=True)
+                prefs.write_text(json.dumps(saved))
+                frames.set_app_defaults()
+                return json.loads(prefs.read_text()).get("extensions", {}).get("theme", {}).get("system_theme")
+
+            self.assertEqual(after({}), 1)
+            self.assertEqual(after({"extensions": {"theme": {"id": "", "system_theme": 0}}}), 0)
+            self.assertIsNone(after({"extensions": {"theme": {"id": "sometheme"}}}))
+            self.assertIsNone(after({"browser": {"theme": {"user_color2": -123}}}))
+
 
 class StoreLaunchers(unittest.TestCase):
     def test_flathub_apps_with_extra_options_start_the_same_everywhere(self):

@@ -45,6 +45,9 @@ CHROMIUM = [
      ("vivaldi", "windows", "use_native_decoration"), True),
 ]
 
+# Browsers that can take their colors from the GTK theme ("Use GTK" in their appearance settings)
+GTK_COLORS = [root for program, root, *_ in CHROMIUM if program in (Path("/usr/bin/chromium"), Path("/opt/brave-bin"))]
+
 # VS Code and the editors made from it, and Obsidian: the program, its settings file, and the setting
 NATIVE_FRAME = [
     (Path("/usr/bin/code"), HOME / ".config/Code - OSS/User/settings.json", "window.titleBarStyle"),
@@ -102,6 +105,16 @@ def _set_default(path: Path, keys: tuple[str, ...], value) -> bool:
     return True
 
 
+def _has_own_theme(path: Path) -> bool:
+    """Whether a theme or color was picked in the browser."""
+    try:
+        data = json.loads(path.read_text())
+        return bool(data.get("extensions", {}).get("theme", {}).get("id")
+                    or data.get("browser", {}).get("theme", {}).get("user_color2"))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def _is_running(profiles: Path) -> bool:
     """A browser writes its settings when it closes, over anything changed in the meantime."""
     try:
@@ -117,6 +130,8 @@ def set_app_defaults() -> None:
         if program.exists() and not _is_running(root):
             for profile in {p.parent for p in root.glob("*/Preferences")} | {root / "Default"}:
                 _set_default(profile / "Preferences", keys, value)
+                if root in GTK_COLORS and not _has_own_theme(profile / "Preferences"):
+                    _set_default(profile / "Preferences", ("extensions", "theme", "system_theme"), 1)
     for program, settings, key in NATIVE_FRAME:
         if program.exists():
             _set_default(settings, (key,), "native")

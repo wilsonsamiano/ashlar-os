@@ -38,6 +38,10 @@ def live_env() -> dict:
         env["WAYLAND_DISPLAY"] = real[0].name if real else "wayland-0"
     if not env.get("DBUS_SESSION_BUS_ADDRESS") and (Path(runtime_dir) / "bus").exists():
         env["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={runtime_dir}/bus"
+    if not env.get("WAYFIRE_SOCKET"):
+        wf_socks = sorted(Path(runtime_dir).glob("wayfire-wayland-*.socket"))
+        if wf_socks:
+            env["WAYFIRE_SOCKET"] = str(wf_socks[0])
     home = env.get("HOME") or "/home/ashlar"
     extra = f"{home}/.local/bin:{home}/.antigravity/bin:{home}/.grok/bin:{home}/.opencode/bin:{home}/.npm-global/bin"
     env["PATH"] = f"{extra}:{env.get('PATH', '/usr/local/bin:/usr/bin:/bin')}"
@@ -381,6 +385,26 @@ def main() -> int:
         surface = "/usr/local/bin/ashlar-start" if desktop else "/usr/local/bin/ashlar-home"
         return subprocess.run([surface, "toggle"], env=env, check=False).returncode
 
+    if cmd == "super-nav":
+        sub = args[0] if args else "tab"
+        sys.path.insert(0, "/usr/local/lib/ashlar")
+        try:
+            import shell_ipc as _shell_ipc
+            os.environ["XDG_RUNTIME_DIR"] = env["XDG_RUNTIME_DIR"]
+            if _shell_ipc.send_shell_cmd("super-nav", sub):
+                return 0
+        except Exception:
+            pass
+        if sub in ("left", "right", "up"):
+            wf_snap({"left": "left", "right": "right", "up": "max"}[sub], None, env)
+        elif sub in ("tab", "shift-tab"):
+            desktop = (Path(env["XDG_RUNTIME_DIR"]) / "ashlar-desktop-mode").exists()
+            subprocess.Popen(
+                ["/usr/local/bin/ashlar-cascade" if desktop else "/usr/local/bin/ashlar-switcher", "toggle"],
+                env=env, start_new_session=True,
+            )
+        return 0
+
     if cmd == "fullscreen":
         return 0 if wf_fullscreen(args[0] if args else "", env) else 1
 
@@ -405,7 +429,7 @@ def main() -> int:
                 wf_cfg.touch()  # Wayfire auto-reloads wayfire.ini via inotify immediately!
         if target in ("all", "shell"):
             subprocess.run(["pkill", "-f", "/usr/local/bin/ashlar-shell"], check=False)
-            subprocess.Popen(["/usr/local/bin/ashlar-shell"], env=env, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.Popen(["/usr/local/bin/ashlar-shell"], env={**env, "MALLOC_ARENA_MAX": "2"}, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             shell_sock = Path(env["XDG_RUNTIME_DIR"]) / "ashlar-shell.sock"
             for _ in range(50):  # wait, or the Prism Bar below starts as a stray standalone process
                 time.sleep(0.1)
@@ -416,6 +440,8 @@ def main() -> int:
             subprocess.Popen(["/usr/local/bin/ashlar-gestures"], env=env, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if target in ("all", "autorotate"):
             subprocess.run(["pkill", "-f", "/usr/local/bin/ashlar-autorotate"], check=False)
+            # An old monitor-sensor inherited the rotation lock and blocked the next start.
+            subprocess.run(["pkill", "-f", "monitor-sensor --accel"], check=False)
             subprocess.Popen(["/usr/local/bin/ashlar-autorotate"], env=env, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if target in ("all", "prism-bar"):
             if (Path(env["XDG_RUNTIME_DIR"]) / "ashlar-desktop-mode").exists():

@@ -468,6 +468,20 @@ class SyncRepo(unittest.TestCase):
             self.assertIsNone(space["combine"]("x", b"second edit", target))
 
 
+class SmoothScreen(unittest.TestCase):
+    def test_brightness_moves_smoothly(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            program = Path(tmp, "autobrightness")
+            subprocess.run(["gcc", "-O2", "-Wall", "-Wextra", "-Werror", "-o", program,
+                            AIROOTFS / "usr/src/ashlar/ashlar-autobrightness.c", "-lm"], check=True)
+            result = subprocess.run([program, "--self-test"], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_panel_self_refresh_stays_off(self):
+        options = (AIROOTFS / "etc/modprobe.d/99-ashlar-power.conf").read_text()
+        self.assertRegex(options, r"(?m)^options i915 .*enable_psr=0")
+
+
 class StoreLaunchers(unittest.TestCase):
     def test_flathub_apps_with_extra_options_start_the_same_everywhere(self):
         import json

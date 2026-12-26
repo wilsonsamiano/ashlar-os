@@ -629,7 +629,7 @@ class AshlarSettingsApp(Adw.Application):
         box.append(Gtk.Separator())
         box.append(Gtk.Label(label="Screen Brightness & Smooth Auto-Brightness", xalign=0, css_classes=["title-2"]))
         box.append(Gtk.Label(
-            label="Uses the Surface Go 2 ambient light sensor with a 2.5s hand-wave filter and 4-second continuous 60 Hz fade (zero stepping or flicker).",
+            label="Uses the Surface Go 2 ambient light sensor and follows the room in one slow, continuous movement. Passing shadows are ignored; moving the slider teaches it what you like.",
             xalign=0, wrap=True, css_classes=["dim-label"],
         ))
         ab_on = bool(self.cfg.get("auto_brightness", True))

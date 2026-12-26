@@ -106,6 +106,9 @@ def git_identity() -> tuple[str, str]:
     return name, email
 
 
+LEFT_OUT: list[str] = []  # files that could not be combined, so they are not on GitHub yet
+
+
 def sync_changes(changes: list[dict]) -> int:
     overlay = REPO_DIR / "archiso-profile/airootfs"
     synced = 0
@@ -137,6 +140,7 @@ def sync_changes(changes: list[dict]) -> int:
         merged = combine(rel, raw, dst)
         if merged is None:
             print(f"    Left out /{rel}: the repository changed the same lines. Combine it by hand.", file=sys.stderr)
+            LEFT_OUT.append(rel)
             continue
         dst.write_bytes(merged)
         try:
@@ -232,6 +236,12 @@ def main(argv: list[str]) -> int:
                     print(f"    {detail[-1]}")
                 print("    Publish those files to GitHub before finishing.")
                 return 2
+    if LEFT_OUT:
+        print(f"==> NOT finished. {len(LEFT_OUT)} file(s) were left out and are not on GitHub:")
+        for rel in LEFT_OUT:
+            print(f"    /{rel}")
+        print(f"    Combine each with its copy in {REPO_DIR}/archiso-profile/airootfs, then run this again.")
+        return 3
     return 0
 
 

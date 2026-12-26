@@ -370,6 +370,23 @@ class StoreAiApps(unittest.TestCase):
             self.assertIsNone(after({"browser": {"theme": {"user_color2": -123}}}))
 
 
+class SyncRepo(unittest.TestCase):
+    def test_a_file_that_was_left_out_is_an_error(self):
+        source = (AIROOTFS / "usr/local/bin/ashlar-sync-repo").read_text()
+        body = source[source.index("LEFT_OUT:"):source.index("def run_tests(")]
+        import sys
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "etc").mkdir()
+            Path(tmp, "etc/x.conf").write_text("mine")
+            space = {"ROOT": Path(tmp), "REPO_DIR": Path(tmp, "repo"), "EXCLUDED_PATHS": set(), "EXCLUDED_PREFIXES": (),
+                     "read_live_bytes": Path.read_bytes, "combine": lambda *_: None, "sys": sys, "os": None, "stat": None}
+            exec(body, space)
+            self.assertEqual(space["sync_changes"]([{"path": "etc/x.conf", "kind": "changed"}]), 0)
+            self.assertEqual(space["LEFT_OUT"], ["etc/x.conf"])
+        self.assertIn("return 3", source[source.index("if LEFT_OUT:"):])
+
+
 class StoreLaunchers(unittest.TestCase):
     def test_flathub_apps_with_extra_options_start_the_same_everywhere(self):
         import json

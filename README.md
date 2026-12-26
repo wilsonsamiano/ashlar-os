@@ -28,10 +28,10 @@ A lightweight (**under 512 MB RAM on idle**), multipurpose, **touch-first** Arch
 - **Full Touch Settings Center (`ashlar-settings`)**
   - **Day Mode / Night Mode** + **6 Glass Color Themes** (Crystal Blue, Midnight Obsidian, Emerald Aurora, Royal Amethyst, Ruby Sunset, Slate Frost).
   - **About & Support**: System & Updates includes a Buy Me a Coffee button (`https://buymeacoffee.com/wilsonsamiano`) that opens in Brave, with a copy-link fallback.
-  - **Night Eye Protection (`ashlar-nightlight`) & Smooth Auto-Brightness (`ashlar-autobrightness`)**: blue-light filter via `wlsunset` (`2600K–5400K` + auto sunset) plus a native C (~1.1 MB) Surface Go 2 ambient-light-sensor daemon with a 2.5s hand-wave filter and continuous 60 Hz 4-second raw-PWM smoothstep easing (zero visible stepping or flickering).
+  - **Night Eye Protection (`ashlar-nightlight`) & Smooth Auto-Brightness (`ashlar-autobrightness`)**: blue-light filter via `wlsunset` (`2600K–5400K` + auto sunset) plus a native C (~1.1 MB) Surface Go 2 ambient-light-sensor daemon that follows the room in one continuous, eye-even 60 Hz movement, ignores passing shadows and remembers what the slider teaches it.
   - **Graphical OS & App Updater (`ashlar-settings --updates`)**: check and apply Ashlar OS, Arch, Flatpak, Brave, and Game updates right inside Settings with a live progress bar and activity log (zero terminal).
   - **Surface Go 2 Studio Speaker DSP (`20-surface-go2-audio.conf`)**: PipeWire multiband EQ (+5.5 dB warm bass, 92 Hz rattle filter, vocal clarity & sparkle) with zero extra daemon RAM.
-  - **Zero-RAM AC/Battery Power Optimizer (`ashlar-power`)**: automatic `intel_pstate` EPP, PCIe ASPM, i915 PSR/FBC, audio codec power-save, and AX200 Wi-Fi power-save on battery.
+  - **Zero-RAM AC/Battery Power Optimizer (`ashlar-power`)**: automatic `intel_pstate` EPP, PCIe ASPM, i915 FBC (panel self-refresh stays off: it makes the Go 2 screen flicker), audio codec power-save, and AX200 Wi-Fi power-save on battery.
 - **Quiet Boot Splash (`plymouth` + Ashlar theme)**
   - Dark `#001f33` field, dressed-stone emblem, and a light three-dot pulse from initramfs through systemd until `greetd` / Wayfire takes over — so a long `quiet` boot never looks frozen. Debug boot stays verbose.
 - **Native Baseline `x86-64` C/C++ Hot Path + Instant-Wake Shell**

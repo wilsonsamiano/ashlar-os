@@ -1,25 +1,30 @@
 /*
- * ashlar-autobrightness.c — Ultra-Smooth, Zero-Flicker Auto-Brightness for Surface Go 2
+ * ashlar-autobrightness.c — Smooth auto-brightness for Surface Go 2
  *
- * Designed specifically for Surface Go 2's IIO Ambient Light Sensor (ACPI0008 / hid-sensor-als)
- * and high-resolution Intel UHD 615 PWM backlight (`intel_backlight`, ~96,000–120,000 raw steps):
- *   - Samples ALS gently at 2 Hz into an exponential moving average (~4s time constant)
- *   - Ignores hand waves / brief shadows via a 2.5-second sustained-change confirmation + ±4.5% deadband
- *   - Eases continuously at 60 Hz over 4.0 seconds using a cubic smoothstep S-curve (3t² - 2t³)
- *     directly in raw backlight integer steps (sub-0.01% precision — ZERO discrete steps, ZERO flicker!)
- *   - Respects manual user slider changes by learning a gentle user brightness bias
- *   - Automatically pauses when screen is blacked out (`brightness == 0`) or disabled in settings.json
- *   - ~1.1 MB RSS, 0.0% idle CPU; compiled strictly for baseline x86-64 (NO AVX/AVX2)
+ * The backlight follows the room's light in one continuous movement:
+ *   - The light sensor is read 4 times a second. The middle value of the last
+ *     2 seconds counts, so a hand or a shadow passing by changes nothing.
+ *   - Nothing moves until the light has really changed: 4.5% away for 1.75 s.
+ *     From then on the brightness follows the light until both are at rest,
+ *     instead of fading, stopping and fading again.
+ *   - It speeds up and slows down gently, at 60 Hz, in steps the eye sees as
+ *     equal. The backlight has only 1500 levels, and the eye notices one level
+ *     far more in the dark, so it moves through the dark levels more slowly.
+ *   - Moving the slider teaches it an offset, once the slider has been let go.
+ *   - Pauses while the screen is blacked out (brightness 0) or when turned off
+ *     in settings.json.
+ *   - No AVX/AVX2, about 1 MB of memory, asleep when nothing changes.
  *
  * CLI:
  *   ashlar-autobrightness              # run daemon (exits cleanly if no ALS or backlight)
- *   ashlar-autobrightness --self-test  # verify log-lux curve, deadband & continuous smoothstep ramp
+ *   ashlar-autobrightness --self-test  # check the movement against made-up rooms
  */
 
 #define _GNU_SOURCE
 #include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <math.h>
 #include <signal.h>
 #include <stdbool.h>
@@ -57,12 +62,16 @@ static bool read_double_file(const char *path, double *out) {
     return true;
 }
 
-static bool write_long_file(const char *path, long val) {
-    FILE *f = fopen(path, "w");
-    if (!f) return false;
-    int n = fprintf(f, "%ld\n", val);
-    int rc = fclose(f);
-    return n > 0 && rc == 0;
+static bool write_level(int fd, long val) {
+    char buf[32];
+    int n = snprintf(buf, sizeof(buf), "%ld\n", val);
+    return pwrite(fd, buf, (size_t)n, 0) == n;
+}
+
+static double now_s(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
 }
 
 static double clamp_d(double v, double lo, double hi) {
@@ -79,10 +88,133 @@ static double lux_to_fraction(double lux) {
     return clamp_d(f, 0.08, 1.00);
 }
 
-/* Smoothstep S-curve: zero velocity at start and end for imperceptible luminance shifts */
-static double smoothstep(double t) {
-    t = clamp_d(t, 0.0, 1.0);
-    return t * t * (3.0 - 2.0 * t);
+/* The backlight level (0..1 of the light it gives) and how bright the eye finds it */
+static double to_eye(double level) { return pow(clamp_d(level, 0.0, 1.0), 1.0 / 2.2); }
+static double from_eye(double eye) { return pow(clamp_d(eye, 0.0, 1.0), 2.2); }
+
+#define MIN_LEVEL 0.06
+#define SENSE_S 0.25        /* time between two light readings */
+#define READINGS 9          /* readings the middle one is taken from */
+#define DEADBAND 0.045      /* a smaller difference is left alone */
+#define CONFIRM_S 1.75      /* how long a difference must last */
+#define MAX_SPEED 0.15      /* fastest movement, in eye brightness per second */
+#define APPROACH_S 1.0      /* these two make it glide in without overshooting */
+#define SPEED_UP_S 0.25
+#define SLIDER_REST_S 1.0   /* the slider has been let go after this long */
+
+/* All of the decisions, without any files, so --self-test can try them */
+typedef struct {
+    double max_raw;
+    double lux[READINGS];
+    int lux_count, lux_next;
+    double wanted;          /* level for this light, smoothed */
+    double bias;            /* what the slider taught */
+    double eye, speed;      /* where the movement is, and how fast */
+    double away_s;          /* how long the light has asked for another level */
+    double rest_s;
+    bool following;
+    long written;           /* the level this program last set */
+    bool slider;            /* somebody else is changing the level */
+    long slider_raw, before_blackout;
+    double slider_s;
+    bool blackout;
+} Control;
+
+static double middle_lux(const Control *c) {
+    double v[READINGS];
+    memcpy(v, c->lux, sizeof(double) * (size_t)c->lux_count);
+    for (int i = 1; i < c->lux_count; i++)
+        for (int k = i; k > 0 && v[k] < v[k - 1]; k--) {
+            double swap = v[k];
+            v[k] = v[k - 1];
+            v[k - 1] = swap;
+        }
+    return v[c->lux_count / 2];
+}
+
+static double level_for_light(const Control *c) {
+    return clamp_d(lux_to_fraction(middle_lux(c)) + c->bias, MIN_LEVEL, 1.0);
+}
+
+static void control_stay(Control *c, long raw) {
+    c->written = raw;
+    c->eye = to_eye((double)raw / c->max_raw);
+    c->speed = c->away_s = c->rest_s = 0.0;
+    c->following = false;
+}
+
+static void control_start(Control *c, long max_raw, long raw, double lux) {
+    memset(c, 0, sizeof(*c));
+    c->max_raw = (double)max_raw;
+    c->lux[0] = lux;
+    c->lux_count = c->lux_next = 1;
+    c->wanted = level_for_light(c);
+    control_stay(c, raw);
+}
+
+/* A light reading, every SENSE_S */
+static void control_light(Control *c, double lux) {
+    c->lux[c->lux_next] = lux;
+    c->lux_next = (c->lux_next + 1) % READINGS;
+    if (c->lux_count < READINGS) c->lux_count++;
+    double level = level_for_light(c);
+    c->wanted += (level - c->wanted) * (1.0 - exp(-SENSE_S / 0.6));
+    if (c->blackout || c->slider) return;
+    if (c->following) return;
+    double now = (double)c->written / c->max_raw;
+    c->away_s = fabs(level - now) >= DEADBAND ? c->away_s + SENSE_S : 0.0;
+    if (c->away_s >= CONFIRM_S) {
+        c->following = true;
+        c->rest_s = 0.0;
+    }
+}
+
+/* One frame. `raw` is the level the backlight has now; returns the one to set. */
+static long control_frame(Control *c, long raw, double dt) {
+    if (raw <= 1) { /* ashlar-blackout has the screen off */
+        if (!c->blackout) c->before_blackout = c->slider ? c->slider_raw : c->written;
+        c->blackout = true;
+        return raw;
+    }
+    if (c->blackout) {
+        c->blackout = false;
+        if (labs(raw - c->before_blackout) <= (long)(0.01 * c->max_raw) + 1) {
+            /* Back as it was: nobody touched the slider. */
+            c->slider = false;
+            control_stay(c, raw);
+            return raw;
+        }
+    }
+    if (raw != (c->slider ? c->slider_raw : c->written)) {
+        c->slider = true;
+        c->slider_raw = raw;
+        c->slider_s = 0.0;
+        return raw;
+    }
+    if (c->slider) {
+        c->slider_s += dt;
+        if (c->slider_s >= SLIDER_REST_S) {
+            c->slider = false;
+            c->bias = clamp_d((double)raw / c->max_raw - lux_to_fraction(middle_lux(c)), -0.35, 0.35);
+            c->wanted = level_for_light(c);
+            control_stay(c, raw);
+        }
+        return raw;
+    }
+    if (!c->following) return raw;
+
+    double away = to_eye(c->wanted) - c->eye;
+    double speed = clamp_d(away / APPROACH_S, -MAX_SPEED, MAX_SPEED);
+    c->speed += (speed - c->speed) * (1.0 - exp(-dt / SPEED_UP_S));
+    c->eye = clamp_d(c->eye + c->speed * dt, 0.0, 1.0);
+    c->rest_s = fabs(away) < 0.004 ? c->rest_s + dt : 0.0;
+    if (c->rest_s >= 1.0) {
+        c->following = false;
+        c->away_s = c->speed = 0.0;
+    }
+    c->written = (long)llround(clamp_d(from_eye(c->eye), 0.0, 1.0) * c->max_raw);
+    if (c->written < 2) c->written = 2;
+    return c->written;
 }
 
 /* Check ~/.config/ashlar/settings.json for "auto_brightness": false (default true) */
@@ -167,43 +299,118 @@ static bool find_backlight(char *bri_path, size_t sz, long *max_out) {
     return found;
 }
 
-static int run_self_test(void) {
-    /* 1) Verify monotonic perceptual lux curve */
-    double f_dark   = lux_to_fraction(0.0);
-    double f_dim    = lux_to_fraction(15.0);
-    double f_room   = lux_to_fraction(150.0);
-    double f_bright = lux_to_fraction(1200.0);
-    if (!(f_dark >= 0.08 && f_dark < f_dim && f_dim < f_room && f_room < f_bright && f_bright <= 1.0)) {
-        fprintf(stderr, "FAIL: lux_to_fraction not monotonic: %.3f %.3f %.3f %.3f\n",
-                f_dark, f_dim, f_room, f_bright);
-        return 1;
-    }
+/* ---- Self-test: rooms played through the same code the daemon uses ---- */
 
-    /* 2) Verify 240-step 4.0s smoothstep ramp over 96000 raw Intel PWM steps has tiny monotonic increments */
-    long max_raw = 96000;
-    double start_raw = 0.30 * max_raw;
-    double end_raw   = 0.70 * max_raw;
-    long prev = (long)llround(start_raw);
-    long max_jump = 0;
-    const int steps = 240;
-    for (int i = 1; i <= steps; i++) {
-        double e = smoothstep((double)i / (double)steps);
-        long cur = (long)llround(start_raw + (end_raw - start_raw) * e);
-        long diff = cur - prev;
-        if (diff < 0) {
-            fprintf(stderr, "FAIL: ramp went backwards at step %d\n", i);
-            return 1;
+typedef struct {
+    int starts, turns;
+    double biggest;         /* largest step of one frame, as the eye sees it */
+    long first, last;
+} Seen;
+
+static double test_noise(unsigned *seed) {
+    *seed = *seed * 1103515245u + 12345u;
+    return (double)((*seed >> 16) & 0x7fff) / 16383.5 - 1.0;
+}
+
+typedef double (*Room)(double t);
+static double room_steady(double t) { (void)t; return 366.0; }
+static double room_lamp_on(double t) { return t < 5 ? 3.0 : 400.0; }
+static double room_lamp_off(double t) { return t < 5 ? 400.0 : 0.0; }
+static double room_shadow(double t) { return t > 5 && t < 6.5 ? 8.0 : 400.0; }
+static double room_sunset(double t) { return 1500.0 * pow(10.0, -t / 20.0); }
+
+static Seen play(Control *c, long *raw, Room room, double seconds) {
+    Seen s = {0};
+    unsigned seed = 7;
+    int direction = 0;
+    bool moving = false;
+    s.first = *raw;
+    for (int f = 0; f < (int)(seconds * 60.0); f++) {
+        double t = f / 60.0;
+        if (f % 15 == 0) control_light(c, room(t) * (1.0 + 0.03 * test_noise(&seed)));
+        long next = control_frame(c, *raw, 1.0 / 60.0);
+        double step = fabs(to_eye(next / c->max_raw) - to_eye(*raw / c->max_raw));
+        if (step > s.biggest) s.biggest = step;
+        if (next != *raw) {
+            int d = next > *raw ? 1 : -1;
+            if (direction && d != direction) s.turns++;
+            direction = d;
         }
-        if (diff > max_jump) max_jump = diff;
-        prev = cur;
+        if (c->following && !moving) s.starts++;
+        moving = c->following;
+        *raw = next;
     }
-    double max_pct_step = 100.0 * (double)max_jump / (double)max_raw;
-    if (max_pct_step > 0.30) {
-        fprintf(stderr, "FAIL: max single-frame step %.3f%% too coarse (could flicker)\n", max_pct_step);
-        return 1;
+    s.last = *raw;
+    return s;
+}
+
+static int check(bool ok, const char *what, Seen s) {
+    if (ok) return 0;
+    fprintf(stderr, "FAIL: %s (%ld -> %ld, starts %d, turns %d, biggest step %.2f%%)\n",
+            what, s.first, s.last, s.starts, s.turns, s.biggest * 100.0);
+    return 1;
+}
+
+static long level_raw(double lux, double bias) {
+    return (long)llround(clamp_d(lux_to_fraction(lux) + bias, MIN_LEVEL, 1.0) * 1500.0);
+}
+
+static int run_self_test(void) {
+    int bad = 0;
+    double f_dark = lux_to_fraction(0.0), f_dim = lux_to_fraction(15.0);
+    double f_room = lux_to_fraction(150.0), f_bright = lux_to_fraction(1200.0);
+    if (!(f_dark >= 0.08 && f_dark < f_dim && f_dim < f_room && f_room < f_bright && f_bright <= 1.0)) {
+        fprintf(stderr, "FAIL: light curve %.3f %.3f %.3f %.3f\n", f_dark, f_dim, f_room, f_bright);
+        bad++;
     }
-    printf("[PASS] ashlar-autobrightness: lux curve (%.0f%%->%.0f%%->%.0f%%->%.0f%%) + 240-step smoothstep max delta %.3f%%/frame\n",
-           f_dark * 100.0, f_dim * 100.0, f_room * 100.0, f_bright * 100.0, max_pct_step);
+    Control c;
+    Seen s;
+    long raw;
+    const long near = 15; /* 1% */
+
+    raw = level_raw(366.0, 0);
+    control_start(&c, 1500, raw, 366.0);
+    s = play(&c, &raw, room_steady, 60);
+    bad += check(s.last == s.first && s.starts == 0, "steady light must not move anything", s);
+    s = play(&c, &raw, room_shadow, 20);
+    bad += check(s.last == s.first && s.starts == 0, "a passing shadow must be ignored", s);
+
+    /* One movement, one direction, no visible step, and it gets there. */
+    raw = level_raw(3.0, 0);
+    control_start(&c, 1500, raw, 3.0);
+    s = play(&c, &raw, room_lamp_on, 25);
+    bad += check(s.starts == 1 && s.biggest < 0.006 && labs(s.last - level_raw(400.0, 0)) <= near, "lamp on", s);
+    double biggest = s.biggest;
+    s = play(&c, &raw, room_lamp_off, 30);
+    bad += check(s.starts == 1 && s.biggest < 0.006 && labs(s.last - level_raw(0.0, 0)) <= near, "lamp off", s);
+    if (s.biggest > biggest) biggest = s.biggest;
+
+    raw = level_raw(1500.0, 0);
+    control_start(&c, 1500, raw, 1500.0);
+    s = play(&c, &raw, room_sunset, 60);
+    bad += check(s.starts <= 2 && s.biggest < 0.006 && s.last < s.first / 3, "slow sunset", s);
+
+    /* The slider wins at once, also in the middle of a movement, and is remembered. */
+    raw = level_raw(3.0, 0);
+    control_start(&c, 1500, raw, 3.0);
+    play(&c, &raw, room_lamp_on, 9);
+    raw = 1300;
+    s = play(&c, &raw, room_steady, 30);
+    bad += check(s.last == 1300 && c.bias > 0.1, "slider must be kept", s);
+
+    /* Screen off and on again: no level set while off, nothing learned. */
+    double bias = c.bias;
+    long kept = raw;
+    raw = 0;
+    s = play(&c, &raw, room_steady, 10);
+    bad += check(s.last == 0 && s.first == 0, "blackout must stay dark", s);
+    raw = kept;
+    s = play(&c, &raw, room_steady, 10);
+    bad += check(s.last == kept && c.bias == bias, "blackout must not count as the slider", s);
+
+    if (bad) return 1;
+    printf("[PASS] ashlar-autobrightness: steady light still, shadows ignored, lamp and sunset in one movement, "
+           "biggest step %.2f%%/frame, slider and blackout kept\n", biggest * 100.0);
     return 0;
 }
 
@@ -228,96 +435,42 @@ int main(int argc, char **argv) {
         return 0;
     }
 
-    double cur_raw_d = 0.0;
-    if (!read_double_file(bri_path, &cur_raw_d)) return 0;
-    double init_lux_raw = 50.0;
-    read_double_file(als_path, &init_lux_raw);
+    double level = 0.0, lux = 50.0;
+    if (!read_double_file(bri_path, &level)) return 0;
+    if (read_double_file(als_path, &lux)) lux *= als_scale;
+    int fd = open(bri_path, O_WRONLY | O_CLOEXEC);
+    if (fd < 0) return 0;
 
-    double ema_lux = init_lux_raw * als_scale;
-    double last_written_raw = cur_raw_d;
-    double manual_bias = 0.0;
-    int pending_ticks = 0; /* 500 ms per tick -> 5 ticks = 2.5s sustained confirmation */
+    Control c;
+    control_start(&c, max_raw, lround(level), lux);
+    double last = now_s(), sensed = last;
+    bool enabled = true;
 
     while (!g_stop) {
-        sleep_ms(500);
-        if (g_stop) break;
-
-        if (!is_enabled_in_settings()) {
-            pending_ticks = 0;
+        sleep_ms(c.following && enabled ? 16 : 250);
+        double now = now_s();
+        double dt = now - last;
+        last = now;
+        if (now - sensed >= SENSE_S * 0.95) {
+            sensed = now;
+            enabled = is_enabled_in_settings();
+            if (enabled && read_double_file(als_path, &lux)) control_light(&c, lux * als_scale);
+        }
+        if (!read_double_file(bri_path, &level)) continue;
+        if (!enabled) {
+            /* Follow along, so turning it on again starts from here. */
+            c.slider = c.blackout = false;
+            control_stay(&c, lround(level));
             continue;
         }
-
-        double actual_raw = 0.0;
-        if (!read_double_file(bri_path, &actual_raw)) continue;
-
-        /* Pause cleanly while ashlar-blackout has turned the panel completely off */
-        if (actual_raw <= 1.0) {
-            pending_ticks = 0;
-            last_written_raw = actual_raw;
-            continue;
-        }
-
-        /* Respect manual slider adjustments by learning a bounded offset (-0.35 .. +0.35) */
-        if (fabs(actual_raw - last_written_raw) > 0.025 * (double)max_raw) {
-            double auto_base = lux_to_fraction(ema_lux);
-            double user_frac = actual_raw / (double)max_raw;
-            manual_bias = clamp_d(user_frac - auto_base, -0.35, 0.35);
-            last_written_raw = actual_raw;
-            pending_ticks = 0;
-            continue;
-        }
-
-        double lux_raw = 0.0;
-        if (!read_double_file(als_path, &lux_raw)) continue;
-        double lux = lux_raw * als_scale;
-
-        /* Gentle exponential moving average (~4s smoothing) */
-        ema_lux = 0.85 * ema_lux + 0.15 * lux;
-
-        double target_frac = clamp_d(lux_to_fraction(ema_lux) + manual_bias, 0.06, 1.00);
-        double cur_frac = actual_raw / (double)max_raw;
-        double delta = fabs(target_frac - cur_frac);
-
-        /* ±4.5% deadband prevents tiny ambient ripples from causing brightness hunting */
-        if (delta < 0.045) {
-            pending_ticks = 0;
-            continue;
-        }
-
-        /* Require 2.5 seconds of sustained lighting shift (ignores hand waves / swipes!) */
-        pending_ticks++;
-        if (pending_ticks < 5) continue;
-        pending_ticks = 0;
-
-        /* Ultra-smooth 60 Hz continuous raw-step S-curve ramp over 3.5–5.0 seconds */
-        double duration_sec = clamp_d(2.8 + delta * 4.5, 3.2, 5.2);
-        int total_frames = (int)llround(duration_sec * 60.0);
-        double start_raw = actual_raw;
-        double end_raw = clamp_d(target_frac * (double)max_raw, (double)max_raw * 0.06, (double)max_raw);
-        long prev_written = (long)llround(start_raw);
-
-        for (int f = 1; f <= total_frames && !g_stop; f++) {
-            /* Abort smoothly if user touches the manual slider or blacks out the LCD mid-ramp */
-            if ((f % 15) == 0) {
-                if (!is_enabled_in_settings()) break;
-                double probe = 0.0;
-                if (read_double_file(bri_path, &probe)) {
-                    if (probe <= 1.0 || fabs(probe - (double)prev_written) > 0.025 * (double)max_raw) {
-                        last_written_raw = probe;
-                        break;
-                    }
-                }
-            }
-
-            double e = smoothstep((double)f / (double)total_frames);
-            long next_raw = (long)llround(start_raw + (end_raw - start_raw) * e);
-            if (next_raw != prev_written) {
-                if (!write_long_file(bri_path, next_raw)) break;
-                prev_written = next_raw;
-                last_written_raw = (double)next_raw;
-            }
-            sleep_ms(16); /* ~60 Hz continuous micro-steps */
+        /* A late frame (busy tablet, wake from sleep) must not become a jump. */
+        if (c.following && dt > 0.05) dt = 0.05;
+        long raw = lround(level);
+        long next = control_frame(&c, raw, dt);
+        if (next != raw && !write_level(fd, next)) {
+            control_stay(&c, raw);
         }
     }
+    close(fd);
     return 0;
 }

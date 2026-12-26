@@ -143,6 +143,11 @@ install_tree() {
             /usr/local/bin/ashlar-theme restore >/dev/null 2>&1 || true
         systemd-sysusers >/dev/null 2>&1 || true
         systemctl daemon-reload >/dev/null 2>&1 || true
+        # The screen driver reads its options from the start-up image, so new options need a new image.
+        if grep -qE '^>f.* /?etc/modprobe\.d/' "$STATE/last-update.log"; then
+            echo "==> Updating the start-up image..."
+            mkinitcpio -P >/dev/null 2>&1 || echo "That did not work. Run this later: sudo mkinitcpio -P"
+        fi
         /usr/local/sbin/ashlar-updater check >/dev/null 2>&1 || true
         # Systems installed before this was part of AshlarOS can't open apps made for the older X11.
         if [[ ! -x /usr/bin/Xwayland ]]; then

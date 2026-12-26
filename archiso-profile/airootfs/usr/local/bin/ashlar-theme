@@ -164,6 +164,22 @@ def build_shell_css(t: dict) -> str:
     return f"""/* Written by ashlar-theme ({t['name']}). Put your own changes in shell.css, which loads after this. */
 .prism-bar {{ background-image: {glare}, {glass}; border-top-color: {t['trim']}; }}
 .prism-task-active {{ background-image: linear-gradient(180deg, {t['top_a']} 0%, {acc} 48%, {dark} 50%, {acc} 100%); border-color: {t['trim']}; box-shadow: none; }}
+/* Window pills brighten under the pointer, the same lift as the Quick Launch icons.
+   The long selector wins against the generic window.csd button:hover rule. */
+window.prism-bar button.prism-task:hover,
+window.csd.prism-bar button.prism-task:not(.flat):not(.titlebutton):not(.close):not(.minimize):not(.maximize):hover {{
+    background-image: linear-gradient(180deg, rgba(255,255,255,0.62) 0%, alpha({glow}, 0.55) 48%, alpha({acc}, 0.62) 100%);
+    background-color: transparent;
+    border-color: {t['trim']};
+    box-shadow: 0 0 12px alpha({glow}, 0.85), inset 0 1px 0 rgba(255,255,255,0.88);
+}}
+window.prism-bar button.prism-task.prism-task-active:hover,
+window.csd.prism-bar button.prism-task.prism-task-active:not(.flat):not(.titlebutton):not(.close):not(.minimize):not(.maximize):hover {{
+    background-image: linear-gradient(180deg, rgba(255,255,255,0.88) 0%, {glow_hi} 40%, {acc} 100%);
+    background-color: transparent;
+    border-color: #ffffff;
+    box-shadow: 0 0 16px alpha({glow_hi}, 0.95), inset 0 1px 0 rgba(255,255,255,0.96);
+}}
 .ashlar-jewel {{
     border-color: {t['trim']};
     background-image:

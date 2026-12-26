@@ -1,0 +1,213 @@
+#!/usr/bin/env python3
+"""ashlar-sync-repo — Permanently log, bundle, test, commit, and push AshlarOS edits.
+
+Usage:
+  ashlar-sync-repo "Short commit summary"
+  ashlar-sync-repo --no-push "Short commit summary"
+
+Steps:
+  1. Saves the latest ~/Downloads/ashlar-changes-*.txt bundle via `ashlar-changes --save`.
+  2. Syncs all safe (non-secret, non-tablet-local) OS edits into ~/ashlar-os on the branch
+     configured in /etc/ashlar-update.conf.
+  3. Runs the repository's regression and tablet-changes test suites.
+  4. Commits the synced changes locally and pushes to GitHub when credentials are available.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import stat
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, "/usr/local/lib/ashlar")
+import os_changes  # noqa: E402
+
+ROOT = Path("/")
+HOME = Path.home()
+REPO_DIR = HOME / "ashlar-os"
+UPDATE_CONF = Path("/etc/ashlar-update.conf")
+BASE_OVERLAY = Path("/var/lib/ashlar/base/archiso-profile/airootfs")
+
+DEFAULT_REPO = "wilsonsamiano/ashlar-os"
+DEFAULT_BRANCH = "claude/project-thread-x13hta"
+FALLBACK_AUTHOR = ("wilsonsamiano", "163815440+wilsonsamiano@users.noreply.github.com")
+
+# Tablet-local files that belong in change notes/bundles, never inside the shipped OS image.
+EXCLUDED_PATHS = {
+    "home/ashlar/ashlar-changes.md",
+}
+EXCLUDED_PREFIXES = (
+    "home/ashlar/.local/share/applications/",
+)
+
+
+def read_update_conf() -> tuple[str, str]:
+    repo, branch = DEFAULT_REPO, DEFAULT_BRANCH
+    if UPDATE_CONF.is_file():
+        for raw in UPDATE_CONF.read_text(errors="replace").splitlines():
+            line = raw.strip()
+            if line.startswith("REPO="):
+                repo = line.split("=", 1)[1].strip().strip("\"'")
+            elif line.startswith("BRANCH="):
+                branch = line.split("=", 1)[1].strip().strip("\"'")
+    return repo, branch
+
+
+def read_live_bytes(path: Path) -> bytes:
+    try:
+        return path.read_bytes()
+    except PermissionError:
+        return subprocess.check_output(["sudo", "cat", str(path)])
+
+
+def ensure_repo(repo_slug: str, branch: str) -> None:
+    if not (REPO_DIR / ".git").exists():
+        url = f"https://github.com/{repo_slug}.git"
+        print(f"==> Cloning {url} into {REPO_DIR}…")
+        subprocess.run(["git", "clone", url, str(REPO_DIR)], check=True)
+    cur = subprocess.check_output(
+        ["git", "-C", str(REPO_DIR), "rev-parse", "--abbrev-ref", "HEAD"], text=True
+    ).strip()
+    if cur != branch:
+        subprocess.run(["git", "-C", str(REPO_DIR), "checkout", branch], check=True)
+
+
+def git_identity() -> tuple[str, str]:
+    def _cfg(key: str) -> str:
+        res = subprocess.run(
+            ["git", "-C", str(REPO_DIR), "config", "--get", key],
+            capture_output=True, text=True,
+        )
+        return res.stdout.strip() if res.returncode == 0 else ""
+
+    name = _cfg("user.name") or FALLBACK_AUTHOR[0]
+    email = _cfg("user.email") or FALLBACK_AUTHOR[1]
+    return name, email
+
+
+def sync_changes(changes: list[dict]) -> int:
+    overlay = REPO_DIR / "archiso-profile/airootfs"
+    synced = 0
+    for item in changes:
+        rel = item["path"].lstrip("/")
+        if item.get("skipped") or rel in EXCLUDED_PATHS or rel.startswith(EXCLUDED_PREFIXES):
+            continue
+        dst = overlay / rel
+        if item["kind"] == "removed":
+            if dst.exists() or dst.is_symlink():
+                dst.unlink()
+                synced += 1
+            continue
+        src = ROOT / rel
+        if not src.exists() and not src.is_symlink():
+            continue
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if src.is_symlink():
+            if dst.exists() or dst.is_symlink():
+                dst.unlink()
+            os.symlink(os.readlink(src), dst)
+            synced += 1
+            continue
+        raw = read_live_bytes(src)
+        if rel == "home/ashlar/.config/wayfire.ini":
+            shipped = BASE_OVERLAY / rel
+            if shipped.is_file():
+                raw = os_changes.tablet_content(rel, raw, shipped.read_bytes())
+        dst.write_bytes(raw)
+        try:
+            mode = src.stat().st_mode
+            dst.chmod(0o755 if (mode & stat.S_IXUSR) else 0o644)
+        except OSError:
+            pass
+        synced += 1
+    return synced
+
+
+def run_tests() -> bool:
+    for script in ("tests/test_core_regressions.py", "tests/test_tablet_changes.py"):
+        path = REPO_DIR / script
+        if not path.is_file():
+            continue
+        print(f"==> Running {script}…")
+        res = subprocess.run(["python3", str(path)], cwd=str(REPO_DIR))
+        if res.returncode != 0:
+            return False
+    return True
+
+
+def main(argv: list[str]) -> int:
+    no_push = False
+    args = []
+    for a in argv:
+        if a == "--no-push":
+            no_push = True
+        elif a in ("-h", "--help"):
+            print(__doc__.strip())
+            return 0
+        else:
+            args.append(a)
+    commit_msg = " ".join(args).strip() or "Sync AshlarOS tablet changes"
+
+    # 1. Always save the change bundle in ~/Downloads
+    print("==> Saving change bundle to ~/Downloads…")
+    saved = subprocess.check_output(["/usr/local/bin/ashlar-changes", "--save"], text=True).strip()
+    print(f"    Saved ~/Downloads/{saved}")
+
+    # 2. Collect safe (secret-filtered) changes via ashlar-changes --json
+    raw_json = subprocess.check_output(["/usr/local/bin/ashlar-changes", "--json"], text=True)
+    data = json.loads(raw_json)
+    changes = data.get("changes") or []
+
+    # 3. Sync into ~/ashlar-os
+    repo_slug, branch = read_update_conf()
+    ensure_repo(repo_slug, branch)
+    synced = sync_changes(changes)
+    print(f"==> Synced {synced} tracked OS file(s) into {REPO_DIR} ({branch})")
+
+    # 4. Verify tests before committing
+    if not run_tests():
+        print("ERROR: Repository tests failed; changes left uncommitted for review.", file=sys.stderr)
+        return 1
+
+    # 5. Commit if anything changed
+    st = subprocess.check_output(["git", "-C", str(REPO_DIR), "status", "--porcelain"], text=True).strip()
+    if not st:
+        print("==> Repository is already up to date with all tablet edits.")
+    else:
+        name, email = git_identity()
+        subprocess.run(["git", "-C", str(REPO_DIR), "add", "-A"], check=True)
+        subprocess.run(
+            ["git", "-C", str(REPO_DIR), "-c", f"user.name={name}", "-c", f"user.email={email}",
+             "commit", "-m", commit_msg],
+            check=True,
+        )
+        head = subprocess.check_output(
+            ["git", "-C", str(REPO_DIR), "log", "-n", "1", "--oneline"], text=True
+        ).strip()
+        print(f"==> Committed: {head}")
+
+    # 6. Push to GitHub automatically if non-interactive auth works
+    if not no_push:
+        ahead = subprocess.check_output(
+            ["git", "-C", str(REPO_DIR), "rev-list", "--count", f"origin/{branch}..HEAD"], text=True
+        ).strip()
+        if ahead != "0":
+            env = os.environ.copy()
+            env["GIT_TERMINAL_PROMPT"] = "0"
+            push = subprocess.run(
+                ["git", "-C", str(REPO_DIR), "push", "origin", branch],
+                env=env, capture_output=True, text=True,
+            )
+            if push.returncode == 0:
+                print(f"==> Pushed {ahead} commit(s) to origin/{branch}.")
+            else:
+                print(f"==> Committed locally ({ahead} ahead of origin/{branch}).")
+                print("    To enable automatic GitHub pushes, sign in once (e.g. `gh auth login` or add an SSH key).")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

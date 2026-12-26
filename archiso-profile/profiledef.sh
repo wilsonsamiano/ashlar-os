@@ -81,6 +81,7 @@ file_permissions=(
   ["/usr/local/bin/ashlar-games"]="0:0:0755"
   ["/usr/local/bin/ashlar-settings"]="0:0:0755"
   ["/usr/local/bin/ashlar-changes"]="0:0:0755"
+  ["/usr/local/bin/ashlar-sync-repo"]="0:0:0755"
   ["/usr/local/bin/ashlar-store"]="0:0:0755"
   ["/usr/local/bin/ashlar-pkg-install"]="0:0:0755"
   ["/usr/local/bin/ashlar-theme"]="0:0:0755"

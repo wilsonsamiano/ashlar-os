@@ -446,6 +446,7 @@ struct own_buttons_t
 
 static const own_buttons_t apps_with_own_buttons[] = {
     {"ai.storyteller.artcraft-launcher", 140, 62}, // three buttons of 46 and a line, in a header 62 high
+    {"ai.storyteller.craft-anything", 140, 40}, // the same buttons, in a header 40 high
 };
 
 /**
@@ -527,7 +528,7 @@ class button_cover_node_t : public wf::scene::node_t, public wf::pointer_interac
         const double sy = source.height / surface->current.height;
 
         auto strip = wf::texture_t::from_buffer(&surface->buffer->base, texture);
-        strip->set_source_box(wlr_fbox{source.x + (box.x - 4) * sx, source.y + box.y * sy, sx, box.height * sy});
+        strip->set_source_box(wlr_fbox{source.x + (box.x - 2) * sx, source.y + box.y * sy, sx, box.height * sy});
         data.pass->add_texture(strip, data.target, box, data.damage);
     }
 

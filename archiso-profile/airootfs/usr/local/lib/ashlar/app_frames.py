@@ -12,6 +12,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 HOME = Path.home()
@@ -28,6 +29,9 @@ FLATPAK_DEFAULTS = [
     "--env=ELECTRON_OZONE_PLATFORM_HINT=auto",
     "--env=QT_QPA_PLATFORM=wayland;xcb",
     "--env=QT_WAYLAND_DISABLE_WINDOWDECORATION=1",
+    # The Craft apps from ArtCraft Launcher: no window buttons of their own. GridCraft has a switch of its own.
+    "--env=CRAFT_TITLEBAR=system",
+    "--env=GRIDCRAFT_SYSTEM_TITLEBAR=1",
 ]
 
 FLATPAK_APPS = HOME / ".local/share/flatpak/app"
@@ -52,6 +56,27 @@ NATIVE_FRAME = [
      "window.titleBarStyle"),
     (FLATPAK_APPS / "md.obsidian.Obsidian", HOME / ".var/app/md.obsidian.Obsidian/config/obsidian/obsidian.json", "frame"),
 ]
+
+NOTECRAFT = "com.alientechsoftware.notecraft"  # keeps the choice in a TOML file
+
+
+def _set_toml_default(path: Path, key: str, value: str) -> bool:
+    """Add one text setting at the top of a TOML file, unless it is there already or the file can't be read."""
+    try:
+        text = path.read_text() if path.exists() else ""
+        if key in tomllib.loads(text):
+            return False
+    except (OSError, ValueError):
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".ashlar")
+    tmp.write_text(f"{key} = {json.dumps(value)}\n{text}")
+    if path.exists():
+        shutil.copymode(path, tmp)
+    else:
+        tmp.chmod(0o600)
+    tmp.replace(path)
+    return True
 
 
 def _set_default(path: Path, keys: tuple[str, ...], value) -> bool:
@@ -95,6 +120,8 @@ def set_app_defaults() -> None:
     for program, settings, key in NATIVE_FRAME:
         if program.exists():
             _set_default(settings, (key,), "native")
+    if (FLATPAK_APPS / NOTECRAFT).exists():
+        _set_toml_default(HOME / f".var/app/{NOTECRAFT}/config/notecraft/settings.toml", "window_frame", "system")
 
 
 def set_flatpak_defaults() -> None:

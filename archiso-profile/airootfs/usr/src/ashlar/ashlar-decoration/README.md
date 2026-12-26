@@ -8,4 +8,4 @@ another window and splash screens stay without a frame.
 
 An app that always draws window buttons of its own in its top right corner, with no setting to leave them
 out, goes into `apps_with_own_buttons` in `deco-subsurface.cpp`: the corner is covered with the app's own
-background (ArtCraft Launcher).
+background (ArtCraft Launcher, Craft Anything).

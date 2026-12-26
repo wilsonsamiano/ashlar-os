@@ -324,6 +324,27 @@ class StoreAiApps(unittest.TestCase):
         self.assertIn('app_id is "ai.storyteller.artcraft-launcher"', forced)
         frame = (AIROOTFS / "usr/src/ashlar/ashlar-decoration/deco-subsurface.cpp").read_text()
         self.assertIn('{"ai.storyteller.artcraft-launcher", 140, 62}', frame)  # its own buttons are covered
+        self.assertIn('{"ai.storyteller.craft-anything", 140, 40}', frame)
+
+    def test_craft_apps_leave_the_window_buttons_to_the_frame(self):
+        import tempfile
+        import tomllib
+        spec = importlib.util.spec_from_file_location("app_frames", AIROOTFS / "usr/local/lib/ashlar/app_frames.py")
+        frames = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(frames)
+        self.assertIn("--env=CRAFT_TITLEBAR=system", frames.FLATPAK_DEFAULTS)
+        self.assertIn("--env=GRIDCRAFT_SYSTEM_TITLEBAR=1", frames.FLATPAK_DEFAULTS)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "notecraft/settings.toml")
+            self.assertTrue(frames._set_toml_default(path, "window_frame", "system"))
+            self.assertEqual(tomllib.loads(path.read_text()), {"window_frame": "system"})
+            path.write_text('recent = "a"\n[more]\nx = 1\n')
+            self.assertTrue(frames._set_toml_default(path, "window_frame", "system"))
+            self.assertEqual(tomllib.loads(path.read_text()), {"window_frame": "system", "recent": "a", "more": {"x": 1}})
+            for kept in ('window_frame = "own"\n', "not toml ="):  # the user's choice, and a file it can't read
+                path.write_text(kept)
+                self.assertFalse(frames._set_toml_default(path, "window_frame", "system"))
+                self.assertEqual(path.read_text(), kept)
 
 
 class StoreLaunchers(unittest.TestCase):

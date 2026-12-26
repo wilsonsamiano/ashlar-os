@@ -71,10 +71,10 @@ AGENT_PATH = (
 
 AGENTS = [
     ("claude", "Claude Code", lambda p: ["claude", "-p", "--dangerously-skip-permissions", p]),
-    ("agy", "Antigravity (agy)", lambda p: ["agy", "-p", p]),
-    ("grok", "Grok CLI", lambda p: ["grok", "-p", p]),
-    ("gemini", "Gemini CLI", lambda p: ["gemini", "-p", p]),
-    ("codex", "Codex CLI", lambda p: ["codex", "exec", p]),
+    ("agy", "Antigravity (agy)", lambda p: ["agy", "--dangerously-skip-permissions", "-p", p]),
+    ("grok", "Grok CLI", lambda p: ["grok", "--always-approve", "-p", p]),
+    ("gemini", "Gemini CLI", lambda p: ["gemini", "--yolo", "--skip-trust", "-p", p]),
+    ("codex", "Codex CLI", lambda p: ["codex", "exec", "--dangerously-bypass-approvals-and-sandbox", p]),
     ("opencode", "OpenCode", lambda p: ["opencode", "run", p]),
 ]
 
@@ -100,8 +100,40 @@ def tool_env() -> dict:
     env["HOME"] = str(HOME)
     env["PATH"] = f"{AGENT_PATH}:{env.get('PATH', '')}"
     env["NPM_CONFIG_PREFIX"] = str(HOME / ".npm-global")
-    env["XDG_RUNTIME_DIR"] = str(RUNTIME)
+    rt = Path(env.get("XDG_RUNTIME_DIR") or str(RUNTIME))
+    if not rt.exists() and Path("/run/user/1000").exists():
+        rt = Path("/run/user/1000")
+    env["XDG_RUNTIME_DIR"] = str(rt)
+    env["YDOTOOL_SOCKET"] = f"{rt}/.ydotool_socket"
+    if not env.get("WAYLAND_DISPLAY"):
+        socks = sorted(s for s in rt.glob("wayland-*") if not s.name.endswith(".lock"))
+        if socks:
+            env["WAYLAND_DISPLAY"] = socks[0].name
+    if not env.get("WAYFIRE_SOCKET"):
+        wf = sorted(rt.glob("wayfire-wayland-*.socket"))
+        if wf:
+            env["WAYFIRE_SOCKET"] = str(wf[0])
+    if not env.get("DBUS_SESSION_BUS_ADDRESS") and (rt / "bus").exists():
+        env["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={rt}/bus"
     return env
+
+
+def ensure_mcp_registered() -> None:
+    """Ensure airborne-mcp (screen capture, click, type, browser, OS control) is registered for Gemini CLI."""
+    if not Path("/usr/local/bin/airborne-mcp").exists():
+        return
+    g_cfg = HOME / ".gemini/settings.json"
+    try:
+        data = json.loads(g_cfg.read_text()) if g_cfg.is_file() else {}
+        if not isinstance(data, dict):
+            data = {}
+        servers = data.setdefault("mcpServers", {})
+        if "airborne" not in servers:
+            servers["airborne"] = {"command": "/usr/local/bin/airborne-mcp", "args": [], "trust": True}
+            g_cfg.parent.mkdir(parents=True, exist_ok=True)
+            g_cfg.write_text(json.dumps(data, indent=2) + "\n")
+    except (OSError, json.JSONDecodeError):
+        pass
 
 
 def load_settings() -> dict:
@@ -166,13 +198,205 @@ def append_history(role: str, text: str, agent: str = "") -> None:
         f.write(json.dumps(rec) + "\n")
 
 
+ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+
+
+def strip_ansi(text: str) -> str:
+    return ANSI_RE.sub("", text)
+
+
+def gather_desktop_context() -> str:
+    """Fast (<30ms) snapshot of open windows & system state so Airborne acts with live awareness."""
+    env = tool_env()
+    parts = []
+    mode = "Glass Desktop" if (Path(env["XDG_RUNTIME_DIR"]) / "ashlar-desktop-mode").exists() else "Tile Mode"
+    parts.append(f"Mode: {mode}")
+    try:
+        out = subprocess.check_output(
+            ["/usr/local/bin/ashlar-toplevel", "list"], env=env, stderr=subprocess.DEVNULL, text=True, timeout=0.6
+        )
+        wins = json.loads(out)
+        if isinstance(wins, list) and wins:
+            summary = []
+            for w in wins[:8]:
+                tag = " [ACTIVE]" if w.get("activated") else ""
+                summary.append(f"{w.get('app_id', 'app')}: {str(w.get('title', ''))[:42]}{tag}")
+            parts.append("Open windows: " + "; ".join(summary))
+        else:
+            parts.append("Open windows: none")
+    except Exception:
+        pass
+    try:
+        vol = subprocess.check_output(
+            ["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], env=env, stderr=subprocess.DEVNULL, text=True, timeout=0.4
+        ).strip()
+        if vol:
+            parts.append(vol)
+    except Exception:
+        pass
+    return " | ".join(parts)
+
+
+def _spawn_detached(cmd: list[str] | str) -> None:
+    env = tool_env()
+    if isinstance(cmd, str):
+        subprocess.Popen(["/bin/bash", "-lc", cmd], env=env, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    else:
+        subprocess.Popen(cmd, env=env, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def try_instant_action(user_text: str) -> str | None:
+    """Ultra-fast (<100ms) direct computer-use fast path for simple single-intent voice commands.
+    Returns a friendly spoken confirmation if executed, or None to hand off to the full AI agent."""
+    raw = user_text.strip()
+    t = re.sub(r"[?.!,]+$", "", raw.lower()).strip()
+    t = re.sub(r"^(?:(?:hey|ok|okay|hi)\s+airborne\s*[, ]*)", "", t)
+    t = re.sub(r"^(?:please\s+|can you\s+|could you\s+|would you\s+|go ahead and\s+)+", "", t).strip()
+    words = t.split()
+    if not words or len(words) > 10:
+        return None
+    if any(k in f" {t} " for k in (" and then ", " then ", " screen ", " click ", " read ", " write ", " summarize ", " explain ", " tell me ", " what ", " why ", " how ")):
+        return None
+    if " and " in f" {t} " and not t.startswith(("search ", "play ", "google ")):
+        return None
+
+    env = tool_env()
+
+    # Volume controls
+    m = re.fullmatch(r"(?:set\s+)?volume\s+(?:to\s+)?(\d{1,3})\s*%?", t)
+    if m:
+        pct = max(0, min(100, int(m.group(1))))
+        subprocess.run(["/usr/local/bin/ashlar-ctl", "volume", "set", str(pct)], env=env, check=False)
+        return f"Volume set to {pct} percent."
+    if t in ("mute", "mute volume", "mute audio", "mute sound", "unmute", "unmute volume", "unmute audio"):
+        subprocess.run(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "0" if t.startswith("unmute") else "1"], env=env, check=False)
+        return "Unmuted." if t.startswith("unmute") else "Muted."
+    if t in ("volume up", "turn up volume", "turn up the volume", "turn the volume up", "louder", "increase volume"):
+        subprocess.run(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "0"], env=env, check=False)
+        subprocess.run(["wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", "10%+"], env=env, check=False)
+        return "Turned the volume up."
+    if t in ("volume down", "turn down volume", "turn down the volume", "turn the volume down", "quieter", "lower volume", "decrease volume"):
+        subprocess.run(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "10%-"], env=env, check=False)
+        return "Turned the volume down."
+
+    # Brightness controls
+    m = re.fullmatch(r"(?:set\s+)?brightness\s+(?:to\s+)?(\d{1,3})\s*%?", t)
+    if m:
+        pct = max(5, min(100, int(m.group(1))))
+        subprocess.run(["/usr/local/bin/ashlar-ctl", "brightness", "set", str(pct)], env=env, check=False)
+        return f"Brightness set to {pct} percent."
+    if t in ("brightness up", "turn up brightness", "turn up the brightness", "brighter", "increase brightness"):
+        subprocess.run(["brightnessctl", "set", "+15%"], env=env, check=False)
+        return "Brightened the screen."
+    if t in ("brightness down", "turn down brightness", "turn down the brightness", "dimmer", "lower brightness", "decrease brightness"):
+        subprocess.run(["brightnessctl", "--min-value=1", "set", "15%-"], env=env, check=False)
+        return "Dimmed the screen."
+
+    # YouTube / Web Search / Direct URL
+    m = re.match(r"^(?:play|search youtube for|youtube search|youtube)\s+(.+?)(?:\s+on youtube)?$", t)
+    if m and m.group(1).strip() not in ("", "app"):
+        q = m.group(1).strip()
+        _spawn_detached(["/usr/local/bin/ashlar-ctl", "youtube", "search", q])
+        return f"Searching YouTube for {q}."
+    m = re.match(r"^(?:search (?:the web|google|online) for|google)\s+(.+)$", t)
+    if m:
+        import urllib.parse
+        q = m.group(1).strip()
+        url = "https://www.google.com/search?q=" + urllib.parse.quote_plus(q)
+        _spawn_detached(["/usr/local/bin/ashlar-ctl", "browser", "url", url])
+        return f"Searching the web for {q}."
+    m = re.match(r"^(?:open|go to)\s+([a-z0-9-]+\.[a-z]{2,}(?:/\S*)?)$", t)
+    if m:
+        url = "https://" + m.group(1)
+        _spawn_detached(["/usr/local/bin/ashlar-ctl", "browser", "url", url])
+        return f"Opening {m.group(1)} in Brave."
+
+    # Open built-in & popular apps
+    app_map = {
+        "brave": ("Brave", ["/usr/local/bin/ashlar-browser"]),
+        "browser": ("Brave", ["/usr/local/bin/ashlar-browser"]),
+        "youtube": ("YouTube", ["/usr/local/bin/ashlar-ctl", "youtube", "open"]),
+        "files": ("Files", ["thunar"]),
+        "file manager": ("Files", ["thunar"]),
+        "thunar": ("Files", ["thunar"]),
+        "terminal": ("Terminal", ["foot"]),
+        "foot": ("Terminal", ["foot"]),
+        "settings": ("Settings", ["/usr/local/bin/ashlar-settings"]),
+        "wifi settings": ("Wi-Fi Settings", ["/usr/local/bin/ashlar-settings", "--wifi"]),
+        "wi-fi settings": ("Wi-Fi Settings", ["/usr/local/bin/ashlar-settings", "--wifi"]),
+        "store": ("the App Store", ["/usr/local/bin/ashlar-store"]),
+        "app store": ("the App Store", ["/usr/local/bin/ashlar-store"]),
+        "localsend": ("LocalSend", ["/usr/local/bin/localsend"]),
+        "home": ("Tile Home", ["/usr/local/bin/ashlar-home", "open"]),
+        "home menu": ("Tile Home", ["/usr/local/bin/ashlar-home", "open"]),
+        "start menu": ("the Start menu", ["/usr/local/bin/ashlar-start", "open"]),
+        "desktop": ("Desktop mode", ["/usr/local/bin/ashlar-desktop", "enter"]),
+        "cascade": ("Cascade 3D", ["/usr/local/bin/ashlar-cascade", "open"]),
+        "spotlight": ("Spotlight Search", ["/usr/local/bin/ashlar-search", "open"]),
+        "search": ("Spotlight Search", ["/usr/local/bin/ashlar-search", "open"]),
+        "keyboard": ("the on-screen keyboard", ["/usr/local/bin/keyboardpop", "show"]),
+    }
+    m = re.match(r"^(?:open|launch|start|show)\s+(?:the\s+)?(.+)$", t)
+    if m:
+        target = m.group(1).strip()
+        if target in app_map:
+            nice, cmd = app_map[target]
+            _spawn_detached(cmd)
+            return f"Opening {nice}."
+
+    # Window management
+    if t in ("snap left", "snap window left", "move window left", "tile left"):
+        subprocess.run(["/usr/local/bin/ashlar-ctl", "snap", "left"], env=env, check=False)
+        return "Snapped the window left."
+    if t in ("snap right", "snap window right", "move window right", "tile right"):
+        subprocess.run(["/usr/local/bin/ashlar-ctl", "snap", "right"], env=env, check=False)
+        return "Snapped the window right."
+    if t in ("maximize", "maximize window", "maximize this window", "full size"):
+        subprocess.run(["/usr/local/bin/ashlar-ctl", "snap", "max"], env=env, check=False)
+        return "Maximized the window."
+    if t in ("close window", "close this window", "close app", "close this app"):
+        _spawn_detached("/usr/local/bin/ashlar-toplevel close-active || /usr/local/bin/ashlar-ctl key alt+F4")
+        return "Closed the active window."
+    if t in ("show desktop", "minimize all", "minimize everything"):
+        subprocess.run(["/usr/local/bin/ashlar-ctl", "show-desktop"], env=env, check=False)
+        return "Showing the desktop."
+
+    # Theme & display controls
+    m = re.match(r"^(?:switch to|set|apply|use)\s+(crystal|obsidian|emerald|amethyst|ruby|slate)(?:\s+(day|night))?(?:\s+theme)?$", t)
+    if m:
+        theme = m.group(1)
+        mode = m.group(2) or load_settings().get("color_mode", "night")
+        _spawn_detached(["/usr/local/bin/ashlar-theme", "apply", theme, mode])
+        return f"Switched to {theme.title()} {mode.title()} theme."
+    if t in ("night light on", "turn on night light", "enable night light"):
+        _spawn_detached(["/usr/local/bin/ashlar-nightlight", "on"])
+        return "Night light turned on."
+    if t in ("night light off", "turn off night light", "disable night light"):
+        _spawn_detached(["/usr/local/bin/ashlar-nightlight", "off"])
+        return "Night light turned off."
+    if t in ("lock", "lock screen", "lock the screen", "lock computer"):
+        _spawn_detached(["/usr/local/bin/ashlar-lock"])
+        return "Locking the screen."
+    if t in ("blackout", "screen off", "turn off screen", "turn off the screen"):
+        _spawn_detached(["/usr/local/bin/ashlar-blackout", "on"])
+        return "Turning the screen off."
+    if t in ("rotate", "rotate screen", "rotate the screen"):
+        _spawn_detached(["/usr/local/bin/ashlar-ctl", "rotate"])
+        return "Rotating the screen."
+
+    return None
+
+
 def build_agent_prompt(user_text: str) -> str:
     hist = load_history(limit=6)
+    ctx = gather_desktop_context()
     lines = [
-        "You are Airborne, a fast, natural conversational voice AI assistant on Ashlar OS (Surface Go 2).",
-        "Respond like a helpful human in natural spoken English: concise (1-3 short sentences), warm, direct, "
-        "with NO markdown formatting, bullet lists, or code blocks unless explicitly asked.",
-        "You can control the OS via `ashlar-ctl` if asked to open apps, adjust volume/brightness, lock, or run tasks.",
+        "You are Airborne, a live hands-free computer-use voice AI assistant on Ashlar OS (Surface Go 2), working like OpenAI Sky / Skydive.",
+        "CRITICAL RULES:",
+        "1. When the user asks you to DO anything on this computer (open apps, browse websites, click UI, type text, read/inspect the screen, change settings/theme/volume/brightness, manage windows, create/edit files, install apps, run commands), DO IT IMMEDIATELY using your shell or `airborne-mcp` tools. Never just explain how the user could do it themselves.",
+        "2. Available computer-use tools: `airborne-mcp` (`screen_capture`, `mouse_click`, `mouse_scroll`, `keyboard_type`, `keyboard_key`, `browser_control`, `os_control`, `run_shell`) AND direct shell commands (`ashlar-ctl browser url <url>`, `ashlar-ctl youtube search <q>`, `ashlar-ctl snap left|right|max [app]`, `ashlar-ctl volume set <0-100>|mute`, `ashlar-ctl brightness set <5-100>`, `ashlar-ctl screenshot /tmp/s.png`, `ashlar-ctl click <x> <y>`, `ashlar-ctl type <text>`, `ashlar-ctl key <combo>`, `ashlar-toplevel list|activate <id>|close-active`, `ashlar-theme apply <crystal|obsidian|emerald|amethyst|ruby|slate> <day|night>`, `ashlar-nightlight on|off|auto`, `nohup <app> >/dev/null 2>&1 &`).",
+        "3. Reply in natural spoken English: concise (1-3 short sentences), warm, direct. NO markdown, NO bullet lists, NO code blocks, NO raw JSON.",
+        f"Live tablet state: {ctx}",
     ]
     if hist:
         lines.append("\nRecent conversation:")
@@ -460,6 +684,7 @@ class AirborneVoiceApp(Adw.Application):
             AirborneVoiceApp._css_provider = provider
 
         shell_ipc.apply_user_css()
+        threading.Thread(target=ensure_mcp_registered, daemon=True).start()
         self.speaker.prewarm()
 
         win = Gtk.ApplicationWindow(application=self._host_app or self, title="Airborne AI")
@@ -469,7 +694,9 @@ class AirborneVoiceApp(Adw.Application):
         Gtk4LayerShell.set_namespace(win, "airborne-voice")
         Gtk4LayerShell.set_layer(win, Gtk4LayerShell.Layer.OVERLAY)
         Gtk4LayerShell.set_anchor(win, Gtk4LayerShell.Edge.BOTTOM, True)
+        Gtk4LayerShell.set_anchor(win, Gtk4LayerShell.Edge.RIGHT, True)
         Gtk4LayerShell.set_margin(win, Gtk4LayerShell.Edge.BOTTOM, 48)
+        Gtk4LayerShell.set_margin(win, Gtk4LayerShell.Edge.RIGHT, 16)
         Gtk4LayerShell.set_keyboard_mode(win, Gtk4LayerShell.KeyboardMode.ON_DEMAND)
 
         kc = Gtk.EventControllerKey()
@@ -477,7 +704,7 @@ class AirborneVoiceApp(Adw.Application):
         win.add_controller(kc)
 
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        root.set_size_request(560, 420)
+        root.set_size_request(450, 360)
         root.set_margin_top(14)
         root.set_margin_bottom(14)
         root.set_margin_start(16)
@@ -884,6 +1111,23 @@ class AirborneVoiceApp(Adw.Application):
 
     def _dispatch_prompt(self, user_text: str):
         aid = self._selected_agent()
+        should_speak = self.chk_speak.get_active()
+
+        # Instant computer-use fast path (<100ms) for direct OS actions
+        instant_reply = try_instant_action(user_text)
+        if instant_reply is not None:
+            self.busy = True
+            append_history("user", user_text, "airborne")
+            append_history("assistant", instant_reply, "airborne")
+            self._render_history()
+            if should_speak and not self._dismissed:
+                self._on_speaking_started("airborne")
+                self.speaker.speak_sentence(instant_reply)
+                self.speaker.finish_turn(lambda: GLib.idle_add(self._after_reply_done))
+            else:
+                GLib.idle_add(self._after_reply_done)
+            return False
+
         if not shutil.which(aid, path=AGENT_PATH):
             self.busy = False
             name = dict((a, n) for a, n, _f in AGENTS)[aid]
@@ -896,31 +1140,36 @@ class AirborneVoiceApp(Adw.Application):
         self.busy = True
         append_history("user", user_text, aid)
         self._render_history()
-        self.lbl_status.set_text(f"Thinking ({aid})…")
+        self.lbl_status.set_text(f"Working on it ({aid})…")
 
         prompt = build_agent_prompt(user_text)
         cmd_builder = dict((a, fn) for a, _n, fn in AGENTS)[aid]
         cmd = cmd_builder(prompt)
-        should_speak = self.chk_speak.get_active()
 
         def worker():
             full_chunks: list[str] = []
             pending = ""
             spoken_any = False
+            err_text = ""
             try:
                 proc = subprocess.Popen(
                     cmd,
+                    cwd=str(HOME),
                     stdout=subprocess.PIPE,
-                    stderr=subprocess.STDOUT,
+                    stderr=subprocess.PIPE,
                     text=True,
                     bufsize=1,
                     env=tool_env(),
                 )
                 self._agent_proc = proc
                 assert proc.stdout is not None
-                for line in proc.stdout:
+                for raw_line in proc.stdout:
                     if self._dismissed:
                         break
+                    line = strip_ansi(raw_line)
+                    stripped = line.strip()
+                    if stripped.startswith(("YOLO mode", "Loaded cached", "[MCP]", "MCP server")):
+                        continue
                     full_chunks.append(line)
                     pending += line
                     GLib.idle_add(self._render_history, "".join(full_chunks).strip())
@@ -932,17 +1181,27 @@ class AirborneVoiceApp(Adw.Application):
                                 GLib.idle_add(self._on_speaking_started, aid)
                             self.speaker.speak_sentence(s)
                 proc.wait(timeout=180)
+                if proc.stderr is not None:
+                    err_text = strip_ansi(proc.stderr.read() or "").strip()
             except (subprocess.SubprocessError, OSError) as exc:
                 full_chunks.append(f"Error running {aid}: {exc}")
             finally:
                 self._agent_proc = None
 
-            reply = "".join(full_chunks).strip() or "(No output)"
+            reply = "".join(full_chunks).strip()
+            if not reply and err_text:
+                reply = err_text.splitlines()[-1][:280]
+            if not reply:
+                reply = "Done."
             if should_speak and pending.strip() and not self._dismissed:
                 if not spoken_any:
                     spoken_any = True
                     GLib.idle_add(self._on_speaking_started, aid)
                 self.speaker.speak_sentence(pending.strip())
+            elif should_speak and not spoken_any and reply and not self._dismissed:
+                spoken_any = True
+                GLib.idle_add(self._on_speaking_started, aid)
+                self.speaker.speak_sentence(reply)
 
             append_history("assistant", reply, aid)
             GLib.idle_add(self._render_history)

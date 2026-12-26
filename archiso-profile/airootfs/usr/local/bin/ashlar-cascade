@@ -88,6 +88,10 @@ def get_flip_items() -> list[dict]:
                     items.append(w)
     except (subprocess.SubprocessError, OSError, json.JSONDecodeError):
         pass
+    # Put currently active window first (index 0) so Super+Tab immediately highlights the next window (index 1)
+    active = [w for w in items if w.get("activated")]
+    others = [w for w in items if not w.get("activated")]
+    items = active + others
     items.append({"id": "__desktop__", "app_id": "Desktop", "title": "Ashlar Glass Desktop", "activated": False})
     return items
 
@@ -122,10 +126,14 @@ class AshlarCascadeApp(Adw.Application):
     _css_provider = None
     _xform_provider = None
 
-    def __init__(self, host_app=None, on_closed=None):
+    def __init__(self, host_app=None, on_closed=None, hold_super: bool = False, initial_step: int = 0):
         super().__init__(application_id="com.ashlar.Cascade")
         self._host_app = host_app
         self._on_closed = on_closed
+        self._hold_super = hold_super
+        self._initial_step = initial_step
+        self._saw_super_held = False
+        self._super_check_done = False
         self._windows: list[Gtk.Window] = []
         self._dismissed = False
         self._closing = False
@@ -343,6 +351,8 @@ class AshlarCascadeApp(Adw.Application):
         kc = Gtk.EventControllerKey()
         kc.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)  # before Tab moves the button focus
         kc.connect("key-pressed", self._on_key)
+        kc.connect("key-released", self._on_key_release)
+        kc.connect("modifiers", self._on_modifiers)
         win.add_controller(kc)
 
         scroll_ctl = Gtk.EventControllerScroll.new(Gtk.EventControllerScrollFlags.VERTICAL | Gtk.EventControllerScrollFlags.DISCRETE)
@@ -363,7 +373,13 @@ class AshlarCascadeApp(Adw.Application):
         self.lbl_title.add_css_class("flip-header")
         root.append(self.lbl_title)
 
-        sub = Gtk.Label(label="Cascade 3D  •  Swipe left/right or press Tab to flip  •  Tap front window to open")
+        sub = Gtk.Label(
+            label=(
+                "Cascade 3D  •  Keep holding Super + Tab / Arrows to flip  •  Release Super to open"
+                if self._hold_super
+                else "Cascade 3D  •  Swipe left/right or press Tab to flip  •  Tap front window to open"
+            )
+        )
         sub.add_css_class("flip-sub")
         root.append(sub)
 
@@ -393,13 +409,20 @@ class AshlarCascadeApp(Adw.Application):
         root.append(nav)
 
         win.set_child(root)
-        self.visual_pos = float(self.index)
-        self.anim_start_pos = self.visual_pos
-        self.anim_target_pos = self.visual_pos
+        self.visual_pos = 0.0
+        self.anim_start_pos = 0.0
+        if self._initial_step and len(self.items) > 1:
+            self.anim_target_pos = float(self._initial_step)
+            self.index = cascade_anim.front_index(self.anim_target_pos, len(self.items))
+        else:
+            self.anim_target_pos = 0.0
+            self.index = 0
         self.open_ease = 0.0
         self.close_ease = 1.0
         self._build_cards()
         self._layout_cards()
+        if self._hold_super:
+            win.connect("notify::is-active", self._on_active_changed)
         win.present()
         self._open_t0 = None
         self._ensure_tick()
@@ -548,6 +571,65 @@ class AshlarCascadeApp(Adw.Application):
             self._step(1)
         elif ox > 55:
             self._step(-1)
+
+    def step_nav(self, delta: int):
+        """Advance or reverse the cascade stack while already open (e.g. holding Super+Tab/Arrows)."""
+        if self._hold_super:
+            self._saw_super_held = True
+        self._step(delta)
+
+    def _super_is_down(self, state=None) -> bool:
+        mask = Gdk.ModifierType.SUPER_MASK | Gdk.ModifierType.META_MASK | Gdk.ModifierType.HYPER_MASK
+        if state is not None:
+            return bool(state & mask)
+        disp = Gdk.Display.get_default()
+        if disp is None:
+            return False
+        seat = disp.get_default_seat()
+        kb = seat.get_keyboard() if seat else None
+        if kb is None:
+            return False
+        return bool(kb.get_modifier_state() & mask)
+
+    def _on_active_changed(self, win, _pspec):
+        if not self._hold_super or self._super_check_done or not win.is_active():
+            return
+        self._super_check_done = True
+        if self._super_is_down():
+            self._saw_super_held = True
+        else:
+            # User tapped Super+Tab and released Super before Cascade mapped -> quick Alt+Tab flip!
+            GLib.timeout_add(45, self._quick_release_check)
+
+    def _quick_release_check(self) -> bool:
+        if self._dismissed or self._closing or not self._hold_super:
+            return False
+        if self._super_is_down():
+            self._saw_super_held = True
+            return False
+        self._activate_front()
+        return False
+
+    def _on_modifiers(self, _ctrl, state):
+        if not self._hold_super or self._closing or self._dismissed:
+            return False
+        if self._super_is_down(state):
+            self._saw_super_held = True
+        elif self._saw_super_held:
+            self._activate_front()
+            return True
+        return False
+
+    def _on_key_release(self, _ctrl, keyval, _keycode, _state):
+        if self._hold_super and not self._closing and not self._dismissed:
+            if keyval in (
+                Gdk.KEY_Super_L, Gdk.KEY_Super_R,
+                Gdk.KEY_Meta_L, Gdk.KEY_Meta_R,
+                Gdk.KEY_Hyper_L, Gdk.KEY_Hyper_R,
+            ):
+                self._activate_front()
+                return True
+        return False
 
     def _on_key(self, _ctrl, keyval, _keycode, state):
         if keyval == Gdk.KEY_Escape:
@@ -711,8 +793,15 @@ class AshlarCascadeApp(Adw.Application):
             provider.load_from_data("\n".join(rules).encode("utf-8"))
 
 
-def open_in_shell(host_app, _action: str, _args: list[str], on_closed=None):
-    ctrl = AshlarCascadeApp(host_app=host_app, on_closed=on_closed)
+def open_in_shell(host_app, action: str, _args: list[str], on_closed=None):
+    hold_super = action in ("next", "prev")
+    initial_step = 1 if action == "next" else (-1 if action == "prev" else 0)
+    ctrl = AshlarCascadeApp(
+        host_app=host_app,
+        on_closed=on_closed,
+        hold_super=hold_super,
+        initial_step=initial_step,
+    )
     ctrl.do_activate()
     return ctrl
 

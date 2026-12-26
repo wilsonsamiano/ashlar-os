@@ -458,6 +458,7 @@ static const own_buttons_t apps_with_own_buttons[] = {
     {"dev.edfloreshz.WritingTools", 126, 46},
     {"rocket-chat", 138, 39},
     {"podman-desktop", 102, 36},
+    {"ai.storyteller.craft-anything", 140, 40}, // the same buttons, in a header 40 high
 };
 
 /**
@@ -541,7 +542,7 @@ class button_cover_node_t : public wf::scene::node_t, public wf::pointer_interac
         const double sy = source.height / surface->current.height;
 
         auto strip = wf::texture_t::from_buffer(&surface->buffer->base, texture);
-        strip->set_source_box(wlr_fbox{source.x + (box.x - 4) * sx, source.y + box.y * sy, sx, box.height * sy});
+        strip->set_source_box(wlr_fbox{source.x + (box.x - 2) * sx, source.y + box.y * sy, sx, box.height * sy});
         data.pass->add_texture(strip, data.target, box, data.damage);
     }
 

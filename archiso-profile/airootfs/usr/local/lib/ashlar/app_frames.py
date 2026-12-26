@@ -12,6 +12,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 HOME = Path.home()
@@ -28,6 +29,9 @@ FLATPAK_DEFAULTS = [
     "--env=ELECTRON_OZONE_PLATFORM_HINT=auto",
     "--env=QT_QPA_PLATFORM=wayland;xcb",
     "--env=QT_WAYLAND_DISABLE_WINDOWDECORATION=1",
+    # The Craft apps from ArtCraft Launcher: no window buttons of their own. GridCraft has a switch of its own.
+    "--env=CRAFT_TITLEBAR=system",
+    "--env=GRIDCRAFT_SYSTEM_TITLEBAR=1",
 ]
 
 FLATPAK_APPS = HOME / ".local/share/flatpak/app"
@@ -41,6 +45,9 @@ CHROMIUM = [
      ("vivaldi", "windows", "use_native_decoration"), True),
 ]
 
+# Browsers that can take their colors from the GTK theme ("Use GTK" in their appearance settings)
+GTK_COLORS = [root for program, root, *_ in CHROMIUM if program in (Path("/usr/bin/chromium"), Path("/opt/brave-bin"))]
+
 # VS Code and the editors made from it, and Obsidian: the program, its settings file, and the setting
 NATIVE_FRAME = [
     (Path("/usr/bin/code"), HOME / ".config/Code - OSS/User/settings.json", "window.titleBarStyle"),
@@ -52,6 +59,27 @@ NATIVE_FRAME = [
      "window.titleBarStyle"),
     (FLATPAK_APPS / "md.obsidian.Obsidian", HOME / ".var/app/md.obsidian.Obsidian/config/obsidian/obsidian.json", "frame"),
 ]
+
+NOTECRAFT = "com.alientechsoftware.notecraft"  # keeps the choice in a TOML file
+
+
+def _set_toml_default(path: Path, key: str, value: str) -> bool:
+    """Add one text setting at the top of a TOML file, unless it is there already or the file can't be read."""
+    try:
+        text = path.read_text() if path.exists() else ""
+        if key in tomllib.loads(text):
+            return False
+    except (OSError, ValueError):
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".ashlar")
+    tmp.write_text(f"{key} = {json.dumps(value)}\n{text}")
+    if path.exists():
+        shutil.copymode(path, tmp)
+    else:
+        tmp.chmod(0o600)
+    tmp.replace(path)
+    return True
 
 
 def _set_default(path: Path, keys: tuple[str, ...], value) -> bool:
@@ -77,6 +105,16 @@ def _set_default(path: Path, keys: tuple[str, ...], value) -> bool:
     return True
 
 
+def _has_own_theme(path: Path) -> bool:
+    """Whether a theme or color was picked in the browser."""
+    try:
+        data = json.loads(path.read_text())
+        return bool(data.get("extensions", {}).get("theme", {}).get("id")
+                    or data.get("browser", {}).get("theme", {}).get("user_color2"))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def _is_running(profiles: Path) -> bool:
     """A browser writes its settings when it closes, over anything changed in the meantime."""
     try:
@@ -92,9 +130,13 @@ def set_app_defaults() -> None:
         if program.exists() and not _is_running(root):
             for profile in {p.parent for p in root.glob("*/Preferences")} | {root / "Default"}:
                 _set_default(profile / "Preferences", keys, value)
+                if root in GTK_COLORS and not _has_own_theme(profile / "Preferences"):
+                    _set_default(profile / "Preferences", ("extensions", "theme", "system_theme"), 1)
     for program, settings, key in NATIVE_FRAME:
         if program.exists():
             _set_default(settings, (key,), "native")
+    if (FLATPAK_APPS / NOTECRAFT).exists():
+        _set_toml_default(HOME / f".var/app/{NOTECRAFT}/config/notecraft/settings.toml", "window_frame", "system")
 
 
 def set_flatpak_defaults() -> None:

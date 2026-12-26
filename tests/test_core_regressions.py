@@ -324,6 +324,67 @@ class StoreAiApps(unittest.TestCase):
         self.assertIn('app_id is "ai.storyteller.artcraft-launcher"', forced)
         frame = (AIROOTFS / "usr/src/ashlar/ashlar-decoration/deco-subsurface.cpp").read_text()
         self.assertIn('{"ai.storyteller.artcraft-launcher", 140, 62}', frame)  # its own buttons are covered
+        self.assertIn('{"ai.storyteller.craft-anything", 140, 40}', frame)
+
+    def test_craft_apps_leave_the_window_buttons_to_the_frame(self):
+        import tempfile
+        import tomllib
+        spec = importlib.util.spec_from_file_location("app_frames", AIROOTFS / "usr/local/lib/ashlar/app_frames.py")
+        frames = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(frames)
+        self.assertIn("--env=CRAFT_TITLEBAR=system", frames.FLATPAK_DEFAULTS)
+        self.assertIn("--env=GRIDCRAFT_SYSTEM_TITLEBAR=1", frames.FLATPAK_DEFAULTS)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp, "notecraft/settings.toml")
+            self.assertTrue(frames._set_toml_default(path, "window_frame", "system"))
+            self.assertEqual(tomllib.loads(path.read_text()), {"window_frame": "system"})
+            path.write_text('recent = "a"\n[more]\nx = 1\n')
+            self.assertTrue(frames._set_toml_default(path, "window_frame", "system"))
+            self.assertEqual(tomllib.loads(path.read_text()), {"window_frame": "system", "recent": "a", "more": {"x": 1}})
+            for kept in ('window_frame = "own"\n', "not toml ="):  # the user's choice, and a file it can't read
+                path.write_text(kept)
+                self.assertFalse(frames._set_toml_default(path, "window_frame", "system"))
+                self.assertEqual(path.read_text(), kept)
+
+    def test_brave_takes_the_theme_colors_unless_another_look_was_picked(self):
+        import json
+        import tempfile
+        spec = importlib.util.spec_from_file_location("app_frames", AIROOTFS / "usr/local/lib/ashlar/app_frames.py")
+        frames = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(frames)
+        self.assertIn("--gtk-version=3", (AIROOTFS / "etc/brave/ashlar-flags.conf").read_text().splitlines())
+        with tempfile.TemporaryDirectory() as tmp:
+            root, prefs = Path(tmp), Path(tmp, "Default/Preferences")
+            frames.CHROMIUM = [(root, root, ("browser", "custom_chrome_frame"), False)]
+            frames.GTK_COLORS, frames.NATIVE_FRAME, frames.FLATPAK_APPS = [root], [], root / "none"
+
+            def after(saved):
+                prefs.parent.mkdir(exist_ok=True)
+                prefs.write_text(json.dumps(saved))
+                frames.set_app_defaults()
+                return json.loads(prefs.read_text()).get("extensions", {}).get("theme", {}).get("system_theme")
+
+            self.assertEqual(after({}), 1)
+            self.assertEqual(after({"extensions": {"theme": {"id": "", "system_theme": 0}}}), 0)
+            self.assertIsNone(after({"extensions": {"theme": {"id": "sometheme"}}}))
+            self.assertIsNone(after({"browser": {"theme": {"user_color2": -123}}}))
+
+
+class SyncRepo(unittest.TestCase):
+    def test_a_file_that_was_left_out_is_an_error(self):
+        source = (AIROOTFS / "usr/local/bin/ashlar-sync-repo").read_text()
+        body = source[source.index("LEFT_OUT:"):source.index("def run_tests(")]
+        import sys
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "etc").mkdir()
+            Path(tmp, "etc/x.conf").write_text("mine")
+            space = {"ROOT": Path(tmp), "REPO_DIR": Path(tmp, "repo"), "EXCLUDED_PATHS": set(), "EXCLUDED_PREFIXES": (),
+                     "read_live_bytes": Path.read_bytes, "combine": lambda *_: None, "sys": sys, "os": None, "stat": None}
+            exec(body, space)
+            self.assertEqual(space["sync_changes"]([{"path": "etc/x.conf", "kind": "changed"}]), 0)
+            self.assertEqual(space["LEFT_OUT"], ["etc/x.conf"])
+        self.assertIn("return 3", source[source.index("if LEFT_OUT:"):])
 
 
 class StoreLaunchers(unittest.TestCase):

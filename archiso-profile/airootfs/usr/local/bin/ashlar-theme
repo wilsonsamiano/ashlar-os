@@ -159,6 +159,7 @@ def build_shell_css(t: dict) -> str:
         "transparent 48%, rgba(255,255,255,0.18) 54%, transparent 60%)"
     )
     acc, dark, deep = t["accent"], shade(t["accent"], 0.22), shade(t["accent"], 0.11)
+    glow, glow_hi = shade(t["accent"], 0.72), shade(t["accent"], 0.88)
     glass = f"linear-gradient(180deg, {t['top_a']} 0%, {t['top_b']} 47%, {t['bot_a']} 50%, {t['bot_b']} 100%)"
     return f"""/* Written by ashlar-theme ({t['name']}). Put your own changes in shell.css, which loads after this. */
 .prism-bar {{ background-image: {glare}, {glass}; border-top-color: {t['trim']}; }}
@@ -168,7 +169,33 @@ def build_shell_css(t: dict) -> str:
     background-image:
         radial-gradient(circle at 50% 88%, alpha({acc}, 0.95) 0%, transparent 62%),
         linear-gradient(180deg, {shade(acc, 0.62)} 0%, {dark} 50%, {deep} 52%, {acc} 100%);
-    box-shadow: 0 0 10px alpha({acc}, 0.8), inset 0 2px 3px rgba(255,255,255,0.72);
+    box-shadow: 0 0 8px alpha({acc}, 0.65), inset 0 2px 3px rgba(255,255,255,0.72);
+}}
+.ashlar-jewel-hit:hover {{
+    background-image: radial-gradient(circle at 21px 50%, alpha({glow_hi}, 0.48) 0%, alpha({acc}, 0.22) 55%, transparent 82%);
+}}
+.ashlar-jewel-hit:hover .ashlar-jewel,
+.ashlar-jewel:hover {{
+    border-color: #ffffff;
+    background-image:
+        radial-gradient(circle at 50% 82%, alpha({glow_hi}, 1.0) 0%, alpha({glow}, 0.85) 48%, transparent 78%),
+        radial-gradient(ellipse at 50% 18%, rgba(255,255,255,0.96) 0%, alpha({glow_hi}, 0.55) 45%, transparent 68%),
+        linear-gradient(180deg, {glow_hi} 0%, {acc} 49%, {dark} 51%, {glow} 100%);
+    box-shadow:
+        0 0 14px alpha({glow_hi}, 1.0),
+        0 0 24px alpha({glow}, 0.92),
+        inset 0 2px 5px rgba(255,255,255,0.98),
+        inset 0 -4px 10px alpha({glow_hi}, 0.95);
+}}
+.ashlar-jewel-hit:active .ashlar-jewel,
+.ashlar-jewel:active {{
+    border-color: #ffffff;
+    background-image:
+        radial-gradient(circle at 50% 84%, alpha({glow_hi}, 1.0) 0%, alpha({acc}, 0.9) 52%, {deep} 100%);
+    box-shadow:
+        0 0 12px alpha({glow_hi}, 0.95),
+        inset 0 2px 6px rgba(255,255,255,0.88),
+        inset 0 -2px 8px alpha({glow}, 0.95);
 }}
 .start-menu {{ border-color: {t['trim']}; background-image: linear-gradient(180deg, {shade(acc, 0.55)} 0%, {dark} 16%, {deep} 100%); }}
 .start-row:hover, .start-row:active, .start-row:focus-visible {{ background-image: linear-gradient(180deg, alpha({acc}, 0.10) 0%, alpha({acc}, 0.30) 100%); border-color: alpha({acc}, 0.6); }}
@@ -183,6 +210,7 @@ def build_shell_css(t: dict) -> str:
 .sd-mic {{ background-image: radial-gradient(circle at 50% 88%, alpha({shade(acc, 0.7)}, 0.95) 0%, transparent 62%), linear-gradient(180deg, {shade(acc, 0.62)} 0%, {dark} 50%, {deep} 52%, {acc} 100%); border: 1px solid {t['trim']}; }}
 .sd-mic-live {{ background-image: linear-gradient(180deg, #ea8a7d 0%, #b92c1e 50%, #8d140b 51%, #cf4131 100%); }}
 .sd-btn {{ background-image: linear-gradient(180deg, rgba(255,255,255,0.34) 0%, rgba(255,255,255,0.12) 48%, rgba(0,0,0,0.12) 50%, rgba(255,255,255,0.10) 100%); border: 1px solid {t['trim']}; border-radius: 3px; color: #ffffff; }}
+.candy-mini, .candy-mini-close {{ background-image: linear-gradient(180deg, {shade(acc, 0.72)} 0%, {acc} 48%, {dark} 50%, {shade(acc, 0.40)} 100%); border-bottom-color: {t['trim']}; }}
 .lock-bg {{ background: linear-gradient(155deg, {dark} 0%, {deep} 60%, #04080d 100%); }}
 """
 
@@ -234,7 +262,7 @@ def palette(t: dict, mode: str) -> dict:
         "side": "linear-gradient(180deg, #26313f 0%, #1a222d 100%)",
         "bar": "linear-gradient(180deg, #3a4859 0%, #2b3745 48%, #1d2733 50%, #283442 100%)",
         "btn": "linear-gradient(180deg, #4a596b 0%, #38465a 48%, #263242 50%, #314053 100%)",
-        "btn_hot": f"linear-gradient(180deg, {shade(acc, 0.55)} 0%, {shade(acc, 0.42)} 48%, {shade(acc, 0.28)} 50%, {shade(acc, 0.38)} 100%)",
+        "btn_hot": "linear-gradient(180deg, #5c6d82 0%, #48586d 48%, #344356 50%, #425368 100%)",
         "btn_down": f"linear-gradient(180deg, {shade(acc, 0.24)} 0%, {shade(acc, 0.30)} 100%)",
         "line": "#0c1219", "soft": "#3a4859", "hot_line": shade(acc, 0.62), "gloss": "rgba(255,255,255,0.20)",
         "sel": f"linear-gradient(180deg, alpha({acc}, 0.35) 0%, alpha({acc}, 0.60) 100%)", "sel_line": shade(acc, 0.60),
@@ -280,18 +308,50 @@ popover > contents, menu, .menu {{ background-color: {p['view']}; background-ima
 
 
 BAR = 30  # height of every title bar, and the side of its square buttons
-BLUE = "linear-gradient(180deg, #a9d3f0 0%, #4f97cd 46%, #123f6b 50%, #2c78b8 100%)"
-BLUE_HOVER = "linear-gradient(180deg, #d2efff 0%, #6cc4fb 46%, #1e6eb4 50%, #48b4f8 100%)"
-RED = "linear-gradient(180deg, #f6b0a8 0%, #dd5246 46%, #9c130d 50%, #d23326 100%)"
-RED_HOVER = "linear-gradient(180deg, #ffcfc8 0%, #ff7e70 46%, #ce1c15 50%, #ff4c38 100%)"
 
 
-def window_buttons_css(button: str) -> str:
+def _mix_hex(hex_a: str, hex_b: str, weight_b: float) -> str:
+    a = tuple(int(hex_a.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4))
+    b = tuple(int(hex_b.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4))
+    w = max(0.0, min(1.0, weight_b))
+    c = tuple(round(a[i] * (1.0 - w) + b[i] * w) for i in range(3))
+    return f"#{c[0]:02x}{c[1]:02x}{c[2]:02x}"
+
+
+def _button_gradients(t: dict | None) -> tuple[str, str, str, str]:
+    """Derive glossy glass gradients for Minimize/Maximize and theme-harmonized Close from active theme."""
+    acc = (t or {}).get("accent") or "#0078d7"
+    r, g, b = (int(acc.lstrip("#")[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
+    h, _l, s = colorsys.rgb_to_hls(r, g, b)
+
+    def hls_hex(light: float, sat: float) -> str:
+        rr, gg, bb = colorsys.hls_to_rgb(h, max(0.0, min(1.0, light)), max(0.0, min(1.0, sat)))
+        return f"#{round(rr * 255):02x}{round(gg * 255):02x}{round(bb * 255):02x}"
+
+    sat = min(s, 0.72)
+    btn = (
+        f"linear-gradient(180deg, {hls_hex(0.78, sat * 0.85)} 0%, {hls_hex(0.50, sat)} 46%, "
+        f"{hls_hex(0.22, sat)} 50%, {hls_hex(0.42, sat)} 100%)"
+    )
+    btn_hover = (
+        f"linear-gradient(180deg, {hls_hex(0.88, sat * 0.90)} 0%, {hls_hex(0.64, min(1.0, sat * 1.08))} 46%, "
+        f"{hls_hex(0.34, min(1.0, sat * 1.05))} 50%, {hls_hex(0.56, min(1.0, sat * 1.08))} 100%)"
+    )
+    # All 3 buttons match the active theme seamlessly at rest; Close glows ruby-crimson on hover
+    close = btn
+    h0, h1, h2, h3 = (_mix_hex(base, acc, 0.14) for base in ("#ffcfc8", "#f0685b", "#be1a14", "#e63c2d"))
+    close_hover = f"linear-gradient(180deg, {h0} 0%, {h1} 46%, {h2} 50%, {h3} 100%)"
+    return btn, btn_hover, close, close_hover
+
+
+def window_buttons_css(button: str, t: dict | None = None) -> str:
     """The square minimize, maximize and close buttons that fill the title bar.
 
     The symbols are drawn as backgrounds, because GTK takes the usual ones from the icon theme, where they
     are thin and tiny. Edges are inset shadows, not borders, which would make the buttons larger than the bar.
     """
+    btn, btn_hover, close, close_hover = _button_gradients(t)
+
     def face(which: str, symbol: str, colour: str) -> str:
         return (f'{which} {{ background-image: url("file:///usr/share/ashlar/icons/win-{symbol}.svg"), {colour}; }}\n')
 
@@ -307,9 +367,9 @@ def window_buttons_css(button: str) -> str:
     background-repeat: no-repeat;
     box-shadow:
         inset 1px 0 0 rgba(10, 28, 48, 0.55),
-        inset 2px 0 0 rgba(200, 234, 255, 0.45),
-        inset 0 1px 0 rgba(255, 255, 255, 0.80),
-        inset 0 -1px 0 rgba(200, 234, 255, 0.60);
+        inset 2px 0 0 rgba(255, 255, 255, 0.38),
+        inset 0 1px 0 rgba(255, 255, 255, 0.78),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.48);
 }}
 {button} image {{ opacity: 0; }}
 {button}:active {{ opacity: 0.88; }}
@@ -317,10 +377,10 @@ def window_buttons_css(button: str) -> str:
 window.maximized {button}.close {{ border-top-right-radius: 0px; }}
 """
     for name in ("minimize", "maximize", "close"):
-        normal, hover = (RED, RED_HOVER) if name == "close" else (BLUE, BLUE_HOVER)
+        normal, hover = (close, close_hover) if name == "close" else (btn, btn_hover)
         css += face(f"{button}.{name}", name, normal) + face(f"{button}.{name}:hover", name, hover)
-    return css + (face(f"window.maximized {button}.maximize", "restore", BLUE)
-                  + face(f"window.maximized {button}.maximize:hover", "restore", BLUE_HOVER))
+    return css + (face(f"window.maximized {button}.maximize", "restore", btn)
+                  + face(f"window.maximized {button}.maximize:hover", "restore", btn_hover))
 
 
 def build_gtk4_css(t: dict, mode: str) -> str:
@@ -490,7 +550,7 @@ headerbar windowcontrols {{
     border-spacing: 0px;
 }}
 
-{window_buttons_css("headerbar windowcontrols > button")}
+{window_buttons_css("headerbar windowcontrols > button", t)}
 /* Windows in the background keep readable buttons */
 headerbar:backdrop > windowhandle, headerbar:backdrop windowcontrols {{
     opacity: 1;
@@ -536,7 +596,7 @@ headerbar.titlebar {{
     padding: 0px 0px 0px 8px;
 }}
 
-{window_buttons_css("headerbar button.titlebutton")}
+{window_buttons_css("headerbar button.titlebutton", t)}
 /* GTK3 puts 6px between title bar buttons; the three belong together */
 headerbar button.titlebutton.maximize, headerbar button.titlebutton.close {{ margin-left: -6px; }}
 window.background {{ background-color: {p['win']}; color: {p['fg']}; }}

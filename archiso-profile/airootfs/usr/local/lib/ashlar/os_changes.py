@@ -28,11 +28,13 @@ PER_TABLET = (
 # The AshlarOS files in the home folder that an update replaces. Theme files are left out: picking a theme rewrites them.
 HOME_MERGED = (".bashrc", "AGENTS.md", "CLAUDE.md", ".config/wayfire.ini", ".config/foot/foot.ini")
 # Worth sending, but never replaced by an update.
-HOME_SENT = (".config/ashlar/shell.css", "ashlar-changes.md")
+HOME_SENT = (".config/ashlar/shell.css", ".config/ashlar/store-catalog.json", "ashlar-changes.md")
 # Folders where a file that AshlarOS does not ship was most likely added on purpose.
 NEW_FILE_DIRS = (
     "usr/local/bin", "usr/local/sbin", "usr/local/lib/ashlar", "usr/src/ashlar", "usr/share/applications",
+    "usr/share/ashlar/icons", "usr/share/wayfire/metadata",
     "etc/systemd/system", "etc/systemd/user", "etc/udev/rules.d", "etc/profile.d", "etc/modprobe.d", "etc/sysctl.d",
+    "etc/wireplumber/wireplumber.conf.d",
     f"{HOME}/.local/bin", f"{HOME}/.local/share/applications", f"{HOME}/.config/systemd/user", f"{HOME}/.config/autostart",
 )
 MAX_SIZE = 1_000_000
@@ -101,9 +103,8 @@ def tablet_content(rel: str, tablet: bytes, shipped: bytes) -> bytes:
             line = shipped_transforms[0]
         lines.append(line)
     text = b"\n".join(lines) + b"\n"
-    # ashlar-autorotate adds such sections for the screens and touchscreens that have none.
-    generated = rb"\n\[output:[^\]\n]+\]\nmode = auto\nscale = 1\.[05]\n|\n\[input-device:[^\]\n]+\]\noutput = \S+\ncalibration = 1 0 0 0 1 0\n"
-    for added in re.findall(generated, text):
+    # ashlar-autorotate adds such a section for every screen that has none.
+    for added in re.findall(rb"\n\[output:[^\]\n]+\]\nmode = auto\nscale = 1\.[05]\n", text):
         if added not in shipped:
             text = text.replace(added, b"")
     return text

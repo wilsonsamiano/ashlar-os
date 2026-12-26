@@ -322,6 +322,8 @@ class StoreAiApps(unittest.TestCase):
         ini = (AIROOTFS / "home/ashlar/.config/wayfire.ini").read_text()
         forced = next(line for line in ini.splitlines() if line.startswith("forced_views"))
         self.assertIn('app_id is "ai.storyteller.artcraft-launcher"', forced)
+        frame = (AIROOTFS / "usr/src/ashlar/ashlar-decoration/deco-subsurface.cpp").read_text()
+        self.assertIn('{"ai.storyteller.artcraft-launcher", 140, 62}', frame)  # its own buttons are covered
 
 
 class StoreLaunchers(unittest.TestCase):

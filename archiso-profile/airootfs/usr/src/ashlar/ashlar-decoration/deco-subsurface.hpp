@@ -18,6 +18,7 @@ class simple_decorator_t : public wf::custom_data_t
     wayfire_toplevel_view view;
     std::shared_ptr<simple_decoration_node_t> deco;
     std::shared_ptr<wf::scene::node_t> deco_input;
+    std::shared_ptr<wf::scene::node_t> cover; // over the window buttons some apps draw themselves
 
     wf::signal::connection_t<wf::view_activated_state_signal> on_view_activated;
     wf::signal::connection_t<wf::view_geometry_changed_signal> on_view_geometry_changed;

@@ -14,6 +14,8 @@
 #include <wayfire/nonstd/wlroots.hpp>
 extern "C"
 {
+#include <wlr/types/wlr_buffer.h>
+#include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_xdg_shell.h>
 }
 #include <wayfire/output.hpp>
@@ -432,12 +434,154 @@ class decoration_input_node_t : public wf::scene::node_t
     }
 };
 
+/**
+ * Apps that always draw window buttons of their own in the top right corner and have no setting to leave them
+ * out. The width and height of that corner are in the app's own units, measured from its top right.
+ */
+struct own_buttons_t
+{
+    const char *app_id;
+    double width, height;
+};
+
+static const own_buttons_t apps_with_own_buttons[] = {
+    {"ai.storyteller.artcraft-launcher", 140, 62}, // three buttons of 46 and a line, in a header 62 high
+};
+
+/**
+ * Covers those buttons, as the frame has them already. The app's own background from just beside them is
+ * stretched over the corner, so that it fits whatever colors the app uses, and touches there do nothing.
+ */
+class button_cover_node_t : public wf::scene::node_t, public wf::pointer_interaction_t,
+    public wf::touch_interaction_t
+{
+    std::weak_ptr<wf::toplevel_view_interface_t> _view;
+    const own_buttons_t buttons;
+
+    wlr_surface *get_surface()
+    {
+        auto view = _view.lock();
+        // Full screen there is no frame, so the app's own buttons are the only ones
+        if (!view || !view->is_mapped() || view->toplevel()->current().fullscreen)
+        {
+            return nullptr;
+        }
+
+        auto surface = view->get_wlr_surface();
+        return surface && surface->buffer && (surface->current.width > 2 * buttons.width) &&
+               (surface->current.transform == WL_OUTPUT_TRANSFORM_NORMAL) ? surface : nullptr;
+    }
+
+  public:
+    button_cover_node_t(wayfire_toplevel_view view, const own_buttons_t& buttons) :
+        node_t(false), _view(view->weak_from_this()), buttons(buttons)
+    {}
+
+    wf::geometry_t get_bounding_box() override
+    {
+        auto surface  = get_surface();
+        auto toplevel = surface ? wlr_xdg_toplevel_try_from_wlr_surface(surface) : nullptr;
+        if (!toplevel)
+        {
+            return {0, 0, 0, 0};
+        }
+
+        const auto& window = toplevel->base->geometry;
+        return {window.x + window.width - buttons.width, (double)window.y, buttons.width, buttons.height};
+    }
+
+    std::optional<wf::scene::input_node_t> find_node_at(const wf::pointf_t& at) override
+    {
+        auto box = get_bounding_box();
+        if ((at.x < box.x) || (at.y < box.y) || (at.x >= box.x + box.width) || (at.y >= box.y + box.height))
+        {
+            return {};
+        }
+
+        return wf::scene::input_node_t{.node = this, .local_coords = at};
+    }
+
+    pointer_interaction_t& pointer_interaction() override
+    {
+        return *this;
+    }
+
+    touch_interaction_t& touch_interaction() override
+    {
+        return *this;
+    }
+
+    void render(const wf::scene::render_instruction_t& data)
+    {
+        auto surface = get_surface();
+        auto texture = surface ? wlr_surface_get_texture(surface) : nullptr;
+        if (!texture)
+        {
+            return;
+        }
+
+        const auto box = get_bounding_box();
+        wlr_fbox source;
+        wlr_surface_get_buffer_source_box(surface, &source);
+        const double sx = source.width / surface->current.width;
+        const double sy = source.height / surface->current.height;
+
+        auto strip = wf::texture_t::from_buffer(&surface->buffer->base, texture);
+        strip->set_source_box(wlr_fbox{source.x + (box.x - 4) * sx, source.y + box.y * sy, sx, box.height * sy});
+        data.pass->add_texture(strip, data.target, box, data.damage);
+    }
+
+    class cover_render_instance_t : public wf::scene::render_instance_t
+    {
+        std::shared_ptr<button_cover_node_t> self;
+
+      public:
+        cover_render_instance_t(button_cover_node_t *self) :
+            self(std::dynamic_pointer_cast<button_cover_node_t>(self->shared_from_this()))
+        {}
+
+        void schedule_instructions(std::vector<wf::scene::render_instruction_t>& instructions,
+            const wf::render_target_t& target, wf::regionf_t& damage) override
+        {
+            wf::regionf_t our_damage = damage & self->get_bounding_box();
+            if (!our_damage.empty())
+            {
+                instructions.push_back(wf::scene::render_instruction_t{
+                    .instance = this,
+                    .target   = target,
+                    .damage   = std::move(our_damage),
+                });
+            }
+        }
+
+        void render(const wf::scene::render_instruction_t& data) override
+        {
+            self->render(data);
+        }
+    };
+
+    void gen_render_instances(std::vector<wf::scene::render_instance_uptr>& instances,
+        wf::scene::damage_callback, wf::output_t* = nullptr) override
+    {
+        instances.push_back(std::make_unique<cover_render_instance_t>(this));
+    }
+};
+
 wf::simple_decorator_t::simple_decorator_t(wayfire_toplevel_view view)
 {
     this->view = view;
     deco = std::make_shared<simple_decoration_node_t>(view);
     deco->resize(wf::dimensions(view->get_pending_geometry()));
     wf::scene::add_back(view->get_surface_root_node(), deco);
+    for (auto& buttons : apps_with_own_buttons)
+    {
+        if (!view->parent && (view->get_app_id() == buttons.app_id))
+        {
+            cover = std::make_shared<button_cover_node_t>(view, buttons);
+            wf::scene::add_front(view->get_surface_root_node(), cover);
+        }
+    }
+
     deco_input = std::make_shared<decoration_input_node_t>(deco);
     wf::scene::add_front(view->get_surface_root_node(), deco_input);
 
@@ -468,6 +612,11 @@ wf::simple_decorator_t::simple_decorator_t(wayfire_toplevel_view view)
 
 wf::simple_decorator_t::~simple_decorator_t()
 {
+    if (cover)
+    {
+        wf::scene::remove_child(cover);
+    }
+
     wf::scene::remove_child(deco_input);
     wf::scene::remove_child(deco);
 }

@@ -16,7 +16,8 @@ Zero terminal commands required:
 """
 
 import json
-import os
+import queue
+import re
 import shlex
 import shutil
 import subprocess
@@ -58,6 +59,22 @@ TOUCH_CSS = """
 button.touch-pill { min-height: 40px; padding: 6px 14px; font-weight: 600; }
 button.touch-act { min-height: 42px; padding: 6px 16px; font-weight: 600; }
 searchentry.touch-search { min-height: 44px; font-size: 14px; }
+/* Press: down at once, back with a small spring. "pressed" is set by press_effect(). */
+.press { transition: transform 340ms cubic-bezier(0.3, 1.9, 0.5, 1), filter 240ms ease-out; }
+.press.pressed { transform: scale(0.90); filter: brightness(1.35); transition: transform 80ms ease-out, filter 80ms ease-out; }
+.card.press.pressed { transform: scale(0.975); filter: brightness(1.12); }
+@keyframes storeNudge { 30% { transform: scale(1.12); filter: brightness(1.3); } 60% { transform: scale(0.96); } }
+.nudge { animation: storeNudge 420ms ease-out; }
+.store-job { min-width: 168px; }
+.store-job-label { font-weight: 600; }
+@keyframes storeFlow { from { background-position: 0px 0px; } to { background-position: 168px 0px; } }
+.store-bar { min-height: 10px; border-radius: 5px; border: 1px solid alpha(currentColor, 0.35);
+    background-color: alpha(currentColor, 0.12); }
+.store-bar.running { background-image: linear-gradient(90deg, transparent 0%, @accent_bg_color 45%, #ffffff 50%, @accent_bg_color 55%, transparent 100%);
+    background-size: 168px 100%; background-repeat: repeat-x; animation: storeFlow 1.3s linear infinite; }
+@keyframes storeDone { from { transform: scale(0.6); opacity: 0; } 60% { transform: scale(1.12); opacity: 1; } to { transform: scale(1); } }
+.store-done { font-weight: 700; font-size: 15px; color: #2fb457; animation: storeDone 380ms ease-out; }
+.store-error { color: @error_color; font-weight: 600; }
 .store-badge { padding: 3px 10px; border-radius: 99px; font-size: 11px; font-weight: 700; background: alpha(currentColor, 0.12); }
 """
 
@@ -193,6 +210,26 @@ def ensure_flathub() -> None:
         pass
 
 
+def failure_reason(output: list[str]) -> str:
+    """One line a person can act on, from what an installer printed."""
+    text = "\n".join(output)
+    if re.search(r"resolve host|name resolution|could not connect|failed to connect|unable to connect|network is unreachable|"
+                 r"connection timed out|operation too slow|failed retrieving file|ENOTFOUND|EAI_AGAIN", text, re.I):
+        return "Check the internet connection, then try again."
+    if re.search(r"no space left|not enough (free )?disk space", text, re.I):
+        return "There isn't enough free space."
+    return next((line.strip().removeprefix("ashlar-ai: ")[:160] for line in reversed(output) if line.strip()), "The installer stopped without saying why.")
+
+
+def job_phase(line: str) -> str | None:
+    """What an installer's output line says it is doing now."""
+    if re.search(r"download|retriev|fetching", line, re.I):
+        return "Downloading…"
+    if re.search(r"unpack|^\W*(\(\d+/\d+\) )?(re)?install(ing|er)\b|upgrading|running the installer", line, re.I):
+        return "Installing…"
+    return None
+
+
 def pin_to_home(app_id: str, title: str, glyph: str, color: str, cmd: str, icon_name: str = "") -> None:
     tiles = []
     if TILES_FILE.exists():
@@ -229,6 +266,47 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
 
+def press_effect(widget: Gtk.Widget, on_tap=None) -> None:
+    """Show a press on a button or card, long enough to see even on a quick tap."""
+    widget.add_css_class("press")
+    click = Gtk.GestureClick()
+    if on_tap is None:  # a button handles its own click; only watch it
+        click.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+    down_at = 0
+
+    def down(_gesture, _n, x, y):
+        nonlocal down_at
+        if on_tap:  # a button on the card reacts by itself
+            hit = widget.pick(x, y, Gtk.PickFlags.DEFAULT)
+            if hit and (isinstance(hit, Gtk.Button) or hit.get_ancestor(Gtk.Button)):
+                click.set_state(Gtk.EventSequenceState.DENIED)
+                return
+        down_at = GLib.get_monotonic_time()
+        widget.add_css_class("pressed")
+
+    def up(*_):
+        started = down_at
+        left = 110 - (GLib.get_monotonic_time() - started) // 1000
+
+        def release():
+            if down_at == started:
+                widget.remove_css_class("pressed")
+            return False
+
+        GLib.timeout_add(max(1, left), release)
+
+    def tapped(*_):
+        up()
+        if on_tap:
+            on_tap()
+
+    click.connect("pressed", down)
+    click.connect("released", tapped)
+    click.connect("stopped", up)
+    click.connect("cancel", up)
+    widget.add_controller(click)
+
+
 class AshlarStoreApp(Adw.Application):
     def __init__(self, auto_install: str | None = None, initial_tab: str = "browse"):
         super().__init__(application_id="com.ashlar.Store", flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
@@ -241,6 +319,12 @@ class AshlarStoreApp(Adw.Application):
         self.active_cat = "All"
         self.active_tab = initial_tab
         self.busy = False
+        # Install and remove jobs run one after another; each shows in its own card.
+        self.jobs: dict[str, dict] = {}  # app id -> {"state", "text"}
+        self.cards: dict[str, dict] = {}  # app id -> the card on screen now
+        self.job_queue: queue.Queue = queue.Queue()
+        self.pkg_lock = threading.Lock()  # one package operation at a time
+        threading.Thread(target=self._run_jobs, daemon=True).start()
 
         self.status_lbl: Gtk.Label | None = None
         self.progress: Gtk.ProgressBar | None = None
@@ -273,9 +357,8 @@ class AshlarStoreApp(Adw.Application):
             return 0
         if "--updates" in args:
             self._switch_tab("updates")
-        for item in self.catalog:
-            if install and item.get("id") == install:
-                self._install_app(item)
+        self._install_by_id(install)
+        self.win.set_visible(True)
         bring_forward("com.ashlar.Store")
         return 0
 
@@ -293,6 +376,7 @@ class AshlarStoreApp(Adw.Application):
         win = Adw.ApplicationWindow(application=self, title="Ashlar App Store")
         self.win = win
         win.set_default_size(940, 660)
+        win.connect("close-request", self._on_close)
 
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         hdr = Adw.HeaderBar()
@@ -335,7 +419,7 @@ class AshlarStoreApp(Adw.Application):
         top_status.append(self.progress)
 
         self.status_lbl = Gtk.Label(
-            label=f"{len(self.catalog)} popular apps ready — tap any app to install, update, or pin graphically. AI agents can add more anytime.",
+            label=f"{len(self.catalog)} popular apps ready — tap Install to add one. It is pinned to Home when it's ready. AI agents can add more anytime.",
             xalign=0,
             wrap=True,
         )
@@ -360,10 +444,7 @@ class AshlarStoreApp(Adw.Application):
 
         threading.Thread(target=ensure_flathub, daemon=True).start()
         if self.auto_install:
-            for item in self.catalog:
-                if item.get("id") == self.auto_install:
-                    GLib.idle_add(self._install_app, item)
-                    break
+            GLib.idle_add(self._install_by_id, self.auto_install)
 
     def _build_browse_page(self) -> Gtk.Widget:
         page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
@@ -395,6 +476,7 @@ class AshlarStoreApp(Adw.Application):
         for cat in CATEGORIES:
             b = Gtk.Button(label=cat)
             b.add_css_class("touch-pill")
+            press_effect(b)
             b.connect("clicked", lambda _w, c=cat: self._select_cat(c))
             self.cat_buttons[cat] = b
             cats.append(b)
@@ -520,8 +602,7 @@ class AshlarStoreApp(Adw.Application):
             else:
                 btn.remove_css_class("suggested-action")
 
-        while c := self.list_box.get_first_child():
-            self.list_box.remove(c)
+        self._clear_cards()
 
         q = (self.search_entry.get_text() if self.search_entry else "").strip().lower()
         only_installed = self.active_tab == "installed"
@@ -550,15 +631,18 @@ class AshlarStoreApp(Adw.Application):
             msg = "No matching apps in the local catalog. Tap 'Search Online' to query Arch & Flathub." if not only_installed else "No apps from this category are installed yet — switch to Store to install with one tap."
             self.list_box.append(self._make_info_banner(msg))
 
+    def _clear_cards(self):
+        self.cards.clear()
+        while c := self.list_box.get_first_child():
+            self.list_box.remove(c)
+
     def _make_card(self, item: dict, installed: bool) -> Gtk.Widget:
         app_id = item.get("id", "")
         name = item.get("name", app_id)
         cat = item.get("category", "App")
         desc = item.get("desc", "")
         backend = item.get("backend", "pacman")
-        launch_cmd = item.get("cmd", app_id)
         glyph = item.get("glyph", "📦")
-        color = item.get("color", "#0078d7")
         icon_name = item.get("icon_name", "")
 
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
@@ -589,104 +673,207 @@ class AshlarStoreApp(Adw.Application):
         badge.add_css_class("store-badge")
         head.append(badge)
         info.append(head)
-        info.append(Gtk.Label(label=desc, xalign=0, wrap=True, css_classes=["dim-label"]))
+        desc_lbl = Gtk.Label(label=desc, xalign=0, wrap=True, css_classes=["dim-label"])
+        info.append(desc_lbl)
         row.append(info)
 
-        acts = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        # Buttons, progress and results take turns in the same place.
+        acts = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=180,
+                         hhomogeneous=False, interpolate_size=True)
         acts.set_valign(Gtk.Align.CENTER)
         acts.set_margin_end(14)
-
-        if installed:
-            b_open = Gtk.Button(label="Launch")
-            b_open.add_css_class("suggested-action")
-            b_open.add_css_class("touch-act")
-            b_open.connect("clicked", lambda *_: subprocess.Popen(["/bin/bash", "-lc", launch_cmd], start_new_session=True))
-            acts.append(b_open)
-
-            b_pin = Gtk.Button(label="Pin")
-            b_pin.add_css_class("touch-act")
-            b_pin.connect("clicked", lambda *_: (pin_to_home(app_id, name, glyph, color, launch_cmd, icon_name), self._set_status(f"Pinned {name} to Tile Home!")))
-            acts.append(b_pin)
-
-            if app_id != "localsend":
-                b_rm = Gtk.Button(label="Remove")
-                b_rm.add_css_class("destructive-action")
-                b_rm.add_css_class("touch-act")
-                b_rm.connect("clicked", lambda *_: self._remove_app(item))
-                acts.append(b_rm)
-        else:
-            b_inst = Gtk.Button(label="Install")
-            b_inst.add_css_class("suggested-action")
-            b_inst.add_css_class("touch-act")
-            b_inst.connect("clicked", lambda *_: self._install_app(item))
-            acts.append(b_inst)
-
         row.append(acts)
+
+        self.cards[app_id] = {"item": item, "installed": installed, "acts": acts, "desc": desc_lbl}
+        self._show_actions(app_id)
+        press_effect(row, lambda: self._card_tapped(app_id))
         return row
 
-    def _install_app(self, item: dict):
-        if self.busy:
+    def _button(self, label: str, action, style: str = "") -> Gtk.Button:
+        b = Gtk.Button(label=label)
+        b.add_css_class("touch-act")
+        if style:
+            b.add_css_class(style)
+        press_effect(b)
+        # Let the press be seen before the button makes way for the progress.
+        b.connect("clicked", lambda *_: GLib.timeout_add(170, lambda: (action(), False)[1]))
+        return b
+
+    def _launch(self, item: dict):
+        subprocess.Popen(["/bin/bash", "-lc", item.get("cmd", item.get("id", ""))], start_new_session=True)
+
+    def _card_tapped(self, app_id: str):
+        """Open an installed app. Otherwise point at the button: a stray tap must not start a big download."""
+        card = self.cards.get(app_id)
+        if not card or app_id in self.jobs and self.jobs[app_id]["state"] != "failed":
             return
+        if card["installed"]:
+            self._launch(card["item"])
+        elif main := card.get("main"):
+            main.add_css_class("nudge")
+            GLib.timeout_add(450, lambda: (main.remove_css_class("nudge"), False)[1])
+
+    def _show_actions(self, app_id: str):
+        """Fill the right side of a card: its buttons, or what is happening to the app."""
+        card = self.cards.get(app_id)
+        if not card:
+            return
+        item, acts, job = card["item"], card["acts"], self.jobs.get(app_id)
+        state = job["state"] if job else ""
+        if state in ("waiting", "running") and card.get("state") == state:
+            card["job_label"].set_text(job["text"])  # keep the bar moving smoothly
+            return
+        card["state"] = state
+        card["main"] = None
+
+        failed = state == "failed"
+        card["desc"].set_text(job["text"] if failed else item.get("desc", ""))
+        card["desc"].set_css_classes(["store-error"] if failed else ["dim-label"])
+
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, halign=Gtk.Align.END, valign=Gtk.Align.CENTER)
+        if state in ("waiting", "running"):
+            box.set_orientation(Gtk.Orientation.VERTICAL)
+            box.add_css_class("store-job")
+            card["job_label"] = Gtk.Label(label=job["text"], css_classes=["store-job-label"])
+            bar = Gtk.Box(css_classes=["store-bar"])
+            if state == "running":
+                bar.add_css_class("running")
+            box.append(card["job_label"])
+            box.append(bar)
+        elif state == "done":
+            box.append(Gtk.Label(label=job["text"], css_classes=["store-done"]))
+        elif card["installed"]:
+            box.append(self._button("Launch", lambda: self._launch(item), "suggested-action"))
+            box.append(self._button("Pin", lambda: self._pin(item)))
+            if app_id != "localsend":
+                box.append(self._button("Remove", lambda: self._remove_app(item), "destructive-action"))
+        else:
+            card["main"] = self._button("Try again" if failed else "Install", lambda: self._install_app(item), "suggested-action")
+            box.append(card["main"])
+
+        old = acts.get_visible_child()
+        acts.add_child(box)
+        acts.set_visible_child(box)
+        if old:
+            GLib.timeout_add(250, lambda: (acts.remove(old), False)[1])
+
+    def _working(self) -> bool:
+        return any(j["state"] in ("waiting", "running") for j in self.jobs.values())
+
+    def _on_close(self, win) -> bool:
+        """Quitting would cut off a running install, so only hide until it is done."""
+        if self._working():
+            win.set_visible(False)
+            return True
+        return False
+
+    def _set_job(self, app_id: str, state: str, text: str = "") -> bool:
+        """Main thread only. An empty state means the job is over and the buttons come back."""
+        if state:
+            self.jobs[app_id] = {"state": state, "text": text}
+        else:
+            self.jobs.pop(app_id, None)
+        self._show_actions(app_id)
+        return False
+
+    def _pin(self, item: dict):
         app_id = item.get("id", "")
         name = item.get("name", app_id)
-        backend = item.get("backend", "pacman")
-        pkg = item.get("pkg", app_id)
-        launch_cmd = item.get("cmd", app_id)
-        glyph = item.get("glyph", "📦")
-        color = item.get("color", "#0078d7")
-        icon_name = item.get("icon_name", "")
-        self._set_status(f"Installing {name}…", busy=True)
+        pin_to_home(app_id, name, item.get("glyph", "📦"), item.get("color", "#0078d7"), item.get("cmd", app_id),
+                    item.get("icon_name", ""))
+        if app_id not in self.jobs:
+            self._set_job(app_id, "done", "✓ On Home")
+            GLib.timeout_add(1300, self._set_job, app_id, "")
 
-        def worker():
-            if backend == "pacman":
-                if not shutil.which("pacman"):
-                    msg = "pacman is unavailable in this environment."
-                    GLib.idle_add(lambda: self._set_status(msg, busy=False))
-                    return
-                cmd = ["sudo", UPDATER, "install", *pkg.split()]
-            elif backend == "ai":
-                cmd = ["ashlar-ai", "install", pkg]
-            else:
-                if not shutil.which("flatpak"):
-                    msg = "Flatpak is not installed yet — install 'flatpak' first."
-                    GLib.idle_add(lambda: self._set_status(msg, busy=False))
-                    return
-                ensure_flathub()
-                cmd = ["flatpak", "install", "--user", "-y", "flathub", pkg]
-            res = subprocess.run(cmd, capture_output=True, text=True)
-            if res.returncode == 0:
-                pin_to_home(app_id, name, glyph, color, launch_cmd, icon_name)
-                msg = f"Installed {name} (optimized for Ashlar OS & pinned to Tile Home)!"
-            else:
-                err = (res.stderr or res.stdout or "Install failed").strip().splitlines()[-1:]
-                msg = f"Install failed for {name}: {' '.join(err)}"
-            self._refresh_installed()
-            GLib.idle_add(lambda: (self._set_status(msg, busy=False), self._render_catalog()))
+    def _install_by_id(self, app_id: str | None) -> bool:
+        """`ashlar-store --install <id>`: show that app, so its progress is on screen."""
+        item = next((i for i in self.catalog if app_id and i.get("id") == app_id), None)
+        if item:
+            self.active_cat = "All"
+            self.search_entry.set_text(item.get("name", app_id))
+            self._switch_tab("browse")
+            self._install_app(item)
+        return False
 
-        threading.Thread(target=worker, daemon=True).start()
+    def _install_app(self, item: dict):
+        self._start_job(item, "install")
 
     def _remove_app(self, item: dict):
-        if self.busy:
-            return
-        name = item.get("name", "")
-        backend = item.get("backend", "pacman")
-        first = str(item.get("pkg", "")).split()[0]
-        self._set_status(f"Removing {name}…", busy=True)
+        self._start_job(item, "remove")
 
-        def worker():
+    def _start_job(self, item: dict, action: str):
+        app_id = item.get("id", "")
+        if app_id in self.jobs and self.jobs[app_id]["state"] != "failed":
+            return
+        self._set_job(app_id, "waiting", "Waiting…")
+        self.job_queue.put((item, action))
+
+    def _run_jobs(self):
+        while True:
+            item, action = self.job_queue.get()
+            app_id = item.get("id", "")
+            with self.pkg_lock:
+                GLib.idle_add(self._set_job, app_id, "running", "Starting…" if action == "install" else "Removing…")
+                try:
+                    error = self._run_job(item, action)
+                except (OSError, subprocess.SubprocessError, ValueError) as exc:
+                    error = str(exc)
+                self._refresh_installed()
+            GLib.idle_add(self._job_finished, item, action, error)
+
+    def _run_job(self, item: dict, action: str) -> str:
+        """Runs outside the main thread. Returns why it failed, or "" when it worked."""
+        app_id = item.get("id", "")
+        backend = item.get("backend", "pacman")
+        pkg = item.get("pkg", app_id)
+        tool = {"pacman": "pacman", "ai": "ashlar-ai"}.get(backend, "flatpak")
+        if not shutil.which(tool):
+            return f"{tool} is not installed on this system."
+        if action == "remove":
+            first = str(pkg).split()[0]
             cmd = {
                 "pacman": ["sudo", "pacman", "-Rns", "--noconfirm", first],
                 "ai": ["ashlar-ai", "remove", first],
             }.get(backend, ["flatpak", "uninstall", "--user", "-y", first])
-            try:
-                res = subprocess.run(cmd, capture_output=True, text=True)
-                msg = f"Removed {name}." if res.returncode == 0 else f"Could not remove {name}."
-            except OSError as exc:
-                msg = f"Could not remove {name}: {exc}"
-            self._refresh_installed()
-            GLib.idle_add(lambda: (self._set_status(msg, busy=False), self._render_catalog()))
+        elif backend == "pacman":
+            cmd = ["sudo", UPDATER, "install", *pkg.split()]
+        elif backend == "ai":
+            cmd = ["ashlar-ai", "install", pkg]
+        else:
+            ensure_flathub()
+            cmd = ["flatpak", "install", "--user", "-y", "flathub", pkg]
 
-        threading.Thread(target=worker, daemon=True).start()
+        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True, errors="replace")
+        output: list[str] = []
+        phase = ""
+        for line in proc.stdout:
+            output = [*output[-40:], line]
+            now = job_phase(line) if action == "install" else None
+            if now and now != phase:
+                phase = now
+                GLib.idle_add(self._set_job, app_id, "running", phase)
+        return failure_reason(output) if proc.wait() else ""
+
+    def _job_finished(self, item: dict, action: str, error: str) -> bool:
+        app_id = item.get("id", "")
+        card = self.cards.get(app_id)
+        if self.win and not self.win.get_visible() and not any(
+                j["state"] in ("waiting", "running") for i, j in self.jobs.items() if i != app_id):
+            GLib.timeout_add(1500, lambda: (self.quit() if not self.win.get_visible() and not self._working() else None, False)[1])
+        if card:
+            card["installed"] = item_is_installed(item, self.pacman_set, self.flatpak_set)
+        if error:
+            self._set_job(app_id, "failed", f"Could not {action} it. {error}")
+            return False
+        if action == "install":
+            pin_to_home(app_id, item.get("name", app_id), item.get("glyph", "📦"), item.get("color", "#0078d7"),
+                        item.get("cmd", app_id), item.get("icon_name", ""))
+        self._set_job(app_id, "done", "✓ Installed" if action == "install" else "✓ Removed")
+        GLib.timeout_add(1500, self._set_job, app_id, "")
+        if action == "remove" and self.active_tab == "installed":
+            GLib.timeout_add(1500, lambda: (self._render_catalog() if self.active_tab == "installed" else None, False)[1])
+        return False
 
     def _search_online(self):
         q = (self.search_entry.get_text() if self.search_entry else "").strip()
@@ -712,7 +899,8 @@ class AshlarStoreApp(Adw.Application):
                     pass
             if shutil.which("pacman"):
                 try:
-                    subprocess.run(["sudo", UPDATER, "prepare"], capture_output=True, timeout=120)
+                    with self.pkg_lock:
+                        subprocess.run(["sudo", UPDATER, "prepare"], capture_output=True, timeout=120)
                     pm = subprocess.run(["pacman", "-Ss", q], capture_output=True, text=True, timeout=15)
                     if pm.returncode == 0:
                         lines = pm.stdout.splitlines()
@@ -729,8 +917,7 @@ class AshlarStoreApp(Adw.Application):
 
             def render():
                 assert self.list_box is not None
-                while c := self.list_box.get_first_child():
-                    self.list_box.remove(c)
+                self._clear_cards()
                 if not results:
                     self.list_box.append(self._make_info_banner(f"No online results for '{q}'. Try another keyword or tap 'Install File…'."))
                 else:
@@ -822,12 +1009,13 @@ class AshlarStoreApp(Adw.Application):
             for label, cmd in cmds:
                 GLib.idle_add(self._append_update_log, f"==> Running {label}…")
                 try:
-                    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-                    assert proc.stdout is not None
-                    for line in proc.stdout:
-                        if line.strip():
-                            GLib.idle_add(self._append_update_log, line.rstrip())
-                    proc.wait()
+                    with self.pkg_lock:
+                        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                        assert proc.stdout is not None
+                        for line in proc.stdout:
+                            if line.strip():
+                                GLib.idle_add(self._append_update_log, line.rstrip())
+                        proc.wait()
                     if proc.returncode != 0:
                         ok = False
                 except OSError as exc:

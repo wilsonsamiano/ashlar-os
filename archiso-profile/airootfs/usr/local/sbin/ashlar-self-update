@@ -76,7 +76,7 @@ install_tree() {
 
     echo "==> Preparing the new version..."
     apply_modes "$tree" "$stage"
-    "$stage/usr/src/ashlar/build-native.sh" "$stage/usr/src/ashlar" "$stage/usr/local/bin" "$stage/usr/lib/wayfire" \
+    bash "$stage/usr/src/ashlar/build-native.sh" "$stage/usr/src/ashlar" "$stage/usr/local/bin" "$stage/usr/lib/wayfire" \
         || die "The new version did not compile. Nothing was changed."
 
     backup="$STATE/before-update"
@@ -88,6 +88,14 @@ install_tree() {
     fi
     rm -rf "$backup"
     mkdir -p "$backup"
+    # KeyboardPOP is stored as text, in order. A single binary upload was
+    # rewritten as UTF-8, so the tested build is these pieces decoded here.
+    parts=( "$tree"/archiso-profile/keyboardpop.b64.part* )
+    if [[ -s "${parts[0]}" ]]; then
+        cat "${parts[@]}" | base64 -d > "$stage/usr/local/bin/keyboardpop"
+        chmod 755 "$stage/usr/local/bin/keyboardpop"
+    fi
+
     # No --delete: this only ever adds and replaces files that AshlarOS ships.
     rsync -aHi --omit-dir-times --checksum --backup --backup-dir="$backup" \
         "--exclude=/home/*" \

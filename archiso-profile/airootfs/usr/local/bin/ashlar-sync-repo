@@ -204,8 +204,12 @@ def main(argv: list[str]) -> int:
             if push.returncode == 0:
                 print(f"==> Pushed {ahead} commit(s) to origin/{branch}.")
             else:
-                print(f"==> Committed locally ({ahead} ahead of origin/{branch}).")
-                print("    To enable automatic GitHub pushes, sign in once (e.g. `gh auth login` or add an SSH key).")
+                detail = (push.stderr or push.stdout or "").strip().splitlines()
+                print(f"==> NOT pushed. {ahead} commit(s) are only local, not on GitHub.")
+                if detail:
+                    print(f"    {detail[-1]}")
+                print("    Publish those files to GitHub before finishing.")
+                return 2
     return 0
 
 

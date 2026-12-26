@@ -18,7 +18,9 @@ You have **full root (`sudo`, passwordless) and live Wayland session access** on
    ashlar-ctl reload all      # hot-reloads CSS, wayfire.ini, shell, gestures, autorotate, prism-bar
    ashlar-ctl rebuild         # recompiles /usr/src/ashlar/* (baseline x86-64, NO AVX) & restarts gestures
    ```
-4. **Write it down** in `~/ashlar-changes.md`: one line per change with what the user asked for, the files, and whether it works. The user sends their changes to the AshlarOS repository with **Settings → System & Updates → Show my changes**, and that note goes with them. `ashlar-changes` lists the edited files. Updates keep these edits.
+4. **Log, bundle & update the repo automatically** after every verified change:
+   - Append one line to `~/ashlar-changes.md` with what the user asked for, the files, and whether it works.
+   - Run `ashlar-sync-repo "<short commit summary>"` — this automatically refreshes the `~/Downloads/ashlar-changes-*.txt` bundle (`ashlar-changes --save`), syncs all safe OS edits into `~/ashlar-os` (on the branch in `/etc/ashlar-update.conf`, excluding secrets and tablet-local files), runs the repo tests, commits locally, and pushes to GitHub whenever credentials are configured. The user can also review/export changes via **Settings → System & Updates → Show my changes**. Updates keep these edits.
 5. If the user wants to undo a change:
    ```bash
    ashlar-ctl rollback
@@ -71,6 +73,7 @@ You have **full root (`sudo`, passwordless) and live Wayland session access** on
 - `ashlar-ctl reload [all|css|wayfire|shell|gestures|autorotate|prism-bar]`
 - `ashlar-ctl rebuild` (recompiles `/usr/src/ashlar/*` safely for Pentium Gold 4425Y)
 - `ashlar-ctl snapshot "<note>"` / `ashlar-ctl rollback`
+- `ashlar-sync-repo "<commit summary>"` (saves `~/Downloads/ashlar-changes-*.txt`, syncs edits to `~/ashlar-os`, runs tests, commits & auto-pushes)
 - `ashlar-theme apply <crystal|obsidian|emerald|amethyst|ruby|slate> <day|night>`
 - `ashlar-nightlight <on|auto|off> [kelvin]` / `sudo ashlar-power <battery|balanced|performance|auto>`
 - `ashlar-store --add '<json>'` / `ashlar-store --updates` / `ashlar-settings --updates`

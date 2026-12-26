@@ -1,80 +1,101 @@
 #!/usr/bin/env bash
 # ashlar-install-backend — Installs or upgrades Ashlar OS onto Surface Go 2 internal storage
 # (auto-supports 128GB NVMe /dev/nvme0n1 and 64GB eMMC /dev/mmcblk0).
+#
+# Fresh installs default to LUKS2. Existing unencrypted --upgrade installs stay unencrypted.
+# This file is safe to source: helpers run only when the script is executed.
 set -euo pipefail
+
+MAPPER_NAME="ashlar-root"
+ENCRYPT=1
+LUKS_PASSPHRASE=""
+USER_PASSWORD=""
+ROOT_MAPPER="/dev/mapper/${MAPPER_NAME}"
 
 progress() {
     echo "PROGRESS:$1:$2"
 }
 
-if [[ "$EUID" -ne 0 ]]; then
-    echo "ERROR: Must be run as root." >&2
+die() {
+    echo "ERROR: $*" >&2
     exit 1
-fi
-
-DISK="${1:-}"
-PRESERVE_DATA=0
-UPGRADE=0
-shift || true
-for arg in "$@"; do
-    case "$arg" in
-        --preserve-data) PRESERVE_DATA=1 ;;
-        --upgrade) UPGRADE=1 ;;
-        *) echo "ERROR: Unknown argument: $arg" >&2; exit 1 ;;
-    esac
-done
-
-if [[ -z "$DISK" || ! -b "$DISK" ]]; then
-    echo "ERROR: Invalid target disk: '$DISK'" >&2
-    exit 1
-fi
-
-# Never touch the Live USB disk
-LIVE_SRC="$(findmnt -n -o SOURCE /run/archiso/bootmnt 2>/dev/null || true)"
-if [[ -n "$LIVE_SRC" ]]; then
-    LIVE_PK="$(lsblk -no PKNAME "$LIVE_SRC" 2>/dev/null || true)"
-    LIVE_DISK="/dev/${LIVE_PK:-$(basename "$LIVE_SRC")}"
-    if [[ "$DISK" == "$LIVE_DISK" ]]; then
-        echo "ERROR: Refusing to modify the live USB disk ($DISK)!" >&2
-        exit 1
-    fi
-fi
-
-if [[ "$DISK" =~ [0-9]$ ]]; then
-    EFI_PART="${DISK}p1"
-    ROOT_PART="${DISK}p2"
-else
-    EFI_PART="${DISK}1"
-    ROOT_PART="${DISK}2"
-fi
-
-cleanup() {
-    set +e
-    if mountpoint -q /mnt/boot; then umount /mnt/boot; fi
-    if mountpoint -q /mnt; then umount /mnt; fi
 }
-trap cleanup EXIT
 
-progress 5 "Unmounting existing partitions on $DISK..."
-while read -r mp; do
-    [[ -n "$mp" ]] && umount -f "$mp" || true
-done < <(lsblk -ln -o MOUNTPOINT "$DISK" | awk 'NF')
+is_luks() {
+    cryptsetup isLuks "$1" >/dev/null 2>&1
+}
 
-COMMON_EXCLUDES=(
-    "--exclude=/dev/*"
-    "--exclude=/proc/*"
-    "--exclude=/sys/*"
-    "--exclude=/tmp/*"
-    "--exclude=/run/*"
-    "--exclude=/mnt/*"
-    "--exclude=/media/*"
-    "--exclude=/lost+found"
-    "--exclude=/boot/*"
-    "--exclude=/etc/mkinitcpio.conf.d/archiso.conf"
-    "--exclude=/etc/systemd/system/getty@tty1.service.d/*"
-)
+read_secrets_stdin() {
+    python3 -c '
+import json, sys
+raw = sys.stdin.read()
+data = json.loads(raw) if raw.strip() else {}
+print(data.get("user_password") or "")
+print(data.get("luks_passphrase") or "")
+print("1" if data.get("encrypt", True) else "0")
+'
+}
+
+apply_installed_hardening() {
+    local root="${1:-/mnt}"
+    progress 88 "Applying installed-system security hardening..."
+
+    mkdir -p "$root/etc/ashlar" "$root/etc/ssh/sshd_config.d"
+    printf 'installed\n' > "$root/etc/ashlar-installed"
+
+    if [[ -n "$USER_PASSWORD" ]]; then
+        printf '%s:%s\n' "ashlar" "$USER_PASSWORD" | arch-chroot "$root" chpasswd
+    fi
+    local pw_status
+    pw_status="$(arch-chroot "$root" passwd -S ashlar 2>/dev/null | awk '{ print $2 }' || true)"
+    # Password-required sudo and the greetd greeter need a usable account password.
+    # Upgrades of older passwordless installs keep Live-style auto-login until a password is set.
+    if [[ "$pw_status" == "P" ]]; then
+        if [[ -f "$root/etc/sudoers.d/ashlar.installed" ]]; then
+            install -m 0440 "$root/etc/sudoers.d/ashlar.installed" "$root/etc/sudoers.d/ashlar"
+        fi
+        if [[ -f "$root/etc/greetd/config.installed.toml" ]]; then
+            cp "$root/etc/greetd/config.installed.toml" "$root/etc/greetd/config.toml"
+        fi
+    fi
+
+    arch-chroot "$root" systemctl disable sshd.service sshd.socket >/dev/null 2>&1 || true
+    arch-chroot "$root" systemctl enable nftables.service >/dev/null 2>&1 || true
+    mkdir -p "$root/etc/systemd/system/multi-user.target.wants"
+    if [[ -f "$root/usr/lib/systemd/system/nftables.service" ]]; then
+        ln -sfn /usr/lib/systemd/system/nftables.service \
+            "$root/etc/systemd/system/multi-user.target.wants/nftables.service"
+    fi
+
+    if [[ -f "$root/usr/lib/systemd/system-sleep/ashlar-lock" ]]; then
+        chmod 755 "$root/usr/lib/systemd/system-sleep/ashlar-lock"
+    fi
+}
+
+write_mkinitcpio_conf() {
+    local root="$1"
+    local encrypted="$2"
+    local hooks="base systemd autodetect microcode modconf kms"
+    # Keep Plymouth if a later splash change is present; ignore it on current main.
+    if [[ -d "$root/usr/share/plymouth" || -d /usr/share/plymouth ]]; then
+        hooks="$hooks plymouth"
+    fi
+    hooks="$hooks keyboard sd-vconsole block"
+    if [[ "$encrypted" -eq 1 ]]; then
+        hooks="$hooks sd-encrypt"
+    fi
+    hooks="$hooks filesystems fsck"
+    cat > "$root/etc/mkinitcpio.conf" <<EOF
+MODULES=(i915 nvme mmc_block sdhci_pci)
+BINARIES=()
+FILES=()
+HOOKS=($hooks)
+COMPRESSION="zstd"
+EOF
+}
 
 configure_boot() {
+    local encrypted="${1:-0}"
     progress 72 "Configuring linux-surface kernel and initramfs..."
     KVER="$(uname -r)"
     if [[ -f "/usr/lib/modules/${KVER}/vmlinuz" ]]; then
@@ -84,8 +105,7 @@ configure_boot() {
     elif [[ -f "/run/archiso/bootmnt/arch/boot/x86_64/vmlinuz-linux-surface" ]]; then
         cp /run/archiso/bootmnt/arch/boot/x86_64/vmlinuz-linux-surface /mnt/boot/vmlinuz-linux-surface
     else
-        echo "ERROR: Could not locate linux-surface kernel image!" >&2
-        exit 1
+        die "Could not locate linux-surface kernel image!"
     fi
     if [[ -f /boot/intel-ucode.img ]]; then
         cp /boot/intel-ucode.img /mnt/boot/intel-ucode.img
@@ -93,13 +113,7 @@ configure_boot() {
         cp /run/archiso/bootmnt/arch/boot/intel-ucode.img /mnt/boot/intel-ucode.img
     fi
 
-    cat > /mnt/etc/mkinitcpio.conf <<'EOF'
-MODULES=(i915 nvme mmc_block sdhci_pci)
-BINARIES=()
-FILES=()
-HOOKS=(base systemd autodetect microcode modconf kms keyboard sd-vconsole block filesystems fsck)
-COMPRESSION="zstd"
-EOF
+    write_mkinitcpio_conf /mnt "$encrypted"
 
     cat > /mnt/etc/mkinitcpio.d/linux-surface.preset <<'EOF'
 ALL_kver="/boot/vmlinuz-linux-surface"
@@ -128,7 +142,6 @@ EOF
         || arch-chroot /mnt bootctl install 2>/dev/null \
         || arch-chroot /mnt bootctl install --no-variables
 
-    ROOT_PARTUUID="$(blkid -s PARTUUID -o value "$ROOT_PART")"
     mkdir -p /mnt/boot/loader/entries
     cat > /mnt/boot/loader/loader.conf <<'EOF'
 default ashlar.conf
@@ -137,107 +150,261 @@ console-mode keep
 editor no
 beep off
 EOF
+    local cmdline
+    if [[ "$encrypted" -eq 1 ]]; then
+        local luks_uuid fs_uuid
+        luks_uuid="$(blkid -s UUID -o value "$ROOT_PART")"
+        fs_uuid="$(blkid -s UUID -o value "$ROOT_MAPPER")"
+        [[ -n "$luks_uuid" && -n "$fs_uuid" ]] || die "Could not read LUKS or filesystem UUID."
+        cmdline="rd.luks.name=${luks_uuid}=${MAPPER_NAME} root=UUID=${fs_uuid} rw quiet loglevel=3 vt.global_cursor_default=0"
+    else
+        ROOT_PARTUUID="$(blkid -s PARTUUID -o value "$ROOT_PART")"
+        cmdline="root=PARTUUID=${ROOT_PARTUUID} rw quiet loglevel=3 vt.global_cursor_default=0"
+    fi
+    if [[ -d /mnt/usr/share/plymouth || -d /usr/share/plymouth ]]; then
+        cmdline="${cmdline/quiet/quiet splash}"
+    fi
     {
         echo "title    Ashlar OS (Surface Go 2)"
         echo "linux    /vmlinuz-linux-surface"
         echo "initrd   /initramfs-linux-surface.img"
-        echo "options  root=PARTUUID=${ROOT_PARTUUID} rw quiet loglevel=3 vt.global_cursor_default=0"
+        echo "options  ${cmdline}"
     } > /mnt/boot/loader/entries/ashlar.conf
 
     chown -R 1000:1000 /mnt/home/ashlar
 }
 
-if [[ "$UPGRADE" -eq 1 ]]; then
-    if [[ ! -b "$EFI_PART" || ! -b "$ROOT_PART" ]]; then
-        echo "ERROR: Existing Ashlar OS partitions ($EFI_PART, $ROOT_PART) not found on $DISK." >&2
-        exit 1
+open_luks_root() {
+    local pass="$1"
+    [[ -n "$pass" ]] || die "LUKS passphrase is required to unlock the encrypted root volume."
+    if [[ ! -b "$ROOT_MAPPER" ]]; then
+        printf '%s' "$pass" | cryptsetup open --type luks "$ROOT_PART" "$MAPPER_NAME" -
     fi
-    progress 15 "Mounting existing Ashlar OS partitions..."
-    mount -o noatime "$ROOT_PART" /mnt
+}
+
+ashlar_install_main() {
+    if [[ "$EUID" -ne 0 ]]; then
+        die "Must be run as root."
+    fi
+
+    DISK="${1:-}"
+    PRESERVE_DATA=0
+    UPGRADE=0
+    SECRETS_STDIN=0
+    shift || true
+    for arg in "$@"; do
+        case "$arg" in
+            --preserve-data) PRESERVE_DATA=1 ;;
+            --upgrade) UPGRADE=1 ;;
+            --encrypt) ENCRYPT=1 ;;
+            --no-encrypt) ENCRYPT=0 ;;
+            --secrets-stdin) SECRETS_STDIN=1 ;;
+            *) die "Unknown argument: $arg" ;;
+        esac
+    done
+
+    if [[ "$SECRETS_STDIN" -eq 1 ]]; then
+        {
+            read -r USER_PASSWORD
+            read -r LUKS_PASSPHRASE
+            read -r ENCRYPT
+        } < <(read_secrets_stdin)
+    fi
+
+    if [[ -z "$DISK" || ! -b "$DISK" ]]; then
+        die "Invalid target disk: '$DISK'"
+    fi
+
+    LIVE_SRC="$(findmnt -n -o SOURCE /run/archiso/bootmnt 2>/dev/null || true)"
+    if [[ -n "$LIVE_SRC" ]]; then
+        LIVE_PK="$(lsblk -no PKNAME "$LIVE_SRC" 2>/dev/null || true)"
+        LIVE_DISK="/dev/${LIVE_PK:-$(basename "$LIVE_SRC")}"
+        if [[ "$DISK" == "$LIVE_DISK" ]]; then
+            die "Refusing to modify the live USB disk ($DISK)!"
+        fi
+    fi
+
+    if [[ "$DISK" =~ [0-9]$ ]]; then
+        EFI_PART="${DISK}p1"
+        ROOT_PART="${DISK}p2"
+    else
+        EFI_PART="${DISK}1"
+        ROOT_PART="${DISK}2"
+    fi
+
+    cleanup() {
+        set +e
+        if mountpoint -q /mnt/boot; then umount /mnt/boot; fi
+        if mountpoint -q /mnt; then umount /mnt; fi
+        if [[ -b "$ROOT_MAPPER" ]]; then cryptsetup close "$MAPPER_NAME"; fi
+    }
+    trap cleanup EXIT
+
+    progress 5 "Unmounting existing partitions on $DISK..."
+    while read -r mp; do
+        [[ -n "$mp" ]] && umount -f "$mp" || true
+    done < <(lsblk -ln -o MOUNTPOINT "$DISK" | awk 'NF')
+
+    COMMON_EXCLUDES=(
+        "--exclude=/dev/*"
+        "--exclude=/proc/*"
+        "--exclude=/sys/*"
+        "--exclude=/tmp/*"
+        "--exclude=/run/*"
+        "--exclude=/mnt/*"
+        "--exclude=/media/*"
+        "--exclude=/lost+found"
+        "--exclude=/boot/*"
+        "--exclude=/etc/mkinitcpio.conf.d/archiso.conf"
+        "--exclude=/etc/systemd/system/getty@tty1.service.d/*"
+    )
+
+    if [[ "$UPGRADE" -eq 1 ]]; then
+        if [[ ! -b "$EFI_PART" || ! -b "$ROOT_PART" ]]; then
+            die "Existing Ashlar OS partitions ($EFI_PART, $ROOT_PART) not found on $DISK."
+        fi
+        progress 15 "Mounting existing Ashlar OS partitions..."
+        local encrypted=0
+        local mount_src="$ROOT_PART"
+        if is_luks "$ROOT_PART"; then
+            encrypted=1
+            open_luks_root "$LUKS_PASSPHRASE"
+            mount_src="$ROOT_MAPPER"
+        fi
+        mount -o noatime "$mount_src" /mnt
+        mkdir -p /mnt/boot
+        mount "$EFI_PART" /mnt/boot
+
+        progress 28 "Upgrading OS files (keeping Wi-Fi, Brave passwords, saves, face data & AI logins)..."
+        UPGRADE_EXCLUDES=(
+            "${COMMON_EXCLUDES[@]}"
+            "--exclude=/etc/fstab"
+            "--exclude=/etc/crypttab"
+            "--exclude=/etc/machine-id"
+            "--exclude=/etc/localtime"
+            "--exclude=/etc/hostname"
+            "--exclude=/etc/ashlar-update.conf"
+            "--exclude=/etc/keyboardpop/face/*"
+            "--exclude=/etc/NetworkManager/system-connections/*"
+            "--exclude=/etc/pacman.d/gnupg/*"
+            "--exclude=/etc/ssh/ssh_host_*"
+            "--exclude=/var/lib/bluetooth/*"
+            "--exclude=/var/lib/tailscale/*"
+            "--exclude=/var/lib/NetworkManager/*"
+            "--exclude=/home/ashlar/.config/BraveSoftware/*"
+            "--exclude=/home/ashlar/.config/ashlar/*"
+            "--exclude=/home/ashlar/.config/sleepydive/*"
+            "--exclude=/home/ashlar/.local/*"
+            "--exclude=/home/ashlar/.antigravity/*"
+            "--exclude=/home/ashlar/.claude*"
+            "--exclude=/home/ashlar/.grok/*"
+            "--exclude=/home/ashlar/.gemini/*"
+            "--exclude=/home/ashlar/.codex/*"
+            "--exclude=/home/ashlar/.opencode/*"
+            "--exclude=/home/ashlar/.npm-global/*"
+            "--exclude=/home/ashlar/.ssh/*"
+        )
+        rsync -aAXH --delete "${UPGRADE_EXCLUDES[@]}" / /mnt/
+        mkdir -p /mnt/dev /mnt/proc /mnt/sys /mnt/run /mnt/tmp /mnt/mnt
+        chmod 1777 /mnt/tmp
+        rm -f /mnt/var/lib/pacman/db.lck
+        apply_installed_hardening /mnt
+        configure_boot "$encrypted"
+        progress 99 "Syncing writes to SSD..."
+        sync
+        progress 100 "Offline upgrade complete!"
+        exit 0
+    fi
+
+    if [[ "$ENCRYPT" -eq 1 ]]; then
+        [[ -n "$LUKS_PASSPHRASE" ]] || die "Fresh encrypted installs require a LUKS passphrase."
+        [[ "${#LUKS_PASSPHRASE}" -ge 8 ]] || die "LUKS passphrase must be at least 8 characters."
+    fi
+    if [[ -n "$USER_PASSWORD" && "${#USER_PASSWORD}" -lt 8 ]]; then
+        die "Account password must be at least 8 characters."
+    fi
+    [[ -n "$USER_PASSWORD" ]] || die "Fresh installs require an account password for login and sudo."
+
+    progress 12 "Creating GPT partition table on $DISK..."
+    wipefs -af "$DISK"
+    parted -s "$DISK" mklabel gpt
+    parted -s "$DISK" mkpart "EFI" fat32 1MiB 513MiB
+    parted -s "$DISK" set 1 esp on
+    parted -s "$DISK" mkpart "ASHLAR_ROOT" 513MiB 100%
+    partprobe "$DISK" || true
+    udevadm settle --timeout=10 2>/dev/null || true
+    sleep 1
+
+    progress 20 "Formatting EFI (FAT32) and root filesystem..."
+    mkfs.fat -F 32 -n ASHLAR_EFI "$EFI_PART"
+
+    local encrypted=0
+    local mount_src="$ROOT_PART"
+    local recovery_key=""
+    if [[ "$ENCRYPT" -eq 1 ]]; then
+        encrypted=1
+        progress 22 "Creating LUKS2 encrypted root volume..."
+        printf '%s' "$LUKS_PASSPHRASE" | cryptsetup luksFormat --type luks2 --pbkdf argon2id --batch-mode "$ROOT_PART" -
+        printf '%s' "$LUKS_PASSPHRASE" | cryptsetup open --type luks2 "$ROOT_PART" "$MAPPER_NAME" -
+        recovery_key="$(python3 -c 'import secrets; print("-".join(secrets.token_hex(2) for _ in range(8)))')"
+        cryptsetup luksAddKey --key-file=<(printf '%s' "$LUKS_PASSPHRASE") "$ROOT_PART" <(printf '%s' "$recovery_key")
+        mkfs.ext4 -F -L ASHLAR_ROOT "$ROOT_MAPPER"
+        mount_src="$ROOT_MAPPER"
+    else
+        mkfs.ext4 -F -L ASHLAR_ROOT "$ROOT_PART"
+    fi
+
+    mount -o noatime "$mount_src" /mnt
     mkdir -p /mnt/boot
     mount "$EFI_PART" /mnt/boot
 
-    progress 28 "Upgrading OS files (keeping Wi-Fi, Brave passwords, saves, face data & AI logins)..."
-    UPGRADE_EXCLUDES=(
-        "${COMMON_EXCLUDES[@]}"
-        "--exclude=/etc/fstab"
-        "--exclude=/etc/machine-id"
-        "--exclude=/etc/localtime"
-        "--exclude=/etc/hostname"
-        "--exclude=/etc/ashlar-update.conf"
-        "--exclude=/etc/keyboardpop/face/*"
-        "--exclude=/etc/NetworkManager/system-connections/*"
-        "--exclude=/etc/pacman.d/gnupg/*"
-        "--exclude=/etc/ssh/ssh_host_*"
-        "--exclude=/var/lib/bluetooth/*"
-        "--exclude=/var/lib/tailscale/*"
-        "--exclude=/var/lib/NetworkManager/*"
-        "--exclude=/home/ashlar/.config/BraveSoftware/*"
-        "--exclude=/home/ashlar/.config/ashlar/*"
-        "--exclude=/home/ashlar/.config/sleepydive/*"
-        "--exclude=/home/ashlar/.local/*"
-        "--exclude=/home/ashlar/.antigravity/*"
-        "--exclude=/home/ashlar/.claude*"
-        "--exclude=/home/ashlar/.grok/*"
-        "--exclude=/home/ashlar/.gemini/*"
-        "--exclude=/home/ashlar/.codex/*"
-        "--exclude=/home/ashlar/.opencode/*"
-        "--exclude=/home/ashlar/.npm-global/*"
-        "--exclude=/home/ashlar/.ssh/*"
-    )
-    rsync -aAXH --delete "${UPGRADE_EXCLUDES[@]}" / /mnt/
+    progress 30 "Copying Ashlar OS to internal storage..."
+    FRESH_EXCLUDES=("${COMMON_EXCLUDES[@]}")
+    if [[ "$PRESERVE_DATA" -eq 0 ]]; then
+        FRESH_EXCLUDES+=(
+            "--exclude=/etc/NetworkManager/system-connections/*"
+            "--exclude=/home/ashlar/.config/BraveSoftware/*"
+            "--exclude=/var/lib/tailscale/*"
+        )
+    fi
+    rsync -aAXH "${FRESH_EXCLUDES[@]}" / /mnt/
     mkdir -p /mnt/dev /mnt/proc /mnt/sys /mnt/run /mnt/tmp /mnt/mnt
     chmod 1777 /mnt/tmp
-    rm -f /mnt/var/lib/pacman/db.lck
-    configure_boot
-    progress 99 "Syncing writes to SSD..."
-    sync
-    progress 100 "Offline upgrade complete!"
-    exit 0
-fi
+    rm -f /mnt/var/lib/pacman/db.lck /mnt/etc/machine-id
 
-# Fresh Install Path
-progress 12 "Creating GPT partition table on $DISK..."
-wipefs -af "$DISK"
-parted -s "$DISK" mklabel gpt
-parted -s "$DISK" mkpart "EFI" fat32 1MiB 513MiB
-parted -s "$DISK" set 1 esp on
-parted -s "$DISK" mkpart "ASHLAR_ROOT" ext4 513MiB 100%
-partprobe "$DISK" || true
-udevadm settle --timeout=10 2>/dev/null || true
-sleep 1
-
-progress 20 "Formatting EFI (FAT32) and Root (ext4)..."
-mkfs.fat -F 32 -n ASHLAR_EFI "$EFI_PART"
-mkfs.ext4 -F -L ASHLAR_ROOT "$ROOT_PART"
-
-mount -o noatime "$ROOT_PART" /mnt
-mkdir -p /mnt/boot
-mount "$EFI_PART" /mnt/boot
-
-progress 30 "Copying Ashlar OS to internal storage..."
-FRESH_EXCLUDES=("${COMMON_EXCLUDES[@]}")
-if [[ "$PRESERVE_DATA" -eq 0 ]]; then
-    FRESH_EXCLUDES+=(
-        "--exclude=/etc/NetworkManager/system-connections/*"
-        "--exclude=/home/ashlar/.config/BraveSoftware/*"
-        "--exclude=/var/lib/tailscale/*"
-    )
-fi
-rsync -aAXH "${FRESH_EXCLUDES[@]}" / /mnt/
-mkdir -p /mnt/dev /mnt/proc /mnt/sys /mnt/run /mnt/tmp /mnt/mnt
-chmod 1777 /mnt/tmp
-rm -f /mnt/var/lib/pacman/db.lck /mnt/etc/machine-id
-
-EFI_UUID="$(blkid -s UUID -o value "$EFI_PART")"
-ROOT_UUID="$(blkid -s UUID -o value "$ROOT_PART")"
-cat > /mnt/etc/fstab <<EOF
+    EFI_UUID="$(blkid -s UUID -o value "$EFI_PART")"
+    if [[ "$encrypted" -eq 1 ]]; then
+        ROOT_UUID="$(blkid -s UUID -o value "$ROOT_MAPPER")"
+        LUKS_UUID="$(blkid -s UUID -o value "$ROOT_PART")"
+        cat > /mnt/etc/crypttab <<EOF
+${MAPPER_NAME}  UUID=${LUKS_UUID}  none  luks,timeout=0
+EOF
+        cat > /mnt/etc/fstab <<EOF
 UUID=${ROOT_UUID}  /      ext4  rw,noatime,commit=60  0 1
 UUID=${EFI_UUID}   /boot  vfat  rw,relatime,fmask=0022,dmask=0022,codepage=437,iocharset=ascii,shortname=mixed,utf8,errors=remount-ro  0 2
 EOF
+        mkdir -p /mnt/root
+        umask 077
+        printf '%s\n' "$recovery_key" > /mnt/root/ashlar-luks-recovery-key.txt
+        chmod 600 /mnt/root/ashlar-luks-recovery-key.txt
+        echo "RECOVERY_KEY:${recovery_key}"
+        echo "Save this LUKS recovery key offline. TPM2+PIN enrollment is a post-install step: sudo ashlar-cryptenroll"
+    else
+        ROOT_UUID="$(blkid -s UUID -o value "$ROOT_PART")"
+        cat > /mnt/etc/fstab <<EOF
+UUID=${ROOT_UUID}  /      ext4  rw,noatime,commit=60  0 1
+UUID=${EFI_UUID}   /boot  vfat  rw,relatime,fmask=0022,dmask=0022,codepage=437,iocharset=ascii,shortname=mixed,utf8,errors=remount-ro  0 2
+EOF
+    fi
 
-configure_boot
+    apply_installed_hardening /mnt
+    configure_boot "$encrypted"
 
-progress 99 "Syncing writes to Surface Go 2 storage..."
-sync
-progress 100 "Ashlar OS installed! Tap Reboot and remove the USB drive."
+    progress 99 "Syncing writes to Surface Go 2 storage..."
+    sync
+    progress 100 "Ashlar OS installed! Tap Reboot and remove the USB drive."
+}
+
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    ashlar_install_main "$@"
+fi

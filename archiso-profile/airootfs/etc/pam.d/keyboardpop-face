@@ -1,3 +1,3 @@
-# Face unlock for the Omarchy lock screen: faceunlock looks for the enrolled
-# face with the IR camera for a few seconds (see /usr/bin/faceunlock).
-auth required pam_exec.so quiet /usr/bin/faceunlock verify
+# Face unlock for the Ashlar lock screen. faceunlock reads PAM_USER and
+# requires root; enrolled templates live in /etc/keyboardpop/face (0700).
+auth required pam_exec.so quiet /usr/local/bin/faceunlock verify

@@ -200,7 +200,13 @@ class AshlarPkgInstallerApp(Adw.Application):
                     ok = r.returncode == 0
                     msg = f"{self.app_name} installed via Flatpak!" if ok else (r.stderr or r.stdout or "Flatpak install failed")[-220:]
                 elif self.kind == "pacman":
-                    r = subprocess.run(["sudo", "pacman", "-U", "--noconfirm", str(self.target)], capture_output=True, text=True)
+                    sys.path.insert(0, "/usr/local/lib/ashlar")
+                    from priv import privileged_cmd
+                    r = subprocess.run(
+                        privileged_cmd(["/usr/local/sbin/ashlar-pkg-helper", "local", str(self.target)]),
+                        capture_output=True,
+                        text=True,
+                    )
                     ok = r.returncode == 0
                     msg = f"{self.app_name} installed to system!" if ok else (r.stderr or r.stdout or "Package install failed")[-220:]
                 elif self.kind == "archive":

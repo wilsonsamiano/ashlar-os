@@ -46,7 +46,7 @@ class InstallerApp(Adw.Application):
 
     def do_activate(self):
         win = Adw.ApplicationWindow(application=self, title="Install Ashlar OS")
-        win.set_default_size(640, 520)
+        win.set_default_size(640, 680)
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
         box.set_margin_top(22)
@@ -79,6 +79,18 @@ class InstallerApp(Adw.Application):
         self.chk_preserve = Gtk.CheckButton(label="Keep my Live USB Wi-Fi, Brave passwords/sync, and Tailscale setup")
         self.chk_preserve.set_active(True)
         box.append(self.chk_preserve)
+
+        self.chk_encrypt = Gtk.CheckButton(label="Encrypt internal storage with LUKS2 (recommended)")
+        self.chk_encrypt.set_active(True)
+        box.append(self.chk_encrypt)
+
+        self.pw_entry = Gtk.PasswordEntry(placeholder_text="Account password (min 8 characters)")
+        self.pw_entry.set_show_peek_icon(True)
+        box.append(self.pw_entry)
+
+        self.luks_entry = Gtk.PasswordEntry(placeholder_text="Disk encryption passphrase (min 8 characters)")
+        self.luks_entry.set_show_peek_icon(True)
+        box.append(self.luks_entry)
 
         self.progress = Gtk.ProgressBar()
         self.progress.set_show_text(True)
@@ -119,14 +131,38 @@ class InstallerApp(Adw.Application):
         disk = self.disks[idx]["dev"]
         self.btn_install.set_sensitive(False)
         self.btn_upgrade.set_sensitive(False)
-        cmd = ["sudo", "/usr/local/sbin/ashlar-install-backend", disk]
+        password = self.pw_entry.get_text()
+        luks = self.luks_entry.get_text()
+        encrypt = bool(self.chk_encrypt.get_active()) and not upgrade
+        if not upgrade:
+            if len(password) < 8:
+                self.lbl_log.set_text("Set an account password of at least 8 characters.")
+                self.btn_install.set_sensitive(True)
+                self.btn_upgrade.set_sensitive(True)
+                return
+            if encrypt and len(luks) < 8:
+                self.lbl_log.set_text("Set a disk encryption passphrase of at least 8 characters.")
+                self.btn_install.set_sensitive(True)
+                self.btn_upgrade.set_sensitive(True)
+                return
+        cmd = ["sudo", "/usr/local/sbin/ashlar-install-backend", disk, "--secrets-stdin"]
         if upgrade:
             cmd.append("--upgrade")
         elif self.chk_preserve.get_active():
             cmd.append("--preserve-data")
+        if not encrypt:
+            cmd.append("--no-encrypt")
+        secrets = json.dumps({
+            "user_password": password,
+            "luks_passphrase": luks,
+            "encrypt": encrypt,
+        })
 
         def worker():
-            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            assert proc.stdin is not None
+            proc.stdin.write(secrets)
+            proc.stdin.close()
             assert proc.stdout is not None
             last_err = ""
             for raw in proc.stdout:
@@ -135,6 +171,8 @@ class InstallerApp(Adw.Application):
                     parts = line.split(":", 2)
                     pct = max(0.0, min(1.0, int(parts[1]) / 100.0))
                     GLib.idle_add(self._set_progress, pct, parts[2])
+                elif line.startswith("RECOVERY_KEY:"):
+                    GLib.idle_add(self.lbl_log.set_text, "LUKS recovery key (save offline): " + line.split(":", 1)[1])
                 elif line:
                     last_err = line
             rc = proc.wait()

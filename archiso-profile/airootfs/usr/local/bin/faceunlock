@@ -186,9 +186,13 @@ def target_user(args):
 
 # ---- Commands ---------------------------------------------------------------
 
-def enroll(user):
+def require_root(action):
     if os.geteuid() != 0:
-        sys.exit("faceunlock enroll: run as root (pkexec faceunlock enroll)")
+        sys.exit(f"faceunlock {action}: run as root")
+
+
+def enroll(user):
+    require_root("enroll")
     faces, camera = Faces(), IRCamera()
     samples = []
     print("Look at the camera…", flush=True)
@@ -206,13 +210,15 @@ def enroll(user):
         camera.close()
     if len(samples) < ENROLL_SAMPLES:
         sys.exit("faceunlock enroll: couldn't see a face clearly; try again facing the camera")
-    os.makedirs(FACES, mode=0o755, exist_ok=True)
+    os.makedirs(FACES, mode=0o700, exist_ok=True)
+    os.chmod(FACES, 0o700)
     np.save(face_file(user), np.vstack(samples))
-    os.chmod(face_file(user), 0o644)
+    os.chmod(face_file(user), 0o600)
     print(f"Enrolled {user}.")
 
 
 def verify(user):
+    require_root("verify")
     path = face_file(user)
     if not os.path.exists(path):
         log("no face enrolled for", user)
@@ -263,8 +269,10 @@ def main():
     elif command == "verify":
         sys.exit(verify(target_user(args)))
     elif command == "test":
+        require_root("test")
         test()
     elif command == "remove":
+        require_root("remove")
         user = target_user(args)
         if os.path.exists(face_file(user)):
             os.remove(face_file(user))

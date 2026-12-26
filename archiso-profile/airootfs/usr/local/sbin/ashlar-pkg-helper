@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Root helper for the Ashlar App Store and downloaded-package installer.
+# Usage:
+#   ashlar-pkg-helper install <pkg> [pkg...]
+#   ashlar-pkg-helper remove <pkg>
+#   ashlar-pkg-helper local <path-to-pkg.tar.*>
+set -euo pipefail
+
+if [[ "${EUID}" -ne 0 ]]; then
+    echo "ashlar-pkg-helper: must run as root" >&2
+    exit 1
+fi
+
+cmd="${1:-}"
+shift || true
+
+case "$cmd" in
+    install)
+        [[ "$#" -ge 1 ]] || { echo "Usage: ashlar-pkg-helper install <pkg>..." >&2; exit 1; }
+        exec pacman -S --needed --noconfirm -- "$@"
+        ;;
+    remove)
+        [[ "$#" -eq 1 ]] || { echo "Usage: ashlar-pkg-helper remove <pkg>" >&2; exit 1; }
+        exec pacman -Rns --noconfirm -- "$1"
+        ;;
+    local)
+        [[ "$#" -eq 1 ]] || { echo "Usage: ashlar-pkg-helper local <package>" >&2; exit 1; }
+        pkg="$1"
+        [[ -f "$pkg" ]] || { echo "Package not found: $pkg" >&2; exit 1; }
+        case "$pkg" in
+            *.pkg.tar.zst|*.pkg.tar.xz|*.pkg.tar.gz) ;;
+            *) echo "Refusing non-pacman package: $pkg" >&2; exit 1 ;;
+        esac
+        exec pacman -U --noconfirm -- "$pkg"
+        ;;
+    *)
+        echo "Usage: ashlar-pkg-helper <install|remove|local> ..." >&2
+        exit 1
+        ;;
+esac

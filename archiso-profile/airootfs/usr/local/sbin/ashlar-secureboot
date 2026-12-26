@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Surface Go 2 Secure Boot helper: Microsoft-signed shim + MOK for linux-surface.
+# Surface UEFI does not support custom PK / Setup Mode, so sbctl's usual flow cannot enroll keys.
+set -euo pipefail
+
+if [[ "${EUID}" -ne 0 ]]; then
+    echo "Run as root: sudo ashlar-secureboot <status|prepare|sign-dkms>" >&2
+    exit 1
+fi
+
+cmd="${1:-status}"
+MOK_DIR="/var/lib/ashlar/mok"
+DKMS_MOD="/usr/src/tps68470-irled-0.1"
+
+need() {
+    command -v "$1" >/dev/null 2>&1 || { echo "Missing tool: $1" >&2; exit 1; }
+}
+
+status() {
+    echo "Secure Boot: $(mokutil --sb-state 2>/dev/null || echo unknown)"
+    echo "TPM: $( [[ -e /dev/tpmrm0 || -e /dev/tpm0 ]] && echo present || echo missing )"
+    if [[ -d /sys/firmware/efi ]]; then
+        echo "UEFI: yes"
+    else
+        echo "UEFI: no"
+    fi
+    mokutil --list-enrolled 2>/dev/null | head -n 20 || true
+}
+
+prepare() {
+    need mokutil
+    need openssl
+    mkdir -p "$MOK_DIR"
+    chmod 700 "$MOK_DIR"
+    if [[ ! -s "$MOK_DIR/MOK.key" ]]; then
+        openssl req -new -x509 -newkey rsa:2048 -keyout "$MOK_DIR/MOK.key" \
+            -out "$MOK_DIR/MOK.crt" -nodes -days 3650 -subj "/CN=Ashlar OS Surface Go 2 MOK/"
+        openssl x509 -in "$MOK_DIR/MOK.crt" -outform DER -out "$MOK_DIR/MOK.cer"
+        chmod 600 "$MOK_DIR/MOK.key"
+    fi
+    echo "==> Import the MOK on next reboot (choose Enroll MOK):"
+    mokutil --import "$MOK_DIR/MOK.cer"
+    echo "Install shim-signed + mokutil from Arch, copy shim to the Surface fallback path,"
+    echo "then sign the kernel and tps68470-irled with $MOK_DIR/MOK.key."
+    echo "See /usr/share/ashlar/SECURITY-SURFACE-GO-2.md"
+}
+
+sign_one() {
+    local image="$1"
+    need sbsign
+    [[ -s "$image" ]] || return 0
+    sbsign --key "$MOK_DIR/MOK.key" --cert "$MOK_DIR/MOK.crt" --output "$image" "$image"
+    echo "Signed $image"
+}
+
+sign_dkms() {
+    [[ -s "$MOK_DIR/MOK.key" ]] || { echo "Run ashlar-secureboot prepare first." >&2; exit 1; }
+    local kver
+    kver="$(uname -r)"
+    local mod
+    mod="$(find "/usr/lib/modules/${kver}" -name 'tps68470-irled.ko*' | head -n 1 || true)"
+    if [[ -z "$mod" ]]; then
+        echo "tps68470-irled module not found for $kver. Run ashlar-irled-setup first." >&2
+        exit 1
+    fi
+    # Sign uncompressed module; compressed modules must be decompressed first.
+    case "$mod" in
+        *.ko)
+            /usr/lib/modules/"$kver"/build/scripts/sign-file sha256 "$MOK_DIR/MOK.key" "$MOK_DIR/MOK.crt" "$mod" \
+                || sign_one "$mod"
+            echo "Signed $mod"
+            ;;
+        *)
+            echo "Compressed module $mod: decompress, sign, recompress, or set DKMS to keep .ko uncompressed." >&2
+            exit 1
+            ;;
+    esac
+    if [[ -s /boot/vmlinuz-linux-surface ]]; then
+        sign_one /boot/vmlinuz-linux-surface
+    fi
+}
+
+case "$cmd" in
+    status) status ;;
+    prepare) prepare ;;
+    sign-dkms) sign_dkms ;;
+    *)
+        echo "Usage: ashlar-secureboot <status|prepare|sign-dkms>" >&2
+        exit 1
+        ;;
+esac

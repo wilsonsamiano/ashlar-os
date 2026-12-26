@@ -1,0 +1,29 @@
+#!/bin/sh
+# Lock the Ashlar session before sleep so resume always shows the curtain.
+case "$1" in
+    pre)
+        for uid_dir in /run/user/*; do
+            uid="${uid_dir##*/}"
+            [ "$uid" -ge 1000 ] 2>/dev/null || continue
+            user="$(id -nu "$uid" 2>/dev/null || true)"
+            [ -n "$user" ] || continue
+            runtime="/run/user/$uid"
+            wayland=""
+            for sock in "$runtime"/wayland-*; do
+                [ -S "$sock" ] || continue
+                case "$sock" in
+                    *.lock) continue ;;
+                esac
+                wayland="${sock##*/}"
+                break
+            done
+            [ -n "$wayland" ] || continue
+            sudo -u "$user" env \
+                XDG_RUNTIME_DIR="$runtime" \
+                WAYLAND_DISPLAY="$wayland" \
+                XDG_SESSION_TYPE=wayland \
+                /usr/local/bin/ashlar-lock >/dev/null 2>&1 &
+        done
+        sleep 0.4
+        ;;
+esac

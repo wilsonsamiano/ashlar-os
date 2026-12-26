@@ -13,10 +13,13 @@ Lock Curtain choreography:
 import ctypes
 import datetime
 import hashlib
+import hmac
 import os
+import secrets
 import signal
 import subprocess
 import threading
+import time
 from pathlib import Path
 
 for _lib in ("libgtk4-layer-shell.so.0", "libgtk4-layer-shell.so"):
@@ -37,6 +40,16 @@ RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
 PID_FILE = RUNTIME / "ashlar-lock.pid"
 PIN_FILE = Path.home() / ".config/ashlar/pin.sha256"
 FACE_FILE = Path("/etc/keyboardpop/face/ashlar")
+INSTALLED_MARK = Path("/etc/ashlar-installed")
+PBKDF2_ROUNDS = 200_000
+MAX_PIN_FAILURES = 5
+LOCKOUT_SECONDS = 30
+
+
+def hash_pin(pin: str, salt: bytes | None = None) -> str:
+    salt = salt or secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", pin.encode("utf-8"), salt, PBKDF2_ROUNDS)
+    return f"pbkdf2$sha256${PBKDF2_ROUNDS}${salt.hex()}${digest.hex()}"
 
 
 def has_pin() -> bool:
@@ -45,9 +58,43 @@ def has_pin() -> bool:
 
 def check_pin(entered: str) -> bool:
     if not has_pin():
-        return True
-    expected = PIN_FILE.read_text(errors="replace").strip()
-    return hashlib.sha256(entered.encode("utf-8")).hexdigest() == expected
+        return False
+    stored = PIN_FILE.read_text(errors="replace").strip()
+    if stored.startswith("pbkdf2$"):
+        try:
+            _algo, digest_name, rounds, salt_hex, hash_hex = stored.split("$", 4)
+            digest = hashlib.pbkdf2_hmac(
+                digest_name, entered.encode("utf-8"), bytes.fromhex(salt_hex), int(rounds)
+            )
+            return hmac.compare_digest(digest.hex(), hash_hex)
+        except (ValueError, TypeError):
+            return False
+    # Legacy unsalted SHA-256 PINs from earlier installs.
+    legacy = hashlib.sha256(entered.encode("utf-8")).hexdigest()
+    return hmac.compare_digest(legacy, stored)
+
+
+def check_account_password(password: str) -> bool:
+    if not password:
+        return False
+    try:
+        proc = subprocess.run(
+            ["sudo", "-n", "/usr/local/sbin/ashlar-unlock-password"],
+            input=password + "\n",
+            text=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+            check=False,
+        )
+        return proc.returncode == 0
+    except (subprocess.SubprocessError, OSError):
+        return False
+
+
+def needs_secret() -> bool:
+    """Installed systems always require PIN, face, or the account password."""
+    return has_pin() or INSTALLED_MARK.exists() or FACE_FILE.exists()
 
 
 class AshlarLockApp(Adw.Application):
@@ -55,10 +102,13 @@ class AshlarLockApp(Adw.Application):
         super().__init__(application_id="com.ashlar.Lock")
         self.pin_buf = ""
         self.curtain_up = False
+        self.pin_failures = 0
+        self.lockout_until = 0.0
         self.stack: Gtk.Stack | None = None
         self.lbl_dots: Gtk.Label | None = None
         self.lbl_face: Gtk.Label | None = None
         self.lbl_clock: Gtk.Label | None = None
+        self.pw_entry: Gtk.PasswordEntry | None = None
         self._stop_face = threading.Event()
 
     def do_activate(self):
@@ -164,24 +214,36 @@ class AshlarLockApp(Adw.Application):
         pin_box.set_halign(Gtk.Align.CENTER)
 
         pin_box.append(Gtk.Label(label="👤 ashlar", css_classes=["lock-date"]))
-        self.lbl_dots = Gtk.Label(label="Enter PIN")
+        prompt = "Enter PIN" if has_pin() else "Enter account password"
+        self.lbl_dots = Gtk.Label(label=prompt)
         self.lbl_dots.add_css_class("lock-dots")
         pin_box.append(self.lbl_dots)
 
-        grid = Gtk.Grid(column_spacing=8, row_spacing=8)
-        grid.set_halign(Gtk.Align.CENTER)
-        keys = [
-            ("1", 0, 0), ("2", 1, 0), ("3", 2, 0),
-            ("4", 0, 1), ("5", 1, 1), ("6", 2, 1),
-            ("7", 0, 2), ("8", 1, 2), ("9", 2, 2),
-            ("⌫", 0, 3), ("0", 1, 3), ("✓", 2, 3),
-        ]
-        for label, col, row in keys:
-            b = Gtk.Button(label=label)
-            b.add_css_class("pad-btn")
-            b.connect("clicked", self._on_pad, label)
-            grid.attach(b, col, row, 1, 1)
-        pin_box.append(grid)
+        self.pw_entry = None
+        if has_pin():
+            grid = Gtk.Grid(column_spacing=8, row_spacing=8)
+            grid.set_halign(Gtk.Align.CENTER)
+            keys = [
+                ("1", 0, 0), ("2", 1, 0), ("3", 2, 0),
+                ("4", 0, 1), ("5", 1, 1), ("6", 2, 1),
+                ("7", 0, 2), ("8", 1, 2), ("9", 2, 2),
+                ("⌫", 0, 3), ("0", 1, 3), ("✓", 2, 3),
+            ]
+            for label, col, row in keys:
+                b = Gtk.Button(label=label)
+                b.add_css_class("pad-btn")
+                b.connect("clicked", self._on_pad, label)
+                grid.attach(b, col, row, 1, 1)
+            pin_box.append(grid)
+        else:
+            self.pw_entry = Gtk.PasswordEntry(placeholder_text="Account password")
+            self.pw_entry.set_show_peek_icon(True)
+            unlock = Gtk.Button(label="Unlock")
+            unlock.add_css_class("suggested-action")
+            unlock.connect("clicked", lambda *_: self._submit_password())
+            self.pw_entry.connect("activate", lambda *_: self._submit_password())
+            pin_box.append(self.pw_entry)
+            pin_box.append(unlock)
 
         if FACE_FILE.exists():
             b_retry = Gtk.Button(label="👁 Retry IR Face Unlock")
@@ -204,7 +266,7 @@ class AshlarLockApp(Adw.Application):
             self._raise_curtain()
 
     def _raise_curtain(self):
-        if not has_pin():
+        if not needs_secret():
             self._stop_face.set()
             self.quit()
             return
@@ -263,16 +325,38 @@ class AshlarLockApp(Adw.Application):
 
     def _update_dots(self):
         if self.lbl_dots:
-            self.lbl_dots.set_text("•" * len(self.pin_buf) if self.pin_buf else "Enter PIN")
+            empty = "Enter PIN" if has_pin() else "Enter account password"
+            self.lbl_dots.set_text("•" * len(self.pin_buf) if self.pin_buf else empty)
+
+    def _submit_password(self):
+        if self.pw_entry:
+            self.pin_buf = self.pw_entry.get_text()
+        self._submit_pin()
+        if self.pw_entry:
+            self.pw_entry.set_text("")
 
     def _submit_pin(self):
-        if check_pin(self.pin_buf):
-            self._stop_face.set()
-            self.quit()
-        else:
+        now = time.monotonic()
+        if now < self.lockout_until:
             self.pin_buf = ""
             if self.lbl_dots:
-                self.lbl_dots.set_text("Wrong PIN")
+                self.lbl_dots.set_text("Too many attempts")
+            return
+        ok = check_pin(self.pin_buf) if has_pin() else check_account_password(self.pin_buf)
+        if ok:
+            self._stop_face.set()
+            self.quit()
+            return
+        self.pin_failures += 1
+        self.pin_buf = ""
+        if self.pin_failures >= MAX_PIN_FAILURES:
+            self.lockout_until = now + LOCKOUT_SECONDS
+            self.pin_failures = 0
+            if self.lbl_dots:
+                self.lbl_dots.set_text("Too many attempts")
+            return
+        if self.lbl_dots:
+            self.lbl_dots.set_text("Wrong PIN" if has_pin() else "Wrong password")
 
     def _on_key(self, _ctrl, keyval, _keycode, _state):
         if not self.curtain_up:
@@ -287,8 +371,13 @@ class AshlarLockApp(Adw.Application):
             self.pin_buf = self.pin_buf[:-1]
             self._update_dots()
             return True
-        ch = chr(Gdk.keyval_to_unicode(keyval))
-        if ch.isdigit() and len(self.pin_buf) < 12:
+        ch = chr(Gdk.keyval_to_unicode(keyval) or 0)
+        if has_pin():
+            if ch.isdigit() and len(self.pin_buf) < 12:
+                self.pin_buf += ch
+                self._update_dots()
+                return True
+        elif ch.isprintable() and len(self.pin_buf) < 64:
             self.pin_buf += ch
             self._update_dots()
             return True

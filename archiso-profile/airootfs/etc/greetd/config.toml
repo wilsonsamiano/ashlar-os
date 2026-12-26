@@ -1,6 +1,9 @@
 [terminal]
 vt = 1
 
+# Live ISO auto-login keeps the touch installer usable before a password exists.
+# The installer writes config.installed.toml over this file on the target disk
+# once an account password is set.
 [default_session]
 command = "/usr/local/bin/ashlar-session"
 user = "ashlar"

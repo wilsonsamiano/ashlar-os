@@ -608,7 +608,9 @@ class AshlarStoreApp(Adw.Application):
                     msg = "pacman is unavailable in this environment."
                     GLib.idle_add(lambda: self._set_status(msg, busy=False))
                     return
-                cmd = ["sudo", "pacman", "-S", "--needed", "--noconfirm", *pkg.split()]
+                sys.path.insert(0, "/usr/local/lib/ashlar")
+                from priv import privileged_cmd
+                cmd = privileged_cmd(["/usr/local/sbin/ashlar-pkg-helper", "install", *pkg.split()])
             else:
                 if not shutil.which("flatpak"):
                     msg = "Flatpak is not installed yet — install 'flatpak' first."
@@ -637,7 +639,12 @@ class AshlarStoreApp(Adw.Application):
         self._set_status(f"Removing {name}…", busy=True)
 
         def worker():
-            cmd = ["sudo", "pacman", "-Rns", "--noconfirm", first] if backend == "pacman" else ["flatpak", "uninstall", "--user", "-y", first]
+            if backend == "pacman":
+                sys.path.insert(0, "/usr/local/lib/ashlar")
+                from priv import privileged_cmd
+                cmd = privileged_cmd(["/usr/local/sbin/ashlar-pkg-helper", "remove", first])
+            else:
+                cmd = ["flatpak", "uninstall", "--user", "-y", first]
             try:
                 res = subprocess.run(cmd, capture_output=True, text=True)
                 msg = f"Removed {name}." if res.returncode == 0 else f"Could not remove {name}."
@@ -766,7 +773,9 @@ class AshlarStoreApp(Adw.Application):
         def worker():
             cmds: list[tuple[str, list[str]]] = []
             if Path("/usr/local/sbin/ashlar-updater").exists():
-                cmds.append(("Ashlar OS Unified Updater", ["sudo", "/usr/local/sbin/ashlar-updater", "apply"]))
+                sys.path.insert(0, "/usr/local/lib/ashlar")
+                from priv import privileged_cmd
+                cmds.append(("Ashlar OS Unified Updater", privileged_cmd(["/usr/local/sbin/ashlar-updater", "apply"])))
             if shutil.which("flatpak"):
                 cmds.append(("Flathub Apps", ["flatpak", "update", "--user", "-y"]))
             ok = True

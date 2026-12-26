@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""Touch-friendly greetd greeter for installed Ashlar OS systems."""
+
+from __future__ import annotations
+
+import json
+import os
+import socket
+import struct
+import sys
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+from gi.repository import Gtk  # noqa: E402
+
+SESSION_CMD = ["/usr/local/bin/ashlar-session"]
+USERNAME = "ashlar"
+
+
+def _send(sock: socket.socket, payload: dict) -> None:
+    raw = json.dumps(payload).encode("utf-8")
+    sock.sendall(struct.pack("=I", len(raw)) + raw)
+
+
+def _recvn(sock: socket.socket, n: int) -> bytes:
+    buf = bytearray()
+    while len(buf) < n:
+        chunk = sock.recv(n - len(buf))
+        if not chunk:
+            raise ConnectionError("greetd closed the socket")
+        buf.extend(chunk)
+    return bytes(buf)
+
+
+def _recv(sock: socket.socket) -> dict:
+    (length,) = struct.unpack("=I", _recvn(sock, 4))
+    return json.loads(_recvn(sock, length).decode("utf-8"))
+
+
+class Greeter(Gtk.Application):
+    def __init__(self) -> None:
+        super().__init__(application_id="com.ashlar.Greeter")
+        self.sock: socket.socket | None = None
+        self.password = Gtk.PasswordEntry(placeholder_text="Account password")
+        self.status = Gtk.Label(label="Sign in to Ashlar OS")
+
+    def do_activate(self) -> None:
+        win = Gtk.ApplicationWindow(application=self, title="Ashlar OS")
+        win.set_default_size(480, 360)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        box.set_margin_top(48)
+        box.set_margin_bottom(48)
+        box.set_margin_start(36)
+        box.set_margin_end(36)
+        title = Gtk.Label(label="Ashlar OS")
+        title.add_css_class("title-1")
+        box.append(title)
+        box.append(Gtk.Label(label="Surface Go 2"))
+        box.append(self.status)
+        self.password.set_hexpand(True)
+        box.append(self.password)
+        btn = Gtk.Button(label="Unlock")
+        btn.add_css_class("suggested-action")
+        btn.connect("clicked", lambda *_: self._submit())
+        self.password.connect("activate", lambda *_: self._submit())
+        box.append(btn)
+        win.set_child(box)
+        win.present()
+        self._connect_greetd()
+
+    def _connect_greetd(self) -> None:
+        path = os.environ.get("GREETD_SOCK")
+        if not path:
+            self.status.set_text("GREETD_SOCK is missing")
+            return
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.connect(path)
+        _send(self.sock, {"type": "create_session", "username": USERNAME})
+        self._pump(wait_for_secret=True)
+
+    def _pump(self, wait_for_secret: bool = False) -> None:
+        assert self.sock is not None
+        while True:
+            msg = _recv(self.sock)
+            kind = msg.get("type")
+            if kind == "auth_message":
+                text = msg.get("auth_message") or ""
+                auth_type = msg.get("auth_message_type")
+                if text:
+                    self.status.set_text(text)
+                if auth_type in ("secret", "visible"):
+                    if wait_for_secret:
+                        return
+                    return
+                _send(self.sock, {"type": "post_auth_message_response", "response": None})
+            elif kind == "success":
+                _send(self.sock, {"type": "start_session", "cmd": SESSION_CMD})
+                ok = _recv(self.sock)
+                if ok.get("type") == "success":
+                    self.quit()
+                    return
+                self.status.set_text(ok.get("description") or "Could not start session")
+                return
+            elif kind == "error":
+                self.status.set_text(msg.get("description") or "Authentication failed")
+                _send(self.sock, {"type": "create_session", "username": USERNAME})
+                wait_for_secret = True
+            else:
+                self.status.set_text("Unexpected greetd response")
+                return
+
+    def _submit(self) -> None:
+        if self.sock is None:
+            return
+        secret = self.password.get_text()
+        self.password.set_text("")
+        _send(self.sock, {"type": "post_auth_message_response", "response": secret})
+        self._pump(wait_for_secret=True)
+
+
+def main() -> int:
+    return Greeter().run(sys.argv)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

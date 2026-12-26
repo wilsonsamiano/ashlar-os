@@ -1,2 +1,5 @@
+# Live ISO: passwordless sudo so the touch installer and first-boot tools work
+# before an account password exists. The installer replaces this file on disk
+# with /etc/sudoers.d/ashlar.installed (password required + scoped helpers).
 %wheel ALL=(ALL:ALL) NOPASSWD: ALL
 ashlar ALL=(ALL:ALL) NOPASSWD: ALL

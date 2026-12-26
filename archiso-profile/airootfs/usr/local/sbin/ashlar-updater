@@ -12,22 +12,40 @@ CONF_FILE="/etc/ashlar-update.conf"
 REPO="wilsonsamiano/ashlar-os"
 [[ -f "$CONF_FILE" ]] && source "$CONF_FILE"
 mkdir -p "$STATE_DIR"
+chmod 755 "$STATE_DIR"
 
 cmd="${1:-check}"
 
 update_brave() {
     echo "==> Updating Brave Browser (official Linux amd64)..."
-    local url
-    url="$(curl -fsSL "https://api.github.com/repos/brave/brave-browser/releases/latest" | python3 -c '
+    local json url digest tmp expected actual
+    json="$(curl -fsSL "https://api.github.com/repos/brave/brave-browser/releases/latest")"
+    url="$(printf '%s' "$json" | python3 -c '
 import json, sys
 for a in json.load(sys.stdin).get("assets", []):
     n = a.get("name", "")
     if n.startswith("brave-browser-") and n.endswith("-linux-amd64.zip"):
         print(a["browser_download_url"]); break
 ')"
+    digest="$(printf '%s' "$json" | python3 -c '
+import json, sys
+for a in json.load(sys.stdin).get("assets", []):
+    n = a.get("name", "")
+    if n.startswith("brave-browser-") and n.endswith("-linux-amd64.zip"):
+        print(a.get("digest") or ""); break
+')"
     [[ -n "$url" ]] || { echo "Could not find Brave release asset" >&2; return 1; }
-    local tmp="/tmp/brave-update.zip"
+    tmp="$(mktemp /tmp/brave-update.XXXXXX.zip)"
     curl -fsSL "$url" -o "$tmp"
+    if [[ "$digest" == sha256:* ]]; then
+        expected="${digest#sha256:}"
+        actual="$(sha256sum "$tmp" | awk '{ print $1 }')"
+        if [[ "$actual" != "$expected" ]]; then
+            rm -f "$tmp"
+            echo "Brave download checksum mismatch" >&2
+            return 1
+        fi
+    fi
     rm -rf /opt/brave-bin.new
     mkdir -p /opt/brave-bin.new
     unzip -q -o "$tmp" -d /opt/brave-bin.new

@@ -1,0 +1,16 @@
+# Installed Ashlar OS — password required for administration.
+# Passwordless access is limited to tablet helpers that cannot change the system
+# beyond power policy, IR face verification, and lock-screen password checks.
+Defaults env_reset
+Defaults secure_path="/usr/local/sbin:/usr/local/bin:/usr/bin"
+Defaults passwd_timeout=1
+
+%wheel ALL=(ALL:ALL) ALL
+ashlar ALL=(ALL:ALL) ALL
+
+# GUI power profiles (Settings / autostart). Helper only writes sysfs knobs.
+ashlar ALL=(root) NOPASSWD: /usr/local/sbin/ashlar-power, /usr/local/sbin/ashlar-power *
+
+# Lock screen IR verify and account-password fallback. No enroll/remove.
+ashlar ALL=(root) NOPASSWD: /usr/local/bin/faceunlock verify, /usr/local/bin/faceunlock verify ashlar
+ashlar ALL=(root) NOPASSWD: /usr/local/sbin/ashlar-unlock-password

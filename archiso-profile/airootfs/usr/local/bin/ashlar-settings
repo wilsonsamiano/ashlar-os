@@ -382,15 +382,20 @@ class AshlarSettingsApp(Adw.Application):
         )
 
         theme_btns: dict[str, Gtk.Button] = {}
+        b_apply_custom_ref: list[Gtk.Button] = []
+        theme_state = {"tid": cur_theme, "mode": cur_mode, "gen": 0, "lock": threading.Lock()}
 
-        def refresh_highlights(active_tid: str, active_mode: str):
-            self._load_theme()
-            self._sync_color_scheme(active_mode)
+        def mark_theme_buttons(active_tid: str, active_mode: str):
             for tid, btn in theme_btns.items():
                 if tid == active_tid:
                     btn.add_css_class("suggested-action")
                 else:
                     btn.remove_css_class("suggested-action")
+            if b_apply_custom_ref:
+                if active_tid == "custom":
+                    b_apply_custom_ref[0].add_css_class("suggested-action")
+                else:
+                    b_apply_custom_ref[0].remove_css_class("suggested-action")
             if active_mode == "day":
                 b_day.add_css_class("suggested-action")
                 b_night.remove_css_class("suggested-action")
@@ -399,20 +404,38 @@ class AshlarSettingsApp(Adw.Application):
                 b_day.remove_css_class("suggested-action")
 
         def run_theme(args: list[str], t: str, m: str):
-            lbl_status.set_text("Applying…")
+            theme_state["tid"] = t
+            theme_state["mode"] = m
+            theme_state["gen"] += 1
+            my_gen = theme_state["gen"]
+            # Highlight strictly the new selection immediately so two buttons never look active at once
+            mark_theme_buttons(t, m)
+            name = "Custom" if t == "custom" else t.title()
+            lbl_status.set_text(f"Applying {name} · {m.title()} Mode…")
 
-            def done(ok: bool):
-                name = "Custom" if t == "custom" else t.title()
-                lbl_status.set_text(f"Active: {name} · {m.title()} Mode" if ok else "Could not apply that theme.")
+            def work():
+                with theme_state["lock"]:
+                    if my_gen != theme_state["gen"]:
+                        return None  # superseded by a newer click
+                    return subprocess.run(["/usr/local/bin/ashlar-theme", *args], check=False).returncode == 0
+
+            def done(ok):
+                if ok is None or my_gen != theme_state["gen"]:
+                    return
                 if ok:
-                    refresh_highlights(t, m)
+                    self._load_theme()
+                    self._sync_color_scheme(m)
+                    mark_theme_buttons(t, m)
+                    lbl_status.set_text(f"Active: {name} · {m.title()} Mode")
+                else:
+                    lbl_status.set_text("Could not apply that theme.")
 
-            in_background(lambda: subprocess.run(["/usr/local/bin/ashlar-theme", *args], check=False).returncode == 0, done)
+            in_background(work, done)
 
         def set_theme_mode(tid=None, mode=None):
+            t = tid or theme_state["tid"]
+            m = mode or theme_state["mode"]
             self.cfg = load_settings()
-            t = tid or self.cfg.get("theme", "crystal")
-            m = mode or self.cfg.get("color_mode", "day")
             hx = self.cfg.get("custom_hex", "#0d9488")
             run_theme(["custom", hx, m] if t == "custom" else ["apply", t, m], t, m)
 
@@ -503,7 +526,9 @@ class AshlarSettingsApp(Adw.Application):
             run_theme(["custom", raw, m], "custom", m)
 
         b_apply_custom = Gtk.Button(label="Apply Color")
-        b_apply_custom.add_css_class("suggested-action")
+        if cur_theme == "custom":
+            b_apply_custom.add_css_class("suggested-action")
+        b_apply_custom_ref.append(b_apply_custom)
         b_apply_custom.connect("clicked", apply_custom_color)
         hex_entry.connect("activate", apply_custom_color)
         c_inner.append(b_apply_custom)
@@ -514,23 +539,44 @@ class AshlarSettingsApp(Adw.Application):
         box.append(Gtk.Separator())
         box.append(Gtk.Label(label="Workspace Mode", xalign=0, css_classes=["title-2"]))
         w_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        is_desktop = (Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / "ashlar-desktop-mode").exists()
         b_desk = Gtk.Button(label="◫ Glass Desktop")
-        b_desk.add_css_class("suggested-action")
-        b_desk.set_hexpand(True)
-        b_desk.connect("clicked", lambda *_: spawn_bg(["/usr/local/bin/ashlar-desktop", "enter"]))
         b_tile = Gtk.Button(label="⊞ Tile Mode")
+        b_desk.set_hexpand(True)
         b_tile.set_hexpand(True)
-        b_tile.connect("clicked", lambda *_: spawn_bg(["/usr/local/bin/ashlar-desktop", "tile"]))
+
+        def mark_workspace(desk: bool):
+            (b_desk if desk else b_tile).add_css_class("suggested-action")
+            (b_tile if desk else b_desk).remove_css_class("suggested-action")
+
+        mark_workspace(is_desktop)
+        b_desk.connect("clicked", lambda *_: (mark_workspace(True), spawn_bg(["/usr/local/bin/ashlar-desktop", "enter"])))
+        b_tile.connect("clicked", lambda *_: (mark_workspace(False), spawn_bg(["/usr/local/bin/ashlar-desktop", "tile"])))
         w_row.append(b_desk)
         w_row.append(b_tile)
         box.append(w_row)
 
         box.append(Gtk.Label(label="Portrait Game Orientation (Controller)", xalign=0, css_classes=["title-3"]))
         p_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        cur_deg = str(self.cfg.get("portrait_game_transform", "90"))
+        p_btns: dict[str, Gtk.Button] = {}
+
+        def select_deg(d: str):
+            for k, btn in p_btns.items():
+                if k == d:
+                    btn.add_css_class("suggested-action")
+                else:
+                    btn.remove_css_class("suggested-action")
+            save_settings({"portrait_game_transform": d})
+            lbl_status.set_text(f"Portrait Game Mode locked angle set to {d}°")
+
         for deg, lbl in (("90", "90° (USB-C Down)"), ("270", "270° (Left Down)")):
             pb = Gtk.Button(label=lbl)
             pb.set_hexpand(True)
-            pb.connect("clicked", lambda _w, d=deg: (save_settings({"portrait_game_transform": d}), lbl_status.set_text(f"Portrait Game Mode locked angle set to {d}°")))
+            if deg == cur_deg:
+                pb.add_css_class("suggested-action")
+            pb.connect("clicked", lambda _w, d=deg: select_deg(d))
+            p_btns[deg] = pb
             p_row.append(pb)
         box.append(p_row)
         return box
@@ -549,15 +595,25 @@ class AshlarSettingsApp(Adw.Application):
         scale.set_hexpand(True)
 
         nl_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        nl_btns: dict[str, Gtk.Button] = {}
+
+        def select_nl(m: str):
+            for k, btn in nl_btns.items():
+                if k == m:
+                    btn.add_css_class("suggested-action")
+                else:
+                    btn.remove_css_class("suggested-action")
+            save_settings({"night_light_mode": m, "night_light_temp": int(scale.get_value())})
+            spawn_bg(["/usr/local/bin/ashlar-nightlight", m, str(int(scale.get_value()))])
+            lbl_nl.set_text(f"Warmth: {int(scale.get_value())} K  (Mode: {m.upper()})")
+
         for mode, lbl in (("off", "Off"), ("on", "🌙 Enable Now"), ("auto", "🌇 Auto Night (7pm–7am)")):
             b = Gtk.Button(label=lbl)
             b.set_hexpand(True)
             if self.cfg.get("night_light_mode", "off") == mode:
                 b.add_css_class("suggested-action")
-            b.connect("clicked", lambda _w, m=mode: (
-                spawn_bg(["/usr/local/bin/ashlar-nightlight", m, str(int(scale.get_value()))]),
-                lbl_nl.set_text(f"Warmth: {int(scale.get_value())} K  (Mode: {m.upper()})"),
-            ))
+            b.connect("clicked", lambda _w, m=mode: select_nl(m))
+            nl_btns[mode] = b
             nl_row.append(b)
         box.append(nl_row)
         box.append(lbl_nl)
@@ -644,11 +700,26 @@ class AshlarSettingsApp(Adw.Application):
         def set_dsp(enabled: bool):
             mark_dsp(enabled)
             save_settings({"speaker_dsp": enabled})
+            hw_awk = "/Sinks:/{s=1;next} /Sources:|Filters:|Streams:|Video/{s=0} s && /Built-in Audio|ALC298/{for(i=1;i<=NF;i++) if($i ~ /^[0-9]+\\.$/){sub(/\\.$/,\"\",$i); print $i; exit}}"
+            eq_awk = "/ashlar_surface_eq/ && /Audio\\/Sink/{for(i=1;i<=NF;i++) if($i ~ /^[0-9]+\\.$/){sub(/\\.$/,\"\",$i); print $i; exit}}"
             if enabled:
-                spawn_bg(["/bin/bash", "-lc", "ID=$(wpctl status | awk '/ashlar_surface_eq/{print $2; exit}' | tr -d '.*'); [[ -n \"$ID\" ]] && wpctl set-default \"$ID\""])
+                cmd = (
+                    f"VOL=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null | awk '{{print $2}}'); "
+                    f"ST=$(wpctl status); "
+                    f"HW_ID=$(awk '{hw_awk}' <<<\"$ST\"); "
+                    f"EQ_ID=$(awk '{eq_awk}' <<<\"$ST\"); "
+                    f"[[ -n \"$HW_ID\" ]] && wpctl set-mute \"$HW_ID\" 0 && wpctl set-volume \"$HW_ID\" 1.0; "
+                    f"if [[ -n \"$EQ_ID\" ]]; then wpctl set-default \"$EQ_ID\"; wpctl set-mute \"$EQ_ID\" 0; [[ -n \"$VOL\" ]] && wpctl set-volume \"$EQ_ID\" \"$VOL\"; fi"
+                )
+                spawn_bg(["/bin/bash", "-lc", cmd])
                 lbl_dsp.set_text("Speaker Enhancement: ON (Studio DSP active)")
             else:
-                spawn_bg(["/bin/bash", "-lc", "ID=$(wpctl status | awk '/Built-in Audio|ALC298/{print $2; exit}' | tr -d '.*'); [[ -n \"$ID\" ]] && wpctl set-default \"$ID\""])
+                cmd = (
+                    f"VOL=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null | awk '{{print $2}}'); "
+                    f"HW_ID=$(wpctl status | awk '{hw_awk}'); "
+                    f"if [[ -n \"$HW_ID\" ]]; then wpctl set-default \"$HW_ID\"; wpctl set-mute \"$HW_ID\" 0; [[ -n \"$VOL\" ]] && wpctl set-volume \"$HW_ID\" \"$VOL\"; fi"
+                )
+                spawn_bg(["/bin/bash", "-lc", cmd])
                 lbl_dsp.set_text("Speaker Enhancement: OFF (Raw hardware output)")
 
         b_on.connect("clicked", lambda *_: set_dsp(True))
@@ -740,15 +811,33 @@ class AshlarSettingsApp(Adw.Application):
             label="Balanced Auto automatically switches Intel CPU EPP, PCIe ASPM, audio codec power-save, and AX200 Wi-Fi power-save whenever you unplug.",
             xalign=0, wrap=True, css_classes=["dim-label"],
         ))
-        lbl = Gtk.Label(label=run_out(["/usr/local/sbin/ashlar-power", "status"]), xalign=0)
+        pwr_st = run_out(["/usr/local/sbin/ashlar-power", "status"])
+        lbl = Gtk.Label(label=pwr_st, xalign=0)
+        cur_prof = "balanced"
+        st_low = pwr_st.lower()
+        if "performance" in st_low:
+            cur_prof = "performance"
+        elif "power" in st_low or "battery" in st_low:
+            cur_prof = "battery"
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        pwr_btns: dict[str, Gtk.Button] = {}
+
+        def select_pwr(p: str):
+            for k, btn in pwr_btns.items():
+                if k == p:
+                    btn.add_css_class("suggested-action")
+                else:
+                    btn.remove_css_class("suggested-action")
+            subprocess.run(["sudo", "/usr/local/sbin/ashlar-power", p], check=False)
+            lbl.set_text(run_out(["/usr/local/sbin/ashlar-power", "status"]))
+
         for prof, title in (("battery", "🌿 Battery Saver"), ("balanced", "⚡ Balanced (Auto)"), ("performance", "🚀 Performance")):
             b = Gtk.Button(label=title)
             b.set_hexpand(True)
-            b.connect("clicked", lambda _w, p=prof: (
-                subprocess.run(["sudo", "/usr/local/sbin/ashlar-power", p], check=False),
-                lbl.set_text(run_out(["/usr/local/sbin/ashlar-power", "status"])),
-            ))
+            if prof == cur_prof:
+                b.add_css_class("suggested-action")
+            b.connect("clicked", lambda _w, p=prof: select_pwr(p))
+            pwr_btns[prof] = b
             row.append(b)
         box.append(row)
         box.append(lbl)

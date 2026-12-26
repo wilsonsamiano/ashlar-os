@@ -234,7 +234,29 @@ case "${1:-}" in
         ;;
     "")
         exec 9>"$STATE/run.lock"
-        flock -n 9 || exit 0
+        # fd 9 must not be inherited. monitor-sensor used to keep this flock after a
+        # reload killed the shell, and every later start then exited here.
+        if ! flock -n 9; then
+            for pid in $(pgrep -x monitor-sensor 2>/dev/null || true); do
+                ppid="$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ' || true)"
+                [[ "${ppid:-}" == 1 ]] || continue
+                if ls -l "/proc/$pid/fd" 2>/dev/null | grep -q '/autorotate/run.lock'; then
+                    kill "$pid" 2>/dev/null || true
+                fi
+            done
+            got=0
+            for _ in {1..20}; do
+                if flock -n 9; then
+                    got=1
+                    break
+                fi
+                sleep 0.05
+            done
+            if [[ "$got" != 1 ]]; then
+                echo "ashlar-autorotate: already running" >&2
+                exit 0
+            fi
+        fi
         # Keep a rotation the user locked; otherwise start upright until the sensor reports
         [[ -e "$LOCK" && -s "$STATE/transform" ]] || apply normal
         [[ -e "$LOCK" ]] && echo "locked" > "$STATE/status" || echo "unlocked" > "$STATE/status"
@@ -249,7 +271,9 @@ if ! command -v monitor-sensor >/dev/null 2>&1; then
     exit 0
 fi
 
-stdbuf -oL monitor-sensor --accel 2>/dev/null | while read -r line; do
+# 9>&- so the sensor watcher cannot inherit the singleton lock.
+while true; do
+stdbuf -oL monitor-sensor --accel 9>&- 2>/dev/null | while read -r line; do
     if [[ $line =~ orientation\ changed:\ ([a-z-]+) ]] || [[ $line =~ \(orientation:\ ([a-z-]+) ]]; then
         orient="${BASH_REMATCH[1]}"
         echo "$orient" > "$STATE/orientation"
@@ -260,4 +284,6 @@ stdbuf -oL monitor-sensor --accel 2>/dev/null | while read -r line; do
         [[ "$cur" == "$t" ]] && continue
         apply "$t"
     fi
+done
+    sleep 1
 done

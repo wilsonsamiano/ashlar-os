@@ -4,9 +4,10 @@
 Zero terminal commands required:
 - Pre-populated with 100 popular apps in ~/.config/ashlar/store-catalog.json (agent-editable!)
 - Agent CLI so AI agents can add/edit/remove apps on the fly:
-    ashlar-store --add '{"id":"...","name":"...","category":"...","desc":"...","backend":"pacman|flatpak|ai","pkg":"...","cmd":"...","glyph":"...","color":"#...","icon_name":"..."}'
+    ashlar-store --add '{"id":"...","name":"...","category":"...","desc":"...","backend":"pacman|flatpak|ai|web","pkg":"...","cmd":"...","glyph":"...","color":"#...","icon_name":"..."}'
     ashlar-store --remove <id>
   Backend "ai" is for tools listed in /usr/local/lib/ashlar/ai_apps.py ("pkg" is the id there; run with `ashlar-ai run <id>`).
+  Backend "web" is for Wilson's own apps listed in /usr/local/lib/ashlar/web_apps.py (run with `ashlar-webapp run <id>`).
     ashlar-store --list-catalog
     ashlar-store --install <id>
     ashlar-store --updates
@@ -27,6 +28,7 @@ from pathlib import Path
 
 sys.path.insert(0, "/usr/local/lib/ashlar")
 import ai_apps  # noqa: E402
+import web_apps  # noqa: E402
 
 HOME = Path.home()
 UPDATER = "/usr/local/sbin/ashlar-updater"
@@ -35,6 +37,7 @@ TILES_FILE = HOME / ".config/ashlar/tiles.json"
 
 CATEGORIES = (
     "All",
+    "My Apps",
     "Essentials",
     "Gaming",
     "Media",
@@ -175,6 +178,8 @@ def item_is_installed(item: dict, pacman_set: set[str], flatpak_set: set[str]) -
         return first in flatpak_set
     if backend == "ai":
         return ai_apps.installed(first)
+    if backend == "web":
+        return web_apps.installed(first)
     return False
 
 
@@ -693,8 +698,11 @@ class AshlarStoreApp(Adw.Application):
 
         disp = Gdk.Display.get_default()
         theme = Gtk.IconTheme.get_for_display(disp) if disp else None
-        if icon_name and theme and theme.has_icon(icon_name):
-            ic: Gtk.Widget = Gtk.Image.new_from_icon_name(icon_name)
+        if icon_name.startswith("/") and Path(icon_name).is_file():
+            ic: Gtk.Widget = Gtk.Image.new_from_file(icon_name)
+            ic.set_pixel_size(42)
+        elif icon_name and theme and theme.has_icon(icon_name):
+            ic = Gtk.Image.new_from_icon_name(icon_name)
             ic.set_pixel_size(42)
         else:
             ic = Gtk.Label(label=glyph)
@@ -712,7 +720,7 @@ class AshlarStoreApp(Adw.Application):
 
         head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         head.append(Gtk.Label(label=name, xalign=0, css_classes=["heading"]))
-        badge = Gtk.Label(label=f"{cat} · { {'flatpak': 'Flathub', 'ai': 'Official'}.get(backend, 'Arch') }")
+        badge = Gtk.Label(label=f"{cat} · { {'flatpak': 'Flathub', 'ai': 'Official', 'web': 'By Wilson'}.get(backend, 'Arch') }")
         badge.add_css_class("store-badge")
         head.append(badge)
         info.append(head)
@@ -869,7 +877,7 @@ class AshlarStoreApp(Adw.Application):
         app_id = item.get("id", "")
         backend = item.get("backend", "pacman")
         pkg = item.get("pkg", app_id)
-        tool = {"pacman": "pacman", "ai": "ashlar-ai"}.get(backend, "flatpak")
+        tool = {"pacman": "pacman", "ai": "ashlar-ai", "web": "ashlar-webapp"}.get(backend, "flatpak")
         if not shutil.which(tool):
             return f"{tool} is not installed on this system."
         if action == "remove":
@@ -877,11 +885,14 @@ class AshlarStoreApp(Adw.Application):
             cmd = {
                 "pacman": ["sudo", "pacman", "-Rns", "--noconfirm", first],
                 "ai": ["ashlar-ai", "remove", first],
+                "web": ["ashlar-webapp", "remove", first],
             }.get(backend, ["flatpak", "uninstall", "--user", "-y", first])
         elif backend == "pacman":
             cmd = ["sudo", UPDATER, "install", *pkg.split()]
         elif backend == "ai":
             cmd = ["ashlar-ai", "install", pkg]
+        elif backend == "web":
+            cmd = ["ashlar-webapp", "install", pkg]
         else:
             ensure_flathub()
             cmd = ["flatpak", "install", "--user", "-y", "flathub", pkg]
@@ -1048,6 +1059,7 @@ class AshlarStoreApp(Adw.Application):
             if shutil.which("flatpak"):
                 cmds.append(("Flathub Apps", ["flatpak", "update", "--user", "-y"]))
             cmds.append(("AI apps", ["ashlar-ai", "update"]))
+            cmds.append(("your own apps", ["ashlar-webapp", "update"]))
             ok = True
             for label, cmd in cmds:
                 GLib.idle_add(self._append_update_log, f"==> Running {label}…")

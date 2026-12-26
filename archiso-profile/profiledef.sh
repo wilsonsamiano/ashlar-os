@@ -93,6 +93,7 @@ file_permissions=(
   ["/usr/local/bin/tailscale"]="0:0:0755"
   ["/usr/local/bin/ashlar-agents"]="0:0:0755"
   ["/usr/local/bin/ashlar-ai"]="0:0:0755"
+  ["/usr/local/bin/ashlar-webapp"]="0:0:0755"
   ["/usr/local/bin/airborne-voice"]="0:0:0755"
   ["/usr/local/bin/airborne-mcp"]="0:0:0755"
   ["/usr/local/bin/airborne-web"]="0:0:0755"

@@ -1,0 +1,17 @@
+#!/usr/bin/env python3
+"""ashlar-webapp — Wilson's own apps from github.com/wilsonsamiano, each in its own themed window.
+
+    ashlar-webapp install|remove|run <id>
+    ashlar-webapp update | list
+
+The apps are web pages. They run in GTK's web engine, so they get the same top bar as every other window,
+the touch keyboard, and far less memory use than a browser copy per app. Recipes are in
+/usr/local/lib/ashlar/web_apps.py.
+"""
+
+import sys
+
+sys.path.insert(0, "/usr/local/lib/ashlar")
+from web_apps import main  # noqa: E402
+
+raise SystemExit(main(sys.argv[1:]))

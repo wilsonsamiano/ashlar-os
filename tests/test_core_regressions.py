@@ -349,5 +349,38 @@ class StoreLaunchers(unittest.TestCase):
             self.assertEqual((launchers / "org.x.Own.desktop").read_text(), "[Desktop Entry]\nExec=mine\n")
 
 
+class StoreWebApps(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("web_apps", AIROOTFS / "usr/local/lib/ashlar/web_apps.py")
+        self.web = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.web)
+
+    def test_every_entry_has_a_recipe_and_an_icon(self):
+        import json
+        catalog = json.loads((AIROOTFS / "home/ashlar/.config/ashlar/store-catalog.json").read_text())
+        entries = {a["pkg"]: a for a in catalog if a["backend"] == "web"}
+        self.assertEqual(set(entries), set(self.web.APPS))
+        for app_id, entry in entries.items():
+            self.assertEqual(entry["cmd"], f"ashlar-webapp run {app_id}")
+            self.assertEqual(entry["icon_name"], str(self.web.ICONS / self.web.APPS[app_id]["icon"]))
+            self.assertTrue((AIROOTFS / entry["icon_name"].lstrip("/")).is_file())
+
+    def test_pages_are_served_from_the_app_folder_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            www = Path(tmp, "www")
+            (www / "js").mkdir(parents=True)
+            (www / "index.html").write_text("page")
+            (www / "js/a.js").write_text("code")
+            Path(tmp, "private.txt").write_text("private")
+            (www / "link.txt").symlink_to(Path(tmp, "private.txt"))
+            find = lambda path: self.web.file_for(www, "index.html", path)
+            self.assertEqual(find("/"), www / "index.html")
+            self.assertEqual(find("/js/a.js"), www / "js/a.js")
+            self.assertEqual(find("/settings"), www / "index.html")
+            for path in ("/../private.txt", "/%2e%2e/private.txt", "/link.txt", "/missing.png"):
+                self.assertIsNone(find(path), path)
+        self.assertEqual(self.web.content_type(Path("x.wasm")), "application/wasm")
+
+
 if __name__ == "__main__":
     unittest.main()

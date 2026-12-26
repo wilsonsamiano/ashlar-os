@@ -16,6 +16,7 @@ extern "C"
 {
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_compositor.h>
+#include <wlr/types/wlr_subcompositor.h>
 #include <wlr/types/wlr_xdg_shell.h>
 }
 #include <wayfire/output.hpp>
@@ -459,6 +460,8 @@ static const own_buttons_t apps_with_own_buttons[] = {
     {"rocket-chat", 138, 39},
     {"podman-desktop", 102, 36},
     {"Logseq", 144, 47},
+    {"trilium", 112, 38},
+    {"org.spotube.spotube", 120, 44},
     {"ai.storyteller.craft-anything", 140, 40}, // the same buttons, in a header 40 high
 };
 
@@ -530,20 +533,42 @@ class button_cover_node_t : public wf::scene::node_t, public wf::pointer_interac
     void render(const wf::scene::render_instruction_t& data)
     {
         auto surface = get_surface();
-        auto texture = surface ? wlr_surface_get_texture(surface) : nullptr;
-        if (!texture)
+        if (!surface)
         {
             return;
         }
 
         const auto box = get_bounding_box();
+        // Some apps draw everything on a layer above an empty window (Flutter, for one)
+        double x = box.x - 2, y = box.y;
+        auto window = surface;
+        wlr_subsurface *layer;
+        wl_list_for_each(layer, &window->current.subsurfaces_above, current.link)
+        {
+            auto s = layer->surface;
+            const double lx = box.x - 2 - layer->current.x, ly = box.y - layer->current.y;
+            if (s->mapped && s->buffer && (s->current.transform == WL_OUTPUT_TRANSFORM_NORMAL) && (lx >= 0) &&
+                (ly >= 0) && (lx + 1 <= s->current.width) && (ly + box.height <= s->current.height))
+            {
+                surface = s;
+                x = lx;
+                y = ly;
+            }
+        }
+
+        auto texture = wlr_surface_get_texture(surface);
+        if (!texture)
+        {
+            return;
+        }
+
         wlr_fbox source;
         wlr_surface_get_buffer_source_box(surface, &source);
         const double sx = source.width / surface->current.width;
         const double sy = source.height / surface->current.height;
 
         auto strip = wf::texture_t::from_buffer(&surface->buffer->base, texture);
-        strip->set_source_box(wlr_fbox{source.x + (box.x - 2) * sx, source.y + box.y * sy, sx, box.height * sy});
+        strip->set_source_box(wlr_fbox{source.x + x * sx, source.y + y * sy, sx, box.height * sy});
         data.pass->add_texture(strip, data.target, box, data.damage);
     }
 

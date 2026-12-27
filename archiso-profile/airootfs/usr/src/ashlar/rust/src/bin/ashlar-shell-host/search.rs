@@ -141,7 +141,7 @@ impl SearchScreen {
             row.set_class("search-row-sel", i == selected);
         }
         if by != 0 {
-            self.scroller.scroll_to(&hits[selected].1);
+            hits[selected].1.scroll_into_view();
         }
     }
 

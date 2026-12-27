@@ -10,7 +10,7 @@ You have **full root (`sudo`, passwordless) and live Wayland session access** on
 2. **Edit any OS file directly**:
    - **Themes & Live CSS (instant)**: edit `~/.config/ashlar/shell.css`, `~/.config/gtk-3.0/gtk.css`, `~/.config/gtk-4.0/gtk.css`, or run `ashlar-theme apply <crystal|obsidian|emerald|amethyst|ruby|slate> <day|night>`.
    - **Wayfire compositor & Glass DWM animations (auto-reloads on save via inotify)**: edit `~/.config/wayfire.ini` (or talk live over `$WAYFIRE_SOCKET`).
-   - **Shell surfaces (auto-reloaded by `ashlar-shell` via `mtime` on next open)**: edit `/usr/local/bin/ashlar-switcher`. Home, the taskbar, the side rail and Cascade 3D are Rust now: edit `/usr/src/ashlar/rust/src/bin/ashlar-shell-host/{home,taskbar,rail,cascade}.{rs,css}`, then `ashlar-ctl rebuild` and `ashlar-ctl reload shell`.
+   - **Shell surfaces (auto-reloaded by `ashlar-shell` via `mtime` on next open)**: edit `/usr/local/bin/ashlar-{start,search}`. Home, the taskbar, the side rail, the switcher and Cascade 3D are Rust now: edit `/usr/src/ashlar/rust/src/bin/ashlar-shell-host/{home,taskbar,rail,switcher,cascade}.{rs,css}`, then `ashlar-ctl rebuild` and `ashlar-ctl reload shell`.
    - **Native baseline `x86-64` Rust programs & C++ Wayfire plugins (a few seconds to rebuild)**: edit `/usr/src/ashlar/rust/src/bin/{ashlar-gestures,ashlar-toplevel,ashlar-autobrightness}.rs` or `/usr/src/ashlar/ashlar-glass-anim.cpp`, then run `ashlar-ctl rebuild`.
 3. **Apply live immediately without logging out**:
    ```bash
@@ -28,11 +28,11 @@ You have **full root (`sudo`, passwordless) and live Wayland session access** on
 
 ## Complete Live OS File Map
 - **Tile Mode (Taskbar-Free, Flat Static Square Tiles, `cubic-bezier(0.1, 0.9, 0.2, 1.0)`)**:
-  - The shell, always running (Rust): `/usr/src/ashlar/rust/src/bin/ashlar-shell-host/` → `/usr/local/bin/ashlar-shell-host`, started by `/usr/local/bin/ashlar-shell-run`, which also starts it again after a crash. It draws Home, the taskbar, the side rail and Cascade 3D and passes everything else to `/usr/local/bin/ashlar-shell --screens`, the Python screens. `gtk.rs` there is the only place for GTK calls. A screen's handlers must hold it weakly (`Weak`), or it stays in memory. Do not animate the size of anything with text in it: GTK keeps the text in every size. Python clients: `/usr/local/lib/ashlar/shell_ipc.py`
+  - The shell, always running (Rust): `/usr/src/ashlar/rust/src/bin/ashlar-shell-host/` → `/usr/local/bin/ashlar-shell-host`, started by `/usr/local/bin/ashlar-shell-run`, which also starts it again after a crash. It draws Home, the taskbar, the side rail, the switcher and Cascade 3D and passes everything else to `/usr/local/bin/ashlar-shell --screens`, the Python screens. `gtk.rs` there is the only place for GTK calls. A screen's handlers must hold it weakly (`Weak`), or it stays in memory. Do not animate the size of anything with text in it: GTK keeps the text in every size. Python clients: `/usr/local/lib/ashlar/shell_ipc.py`
   - Live-Reloadable Shell Stylesheet: `~/.config/ashlar/shell.css`
   - Tile Home: `home.rs` and `home.css` there, and `/usr/src/ashlar/rust/src/{tiles,apps,network}.rs`. `/usr/local/bin/ashlar-home` opens it, and is the old version for tablets without the Rust shell. Data: `~/.config/ashlar/tiles.json` + `~/.config/ashlar/settings.json`
   - Right-Edge Side Rail & Bottom-Left Clock/Battery/RAM HUD: `rail.rs` and `rail.css` in `/usr/src/ashlar/rust/src/bin/ashlar-shell-host/`, the panel that follows the finger in `panel.rs`. `/usr/local/bin/ashlar-rail` opens it, and is the old version for tablets without the Rust shell
-  - Left-Edge Switcher (Tap = Full Screen, Hold & Drag = Side-by-Side Split Snap): `/usr/local/bin/ashlar-switcher`
+  - Left-Edge Switcher (Tap = Full Screen, Hold & Drag = Side-by-Side Split Snap): `switcher.rs` and `switcher.css` in `/usr/src/ashlar/rust/src/bin/ashlar-shell-host/`; window pictures, also for Cascade 3D, in `camera.rs`. `/usr/local/bin/ashlar-switcher` opens it, and is the old version for tablets without the Rust shell
   - Native Rust Wayland Window Manager (`zwlr_foreign_toplevel_manager_v1`, < 3 ms): `/usr/src/ashlar/rust/src/bin/ashlar-toplevel.rs` → `/usr/local/bin/ashlar-toplevel`
   - Native Rust Edge & Multi-Finger Touch Gestures (~1.5 MB RSS, 0.2 ms socket IPC): `/usr/src/ashlar/rust/src/bin/ashlar-gestures.rs` → `/usr/local/bin/ashlar-gestures`
   - Swipe-Up Lock Curtain + Auto-Lock on Boot + Surface Go 2 IR Face Unlock: `/usr/local/bin/ashlar-lock`, `/usr/local/bin/faceunlock`
@@ -68,7 +68,7 @@ You have **full root (`sudo`, passwordless) and live Wayland session access** on
 
 ## Critical Surface Go 2 Hardware Guardrails
 - **NO AVX / AVX2 binaries**: Surface Go 2 Pentium Gold 4425Y models lack AVX/AVX2. Never add CachyOS v3/v4 repos or compile native binaries without `-march=x86-64 -mno-avx -mno-avx2 -mno-fma -mno-bmi -mno-bmi2 -mno-lzcnt` (`/usr/src/ashlar/build-native.sh` enforces this automatically via `objdump`/`readelf`).
-- **AshlarOS is moving to Rust** (Wilson's decision; plan: https://github.com/wilsonsamiano/ashlar-os/issues/7). The three small programs, the shell's host, Cascade 3D, Home, the taskbar and the side rail are done. Next are the other screens, one at a time: switcher, Start, search, and the lock screen last. Write new native programs in `/usr/src/ashlar/rust`, without outside crates where possible: every tablet compiles them during an update. The Wayfire plugins stay in C++ and the infrared light driver in C.
+- **AshlarOS is moving to Rust** (Wilson's decision; plan: https://github.com/wilsonsamiano/ashlar-os/issues/7). The three small programs, the shell's host, Cascade 3D, Home, the taskbar, the side rail and the switcher are done. Next are the other screens, one at a time: Start, search, and the lock screen last. Write new native programs in `/usr/src/ashlar/rust`, without outside crates where possible: every tablet compiles them during an update. The Wayfire plugins stay in C++ and the infrared light driver in C.
 - **Idle RAM < 512 MB**: Keep background footprint lean (~288 MB idle with `wayfire` + `ashlar-shell` + native `ashlar-gestures`).
 - **Keep `airborne-mcp` active** so visual feedback (`screen_capture`) works after every UI edit.
 

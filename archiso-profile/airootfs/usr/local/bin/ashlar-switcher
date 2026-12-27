@@ -439,7 +439,7 @@ class AshlarSwitcherApp(Adw.Application):
 
         wins = list_open_windows()
         if not wins:
-            empty = Gtk.Label(label="No open apps yet.\nTap Desktop or Start below.", xalign=0, wrap=True)
+            empty = Gtk.Label(label="No open apps yet.\nTap Desktop or Home below.", xalign=0, wrap=True)
             empty.set_margin_top(20)
             self.list_box.append(empty)
             return

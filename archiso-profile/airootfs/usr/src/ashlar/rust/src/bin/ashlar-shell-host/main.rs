@@ -5,8 +5,9 @@
 //!   - where the finger is during a swipe, from ashlar-gestures, on ashlar-drag.sock
 //!
 //! The shell is being moved from Python to Rust, screen by screen (GitHub issue #7). Home,
-//! the taskbar, the side rail and Cascade 3D are part of this program. The other screens are not yet: see screens.rs.
+//! the taskbar, the side rail, the switcher and Cascade 3D are part of this program. The other screens are not yet: see screens.rs.
 
+mod camera;
 mod cascade;
 mod gtk;
 mod home;
@@ -14,6 +15,7 @@ mod menus;
 mod panel;
 mod rail;
 mod screens;
+mod switcher;
 mod taskbar;
 mod wifi;
 
@@ -24,6 +26,7 @@ use cascade::Cascade;
 use home::Home;
 use rail::Rail;
 use screens::Screens;
+use switcher::Switcher;
 use taskbar::Taskbar;
 use std::cell::{Cell, RefCell};
 use std::fs;
@@ -41,6 +44,7 @@ struct Shell {
     home: RefCell<Option<Rc<Home>>>,
     taskbar: RefCell<Option<Rc<Taskbar>>>,
     rail: RefCell<Option<Rc<Rail>>>,
+    switcher: RefCell<Option<Rc<Switcher>>>,
     wayfire: RefCell<Wayfire>,
     /// The style sheet of the theme and the user's changes, and when these were made
     style: RefCell<Option<(gtk::Style, Option<SystemTime>)>>,
@@ -82,14 +86,16 @@ impl Shell {
                 self.close_home();
                 self.close_taskbar();
                 self.close_rail();
+                self.close_switcher();
                 self.screens.send(line.into());
                 "ok closed".into()
             }
             ("window", "close" | "left" | "right") => self.finish_window(action),
-            ("super-nav", _) => return self.super_key(action),
+            ("super-nav", _) => self.super_key(action),
             ("cascade", _) => self.cascade_command(action),
             ("home", _) => self.home_command(action),
             ("rail", _) => self.rail_command(action),
+            ("switcher", _) => self.switcher_command(action),
             ("prism-bar", _) => self.taskbar_command(action),
             _ => return None,
         };
@@ -208,6 +214,48 @@ impl Shell {
         }
     }
 
+    /// `drag` opens it for a finger that has just begun to pull it in.
+    fn switcher_command(self: &Rc<Self>, action: &str) -> String {
+        let open = self.switcher.borrow().as_ref().is_some_and(|switcher| !switcher.is_closing());
+        match action {
+            "close" => self.close_switcher(),
+            _ if screen_locked() => return "ok locked".into(),
+            "toggle" if open => self.close_switcher(),
+            _ if open => {}
+            _ => {
+                self.close_switcher();
+                if !gtk::start() {
+                    return "err no-screen".into();
+                }
+                self.load_style(false);
+                let shell = Rc::downgrade(self);
+                let switcher = Switcher::open(action == "drag", move || {
+                    if let Some(shell) = shell.upgrade() {
+                        shell.close_switcher();
+                    }
+                });
+                self.switcher.replace(Some(switcher));
+            }
+        }
+        "ok".into()
+    }
+
+    fn close_switcher(&self) {
+        if self.switcher.take().is_some() {
+            gtk::once_after(2000, gtk::tidy_memory);
+        }
+    }
+
+    fn drag_switcher(self: &Rc<Self>, phase: &str, distance: f64, speed: f64) {
+        if phase == "begin" {
+            self.switcher_command("drag");
+        }
+        let switcher = self.switcher.borrow().clone();
+        if let Some(switcher) = switcher {
+            switcher.drag(phase == "end", distance, speed);
+        }
+    }
+
     fn cascade_command(self: &Rc<Self>, action: &str) -> String {
         if action != "close" && screen_locked() {
             return "ok locked".into(); // It would be on top of the lock screen.
@@ -277,24 +325,24 @@ impl Shell {
 
     /// Super with Tab or an arrow: flips through Cascade while that is open. Otherwise Tab opens it (in
     /// Tile Mode the switcher), and the arrows snap the window.
-    fn super_key(self: &Rc<Self>, key: &str) -> Option<String> {
+    fn super_key(self: &Rc<Self>, key: &str) -> String {
         if screen_locked() {
-            return Some("ok locked".into());
+            return "ok locked".into();
         }
         let cascade = self.cascade.borrow().clone().filter(|cascade| !cascade.is_closing());
         match (key, cascade) {
             ("tab" | "right" | "down", Some(cascade)) => cascade.step(1),
             ("shift-tab" | "left" | "up", Some(cascade)) => cascade.step(-1),
-            ("tab", None) if glass_desktop() => return Some(self.cascade_command("next")),
-            ("shift-tab", None) if glass_desktop() => return Some(self.cascade_command("prev")),
-            ("tab" | "shift-tab", None) => self.screens.send(command("switcher", "toggle")),
+            ("tab", None) if glass_desktop() => return self.cascade_command("next"),
+            ("shift-tab", None) if glass_desktop() => return self.cascade_command("prev"),
+            ("tab" | "shift-tab", None) => return self.switcher_command("toggle"),
             ("left", None) => self.snap("grid/slot_l"),
             ("right", None) => self.snap("grid/slot_r"),
             ("up", None) => self.snap("grid/slot_c"),
             ("down", None) => self.snap("grid/restore"),
-            _ => return Some(format!("err unknown-super-nav:{key}")),
+            _ => return format!("err unknown-super-nav:{key}"),
         }
-        Some("ok".into())
+        "ok".into()
     }
 
     fn snap(&self, method: &str) {
@@ -323,7 +371,7 @@ impl Shell {
         while let Ok(size) = self.drag_line.recv(&mut message) {
             messages.push(String::from_utf8_lossy(&message[..size]).into_owned());
         }
-        let moves = |message: &String| ["window move ", "rail move "].into_iter().find(|start| message.starts_with(start));
+        let moves = |message: &String| ["window move ", "rail move ", "switcher move "].into_iter().find(|start| message.starts_with(start));
         for (i, message) in messages.iter().enumerate() {
             if moves(message).is_some_and(|what| messages.get(i + 1).and_then(moves) == Some(what)) {
                 continue; // Only the newest position matters.
@@ -337,19 +385,23 @@ impl Shell {
                         self.pull_window(phase, x, y);
                     }
                 }
-                ["rail", phase, distance, speed] => {
+                [screen, phase, distance, speed] => {
                     if let (Ok(distance), Ok(speed)) = (distance.parse(), speed.parse()) {
-                        self.drag_rail(phase, distance, speed);
+                        match screen {
+                            "rail" => self.drag_rail(phase, distance, speed),
+                            "switcher" => self.drag_switcher(phase, distance, speed),
+                            _ => {}
+                        }
                     }
                 }
-                _ => self.screens.drag(&self.drag_line, message.as_bytes()),
+                _ => {}
             }
         }
     }
 
     /// Whether a screen hides the windows, so that a swipe cannot be meant for a window
     fn over_windows(&self) -> bool {
-        self.home.borrow().is_some() || self.cascade.borrow().is_some() || self.screens.cover_windows()
+        screen_locked() || self.home.borrow().is_some() || self.cascade.borrow().is_some() || self.switcher.borrow().is_some()
     }
 
     fn pull_window(&self, phase: &str, x: f64, y: f64) {
@@ -497,6 +549,7 @@ fn main() -> std::io::Result<()> {
         home: RefCell::new(None),
         taskbar: RefCell::new(None),
         rail: RefCell::new(None),
+        switcher: RefCell::new(None),
         wayfire: RefCell::default(),
         style: RefCell::new(None),
         pulling: Cell::new(false),
@@ -528,6 +581,7 @@ fn main() -> std::io::Result<()> {
     shell.close_home();
     shell.close_taskbar();
     shell.close_rail();
+    shell.close_switcher();
     for name in ["ashlar-shell.sock", "ashlar-drag.sock"] {
         let _ = fs::remove_file(runtime.join(name));
     }

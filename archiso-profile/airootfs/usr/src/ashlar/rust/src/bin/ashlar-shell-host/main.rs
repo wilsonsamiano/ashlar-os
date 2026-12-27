@@ -11,6 +11,7 @@ mod airborne;
 mod blackout;
 mod camera;
 mod cascade;
+mod cover;
 mod gtk;
 mod home;
 mod menus;
@@ -200,6 +201,11 @@ impl Shell {
         match action {
             "close" => self.close(&self.taskbar),
             _ if screen_locked() => return "ok locked".into(),
+            // The cover is off or folded back. Attaching a keyboard brings the bar back.
+            _ if cover::keyboard_away() => {
+                self.close(&self.taskbar);
+                return "ok no-keyboard".into();
+            }
             "toggle" if open => self.close(&self.taskbar),
             _ if open => {}
             _ => {
@@ -628,6 +634,7 @@ fn main() -> std::io::Result<()> {
         }
         rotate::start();
     }
+    cover::start(&shell);
     gtk::run_main_loop();
 
     shell.close_home();

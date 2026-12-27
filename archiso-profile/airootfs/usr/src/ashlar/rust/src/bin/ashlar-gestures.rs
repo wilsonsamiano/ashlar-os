@@ -3,7 +3,7 @@
 //!   - Right edge swipe in                        side rail
 //!   - Top edge drag straight down (>38%)         close the active window
 //!   - Top edge drag down, veer left/right        snap the active window to that side
-//!   - Bottom edge, cover off, left or right      previous and next window
+//!   - Bottom fifth, cover off, left or right     previous and next window
 //!   - Bottom edge, cover off, swipe up           Cascade 3D
 //!   - Bottom edge, cover on, quick swipe up      KeyboardPOP
 //!   - Bottom edge, cover on, swipe up and hold   Tile Home
@@ -38,6 +38,9 @@ const SLOTS: usize = 16;
 // Parts of the screen's width or height
 const EDGE: f64 = 0.055;
 const EDGE_TRAVEL: f64 = 0.12;
+/// How much of the screen, from the bottom, a sideways swipe may start in and still change windows.
+/// A fingertip on the bezel is reported well above the 5.5% edge the other gestures use.
+const BOTTOM_SWITCH: f64 = 0.20;
 const TOP_CLOSE_TRAVEL: f64 = 0.38;
 const MULTI_TRAVEL: f64 = 0.14;
 const DRAG_START: f64 = 0.012;
@@ -129,8 +132,9 @@ impl Action {
             ),
             Self::SnapLeft => (Some(("window", "left")), "/usr/local/bin/ashlar-ctl snap left"),
             Self::SnapRight => (Some(("window", "right")), "/usr/local/bin/ashlar-ctl snap right"),
-            Self::NextWindow => (None, "/usr/local/bin/ashlar-ctl key alt+Tab"),
-            Self::PrevWindow => (None, "/usr/local/bin/ashlar-ctl key alt+shift+Tab"),
+            // A virtual Alt+Tab never reaches Wayfire's shortcut, so the window is chosen directly.
+            Self::NextWindow => (None, "/usr/local/bin/ashlar-toplevel cycle next"),
+            Self::PrevWindow => (None, "/usr/local/bin/ashlar-toplevel cycle prev"),
         };
         if !request.is_some_and(|(surface, action)| ask_shell(surface, action)) {
             spawn_shell(command);
@@ -162,6 +166,11 @@ fn classify(swipe: &Swipe, game_mode: bool, keyboard_away: bool) -> Option<Actio
     if swipe.fingers != 1 {
         return None;
     }
+    // Checked before the right edge, so a sideways swipe from the bottom corner changes windows
+    // instead of opening the side rail.
+    if keyboard_away && y0 >= 1.0 - BOTTOM_SWITCH && across >= EDGE_TRAVEL && across > along {
+        return Some(if dx < 0.0 { Action::NextWindow } else { Action::PrevWindow });
+    }
     if x0 >= 1.0 - EDGE && -dx >= EDGE_TRAVEL && across > along {
         return Some(Action::Rail);
     }
@@ -180,9 +189,6 @@ fn classify(swipe: &Swipe, game_mode: bool, keyboard_away: bool) -> Option<Actio
     // opens Cascade. With the cover on, up still opens the keyboard or, held, Tile Home.
     if y0 >= 1.0 - EDGE {
         if keyboard_away {
-            if across >= EDGE_TRAVEL && across > along {
-                return Some(if dx < 0.0 { Action::NextWindow } else { Action::PrevWindow });
-            }
             if -dy >= EDGE_TRAVEL && along > across {
                 return Some(Action::Cascade);
             }

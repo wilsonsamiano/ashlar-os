@@ -5,6 +5,7 @@
 //!   ashlar-toplevel close-active
 //!   ashlar-toplevel snap-pair <id or part of the name> <left|right>
 //!   ashlar-toplevel show-desktop
+//!   ashlar-toplevel cycle <next|prev>
 //!
 //! It speaks the few Wayland messages it needs by itself, as it runs every other second and has to
 //! be done in milliseconds.
@@ -128,6 +129,20 @@ impl Client {
         by_id.or_else(|| self.windows.iter().find(named)).map(|window| window.id)
     }
 
+    /// The next or previous window in the list the compositor gave. One window stays where it is.
+    fn cycle(&mut self, next: bool) {
+        if self.windows.is_empty() {
+            return;
+        }
+        let current = self.windows.iter().position(|window| window.activated).unwrap_or(0);
+        let count = self.windows.len();
+        let step = if next { 1 } else { count - 1 };
+        let target = self.windows[(current + step) % count].id;
+        if Some(target) != self.windows.get(current).map(|window| window.id) {
+            self.activate(target);
+        }
+    }
+
     fn activate(&mut self, window: u32) {
         if let Some(seat) = self.seat {
             self.send(window, UNSET_MINIMIZED, &[]);
@@ -186,6 +201,8 @@ fn run(client: &mut Client, args: &[&str]) -> Option<()> {
             let active = client.windows.iter().find(|window| window.activated)?.id;
             client.send(active, CLOSE, &[]);
         }
+        ["cycle", "next"] => client.cycle(true),
+        ["cycle", "prev"] => client.cycle(false),
         [command, wanted, ..] => {
             let window = client.find(wanted)?;
             match command {
@@ -213,7 +230,7 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     if args.is_empty() {
-        eprintln!("Usage: ashlar-toplevel <list|activate|fullscreen|minimize|close|close-active|snap-pair|show-desktop> [id] [side]");
+        eprintln!("Usage: ashlar-toplevel <list|activate|fullscreen|minimize|close|close-active|snap-pair|show-desktop|cycle> [id] [side|next|prev]");
         return ExitCode::FAILURE;
     }
     let Some(mut client) = Client::connect() else {

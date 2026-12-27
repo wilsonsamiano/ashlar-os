@@ -240,6 +240,8 @@ esac
             "0.5 0.99 0.5 0.7 400 1 0 0 1": "cascade",
             "0.7 0.98 0.4 0.97 120 1 0 0 1": "next-window",  # bottom, finger moves left
             "0.3 0.98 0.6 0.97 120 1 0 0 1": "prev-window",
+            "0.7 0.86 0.4 0.86 140 1 0 0 1": "next-window",  # a fingertip above the bezel
+            "0.97 0.88 0.70 0.88 140 1 0 0 1": "next-window",  # the bottom corner is not the side rail
             "0.7 0.98 0.4 0.97 120 1 0": "none",  # the same swipe does nothing with the cover on
             "0.7 0.5 0.3 0.5 100 3 0": "next-window",
             "0.98 0.5 0.7 0.5 100 1 1": "none",  # a thumb on a controller

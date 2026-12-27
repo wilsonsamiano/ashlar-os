@@ -1,0 +1,25 @@
+/* Ashlar OS — Slim Translucent 45° Glare Glass Top Bezel & Corner-Flush Candy Buttons (GTK3) */
+
+headerbar,
+headerbar.titlebar {
+    background-image:
+        linear-gradient(135deg, transparent 14%, rgba(255,255,255,0.28) 20%, transparent 28%, transparent 54%, rgba(255,255,255,0.22) 61%, transparent 70%),
+        linear-gradient(180deg, @top_a@ 0%, @top_b@ 47%, @bot_a@ 50%, @bot_b@ 100%);
+    background-color: transparent;
+    border-bottom: 1px solid rgba(10, 28, 48, 0.56);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.76);
+    color: #ffffff;
+    min-height: @bar@px;
+    padding: 0px 0px 0px 8px;
+}
+
+@buttons@
+/* GTK3 puts 6px between title bar buttons; the three belong together */
+headerbar button.titlebutton.maximize, headerbar button.titlebutton.close { margin-left: -6px; }
+window.background { background-color: @win@; color: @fg@; }
+.view, iconview, treeview.view, textview text { background-color: @view@; color: @fg@; }
+menubar, toolbar, .primary-toolbar { background-image: @bar_glass@; background-color: transparent; color: @fg@; border-bottom: 1px solid @soft@; box-shadow: none; }
+.sidebar, .sidebar .view, .sidebar treeview.view, .sidebar scrolledwindow { background-image: @side@; background-color: transparent; color: @fg@; }
+statusbar { background-image: @side@; color: @dim@; }
+toolbar button { border-color: transparent; background-image: none; box-shadow: none; }
+@controls@

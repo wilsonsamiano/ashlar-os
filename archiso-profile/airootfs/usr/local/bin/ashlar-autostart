@@ -5,7 +5,9 @@
 dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP WAYFIRE_SOCKET >/dev/null 2>&1 || true
 
 # Aurora wallpaper (revealed in Glass Desktop Mode & behind translucent Glass surfaces)
-if [[ -f "$HOME/.config/ashlar/wallpaper.png" ]]; then
+if [[ -x /usr/local/bin/ashlar-wallpaper ]]; then
+    /usr/local/bin/ashlar-wallpaper >/dev/null 2>&1 &
+elif [[ -f "$HOME/.config/ashlar/wallpaper.png" ]]; then
     swaybg -i "$HOME/.config/ashlar/wallpaper.png" -m fill >/dev/null 2>&1 &
 elif [[ -f /usr/share/ashlar/aurora.png ]]; then
     swaybg -i /usr/share/ashlar/aurora.png -m fill >/dev/null 2>&1 &

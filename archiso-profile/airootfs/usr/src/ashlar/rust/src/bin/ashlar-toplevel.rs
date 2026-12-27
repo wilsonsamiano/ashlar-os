@@ -10,17 +10,12 @@
 //! be done in milliseconds.
 
 use ashlar_native::json::quoted;
-use ashlar_native::{PollFd, runtime_dir, wait_for};
-use std::io::{Read, Write};
-use std::os::fd::AsRawFd;
-use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use ashlar_native::wayland::{self, Connection, DISPLAY, REGISTRY, Reader};
+use ashlar_native::{PollFd, wait_for};
+use std::io::Write;
 use std::process::{Command, ExitCode};
 use std::thread::sleep;
 use std::time::Duration;
-
-const DISPLAY: u32 = 1;
-const REGISTRY: u32 = 2;
 
 // Requests of zwlr_foreign_toplevel_handle_v1
 const SET_MAXIMIZED: u16 = 0;
@@ -42,28 +37,8 @@ struct Window {
     fullscreen: bool,
 }
 
-/// Reads the parts of a message; None when it is shorter than it should be.
-struct Reader<'a>(&'a [u8]);
-
-impl Reader<'_> {
-    fn number(&mut self) -> Option<u32> {
-        let (number, rest) = self.0.split_first_chunk()?;
-        self.0 = rest;
-        Some(u32::from_ne_bytes(*number))
-    }
-
-    fn text(&mut self) -> Option<String> {
-        let size = self.number()? as usize;
-        let bytes = self.0.get(..size)?;
-        self.0 = self.0.get(size.next_multiple_of(4)..).unwrap_or_default();
-        Some(String::from_utf8_lossy(bytes.strip_suffix(b"\0").unwrap_or(bytes)).into_owned())
-    }
-}
-
 struct Client {
-    socket: UnixStream,
-    received: Vec<u8>,
-    next_id: u32,
+    desktop: Connection,
     manager: Option<u32>,
     seat: Option<u32>,
     windows: Vec<Window>,
@@ -74,29 +49,14 @@ struct Client {
 
 impl Client {
     fn connect() -> Option<Self> {
-        let runtime = runtime_dir();
-        let name = std::env::var_os("WAYLAND_DISPLAY").filter(|name| !name.is_empty()).map(PathBuf::from);
-        let name = name.or_else(|| {
-            let files = std::fs::read_dir(&runtime).ok()?.flatten().map(|entry| entry.file_name());
-            let mut displays = files.filter(|name| {
-                let name = name.to_string_lossy();
-                name.starts_with("wayland-") && !name.contains(".lock")
-            });
-            displays.next().map(PathBuf::from)
-        });
-        // join() keeps a name that is already a full path.
-        let socket = UnixStream::connect(runtime.join(name.unwrap_or("wayland-0".into()))).ok()?;
         let mut client = Self {
-            socket,
-            received: Vec::new(),
-            next_id: REGISTRY + 1,
+            desktop: Connection::open()?,
             manager: None,
             seat: None,
             windows: Vec::new(),
             awaited: 0,
             answered: false,
         };
-        client.send(DISPLAY, 1, &REGISTRY.to_ne_bytes()); // get_registry
         client.wait();
         if client.manager.is_some() {
             client.wait(); // the windows
@@ -105,48 +65,21 @@ impl Client {
         Some(client)
     }
 
-    fn new_id(&mut self) -> u32 {
-        self.next_id += 1;
-        self.next_id - 1
-    }
-
-    /// A failure to send shows up in wait(), as the answer never comes.
     fn send(&mut self, object: u32, request: u16, content: &[u8]) {
-        let size = 8 + content.len() as u32;
-        let mut message = Vec::with_capacity(size as usize);
-        message.extend(object.to_ne_bytes());
-        message.extend(((size << 16) | u32::from(request)).to_ne_bytes());
-        message.extend(content);
-        let _ = self.socket.write_all(&message);
+        self.desktop.send(object, request, content);
     }
 
     /// Until the compositor has handled everything sent so far
     fn wait(&mut self) {
-        self.awaited = self.new_id();
+        self.awaited = self.desktop.new_id();
         self.answered = false;
         self.send(DISPLAY, 0, &self.awaited.to_ne_bytes()); // sync
-        let mut chunk = [0; 16384];
-        while !self.answered && wait_for(&mut [PollFd::readable(self.socket.as_raw_fd())], 1000) {
-            let Ok(size @ 1..) = self.socket.read(&mut chunk) else { return };
-            self.received.extend(&chunk[..size]);
-            self.handle_received();
-        }
-    }
-
-    fn handle_received(&mut self) {
-        let received = std::mem::take(&mut self.received);
-        let mut rest = &received[..];
-        while rest.len() >= 8 {
-            let mut head = Reader(rest);
-            let (Some(object), Some(word)) = (head.number(), head.number()) else { break };
-            let size = (word >> 16) as usize;
-            if size < 8 || rest.len() < size {
-                break;
+        while !self.answered && wait_for(&mut [PollFd::readable(self.desktop.as_raw_fd())], 1000) {
+            let Some(messages) = self.desktop.receive() else { return };
+            for (object, event, content) in messages {
+                self.handle(object, event, wayland::reader(&content));
             }
-            self.handle(object, word as u16, Reader(&rest[8..size]));
-            rest = &rest[size..];
         }
-        self.received = rest.to_vec();
     }
 
     /// None when the message was not complete, or not one that matters.
@@ -157,9 +90,9 @@ impl Client {
             let (name, interface, version) = (content.number()?, content.text()?, content.number()?);
             match interface.as_str() {
                 "zwlr_foreign_toplevel_manager_v1" if self.manager.is_none() => {
-                    self.manager = Some(self.bind(name, &interface, version.min(3)));
+                    self.manager = Some(self.desktop.bind(name, &interface, version.min(3)));
                 }
-                "wl_seat" if self.seat.is_none() => self.seat = Some(self.bind(name, &interface, 1)),
+                "wl_seat" if self.seat.is_none() => self.seat = Some(self.desktop.bind(name, &interface, 1)),
                 _ => {}
             }
         } else if Some(object) == self.manager && event == 0 {
@@ -182,18 +115,6 @@ impl Client {
             }
         }
         Some(())
-    }
-
-    fn bind(&mut self, name: u32, interface: &str, version: u32) -> u32 {
-        let id = self.new_id();
-        let mut content = name.to_ne_bytes().to_vec();
-        content.extend((interface.len() as u32 + 1).to_ne_bytes());
-        content.extend(interface.as_bytes());
-        content.resize(8 + (interface.len() + 1).next_multiple_of(4), 0);
-        content.extend(version.to_ne_bytes());
-        content.extend(id.to_ne_bytes());
-        self.send(REGISTRY, 0, &content);
-        id
     }
 
     /// The window with this id, or else the first one with this in its name

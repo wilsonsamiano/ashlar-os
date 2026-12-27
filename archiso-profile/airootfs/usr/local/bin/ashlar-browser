@@ -27,6 +27,6 @@ for cfg in /etc/brave/ashlar-flags.conf "$HOME/.config/brave-flags.conf"; do
 done
 
 # The theme's title bar instead of Brave's own, unless that was chosen in Brave's settings
-python3 /usr/local/lib/ashlar/app_frames.py apps 2>/dev/null || true
+/usr/local/bin/ashlar-theme apps 2>/dev/null || true
 
 exec "$BRAVE_BIN" "${FLAGS[@]}" "$@"

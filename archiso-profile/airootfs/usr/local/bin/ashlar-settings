@@ -1012,11 +1012,21 @@ class AshlarSettingsApp(Adw.Application):
                 tick.connect("toggled", update_save)
                 ticks[change["path"]] = tick
                 title = Gtk.Label(label=f"/{change['path']} ({change['kind']})", xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR)
-                name = Gtk.Expander(label_widget=title, hexpand=True)
+                # Not a Gtk.Expander: it only keeps room for one line of the name, and the next ones cover the text below.
+                arrow = Gtk.Image(icon_name="pan-end-symbolic", valign=Gtk.Align.START)
+                head = Gtk.Box(spacing=6)
+                head.append(arrow)
+                head.append(title)
+                opener = Gtk.ToggleButton(child=head, css_classes=["flat"])
+                name = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, hexpand=True)
+                name.append(opener)
                 text_view = Gtk.TextView(editable=False, monospace=True, wrap_mode=Gtk.WrapMode.WORD_CHAR)
                 text_view.get_buffer().set_text(change["diff"])
-                scroll = Gtk.ScrolledWindow(min_content_height=220, child=text_view)
-                name.set_child(scroll)
+                scroll = Gtk.ScrolledWindow(min_content_height=220, child=text_view, visible=False)
+                opener.connect("toggled", lambda button, text=scroll, arrow=arrow: (
+                    text.set_visible(button.get_active()),
+                    arrow.set_from_icon_name("pan-down-symbolic" if button.get_active() else "pan-end-symbolic")))
+                name.append(scroll)
                 row.append(tick)
                 row.append(name)
                 rows.append(row)

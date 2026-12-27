@@ -468,6 +468,7 @@ static const own_buttons_t apps_with_own_buttons[] = {
     {"trilium", 112, 38},
     {"org.spotube.spotube", 120, 44},
     {"ai.storyteller.craft-anything", 140, 40}, // the same buttons, in a header 40 high
+    {"antigravity-app", 100, 41},
 };
 
 /** Websites installed as apps in Brave or Chromium. Their bar has window buttons also with the system's title bar. */

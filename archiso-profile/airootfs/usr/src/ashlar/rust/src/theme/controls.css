@@ -1,0 +1,25 @@
+
+/* ---- One look for every window: @name@ ---- */
+@plain@ {
+    background-image: @btn@; background-color: transparent; color: @fg@;
+    border: 1px solid @line@; border-radius: 3px;
+    box-shadow: inset 0 0 0 1px @gloss@; text-shadow: none; font-weight: 500;
+}
+@plain@:hover { background-image: @btn_hot@; border-color: @hot_line@; }
+@plain@:active, @plain@:checked { background-image: @btn_down@; border-color: @hot_line@; }
+@plain@:disabled { opacity: 0.55; }
+@plain@.suggested-action { background-image: @primary@; border-color: @shade_acc_0_24@; color: #ffffff; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.35); }
+@plain@.destructive-action { background-image: linear-gradient(180deg, #f2a59b 0%, #d9584a 48%, #a81f13 50%, #cc4434 100%); border-color: #6e130b; color: #ffffff; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.35); }
+entry, .linked > entry {
+    background-image: none; background-color: @view@; color: @fg@;
+    border: 1px solid @line@; border-radius: 2px; box-shadow: none;
+}
+entry:focus, entry:focus-within { border-color: @hot_line@; outline: none; box-shadow: 0 0 3px alpha(@acc@, 0.6); }
+@rows@ { background-image: @sel@; background-color: transparent; color: @fg@; border-radius: 3px; box-shadow: inset 0 0 0 1px @sel_line@; }
+progressbar trough { background-image: linear-gradient(180deg, #f3f3f3, #d8d8d8); border: 1px solid #9a9a9a; border-radius: 3px; min-height: 14px; }
+progressbar progress { background-image: linear-gradient(180deg, #cdffcd 0%, #55d855 48%, #1fb01f 50%, #3fd43f 100%); border: none; border-radius: 2px; min-height: 14px; }
+scale trough { background-color: @soft@; border: 1px solid @line@; border-radius: 2px; }
+scale highlight { background-image: @primary@; }
+scale slider { background-image: @btn@; background-color: transparent; border: 1px solid @line@; border-radius: 4px; box-shadow: inset 0 0 0 1px @gloss@; }
+scale slider:hover { background-image: @btn_hot@; border-color: @hot_line@; }
+popover > contents, menu, .menu { background-color: @view@; background-image: none; color: @fg@; border: 1px solid @line@; border-radius: 3px; }

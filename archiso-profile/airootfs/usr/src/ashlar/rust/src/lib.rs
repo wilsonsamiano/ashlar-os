@@ -2,6 +2,7 @@
 //! function for are declared here, so that nothing has to be downloaded to build them.
 
 pub mod airborne;
+pub mod app_look;
 pub mod apps;
 pub mod calculator;
 pub mod cascade_anim;
@@ -9,13 +10,17 @@ pub mod clock;
 pub mod json;
 pub mod lock;
 pub mod network;
+pub mod png;
 pub mod power;
 pub mod remote;
 pub mod rotation;
 pub mod search;
+pub mod settings_text;
 pub mod taskbar;
+pub mod theme;
 pub mod tiles;
 pub mod wayfire;
+pub mod wayland;
 
 use std::ffi::{c_int, c_ulong};
 use std::os::fd::RawFd;
@@ -132,6 +137,16 @@ pub fn terminate(child: &std::process::Child) {
 pub fn running(pid_file: &str) -> Option<u32> {
     let pid = std::fs::read_to_string(runtime_dir().join(pid_file)).ok()?.trim().parse().ok()?;
     (pid > 0 && std::path::Path::new(&format!("/proc/{pid}")).exists()).then_some(pid)
+}
+
+/// Tells the shell to do something. False when there is no shell.
+pub fn tell_shell(surface: &str, action: &str) -> bool {
+    use std::io::{Read, Write};
+    let Ok(mut shell) = std::os::unix::net::UnixStream::connect(runtime_dir().join("ashlar-shell.sock")) else { return false };
+    let _ = shell.set_read_timeout(Some(Duration::from_secs(2)));
+    let command = json::object([("surface", surface.into()), ("action", action.into())]);
+    let mut answer = String::new();
+    writeln!(shell, "{command}").is_ok() && shell.read_to_string(&mut answer).is_ok() && answer.starts_with("ok")
 }
 
 pub fn screen_locked() -> bool {

@@ -92,6 +92,7 @@ file_permissions=(
   ["/usr/local/bin/ashlar-store"]="0:0:0755"
   ["/usr/local/bin/ashlar-pkg-install"]="0:0:0755"
   ["/usr/local/bin/ashlar-theme"]="0:0:0755"
+  ["/usr/local/bin/ashlar-wallpaper"]="0:0:0755"
   ["/usr/local/bin/ashlar-nightlight"]="0:0:0755"
   ["/usr/local/bin/localsend"]="0:0:0755"
   ["/usr/local/bin/ashlar-installer"]="0:0:0755"

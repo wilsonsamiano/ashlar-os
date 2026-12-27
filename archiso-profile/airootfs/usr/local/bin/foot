@@ -8,7 +8,7 @@ if [ -x /usr/bin/foot ]; then
         mode=night colors=dark other=light
     fi
     grep -qsE "\"(theme|colorScheme)\": *\"[^\"]*$other" "$HOME/.claude/settings.json" "$HOME/.gemini/antigravity-cli/settings.json" &&
-        python3 /usr/local/lib/ashlar/terminal_theme.py $mode 2>/dev/null
+        /usr/local/bin/ashlar-theme terminal $mode 2>/dev/null
     exec /usr/bin/foot -o main.initial-color-theme=$colors "$@"
 fi
 exec python3 /usr/local/lib/ashlar/stand_in.py foot "$@"

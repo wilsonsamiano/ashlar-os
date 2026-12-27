@@ -1,0 +1,19 @@
+@button@ {
+    @size@;
+    border: none;
+    border-radius: 0px;
+    outline: none;
+    background-color: transparent;
+    background-size: 18px 18px, 100% 100%;
+    background-position: center;
+    background-repeat: no-repeat;
+    box-shadow:
+        inset 1px 0 0 rgba(10, 28, 48, 0.55),
+        inset 2px 0 0 rgba(255, 255, 255, 0.38),
+        inset 0 1px 0 rgba(255, 255, 255, 0.78),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.48);
+}
+@button@ image { opacity: 0; }
+@button@:active { opacity: 0.88; }
+@button@.close { border-top-right-radius: 7px; }
+window.maximized @button@.close { border-top-right-radius: 0px; }

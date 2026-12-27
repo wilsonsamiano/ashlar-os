@@ -1,0 +1,67 @@
+/* Written by ashlar-theme (@name@). Put your own changes in shell.css, which loads after this. */
+.prism-bar { background-image: @glare@, @glass@; border-top-color: @trim@; }
+.prism-task-active { background-image: linear-gradient(180deg, @top_a@ 0%, @acc@ 48%, @dark@ 50%, @acc@ 100%); border-color: @trim@; box-shadow: none; }
+/* Window pills brighten under the pointer, the same lift as the Quick Launch icons.
+   The long selector wins against the generic window.csd button:hover rule. */
+window.prism-bar button.prism-task:hover,
+window.csd.prism-bar button.prism-task:not(.flat):not(.titlebutton):not(.close):not(.minimize):not(.maximize):hover {
+    background-image: linear-gradient(180deg, rgba(255,255,255,0.62) 0%, alpha(@glow@, 0.55) 48%, alpha(@acc@, 0.62) 100%);
+    background-color: transparent;
+    border-color: @trim@;
+    box-shadow: 0 0 12px alpha(@glow@, 0.85), inset 0 1px 0 rgba(255,255,255,0.88);
+}
+window.prism-bar button.prism-task.prism-task-active:hover,
+window.csd.prism-bar button.prism-task.prism-task-active:not(.flat):not(.titlebutton):not(.close):not(.minimize):not(.maximize):hover {
+    background-image: linear-gradient(180deg, rgba(255,255,255,0.88) 0%, @glow_hi@ 40%, @acc@ 100%);
+    background-color: transparent;
+    border-color: #ffffff;
+    box-shadow: 0 0 16px alpha(@glow_hi@, 0.95), inset 0 1px 0 rgba(255,255,255,0.96);
+}
+.ashlar-jewel {
+    border-color: @trim@;
+    background-image:
+        radial-gradient(circle at 50% 88%, alpha(@acc@, 0.95) 0%, transparent 62%),
+        linear-gradient(180deg, @shade_acc_0_62@ 0%, @dark@ 50%, @deep@ 52%, @acc@ 100%);
+    box-shadow: 0 0 8px alpha(@acc@, 0.65), inset 0 2px 3px rgba(255,255,255,0.72);
+}
+.ashlar-jewel-hit:hover {
+    background-image: radial-gradient(circle at 21px 50%, alpha(@glow_hi@, 0.48) 0%, alpha(@acc@, 0.22) 55%, transparent 82%);
+}
+.ashlar-jewel-hit:hover .ashlar-jewel,
+.ashlar-jewel:hover {
+    border-color: #ffffff;
+    background-image:
+        radial-gradient(circle at 50% 82%, alpha(@glow_hi@, 1.0) 0%, alpha(@glow@, 0.85) 48%, transparent 78%),
+        radial-gradient(ellipse at 50% 18%, rgba(255,255,255,0.96) 0%, alpha(@glow_hi@, 0.55) 45%, transparent 68%),
+        linear-gradient(180deg, @glow_hi@ 0%, @acc@ 49%, @dark@ 51%, @glow@ 100%);
+    box-shadow:
+        0 0 14px alpha(@glow_hi@, 1.0),
+        0 0 24px alpha(@glow@, 0.92),
+        inset 0 2px 5px rgba(255,255,255,0.98),
+        inset 0 -4px 10px alpha(@glow_hi@, 0.95);
+}
+.ashlar-jewel-hit:active .ashlar-jewel,
+.ashlar-jewel:active {
+    border-color: #ffffff;
+    background-image:
+        radial-gradient(circle at 50% 84%, alpha(@glow_hi@, 1.0) 0%, alpha(@acc@, 0.9) 52%, @deep@ 100%);
+    box-shadow:
+        0 0 12px alpha(@glow_hi@, 0.95),
+        inset 0 2px 6px rgba(255,255,255,0.88),
+        inset 0 -2px 8px alpha(@glow@, 0.95);
+}
+.start-menu { border-color: @trim@; background-image: linear-gradient(180deg, @shade_acc_0_55@ 0%, @dark@ 16%, @deep@ 100%); }
+.start-row:hover, .start-row:active, .start-row:focus-visible { background-image: linear-gradient(180deg, alpha(@acc@, 0.10) 0%, alpha(@acc@, 0.30) 100%); border-color: alpha(@acc@, 0.6); }
+.start-power { background-image: linear-gradient(180deg, @shade_acc_0_55@ 0%, @dark@ 50%, @deep@ 51%, @acc@ 100%); }
+.start-power-off { background-image: linear-gradient(180deg, #ea8a7d 0%, #b92c1e 50%, #8d140b 51%, #cf4131 100%); }
+.rail-btn:active, .quick-btn:checked, .sw-foot-desktop, .pad-btn:active { background: @acc@; }
+.hud-meta, .sw-hint { color: @shade_acc_0_72@; }
+.win-card-active, .win-card-grabbed, .snap-zone-hot { border-color: @acc@; }
+.sd-card { background-image: @glass@; background-color: @deep@; border: 1px solid @trim@; border-radius: 9px; }
+.sd-log, .sd-log text { background-color: #ffffff; color: #1a1a1a; border-radius: 2px; }
+.sd-status { color: #ffffff; }
+.sd-mic { background-image: radial-gradient(circle at 50% 88%, alpha(@shade_acc_0_7@, 0.95) 0%, transparent 62%), linear-gradient(180deg, @shade_acc_0_62@ 0%, @dark@ 50%, @deep@ 52%, @acc@ 100%); border: 1px solid @trim@; }
+.sd-mic-live { background-image: linear-gradient(180deg, #ea8a7d 0%, #b92c1e 50%, #8d140b 51%, #cf4131 100%); }
+.sd-btn { background-image: linear-gradient(180deg, rgba(255,255,255,0.34) 0%, rgba(255,255,255,0.12) 48%, rgba(0,0,0,0.12) 50%, rgba(255,255,255,0.10) 100%); border: 1px solid @trim@; border-radius: 3px; color: #ffffff; }
+.candy-mini, .candy-mini-close { background-image: linear-gradient(180deg, @shade_acc_0_72@ 0%, @acc@ 48%, @dark@ 50%, @shade_acc_0_40@ 100%); border-bottom-color: @trim@; }
+.lock-bg { background: linear-gradient(155deg, @dark@ 0%, @deep@ 60%, #04080d 100%); }

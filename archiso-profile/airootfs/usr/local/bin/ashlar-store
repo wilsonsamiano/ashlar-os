@@ -28,7 +28,6 @@ from pathlib import Path
 
 sys.path.insert(0, "/usr/local/lib/ashlar")
 import ai_apps  # noqa: E402
-import app_frames  # noqa: E402
 import builtin_apps  # noqa: E402
 import web_apps  # noqa: E402
 
@@ -266,7 +265,7 @@ def ensure_flathub() -> None:
             check=False,
             timeout=15,
         )
-        app_frames.set_flatpak_defaults()
+        subprocess.run(["/usr/local/bin/ashlar-theme", "flatpak"], check=False, timeout=20)
     except Exception:
         pass
 
@@ -944,7 +943,7 @@ class AshlarStoreApp(Adw.Application):
         if proc.wait():
             return failure_reason(output)
         if action == "install":
-            app_frames.set_app_defaults()
+            subprocess.run(["/usr/local/bin/ashlar-theme", "apps"], check=False)
         return ""
 
     def _job_finished(self, item: dict, action: str, error: str) -> bool:

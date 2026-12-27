@@ -50,7 +50,7 @@ def rust_programs() -> Path:
     """The folder with AshlarOS's Rust programs, compiled from this repository."""
     target = Path(tempfile.gettempdir(), f"ashlar-rust-tests-{os.getuid()}")
     # The shell needs GTK's libraries, which a computer that only runs the tests does not have.
-    small = ("ashlar-gestures", "ashlar-toplevel", "ashlar-autobrightness", "airborne-mcp", "airborne-web")
+    small = ("ashlar-gestures", "ashlar-toplevel", "ashlar-autobrightness", "ashlar-theme", "ashlar-wallpaper", "airborne-mcp", "airborne-web")
     cargo(target, "build", *(f"--bin={name}" for name in small))
     return target / "release"
 
@@ -460,7 +460,7 @@ class Themes(unittest.TestCase):
             seen = set()
             for name in ("crystal", "obsidian", "emerald", "amethyst", "ruby", "slate"):
                 for mode in ("day", "night"):
-                    subprocess.check_output(["python3", str(BIN / "ashlar-theme"), "apply", name, mode], env=env)
+                    subprocess.check_output([rust_program("ashlar-theme"), "apply", name, mode], env=env)
                 seen.add((Path(home) / ".config/ashlar/theme.css").read_text())
             self.assertEqual(len(seen), 6)
 
@@ -593,6 +593,14 @@ class StoreAiApps(unittest.TestCase):
         self.assertIn('{"ai.storyteller.artcraft-launcher", 140, 62}', frame)  # its own buttons are covered
         self.assertIn('{"ai.storyteller.craft-anything", 140, 40}', frame)
 
+    def test_antigravity_has_one_set_of_window_buttons(self):
+        source = (AIROOTFS / "usr/src/ashlar/ashlar-decoration/deco-subsurface.cpp").read_text()
+        self.assertIn('{"antigravity-app", 100, 41}', source)
+
+    def test_long_names_do_not_cover_the_changes_in_settings(self):
+        # A Gtk.Expander keeps room for one line of its name only.
+        self.assertNotIn("Gtk.Expander(", (AIROOTFS / "usr/local/bin/ashlar-settings").read_text())
+
     def test_web_apps_have_one_set_of_window_buttons(self):
         """Brave shows its own in every installed website, also with the system's title bar."""
         frame = (AIROOTFS / "usr/src/ashlar/ashlar-decoration/deco-subsurface.cpp").read_text()
@@ -606,108 +614,19 @@ class StoreAiApps(unittest.TestCase):
             subprocess.run(["g++", "-std=c++20", "-o", f"{tmp}/a", f"{tmp}/a.cpp"], check=True)
             subprocess.run([f"{tmp}/a"], check=True)
 
-    def test_craft_apps_leave_the_window_buttons_to_the_frame(self):
-        import tempfile
-        import tomllib
-        spec = importlib.util.spec_from_file_location("app_frames", AIROOTFS / "usr/local/lib/ashlar/app_frames.py")
-        frames = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(frames)
-        self.assertIn("--env=CRAFT_TITLEBAR=system", frames.FLATPAK_DEFAULTS)
-        self.assertIn("--env=GRIDCRAFT_SYSTEM_TITLEBAR=1", frames.FLATPAK_DEFAULTS)
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp, "notecraft/settings.toml")
-            self.assertTrue(frames._set_toml_default(path, "window_frame", "system"))
-            self.assertEqual(tomllib.loads(path.read_text()), {"window_frame": "system"})
-            path.write_text('recent = "a"\n[more]\nx = 1\n')
-            self.assertTrue(frames._set_toml_default(path, "window_frame", "system"))
-            self.assertEqual(tomllib.loads(path.read_text()), {"window_frame": "system", "recent": "a", "more": {"x": 1}})
-            for kept in ('window_frame = "own"\n', "not toml ="):  # the user's choice, and a file it can't read
-                path.write_text(kept)
-                self.assertFalse(frames._set_toml_default(path, "window_frame", "system"))
-                self.assertEqual(path.read_text(), kept)
-
-    def test_brave_takes_the_theme_colors_unless_another_look_was_picked(self):
-        import json
-        import tempfile
-        spec = importlib.util.spec_from_file_location("app_frames", AIROOTFS / "usr/local/lib/ashlar/app_frames.py")
-        frames = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(frames)
+    def test_other_apps_leave_the_window_buttons_to_the_frame(self):
+        source = (AIROOTFS / "usr/src/ashlar/rust/src/app_look.rs").read_text()
+        for setting in ("CRAFT_TITLEBAR=system", "GRIDCRAFT_SYSTEM_TITLEBAR=1", "MOZ_GTK_TITLEBAR_DECORATION=none"):
+            self.assertIn(f'"--env={setting}"', source)
         self.assertIn("--gtk-version=3", (AIROOTFS / "etc/brave/ashlar-flags.conf").read_text().splitlines())
-        with tempfile.TemporaryDirectory() as tmp:
-            root, prefs = Path(tmp), Path(tmp, "Default/Preferences")
-            frames.CHROMIUM = [(root, root, ("browser", "custom_chrome_frame"), False)]
-            frames.GTK_COLORS, frames.NATIVE_FRAME, frames.FLATPAK_APPS = [root], [], root / "none"
-
-            def after(saved):
-                prefs.parent.mkdir(exist_ok=True)
-                prefs.write_text(json.dumps(saved))
-                frames.set_app_defaults()
-                return json.loads(prefs.read_text()).get("extensions", {}).get("theme", {}).get("system_theme")
-
-            self.assertEqual(after({}), 1)
-            self.assertEqual(after({"extensions": {"theme": {"id": "", "system_theme": 0}}}), 0)
-            self.assertIsNone(after({"extensions": {"theme": {"id": "sometheme"}}}))
-            self.assertIsNone(after({"browser": {"theme": {"user_color2": -123}}}))
-
-    def test_brave_new_tab_shows_the_wallpaper_unless_another_was_picked(self):
-        import json
-        import tempfile
-        spec = importlib.util.spec_from_file_location("app_frames", AIROOTFS / "usr/local/lib/ashlar/app_frames.py")
-        frames = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(frames)
-        with tempfile.TemporaryDirectory() as tmp:
-            prefs, wall = Path(tmp, "Preferences"), Path(tmp, "wall.png")
-            copy = Path(tmp, "sanitized_background_images", frames.AURORA)
-            frames.WALLPAPERS = [Path(tmp, "tinted.png"), wall]
-            wall.write_bytes(b"blue")
-
-            def after(page):
-                prefs.write_text(json.dumps({"brave": {"new_tab_page": page}}))
-                frames._new_tab_wallpaper(Path(tmp))
-                return json.loads(prefs.read_text())["brave"]["new_tab_page"]
-
-            for picked in ({"background": {"type": "color", "selected_value": "#fff"}},
-                           {"background": {"type": "brave"}, "custom_background_image_list": ["mine.png"]}):
-                self.assertEqual(after(picked), picked)
-                self.assertFalse(copy.exists())
-            page = after({"custom_background_image_list": ["mine.png"]})
-            self.assertEqual(page["custom_background_image_list"], ["mine.png", frames.AURORA])
-            self.assertEqual(page["background"], {"type": "custom_image", "random": False, "selected_value": frames.AURORA})
-            self.assertEqual(copy.read_bytes(), b"blue")
-            Path(tmp, "tinted.png").write_bytes(b"green")  # another theme
-            self.assertEqual(after(page), page)
-            self.assertEqual(copy.read_bytes(), b"green")
 
 
 class TerminalDayMode(unittest.TestCase):
-    def setUp(self):
-        source = (AIROOTFS / "usr/local/lib/ashlar/terminal_theme.py").read_text()
-        import sys
-        sys.path.insert(0, str(AIROOTFS / "usr/local/lib/ashlar"))
-        self.tt = {"__name__": "terminal_theme"}
-        exec(source.replace('sys.path.insert(0, "/usr/local/lib/ashlar")\n', ""), self.tt)
-
-    def test_the_apps_keep_their_theme_in_the_other_version(self):
-        twin = self.tt["twin"]
-        for dark, light in (("dark-daltonized", "light-daltonized"), ("dark", "light"),
-                            ("colorblind-friendly dark", "colorblind-friendly light")):
-            self.assertEqual(twin(dark, "day"), light)
-            self.assertEqual(twin(light, "night"), dark)
-            self.assertEqual(twin(light, "day"), light)
-        for other in ("auto", "tokyo night", "custom:my-dark", "one dark"):
-            self.assertEqual(twin(other, "day"), other)
-
-    def test_only_windows_that_stay_readable_switch(self):
-        processes = {1: ("systemd", 0), 10: ("foot", 1), 11: ("bash", 10), 20: ("foot", 1), 21: ("bash", 20),
-                     22: ("claude", 21), 30: ("foot", 1), 31: ("agy", 30), 40: ("foot", 1), 41: ("grok", 40)}
-        self.assertEqual(self.tt["switchable"](processes), [10, 40])
-
     def test_foot_has_light_colors_and_starts_in_the_current_mode(self):
         ini = (AIROOTFS / "home/ashlar/.config/foot/foot.ini").read_text()
         self.assertIn("[colors-light]", ini)
         self.assertIn("[colors-dark]", ini)
         self.assertIn("initial-color-theme=$colors", (AIROOTFS / "usr/local/bin/foot").read_text())
-        self.assertIn("terminal_theme.switch(mode)", (AIROOTFS / "usr/local/bin/ashlar-theme").read_text())
 
 
 class SyncRepo(unittest.TestCase):

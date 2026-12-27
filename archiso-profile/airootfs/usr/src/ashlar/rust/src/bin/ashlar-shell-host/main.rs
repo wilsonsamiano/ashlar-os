@@ -4,9 +4,10 @@
 //!   - commands, one line of JSON each, on ashlar-shell.sock: {"surface":"cascade","action":"open"}
 //!   - where the finger is during a swipe, from ashlar-gestures, on ashlar-drag.sock
 //!
-//! The shell is being moved from Python to Rust, screen by screen (GitHub issue #7). Only
-//! Airborne's screen (see screens.rs) and the lock screen are not part of this program yet.
+//! The shell was moved here from Python, screen by screen (GitHub issue #7). Only the lock screen is not part
+//! of this program yet.
 
+mod airborne;
 mod camera;
 mod cascade;
 mod gtk;
@@ -14,20 +15,20 @@ mod home;
 mod menus;
 mod panel;
 mod rail;
-mod screens;
 mod search;
 mod start;
 mod switcher;
 mod taskbar;
+mod voice;
 mod wifi;
 
 use ashlar_native::json::{Json, object};
 use ashlar_native::wayfire::{self, Wayfire};
 use ashlar_native::{running, runtime_dir, screen_locked, spawn_shell};
+use airborne::Airborne;
 use cascade::Cascade;
 use home::Home;
 use rail::Rail;
-use screens::Screens;
 use search::SearchScreen;
 use start::Start;
 use switcher::Switcher;
@@ -42,7 +43,6 @@ use std::rc::Rc;
 use std::time::{Duration, SystemTime};
 
 struct Shell {
-    screens: Screens,
     drag_line: UnixDatagram,
     cascade: RefCell<Option<Rc<Cascade>>>,
     home: RefCell<Option<Rc<Home>>>,
@@ -51,6 +51,7 @@ struct Shell {
     switcher: RefCell<Option<Rc<Switcher>>>,
     start: RefCell<Option<Rc<Start>>>,
     search: RefCell<Option<Rc<SearchScreen>>>,
+    airborne: RefCell<Option<Rc<Airborne>>>,
     wayfire: RefCell<Wayfire>,
     /// The style sheet of the theme and the user's changes, and when these were made
     style: RefCell<Option<(gtk::Style, Option<SystemTime>)>>,
@@ -72,19 +73,17 @@ fn command(surface: &str, action: &str) -> String {
 impl Shell {
     // ---- Commands
 
-    /// The answer, or None for a command that Airborne has to answer
-    fn run(self: &Rc<Self>, line: &str) -> Option<String> {
-        let Some(message) = Json::parse(line) else { return Some("err json".into()) };
+    fn run(self: &Rc<Self>, line: &str) -> String {
+        let Some(message) = Json::parse(line) else { return "err json".into() };
         let surface = message.text("surface").trim();
         let action = Some(message.text("action").trim()).filter(|action| !action.is_empty()).unwrap_or("toggle");
-        let answer = match (surface, action) {
+        match (surface, action) {
             ("ping", _) => "ok pong".into(),
             ("css", "reload") => {
                 self.load_style(true);
                 if self.home.borrow().is_some() {
                     home::load_style();
                 }
-                self.screens.tell(line.into());
                 "ok css".into()
             }
             ("all", "close") => {
@@ -95,7 +94,7 @@ impl Shell {
                 self.close(&self.switcher);
                 self.close(&self.start);
                 self.close(&self.search);
-                self.screens.tell(line.into());
+                self.close(&self.airborne);
                 "ok closed".into()
             }
             ("window", "close" | "left" | "right") => self.finish_window(action),
@@ -105,14 +104,11 @@ impl Shell {
             ("rail", _) => self.rail_command(action),
             ("switcher", _) => self.switcher_command(action),
             ("prism-bar", _) => self.taskbar_command(action),
-            ("start", _) => self.simple_command(|shell| &shell.start, action, |on_closed| Start::open(on_closed)),
-            ("search", _) => self.simple_command(|shell| &shell.search, action, |on_closed| SearchScreen::open(on_closed)),
-            ("airborne", "close") if !self.screens.is_running() => "ok".into(),
-            ("airborne", _) if action != "close" && screen_locked() => "ok locked".into(),
-            ("airborne", _) => return None,
+            ("start", _) => self.simple_command(|shell| &shell.start, action, |on_closed| Some(Start::open(on_closed))),
+            ("search", _) => self.simple_command(|shell| &shell.search, action, |on_closed| Some(SearchScreen::open(on_closed))),
+            ("airborne", _) => self.simple_command(|shell| &shell.airborne, action, |on_closed| Airborne::open(on_closed)),
             _ => format!("err unknown-surface:{surface}"),
-        };
-        Some(answer)
+        }
     }
 
     /// Opens or closes a screen that needs nothing special.
@@ -120,7 +116,7 @@ impl Shell {
         self: &Rc<Self>,
         place: fn(&Shell) -> &RefCell<Option<Rc<T>>>,
         action: &str,
-        open: impl FnOnce(Box<dyn Fn()>) -> Rc<T>,
+        open: impl FnOnce(Box<dyn Fn()>) -> Option<Rc<T>>,
     ) -> String {
         let is_open = place(self).borrow().is_some();
         match action {
@@ -139,7 +135,10 @@ impl Shell {
                         shell.close(place(&shell));
                     }
                 }));
-                place(self).replace(Some(screen));
+                if screen.is_none() {
+                    return "err no-screen".into();
+                }
+                place(self).replace(screen);
             }
         }
         "ok".into()
@@ -518,7 +517,7 @@ impl Shell {
     /// A screen that was opened while there was no shell runs on its own. This ends it and opens its own instead,
     /// so that there is never a second taskbar or Home.
     fn replace_strays(self: &Rc<Self>) {
-        for (surface, program) in [("home", "ashlar-home"), ("prism-bar", "ashlar-prism-bar"), ("start", "ashlar-start"), ("search", "ashlar-search")] {
+        for (surface, program) in [("home", "ashlar-home"), ("prism-bar", "ashlar-prism-bar"), ("start", "ashlar-start"), ("search", "ashlar-search"), ("airborne", "airborne-voice")] {
             let Some(pid) = running(&format!("{program}.pid")) else { continue };
             let is_it = fs::read_to_string(format!("/proc/{pid}/cmdline")).is_ok_and(|command| command.contains(program));
             if is_it && std::process::Command::new("kill").arg(pid.to_string()).status().is_ok_and(|done| done.success()) {
@@ -532,10 +531,7 @@ impl Shell {
     fn accept(self: &Rc<Self>, listener: &UnixListener) {
         while let Ok((mut client, _)) = listener.accept() {
             let line = read_line(&mut client);
-            match self.run(&line) {
-                Some(answer) => drop(client.write_all(format!("{answer}\n").as_bytes())),
-                None => self.screens.answer(line, client),
-            }
+            let _ = client.write_all(format!("{}\n", self.run(&line)).as_bytes());
         }
     }
 }
@@ -581,7 +577,6 @@ fn main() -> std::io::Result<()> {
     drag_line.set_nonblocking(true)?;
 
     let shell = Rc::new(Shell {
-        screens: Screens::default(),
         drag_line,
         cascade: RefCell::new(None),
         home: RefCell::new(None),
@@ -590,6 +585,7 @@ fn main() -> std::io::Result<()> {
         switcher: RefCell::new(None),
         start: RefCell::new(None),
         search: RefCell::new(None),
+        airborne: RefCell::new(None),
         wayfire: RefCell::default(),
         style: RefCell::new(None),
         pulling: Cell::new(false),
@@ -618,13 +614,13 @@ fn main() -> std::io::Result<()> {
     shell.replace_strays();
     gtk::run_main_loop();
 
-    shell.screens.stop();
     shell.close_home();
     shell.close(&shell.taskbar);
     shell.close(&shell.rail);
     shell.close(&shell.switcher);
     shell.close(&shell.start);
     shell.close(&shell.search);
+    shell.close(&shell.airborne);
     for name in ["ashlar-shell.sock", "ashlar-drag.sock"] {
         let _ = fs::remove_file(runtime.join(name));
     }

@@ -363,7 +363,7 @@ impl Home {
         let content = if cover(tile).is_some() {
             let content = gtk::column(0).vexpand().hexpand().with(&gtk::column(0).vexpand());
             if labelled && !tile.flag("hide_label", false) {
-                content.with(&gtk::label(title).class("tile-label").halign(Align::Start).margins(0, 10, 8))
+                content.with(&gtk::label(title).class("tile-label").cut_off().halign(Align::Start).margins(0, 10, 8))
             } else {
                 content
             }

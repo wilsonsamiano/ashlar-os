@@ -301,7 +301,7 @@ def pin_to_home(app_id: str, title: str, glyph: str, color: str, cmd: str, icon_
         except Exception:
             tiles = []
     if not any(t.get("id") == app_id for t in tiles):
-        entry = {"id": app_id, "title": title[:16], "size": "medium", "glyph": glyph, "color": color, "cmd": cmd}
+        entry = {"id": app_id, "title": title[:40], "size": "medium", "glyph": glyph, "color": color, "cmd": cmd}
         if icon_name:
             entry["icon_name"] = icon_name
         tiles.append(entry)

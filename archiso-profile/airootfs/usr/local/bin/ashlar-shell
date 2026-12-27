@@ -13,9 +13,8 @@ Omarchy-style AI agent live hackability:
 - Every surface call is exception-isolated so a bad edit logs to ashlar-shell.log and
   never crashes the daemon or locks out the user.
 
-The shell is moving to Rust (GitHub issue #7). `ashlar-shell-host` is the shell now. It starts this
-program with --screens when Airborne is opened, whose screen is still written in Python. Without --screens
-this is the whole shell, for a tablet on which the Rust one could not be built.
+The shell has moved to Rust (GitHub issue #7): `ashlar-shell-host`. This is the old one, for a tablet on which
+the Rust one could not be built.
 """
 
 from __future__ import annotations
@@ -36,8 +35,7 @@ from pathlib import Path
 
 RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
 PID_FILE = RUNTIME / "ashlar-shell.pid"
-SCREENS_ONLY = sys.argv[1:] == ["--screens"]
-if __name__ == "__main__" and not SCREENS_ONLY:
+if __name__ == "__main__":
     # Written before the slow GTK imports, so clients know to wait instead of opening duplicates.
     PID_FILE.write_text(str(os.getpid()))
 
@@ -55,17 +53,13 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 gi.require_version("Gtk4LayerShell", "1.0")
-from gi.repository import Adw, Gio, GLib  # noqa: E402
+from gi.repository import Adw, GLib  # noqa: E402
 
 import shell_ipc  # noqa: E402
 from window_pictures import Wayfire  # noqa: E402
 
 SOCK_PATH = Path(os.environ.get("ASHLAR_SHELL_SOCK") or str(RUNTIME / "ashlar-shell.sock"))
 DRAG_SOCK = RUNTIME / "ashlar-drag.sock"
-if SCREENS_ONLY:
-    SOCK_PATH = RUNTIME / "ashlar-screens.sock"
-    DRAG_SOCK = RUNTIME / "ashlar-screens-drag.sock"
-END_AFTER_S = 60  # without a screen, with --screens. ashlar-shell-host starts this again when it is needed.
 BIN_DIR = Path(os.environ.get("ASHLAR_BIN_DIR") or "/usr/local/bin")
 
 SURFACE_SCRIPTS = {
@@ -85,9 +79,7 @@ LIBC = ctypes.CDLL(None)
 
 class AshlarShellDaemon(Adw.Application):
     def __init__(self):
-        # A new one may start while the last one is still ending.
-        flags = Gio.ApplicationFlags.NON_UNIQUE if SCREENS_ONLY else Gio.ApplicationFlags.DEFAULT_FLAGS
-        super().__init__(application_id="com.ashlar.Shell", flags=flags)
+        super().__init__(application_id="com.ashlar.Shell")
         self.srv_sock: socket.socket | None = None
         self.active: dict[str, object] = {}
         self.mod_cache: dict[str, tuple[float, object]] = {}
@@ -100,7 +92,6 @@ class AshlarShellDaemon(Adw.Application):
         self.carrying = False
         self.pull_y = 0.0
         self.tidy_tid = 0
-        self.end_tid = 0
 
     def do_activate(self):
         # Keep the Adw.Application resident with zero open windows (0.0% idle CPU)
@@ -109,12 +100,7 @@ class AshlarShellDaemon(Adw.Application):
         reopen = [name for name in SURFACE_SCRIPTS if self._kill_stray(name)]
         self._start_socket()
         self._start_drag_socket()
-        if SCREENS_ONLY:
-            # The host holds the other end, so this closes when it ends or crashes.
-            GLib.io_add_watch(0, GLib.IO_IN | GLib.IO_HUP, lambda *_: self.shutdown_clean())
-            self._tidy_memory()
-        else:
-            self._watch_windows()
+        self._watch_windows()
         for name in reopen:
             self._handle_payload(json.dumps({"surface": name, "action": "open"}))
 
@@ -130,17 +116,6 @@ class AshlarShellDaemon(Adw.Application):
             return False
 
         self.tidy_tid = GLib.timeout_add_seconds(3, tidy)
-        if SCREENS_ONLY:
-            if self.end_tid:
-                GLib.source_remove(self.end_tid)
-            self.end_tid = GLib.timeout_add_seconds(END_AFTER_S, self._end_unused)
-
-    def _end_unused(self) -> bool:
-        """Frees all the memory a while after the last screen has closed."""
-        self.end_tid = 0
-        if not self.active:
-            self.shutdown_clean()
-        return False
 
     def _kill_stray(self, surface: str) -> bool:
         """End a standalone copy of a surface, so that there is never a second taskbar or Home."""
@@ -483,10 +458,9 @@ class AshlarShellDaemon(Adw.Application):
                 self.srv_sock.close()
             except OSError:
                 pass
-        if not SCREENS_ONLY:  # there, these may be those of the next one already
-            SOCK_PATH.unlink(missing_ok=True)
-            DRAG_SOCK.unlink(missing_ok=True)
-            PID_FILE.unlink(missing_ok=True)
+        SOCK_PATH.unlink(missing_ok=True)
+        DRAG_SOCK.unlink(missing_ok=True)
+        PID_FILE.unlink(missing_ok=True)
         self.quit()
 
 
@@ -501,9 +475,8 @@ def main() -> int:
     try:
         return app.run([])
     finally:
-        if not SCREENS_ONLY:
-            SOCK_PATH.unlink(missing_ok=True)
-        if not SCREENS_ONLY and PID_FILE.exists():
+        SOCK_PATH.unlink(missing_ok=True)
+        if PID_FILE.exists():
             try:
                 if int(PID_FILE.read_text().strip()) == os.getpid():
                     PID_FILE.unlink(missing_ok=True)

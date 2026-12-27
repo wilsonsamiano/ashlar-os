@@ -11,7 +11,9 @@
 
 use std::cell::{Cell, RefCell};
 use std::ffi::{CStr, CString, c_char, c_int, c_uint, c_void};
-use std::os::fd::RawFd;
+use std::io::{Read, Write};
+use std::os::fd::{AsRawFd, RawFd};
+use std::os::unix::net::UnixStream;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::ptr::null_mut;
@@ -48,6 +50,7 @@ unsafe extern "C" {
     fn gtk_layer_init_for_window(window: Ptr);
     fn gtk_layer_set_namespace(window: Ptr, name: *const c_char);
     fn gtk_layer_set_layer(window: Ptr, layer: c_int);
+    fn gtk_layer_set_margin(window: Ptr, edge: c_int, margin: c_int);
     fn gtk_layer_set_anchor(window: Ptr, edge: c_int, on: c_int);
     fn gtk_layer_auto_exclusive_zone_enable(window: Ptr);
     fn gtk_layer_set_exclusive_zone(window: Ptr, zone: c_int);
@@ -195,6 +198,24 @@ unsafe extern "C" {
     fn gtk_search_entry_set_placeholder_text(entry: Ptr, text: *const c_char);
     fn gtk_search_entry_set_key_capture_widget(entry: Ptr, widget: Ptr);
     fn gtk_editable_get_text(entry: Ptr) -> *const c_char;
+    fn gtk_entry_new() -> Ptr;
+    fn gtk_entry_set_placeholder_text(entry: Ptr, text: *const c_char);
+    fn gtk_check_button_new_with_label(label: *const c_char) -> Ptr;
+    fn gtk_check_button_get_active(button: Ptr) -> c_int;
+    fn gtk_check_button_set_active(button: Ptr, active: c_int);
+    fn gtk_drop_down_new_from_strings(strings: *const *const c_char) -> Ptr;
+    fn gtk_drop_down_get_selected(list: Ptr) -> c_uint;
+    fn gtk_drop_down_set_selected(list: Ptr, position: c_uint);
+    fn gtk_progress_bar_new() -> Ptr;
+    fn gtk_progress_bar_set_fraction(bar: Ptr, fraction: f64);
+    fn gtk_text_view_new() -> Ptr;
+    fn gtk_text_view_set_editable(view: Ptr, editable: c_int);
+    fn gtk_text_view_set_cursor_visible(view: Ptr, visible: c_int);
+    fn gtk_text_view_set_wrap_mode(view: Ptr, mode: c_int);
+    fn gtk_text_view_get_buffer(view: Ptr) -> Ptr;
+    fn gtk_text_view_scroll_to_mark(view: Ptr, mark: Ptr, margin: f64, align: c_int, x: f64, y: f64);
+    fn gtk_text_buffer_set_text(buffer: Ptr, text: *const c_char, size: c_int);
+    fn gtk_text_buffer_get_insert(buffer: Ptr) -> Ptr;
     fn gtk_picture_new_for_paintable(paintable: Ptr) -> Ptr;
     fn gtk_picture_set_paintable(picture: Ptr, paintable: Ptr);
     fn gtk_picture_set_content_fit(picture: Ptr, fit: c_int);
@@ -344,6 +365,45 @@ pub fn in_background<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'stati
         }
         Err(error) => error == std::sync::mpsc::TryRecvError::Empty,
     });
+}
+
+/// Brings what other threads have to say to this one.
+pub struct Line<T> {
+    messages: std::sync::mpsc::Sender<T>,
+    bell: std::sync::Arc<UnixStream>,
+}
+
+impl<T> Clone for Line<T> {
+    fn clone(&self) -> Self {
+        Self { messages: self.messages.clone(), bell: self.bell.clone() }
+    }
+}
+
+impl<T> Line<T> {
+    pub fn send(&self, message: T) {
+        if self.messages.send(message).is_ok() {
+            // When it is full there is enough to wake up for.
+            let _ = (&*self.bell).write(&[1]);
+        }
+    }
+}
+
+/// `receive` gets every message, on this thread, until the last copy of the line is gone or it returns false.
+pub fn line<T: 'static>(mut receive: impl FnMut(T) -> bool + 'static) -> std::io::Result<Line<T>> {
+    let (send, messages) = std::sync::mpsc::channel();
+    let (bell, mut rung) = UnixStream::pair()?;
+    bell.set_nonblocking(true)?;
+    rung.set_nonblocking(true)?;
+    on_readable(rung.as_raw_fd(), move || {
+        let more = !matches!(rung.read(&mut [0; 256]), Ok(0));
+        while let Ok(message) = messages.try_recv() {
+            if !receive(message) {
+                return false;
+            }
+        }
+        more
+    });
+    Ok(Line { messages: send, bell: std::sync::Arc::new(bell) })
 }
 
 /// Runs until the program is told to stop (SIGTERM, SIGINT).
@@ -744,6 +804,36 @@ impl Object {
         // SAFETY: GTK gives text that ends with a zero, and it is copied before anything can change it.
         unsafe { CStr::from_ptr(gtk_editable_get_text(self.0)) }.to_string_lossy().into_owned()
     }
+    /// Puts this text into a field.
+    pub fn type_in(&self, text: &str) {
+        unsafe { gtk_editable_set_text(self.0, c(text).as_ptr()) }
+    }
+    pub fn is_checked(&self) -> bool {
+        unsafe { gtk_check_button_get_active(self.0) != 0 }
+    }
+    /// The one that is chosen in a `choice`
+    pub fn chosen(&self) -> usize {
+        unsafe { gtk_drop_down_get_selected(self.0) as usize }
+    }
+    /// How full a `meter` is, from 0 to 1
+    pub fn set_meter(&self, level: f64) {
+        unsafe { gtk_progress_bar_set_fraction(self.0, level) }
+    }
+    /// The text of a `text_view`, whose end is then in sight
+    pub fn show_end_of(&self, text: &str) {
+        unsafe {
+            let buffer = gtk_text_view_get_buffer(self.0);
+            gtk_text_buffer_set_text(buffer, c(text).as_ptr(), -1);
+        }
+        self.show_end();
+    }
+    /// Scrolls to the end of a `text_view`. Setting its text leaves the insert mark there.
+    pub fn show_end(&self) {
+        unsafe {
+            let mark = gtk_text_buffer_get_insert(gtk_text_view_get_buffer(self.0));
+            gtk_text_view_scroll_to_mark(self.0, mark, 0.0, 1, 0.0, 1.0);
+        }
+    }
     /// What is typed anywhere in the window goes to this `search_field`, which then tells `search-started`.
     pub fn takes_keys_of(&self, window: &Object) {
         unsafe { gtk_search_entry_set_key_capture_widget(self.0, window.0) }
@@ -819,6 +909,23 @@ pub fn screen_window(title: &str, namespace: &str, layer: Layer) -> Object {
         }
         gtk_layer_set_exclusive_zone(window.0, -1);
         gtk_layer_set_keyboard_mode(window.0, 1); // exclusive
+        window
+    }
+}
+
+/// A window as big as what is in it, in the bottom right corner. It gets the keys after a tap on it.
+pub fn corner_window(title: &str, namespace: &str, bottom: i32, right: i32) -> Object {
+    unsafe {
+        let window = Object::new(gtk_window_new());
+        gtk_window_set_title(window.0, c(title).as_ptr());
+        gtk_layer_init_for_window(window.0);
+        gtk_layer_set_namespace(window.0, c(namespace).as_ptr());
+        gtk_layer_set_layer(window.0, Layer::Overlay as c_int);
+        for (edge, margin) in [(3, bottom), (1, right)] {
+            gtk_layer_set_anchor(window.0, edge, 1);
+            gtk_layer_set_margin(window.0, edge, margin);
+        }
+        gtk_layer_set_keyboard_mode(window.0, 2); // on demand
         window
     }
 }
@@ -954,6 +1061,46 @@ pub fn password_field(hint: &str) -> Object {
         g_object_set(entry.0, c"placeholder-text".as_ptr(), c(hint).as_ptr(), null_mut::<c_void>());
     }
     entry
+}
+
+/// Tells `activate` for the Enter key.
+pub fn text_field(hint: &str) -> Object {
+    let entry = Object::new(unsafe { gtk_entry_new() });
+    unsafe { gtk_entry_set_placeholder_text(entry.0, c(hint).as_ptr()) };
+    entry
+}
+
+/// Tells `toggled`.
+pub fn check_box(text: &str, on: bool) -> Object {
+    let button = Object::new(unsafe { gtk_check_button_new_with_label(c(text).as_ptr()) });
+    unsafe { gtk_check_button_set_active(button.0, c_int::from(on)) };
+    button
+}
+
+/// One of these can be chosen from a list. Tells `notify::selected`.
+pub fn choice(texts: &[String], chosen: usize) -> Object {
+    let texts: Vec<_> = texts.iter().map(|text| c(text)).collect();
+    let mut pointers: Vec<_> = texts.iter().map(|text| text.as_ptr()).collect();
+    pointers.push(std::ptr::null());
+    // SAFETY: the list ends with a null, and GTK copies the texts.
+    let list = Object::new(unsafe { gtk_drop_down_new_from_strings(pointers.as_ptr()) });
+    unsafe { gtk_drop_down_set_selected(list.0, chosen as c_uint) };
+    list
+}
+
+pub fn meter() -> Object {
+    Object::new(unsafe { gtk_progress_bar_new() })
+}
+
+/// A long text that can be selected but not changed
+pub fn text_view() -> Object {
+    let view = Object::new(unsafe { gtk_text_view_new() });
+    unsafe {
+        gtk_text_view_set_editable(view.0, 0);
+        gtk_text_view_set_cursor_visible(view.0, 0);
+        gtk_text_view_set_wrap_mode(view.0, 3); // between words, or inside of long ones
+    }
+    view
 }
 
 pub fn spinner() -> Object {

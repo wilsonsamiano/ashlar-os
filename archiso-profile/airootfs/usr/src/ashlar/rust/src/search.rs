@@ -95,7 +95,7 @@ fn name(file: &Path) -> String {
 }
 
 /// For the part of an address after the question mark
-fn encode(text: &str) -> String {
+pub fn encode(text: &str) -> String {
     let plain = |byte: u8| byte.is_ascii_alphanumeric() || b"_.-~".contains(&byte);
     let encoded = text.bytes().map(|byte| match byte {
         b' ' => "+".to_string(),

@@ -1,6 +1,7 @@
 //! What the small AshlarOS programs share. The few system calls the standard library has no
 //! function for are declared here, so that nothing has to be downloaded to build them.
 
+pub mod airborne;
 pub mod apps;
 pub mod calculator;
 pub mod cascade_anim;
@@ -24,6 +25,7 @@ unsafe extern "C" {
     fn signal(signum: c_int, handler: usize) -> usize;
     fn poll(fds: *mut PollFd, count: c_ulong, timeout_ms: c_int) -> c_int;
     fn getuid() -> u32;
+    fn kill(pid: c_int, signal: c_int) -> c_int;
 }
 
 const SIGINT: c_int = 2;
@@ -112,6 +114,14 @@ pub fn spawn_shell(command: &str) {
     if let Ok(mut child) = child {
         // Something has to notice that it ended, or it stays in the process list.
         std::thread::spawn(move || child.wait());
+    }
+}
+
+/// Asks a program that this one started to end. It must not have been waited for yet, or its id may be another's.
+pub fn terminate(child: &std::process::Child) {
+    if let Ok(pid) = c_int::try_from(child.id()) {
+        // SAFETY: sends a signal, and touches no memory.
+        unsafe { kill(pid, SIGTERM) };
     }
 }
 

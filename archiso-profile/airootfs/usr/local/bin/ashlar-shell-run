@@ -20,7 +20,7 @@ desktop_is_running() {
 bring_back_screens() {
     # Whoever needs the shell waits for it when it is running (the number) and has no socket yet.
     echo $$ >"$runtime/ashlar-shell.pid"
-    rm -f "$runtime/ashlar-shell.sock" "$runtime/ashlar-screens.sock"
+    rm -f "$runtime/ashlar-shell.sock"
     if [[ -e "$runtime/ashlar-home.open" ]]; then
         /usr/local/bin/ashlar-home open >/dev/null 2>&1 &
     elif [[ -e "$runtime/ashlar-desktop-mode" && ! -e "$runtime/ashlar-gamemode" ]]; then

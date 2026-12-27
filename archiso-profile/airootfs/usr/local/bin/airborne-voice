@@ -1046,6 +1046,11 @@ class AirborneVoiceApp(Adw.Application):
     def _start_listening(self):
         if self._dismissed or self.listening or self.busy:
             return
+        if shell_ipc.screen_locked():  # Nobody can give orders to a locked tablet. Listens again afterwards.
+            self.lbl_status.set_text("Not listening while the tablet is locked.")
+            if self.hands_free:
+                GLib.timeout_add_seconds(1, lambda: (self._start_listening(), False)[1])
+            return
         if not (find_whisper_bin() and find_whisper_model()):
             self.lbl_status.set_text("Tap Set up voice first, or type below.")
             return
@@ -1080,6 +1085,9 @@ class AirborneVoiceApp(Adw.Application):
             if not chunk:
                 break
             heard_anything = True
+            if shell_ipc.screen_locked():
+                ear = Ear()
+                break
             was_speaking = ear.speaking
             ear.hear(chunk)
             level = min(1.0, ear.levels[-1] / 3500.0)

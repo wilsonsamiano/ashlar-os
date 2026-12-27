@@ -4,13 +4,34 @@ export MALLOC_ARENA_MAX=2
 shell=/usr/local/bin/ashlar-shell-host
 # A tablet that could not build the Rust shell yet keeps the one in Python.
 [[ -x "$shell" ]] || shell=/usr/local/bin/ashlar-shell
+runtime="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+
+# The desktop this was started in. The next one may use the same name, but its socket is a new file.
+display="$runtime/${WAYLAND_DISPLAY:-wayland-1}"
+desktop="$(stat -c %i "$display" 2>/dev/null)"
+
+desktop_is_running() {
+    [[ -n "$desktop" && "$(stat -c %i "$display" 2>/dev/null)" == "$desktop" ]] || return 1
+    # A desktop that crashed leaves its files behind, but holds the lock no more.
+    ! flock -n "$display.lock" true
+}
+
+# The new shell does not know that there was a taskbar.
+bring_back_taskbar() {
+    # Whoever needs the shell waits for it when it is running (the number) and has no socket yet.
+    echo $$ >"$runtime/ashlar-shell.pid"
+    rm -f "$runtime/ashlar-shell.sock" "$runtime/ashlar-screens.sock"
+    if [[ -e "$runtime/ashlar-desktop-mode" && ! -e "$runtime/ashlar-gamemode" ]]; then
+        /usr/local/bin/ashlar-prism-bar open >/dev/null 2>&1 &
+    fi
+}
 
 for _ in 1 2 3 4 5; do
     started=$SECONDS
     "$shell" && exit 0
-    # The desktop itself has ended
-    [[ -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/${WAYLAND_DISPLAY:-wayland-1}" ]] || exit 0
+    desktop_is_running || exit 0
     echo "The shell ended by itself. Starting it again." >&2
+    bring_back_taskbar
     # Only crashes that follow each other at once count.
     if ((SECONDS - started > 60)); then
         exec "$0"

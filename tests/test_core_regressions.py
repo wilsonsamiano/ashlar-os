@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import functools
 import importlib.util
 import os
@@ -63,6 +64,38 @@ class RustPrograms(unittest.TestCase):
             self.assertIn(f"usr/local/bin/{name}\n", ignored)
         self.assertIn("rust", (PROFILE / "packages.x86_64").read_text().split())
 
+    def crash_the_shell(self, tmp: str, *files: str, desktop_runs: bool = True) -> list[str] | None:
+        """What is in the runtime folder when the shell runs again after a crash. None when it does not."""
+        run = Path(tmp)
+        with socket.socket(socket.AF_UNIX) as display, open(run / "wayland-1.lock", "w") as lock:
+            display.bind(f"{tmp}/wayland-1")
+            if desktop_runs:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+            for name in (*files, "ashlar-shell.sock"):  # the socket is left behind by the crash
+                (run / name).touch()
+            (run / "ashlar-shell-host").write_text(
+                f'#!/bin/bash\n[[ -e "{tmp}/crashed" ]] && {{ sleep 0.3; ls "{tmp}" >"{tmp}/after"; exit 0; }}\n'
+                f'touch "{tmp}/crashed"; exit 1\n')
+            (run / "ashlar-prism-bar").write_text(f'#!/bin/bash\ntouch "{tmp}/bar-$1"\n')
+            script = (AIROOTFS / "usr/local/bin/ashlar-shell-run").read_text()
+            (run / "run").write_text(script.replace("/usr/local/bin", tmp))
+            for name in ("ashlar-shell-host", "ashlar-prism-bar", "run"):
+                (run / name).chmod(0o755)
+            subprocess.run([run / "run"], check=True, stderr=subprocess.DEVNULL,
+                           env={**os.environ, "XDG_RUNTIME_DIR": tmp, "WAYLAND_DISPLAY": "wayland-1"})
+            return (run / "after").read_text().split() if (run / "after").exists() else None
+
+    def test_taskbar_returns_after_the_shell_crashed(self):
+        for mode, expected in (("ashlar-desktop-mode", True), ("tile", False)):
+            with tempfile.TemporaryDirectory() as tmp:
+                after = self.crash_the_shell(tmp, mode)
+                self.assertEqual("bar-open" in after, expected, mode)
+                self.assertNotIn("ashlar-shell.sock", after)
+
+    def test_shell_does_not_outlive_its_desktop(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertIsNone(self.crash_the_shell(tmp, "ashlar-desktop-mode", desktop_runs=False))
+
     def test_rust_never_replaces_part_of_an_older_system(self):
         """A newer llvm-libs alone leaves Mesa without its library, and then the desktop does not start."""
         script = (AIROOTFS / "usr/src/ashlar/build-native.sh").read_text()
@@ -90,8 +123,10 @@ esac
     def test_the_shell_starts_again_after_a_crash(self):
         script = (AIROOTFS / "usr/local/bin/ashlar-shell-run").read_text()
         for ends, wanted in (("exit 0", 1), ("[[ $(wc -l < $RUNS) == 3 ]]", 3)):
-            with tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX) as desktop:
+            with (tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX) as desktop,
+                  open(f"{tmp}/wayland-1.lock", "w") as lock):
                 desktop.bind(f"{tmp}/wayland-1")
+                fcntl.flock(lock, fcntl.LOCK_EX)  # as a running desktop does
                 Path(tmp, "host").write_text(f"#!/bin/bash\necho >> $RUNS\n{ends}\n")
                 Path(tmp, "host").chmod(0o755)
                 Path(tmp, "run").write_text(script.replace("/usr/local/bin/ashlar-shell-host", f"{tmp}/host")

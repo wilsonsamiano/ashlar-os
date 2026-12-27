@@ -44,7 +44,8 @@ build_rust() {
         trap "rm -rf '$target'" EXIT
     fi
     echo "==> Compiling ${RUST_PROGRAMS[*]} (Rust, baseline x86-64)..."
-    RUSTFLAGS="-C target-cpu=x86-64 -D warnings" CARGO_TARGET_DIR="$target" \
+    # The tests refuse warnings. Here they must not: a newer Rust finds new ones, and that would stop every update.
+    RUSTFLAGS="-C target-cpu=x86-64" CARGO_TARGET_DIR="$target" \
         cargo build --release --offline --locked --quiet --manifest-path "$SRC_DIR/rust/Cargo.toml"
     for name in "${RUST_PROGRAMS[@]}"; do
         bin="$target/release/$name"

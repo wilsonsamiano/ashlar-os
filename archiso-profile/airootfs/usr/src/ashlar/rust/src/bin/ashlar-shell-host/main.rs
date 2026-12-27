@@ -271,9 +271,12 @@ impl Shell {
         gtk::on_readable(socket.as_raw_fd(), move || {
             let mut part = [0; 16384];
             match socket.read(&mut part) {
-                Ok(0) => return false,
-                Ok(size) => received.extend(&part[..size]),
-                Err(error) => return matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted),
+                Ok(size @ 1..) => received.extend(&part[..size]),
+                Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted) => return true,
+                // The desktop has ended. Staying would leave a second shell in the next one. The files in the
+                // runtime folder may be those of the next one already. ashlar-shell-run starts this again if
+                // the desktop is still there after all.
+                _ => std::process::exit(1),
             }
             while let Some((size, rest)) = received.split_first_chunk() {
                 let Some(text) = rest.get(..u32::from_le_bytes(*size) as usize) else { break };

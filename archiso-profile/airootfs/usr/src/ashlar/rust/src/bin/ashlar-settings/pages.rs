@@ -1,0 +1,575 @@
+//! The pages of Settings, except for the updates and the changes made on this tablet
+
+use crate::app::{self, Choices, button, main_button, note, text, title};
+use crate::gtk::{self, Align, Object, app as window};
+use crate::wifi::WifiPanel;
+use crate::{changes, updates};
+use ashlar_native::settings::{self, capital};
+use ashlar_native::{home, json::Json, output, power, runtime_dir, spawn, spawn_shell, theme, volume};
+use std::cell::{Cell, RefCell};
+use std::path::Path;
+use std::process::Command;
+use std::rc::Rc;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+const SUPPORT: &str = "https://buymeacoffee.com/wilsonsamiano";
+/// Written by `faceunlock enroll`
+const FACE_FILE: &str = "/etc/keyboardpop/face/ashlar.npy";
+
+fn page() -> Object {
+    gtk::column(12).class("settings-content").margins(18, 18, 22)
+}
+
+/// Runs a command in a terminal, which stays until a key is pressed.
+fn in_terminal(command: &str) {
+    spawn(&["foot", "-e", "/bin/bash", "-lc", &format!("{command}; echo; read -n1 -r -p 'Press any key to close...'")]);
+}
+
+/// Calls the function once the finger rests on a slider, so that not every step on the way is a program that runs.
+fn when_moved(slider: &Object, call: impl Fn(i64) + 'static) {
+    let (call, planned) = (Rc::new(call), Rc::new(Cell::new(false)));
+    let moved = slider.clone();
+    slider.on("value-changed", move |_| {
+        if !planned.replace(true) {
+            let (call, planned, slider) = (call.clone(), planned.clone(), moved.clone());
+            gtk::once_after(60, move || {
+                planned.set(false);
+                call(slider.slider_value().round() as i64);
+            });
+        }
+        true
+    });
+}
+
+// ---- Appearance
+
+/// The theme that is chosen, and everything on the page that shows it
+struct Look {
+    theme: RefCell<String>,
+    night: Cell<bool>,
+    status: Object,
+    themes: Vec<(String, Object)>,
+    custom: Object,
+    modes: [Object; 2],
+}
+
+/// Counts the choices: only the newest one is carried out.
+static NEWEST: AtomicU64 = AtomicU64::new(0);
+static APPLYING: Mutex<()> = Mutex::new(());
+
+impl Look {
+    fn mode(&self) -> &'static str {
+        if self.night.get() { "night" } else { "day" }
+    }
+
+    fn name(&self) -> String {
+        format!("{} · {} Mode", capital(&self.theme.borrow()), capital(self.mode()))
+    }
+
+    fn mark(&self) {
+        for (id, button) in &self.themes {
+            button.set_class("suggested-action", *id == *self.theme.borrow());
+        }
+        self.custom.set_class("suggested-action", *self.theme.borrow() == "custom");
+        self.modes[0].set_class("suggested-action", !self.night.get());
+        self.modes[1].set_class("suggested-action", self.night.get());
+    }
+
+    fn apply(self: &Rc<Self>, theme: &str, color: Option<String>, night: bool) {
+        self.theme.replace(theme.into());
+        self.night.set(night);
+        self.mark();
+        self.status.set_text(&format!("Applying {}…", self.name()));
+        let number = NEWEST.fetch_add(1, Ordering::SeqCst) + 1;
+        let color = color.unwrap_or_else(|| settings::load().text("custom_hex").to_string());
+        let words: [String; 3] = match theme {
+            "custom" => ["custom".into(), if color.is_empty() { "#0d9488".into() } else { color }, self.mode().into()],
+            _ => ["apply".into(), theme.into(), self.mode().into()],
+        };
+        let work = move || {
+            let _one = APPLYING.lock();
+            let current = || NEWEST.load(Ordering::SeqCst) == number;
+            current().then(|| Command::new("/usr/local/bin/ashlar-theme").args(words).status().is_ok_and(|status| status.success()))
+        };
+        let look = self.clone();
+        gtk::in_background(work, move |worked| {
+            if NEWEST.load(Ordering::SeqCst) == number && let Some(worked) = worked {
+                look.status.set_text(&if worked { format!("Active: {}", look.name()) } else { "Could not apply that theme.".into() });
+            }
+        });
+    }
+}
+
+pub fn look() -> Object {
+    let saved = settings::load();
+    let or = |key: &str, otherwise: &str| [saved.text(key), otherwise].into_iter().find(|text| !text.is_empty()).unwrap_or_default().to_string();
+    let (chosen, color) = (or("theme", "crystal"), or("custom_hex", "#0d9488"));
+    let dot = |id: &str| gtk::column(0).class("theme-dot").class(&format!("dot-{id}")).size(12, 12).centered();
+    let themes = theme::themes().into_iter().map(|theme| {
+        let inside = gtk::row(8).centered().with(&dot(&theme.id)).with(&gtk::label(&theme.name));
+        (theme.id, gtk::button_with(&inside))
+    });
+    let look = Rc::new(Look {
+        theme: RefCell::new(chosen.clone()),
+        night: Cell::new(saved.text("color_mode") == "night"),
+        status: note(""),
+        themes: themes.collect(),
+        custom: gtk::button("Apply Color"),
+        modes: ["☀ Day Mode", "🌙 Night Mode"].map(|text| gtk::button(text).hexpand()),
+    });
+    look.mark();
+    let of_color = if chosen == "custom" { format!(" ({})", color.to_uppercase()) } else { String::new() };
+    look.status.set_text(&format!("Active: {}{of_color} · {} Mode", capital(&chosen), capital(look.mode())));
+
+    let modes = window::wrapping_row(8);
+    for (night, button) in look.modes.iter().enumerate() {
+        let all = look.clone();
+        app::on_click(button.clone(), move || {
+            let theme = all.theme.borrow().clone();
+            all.apply(&theme, None, night == 1);
+        });
+        modes.clone().wrap(button);
+    }
+    let grid = window::grid(2, 3, 8);
+    for (id, button) in &look.themes {
+        let (all, id) = (look.clone(), id.clone());
+        app::on_click(button.clone(), move || all.apply(&id, None, all.night.get()));
+        grid.clone().cell(button);
+    }
+
+    let swatch = window::color_button();
+    swatch.set_color(&color);
+    let typed = gtk::text_field("").characters(8, 7).hexpand();
+    typed.type_in(&color.to_uppercase());
+    let (field, picked) = (typed.clone(), swatch.clone());
+    swatch.on("notify::rgba", move |_| {
+        if field.typed().to_uppercase() != picked.color() {
+            field.type_in(&picked.color());
+        }
+        true
+    });
+    let (field, picked, all) = (typed.clone(), swatch.clone(), look.clone());
+    let apply = Rc::new(move || {
+        let color = format!("#{}", field.typed().trim().trim_start_matches('#'));
+        // GTK would also take #abc, which the theme does not.
+        if color.len() != 7 || !window::is_color(&color) {
+            return all.status.set_text("Enter a valid hex color like #0D9488 or pick one with the swatch.");
+        }
+        picked.set_color(&color);
+        all.apply("custom", Some(color), all.night.get());
+    });
+    let enter = apply.clone();
+    typed.on("activate", move |_| {
+        enter();
+        true
+    });
+    app::on_click(look.custom.clone(), move || apply());
+    let custom = window::wrapping_row(10)
+        .margins(10, 12, 10)
+        .hexpand()
+        .wrap(&gtk::label("Custom Color:").class("heading").left())
+        .wrap(&swatch)
+        .wrap(&typed)
+        .wrap(&look.custom);
+
+    let workspace = window::wrapping_row(8);
+    let desktop = if runtime_dir().join("ashlar-desktop-mode").exists() { "enter" } else { "tile" };
+    Choices::new(&workspace, &[("enter", "◫ Glass Desktop"), ("tile", "⊞ Tile Mode")], desktop, |mode| {
+        spawn(&["/usr/local/bin/ashlar-desktop", mode]);
+    });
+    let angles = window::wrapping_row(8);
+    let status = look.status.clone();
+    Choices::new(&angles, &[("90", "90° (USB-C Down)"), ("270", "270° (Left Down)")], &or("portrait_game_transform", "90"), move |angle| {
+        settings::save("portrait_game_transform", angle);
+        status.set_text(&format!("Portrait Game Mode locked angle set to {angle}°"));
+    });
+
+    page()
+        .with(&title("Day Mode & Night Mode"))
+        .with(&note("Switch between bright daytime surfaces and dark nighttime glass across the whole OS."))
+        .with(&modes)
+        .with(&title("Color Themes (Glass Trim & Tile Home)"))
+        .with(&grid)
+        .with(&gtk::row(10).class("card").with(&custom))
+        .with(&look.status)
+        .with(&gtk::separator())
+        .with(&title("Workspace Mode"))
+        .with(&workspace)
+        .with(&text("Portrait Game Orientation (Controller)").class("title-3"))
+        .with(&angles)
+}
+
+// ---- Display
+
+pub fn display() -> Object {
+    let saved = settings::load();
+    let warmth = saved.number("night_light_temp").unwrap_or(3400.0);
+    let mode = [saved.text("night_light_mode"), "off"].into_iter().find(|mode| !mode.is_empty()).unwrap_or_default().to_string();
+    let slider = gtk::slider(2600.0, 5400.0, 100.0, warmth).hexpand();
+    let state = text(&format!("Warmth: {warmth} K  (Mode: {})", mode.to_uppercase()));
+
+    let filter = window::wrapping_row(8);
+    let options = [("off", "Off"), ("on", "🌙 Enable Now"), ("auto", "🌇 Auto Night (7pm–7am)")];
+    let (level, shown) = (slider.clone(), state.clone());
+    Choices::new(&filter, &options, &mode, move |mode| {
+        let warmth = level.slider_value().round();
+        settings::save("night_light_mode", mode);
+        settings::save("night_light_temp", warmth);
+        spawn(&["/usr/local/bin/ashlar-nightlight", mode, &warmth.to_string()]);
+        shown.set_text(&format!("Warmth: {warmth} K  (Mode: {})", mode.to_uppercase()));
+    });
+    let shown = state.clone();
+    when_moved(&slider, move |warmth| {
+        settings::save("night_light_temp", warmth as f64);
+        shown.set_text(&format!("Warmth: {warmth} K"));
+    });
+
+    let automatic = window::wrapping_row(8);
+    let on = if saved.flag("auto_brightness", true) { "on" } else { "off" };
+    Choices::new(&automatic, &[("on", "☀ Smooth Auto-Brightness: ON"), ("off", "Manual Only")], on, |chosen| {
+        settings::save("auto_brightness", chosen == "on");
+        if chosen == "on" {
+            spawn_shell("pgrep -x ashlar-autobrig >/dev/null || /usr/local/bin/ashlar-autobrightness &");
+        }
+    });
+    let brightness = gtk::slider(5.0, 100.0, 5.0, power::brightness());
+    when_moved(&brightness, |percent| spawn(&["brightnessctl", "set", &format!("{percent}%")]));
+    let turn = |text: &str, how: &'static str| button(text, move || spawn(&["/usr/local/bin/ashlar-autorotate", how])).hexpand();
+
+    page()
+        .with(&title("Night Eye Protection (Blue-Light Filter)"))
+        .with(&note("Filters harsh blue light in the evening for comfortable reading and gaming in bed."))
+        .with(&filter)
+        .with(&state)
+        .with(&slider)
+        .with(&gtk::separator())
+        .with(&title("Screen Brightness & Smooth Auto-Brightness"))
+        .with(&note(
+            "Uses the Surface Go 2 ambient light sensor and follows the room in one slow, continuous movement. Passing \
+             shadows are ignored; moving the slider teaches it what you like.",
+        ))
+        .with(&automatic)
+        .with(&brightness)
+        .with(&window::wrapping_row(10).wrap(&turn("↻ Rotate 90°", "rotate")).wrap(&turn("🔒 Toggle Rotation Lock", "lock")))
+}
+
+// ---- Sound
+
+/// Finds the speakers themselves (HW_ID), or the tuned output (EQ_ID), in what `wpctl status` prints.
+const FIND_HARDWARE: &str = r#"HW_ID=$(wpctl status | awk '/Sinks:/{s=1;next} /Sources:|Filters:|Streams:|Video/{s=0} s && /Built-in Audio|ALC298/{for(i=1;i<=NF;i++) if($i ~ /^[0-9]+\.$/){sub(/\.$/,"",$i); print $i; exit}}')"#;
+const FIND_TUNED: &str = r#"EQ_ID=$(wpctl status | awk '/ashlar_surface_eq/ && /Audio\/Sink/{for(i=1;i<=NF;i++) if($i ~ /^[0-9]+\.$/){sub(/\.$/,"",$i); print $i; exit}}')"#;
+const FIND_VOLUME: &str = "VOL=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null | awk '{print $2}')";
+
+pub fn audio() -> Object {
+    let on = settings::load().flag("speaker_dsp", true);
+    let says = |on: bool| if on { "Speaker Enhancement: ON (Studio DSP active)" } else { "Speaker Enhancement: OFF (Raw hardware output)" };
+    let state = text(says(on));
+    let tuning = window::wrapping_row(10);
+    let shown = state.clone();
+    let options = [("on", "✨ Enhanced Studio Speakers (Recommended)"), ("off", "Raw Flat Output")];
+    Choices::new(&tuning, &options, if on { "on" } else { "off" }, move |chosen| {
+        let on = chosen == "on";
+        settings::save("speaker_dsp", on);
+        shown.set_text(says(on));
+        let use_it = |id: &str| format!(r#"if [[ -n "${id}" ]]; then wpctl set-default "${id}"; wpctl set-mute "${id}" 0; [[ -n "$VOL" ]] && wpctl set-volume "${id}" "$VOL"; fi"#);
+        spawn_shell(&if on {
+            let full = r#"[[ -n "$HW_ID" ]] && wpctl set-mute "$HW_ID" 0 && wpctl set-volume "$HW_ID" 1.0"#;
+            format!("{FIND_VOLUME}; {FIND_HARDWARE}; {FIND_TUNED}; {full}; {}", use_it("EQ_ID"))
+        } else {
+            format!("{FIND_VOLUME}; {FIND_HARDWARE}; {}", use_it("HW_ID"))
+        });
+    });
+
+    let slider = gtk::slider(0.0, 100.0, 5.0, 55.0);
+    let level = slider.clone();
+    gtk::in_background(|| volume(&output(2, &["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"]).1), move |now| {
+        if let Some(now) = now {
+            level.set_slider(now);
+        }
+        // Only from now on: showing the volume must not change it.
+        when_moved(&level, |percent| {
+            spawn_shell(&format!("wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 && wpctl set-volume @DEFAULT_AUDIO_SINK@ {percent}%"));
+        });
+    });
+    page()
+        .with(&title("Surface Go 2 Studio Speaker Tuning"))
+        .with(&note(
+            "PipeWire multiband DSP (+5.5 dB warm bass, 92 Hz rattle filter, vocal clarity & high-end sparkle) tuned \
+             specifically for Surface Go 2 front-firing speakers.",
+        ))
+        .with(&tuning)
+        .with(&state)
+        .with(&gtk::separator())
+        .with(&title("Master Volume"))
+        .with(&slider)
+        .with(&button("🔇 Toggle Mute", || spawn(&["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"])))
+}
+
+// ---- Network
+
+/// Finds and pairs Bluetooth devices
+struct Bluetooth {
+    search: Object,
+    state: Object,
+    list: Object,
+    found: RefCell<Vec<Object>>,
+}
+
+impl Bluetooth {
+    fn search(self: &Rc<Self>) {
+        self.search.enable(false);
+        self.state.set_text("Searching for 10 seconds. Put the device in pairing mode…");
+        for device in self.found.take() {
+            self.list.take_out(&device);
+        }
+        let work = || {
+            output(8, &["bluetoothctl", "power", "on"]);
+            output(15, &["bluetoothctl", "--timeout", "10", "scan", "on"]);
+            settings::bluetooth_devices(&output(8, &["bluetoothctl", "devices"]).1)
+        };
+        let all = self.clone();
+        gtk::in_background(work, move |devices| {
+            all.search.enable(true);
+            all.state.set_text(if devices.is_empty() { "No devices found. Check pairing mode and try again." } else { "Tap a device to pair it." });
+            for (address, name) in devices {
+                let bluetooth = all.clone();
+                let device = button(&name.clone(), move || bluetooth.pair(&address, &name));
+                all.list.clone().with(&device);
+                all.found.borrow_mut().push(device);
+            }
+        });
+    }
+
+    fn pair(&self, address: &str, name: &str) {
+        self.state.set_text(&format!("Pairing with {name}…"));
+        let (address, name, state) = (address.to_string(), name.to_string(), self.state.clone());
+        let work = move || {
+            output(25, &["bluetoothctl", "--agent", "NoInputNoOutput", "--timeout", "20", "pair", &address]);
+            output(8, &["bluetoothctl", "trust", &address]);
+            output(15, &["bluetoothctl", "--timeout", "10", "connect", &address]);
+            output(8, &["bluetoothctl", "info", &address]).1.contains("Connected: yes")
+        };
+        gtk::in_background(work, move |connected| {
+            state.set_text(&match connected {
+                true => format!("{name} is connected."),
+                false => format!("Could not connect to {name}. Put it in pairing mode and try again."),
+            });
+        });
+    }
+}
+
+pub fn wifi() -> Object {
+    let panel = WifiPanel::new(None, || ());
+    let list = panel.widget.clone();
+    std::mem::forget(panel); // The page is there for as long as the program runs.
+    let bluetooth = Rc::new(Bluetooth {
+        search: gtk::button("🎧 Pair Bluetooth Device").hexpand(),
+        state: note(""),
+        list: gtk::column(6),
+        found: RefCell::default(),
+    });
+    let all = bluetooth.clone();
+    app::on_click(bluetooth.search.clone(), move || all.search());
+    let share = main_button("📡 Open LocalSend (Share Files)", || spawn(&["/usr/local/bin/localsend"])).hexpand();
+    page()
+        .with(&title("Wi-Fi Networks"))
+        .with(&list)
+        .with(&gtk::separator())
+        .with(&title("LocalSend & Bluetooth"))
+        .with(&window::wrapping_row(10).wrap(&share).wrap(&bluetooth.search))
+        .with(&bluetooth.state)
+        .with(&bluetooth.list)
+}
+
+// ---- Battery
+
+pub fn power() -> Object {
+    let battery = power::battery();
+    let level = battery.percent.map_or("AC Power".into(), |percent| format!("{percent}% ({})", battery.state));
+    let state = text("");
+    let profiles = window::wrapping_row(8);
+    let options = [("battery", "🌿 Battery Saver"), ("balanced", "⚡ Balanced (Auto)"), ("performance", "🚀 Performance")];
+    let read = || settings::power(&output(8, &["/usr/local/sbin/ashlar-power", "status"]).1).1;
+    let shown = state.clone();
+    Choices::new(&profiles, &options, &power::mode(), move |profile| {
+        let shown = shown.clone();
+        let change = move || {
+            output(20, &["sudo", "/usr/local/sbin/ashlar-power", profile]);
+            read()
+        };
+        gtk::in_background(change, move |state| shown.set_text(&state));
+    });
+    let shown = state.clone();
+    gtk::in_background(read, move |state| shown.set_text(&state));
+    page()
+        .with(&title("Battery & Energy Efficiency"))
+        .with(&text(&format!("Current Battery: {level}")).class("heading"))
+        .with(&note(
+            "Balanced Auto automatically switches Intel CPU EPP, PCIe ASPM, audio codec power-save, and AX200 Wi-Fi \
+             power-save whenever you unplug.",
+        ))
+        .with(&profiles)
+        .with(&state)
+}
+
+// ---- Lock screen
+
+pub fn security() -> Object {
+    let enrolled = Path::new(FACE_FILE).exists();
+    let face = text(if enrolled { "Status: Enrolled ✓" } else { "Status: Not enrolled yet" });
+    let shown = face.clone();
+    let remove = button("Remove Face", move || {
+        let shown = shown.clone();
+        gtk::in_background(|| output(20, &["sudo", "/usr/local/bin/faceunlock", "remove", "ashlar"]), move |_| {
+            shown.set_text(if Path::new(FACE_FILE).exists() { "Could not remove the face. Try again." } else { "Status: Removed" });
+        });
+    });
+    let faces = window::wrapping_row(8)
+        .wrap(&main_button("👁 Enroll My Face", || in_terminal("sudo /usr/local/bin/faceunlock enroll ashlar")))
+        .wrap(&button("Test IR Verify", || in_terminal("sudo /usr/local/bin/faceunlock verify ashlar && echo 'MATCHED!' || echo 'NO MATCH'")))
+        .wrap(&remove.class("destructive-action"));
+
+    let file = home(".config/ashlar/pin.sha256");
+    let pin = gtk::password_field("Enter 4–12 digit PIN");
+    let state = text(if file.exists() { "PIN set ✓" } else { "No PIN set (unlocks on swipe)" });
+    let (field, shown, saved) = (pin.clone(), state.clone(), file.clone());
+    let save = main_button("Save PIN", move || {
+        let typed = field.typed();
+        shown.set_text(if !settings::is_pin(typed.trim()) {
+            "Not saved: a PIN has 4 to 12 digits, and nothing else."
+        } else if settings::save_pin(&saved, typed.trim()) {
+            field.clear_typed();
+            "PIN saved ✓ (Auto-lock on boot enabled)"
+        } else {
+            "Could not save the PIN. Try again."
+        });
+    });
+    let shown = state.clone();
+    let clear = button("Clear PIN", move || {
+        let _ = std::fs::remove_file(&file);
+        shown.set_text(if file.exists() { "Could not clear the PIN. Try again." } else { "PIN cleared" });
+    });
+    page()
+        .with(&title("Surface Go 2 IR Face Unlock"))
+        .with(&note(
+            "Uses the Surface Go 2 infrared camera (OV7251 + TPS68470 IR LED). Once enrolled, Ashlar OS automatically \
+             locks on boot and unlocks hands-free when you look at the screen!",
+        ))
+        .with(&face)
+        .with(&faces)
+        .with(&gtk::separator())
+        .with(&title("Touch Lock Screen PIN"))
+        .with(&pin)
+        .with(&window::wrapping_row(8).wrap(&save).wrap(&clear))
+        .with(&state)
+}
+
+// ---- Apps
+
+pub fn apps() -> Object {
+    let game = |text: &str, id: &'static str| button(text, move || spawn(&["/usr/local/bin/ashlar-games", "launch", id, "--portrait"])).hexpand();
+    let agents = window::grid(1, 3, 8);
+    for (id, name) in
+        [("claude", "Claude Code"), ("agy", "Antigravity"), ("grok", "Grok"), ("gemini", "Gemini CLI"), ("codex", "Codex"), ("opencode", "OpenCode")]
+    {
+        agents.clone().cell(&button(name, move || in_terminal(&format!("/usr/local/bin/ashlar-agents signin {id}"))));
+    }
+    let store = main_button("🛒 Open Ashlar App Store", || spawn(&["/usr/local/bin/ashlar-store"])).hexpand();
+    let steam = button("🎮 Install Steam (multilib)", || spawn(&["/usr/local/bin/ashlar-store", "--install", "steam"])).hexpand();
+    page()
+        .with(&title("Apps & Graphical Store"))
+        .with(&window::wrapping_row(10).wrap(&store).wrap(&steam))
+        .with(&gtk::separator())
+        .with(&title("Brightguard & Ember OS"))
+        .with(&window::wrapping_row(8).wrap(&game("⚔ Brightguard (Portrait)", "brightguard")).wrap(&game("🎮 Ember OS (Portrait)", "ember")))
+        .with(&gtk::separator())
+        .with(&title("Airborne Voice AI & Subscriptions"))
+        .with(&button("🎙 Open Airborne", || spawn(&["/usr/local/bin/airborne-voice", "open"])))
+        .with(&note("Install & sign in to an AI agent:"))
+        .with(&agents)
+}
+
+// ---- System
+
+fn time_zone() -> Object {
+    let mut zones = settings::time_zones();
+    let link = std::fs::read_link("/etc/localtime").unwrap_or_default().to_string_lossy().into_owned();
+    let current = link.split_once("zoneinfo/").map_or("UTC", |(_, zone)| zone).to_string();
+    let chosen = zones.iter().position(|zone| *zone == current).unwrap_or_else(|| {
+        zones.insert(0, current);
+        0
+    });
+    let (list, state) = (gtk::choice(&zones, chosen).searchable().hexpand(), note(""));
+    let (picked, shown) = (list.clone(), state.clone());
+    list.on("notify::selected", move |_| {
+        let Some(zone) = zones.get(picked.chosen()).cloned() else { return true };
+        let shown = shown.clone();
+        let work = move || {
+            let worked = output(20, &["sudo", "/usr/local/sbin/ashlar-timesync", "set-tz", &zone]).0;
+            output(5, &["sudo", "touch", "/var/lib/ashlar/timezone-set"]);
+            if worked { format!("Time zone set to {zone}.") } else { "Could not change the time zone.".into() }
+        };
+        gtk::in_background(work, move |result: String| shown.set_text(&result));
+        true
+    });
+    gtk::column(12).with(&title("Time Zone")).with(&list).with(&state)
+}
+
+fn support() -> Object {
+    let state = note("");
+    let shown = state.clone();
+    let open = main_button("☕ Buy Me a Coffee", move || {
+        spawn_shell(&format!("/usr/local/bin/ashlar-browser {SUPPORT} || xdg-open {SUPPORT}"));
+        shown.set_text("Opening Buy Me a Coffee in the browser…");
+    });
+    let shown = state.clone();
+    let copy = button("Copy Link", move || {
+        window::copy(SUPPORT);
+        shown.set_text("Support link copied to the clipboard.");
+    });
+    gtk::column(12)
+        .with(&title("About & Support"))
+        .with(&note("Ashlar OS is crafted by Wilson Samiano for the Surface Go 2. If it helps you, you can support the work with a coffee."))
+        .with(&text(SUPPORT).class("support-url"))
+        .with(&window::wrapping_row(8).wrap(&open.hexpand()).wrap(&copy.hexpand()))
+        .with(&state)
+}
+
+pub fn system() -> Object {
+    let version = std::fs::read_to_string("/etc/ashlar-version").unwrap_or("dev".into());
+    let memory = ashlar_native::used_memory().zip(ashlar_native::whole_memory());
+    let memory = memory.map_or("Unknown".into(), |(used, all)| format!("{used} MB / {all} MB used"));
+    let end = |text: &str, words: &'static [&'static str]| button(text, move || spawn(words)).hexpand();
+    let ends = window::wrapping_row(8)
+        .wrap(&end("🔒 Lock", &["/usr/local/bin/ashlar-lock"]))
+        .wrap(&end("↻ Reboot", &["systemctl", "reboot"]))
+        .wrap(&end("⏻ Power Off", &["systemctl", "poweroff"]).class("destructive-action"));
+    page()
+        .with(&title(&format!("Ashlar OS {} — Surface Go 2", version.trim())))
+        .with(&text(&format!("Live Memory: {memory}")).class("heading"))
+        .with(&gtk::separator())
+        .with(&time_zone())
+        .with(&gtk::separator())
+        .with(&updates::part())
+        .with(&gtk::separator())
+        .with(&changes::part())
+        .with(&gtk::separator())
+        .with(&support())
+        .with(&gtk::separator())
+        .with(&ends)
+}
+
+/// For the parts that read JSON
+pub fn has(json: &Json, key: &str) -> bool {
+    match json.get(key) {
+        Some(Json::Text(text)) => !text.is_empty(),
+        Some(Json::Bool(on)) => *on,
+        _ => false,
+    }
+}
+
+/// Texts and buttons at the top of their row, for rows with several lines
+pub fn at_top(widget: Object) -> Object {
+    widget.valign(Align::Start)
+}

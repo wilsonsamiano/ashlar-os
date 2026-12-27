@@ -1311,6 +1311,453 @@ pub mod session {
     }
 }
 
+// ---- Programs with a window of their own -------------------------------------
+
+/// Only for Settings and the App Store
+#[allow(dead_code)]
+pub mod app {
+    use super::*;
+
+    #[link(name = "adwaita-1")]
+    unsafe extern "C" {
+        fn adw_window_new() -> Ptr;
+        fn adw_window_set_content(window: Ptr, content: Ptr);
+        fn adw_window_add_breakpoint(window: Ptr, breakpoint: Ptr);
+        fn adw_breakpoint_condition_parse(text: *const c_char) -> Ptr;
+        fn adw_breakpoint_new(condition: Ptr) -> Ptr;
+        fn adw_breakpoint_add_setters(breakpoint: Ptr, object: Ptr, property: *const c_char, ...);
+        fn adw_header_bar_new() -> Ptr;
+        fn adw_header_bar_pack_start(bar: Ptr, child: Ptr);
+        fn adw_header_bar_set_title_widget(bar: Ptr, title: Ptr);
+        fn adw_overlay_split_view_new() -> Ptr;
+        fn adw_overlay_split_view_set_sidebar(split: Ptr, child: Ptr);
+        fn adw_overlay_split_view_set_content(split: Ptr, child: Ptr);
+        fn adw_overlay_split_view_set_min_sidebar_width(split: Ptr, width: f64);
+        fn adw_overlay_split_view_set_max_sidebar_width(split: Ptr, width: f64);
+        fn adw_overlay_split_view_get_collapsed(split: Ptr) -> c_int;
+        fn adw_overlay_split_view_set_show_sidebar(split: Ptr, show: c_int);
+        fn adw_wrap_box_new() -> Ptr;
+        fn adw_wrap_box_append(parent: Ptr, child: Ptr);
+        fn adw_wrap_box_set_child_spacing(parent: Ptr, spacing: c_int);
+        fn adw_wrap_box_set_line_spacing(parent: Ptr, spacing: c_int);
+        fn adw_wrap_box_set_justify(parent: Ptr, how: c_int);
+        fn adw_wrap_box_set_justify_last_line(parent: Ptr, justify: c_int);
+        fn adw_wrap_box_set_wrap_policy(parent: Ptr, policy: c_int);
+        fn adw_style_manager_get_default() -> Ptr;
+        fn adw_style_manager_set_color_scheme(manager: Ptr, scheme: c_int);
+    }
+
+    #[link(name = "gtk-4")]
+    unsafe extern "C" {
+        fn gtk_window_set_default_size(window: Ptr, width: c_int, height: c_int);
+        fn gtk_window_get_default_size(window: Ptr, width: *mut c_int, height: *mut c_int);
+        fn gtk_window_maximize(window: Ptr);
+        fn gtk_window_unmaximize(window: Ptr);
+        fn gtk_window_is_maximized(window: Ptr) -> c_int;
+        fn gtk_native_get_surface(window: Ptr) -> Ptr;
+        fn gdk_toplevel_get_state(surface: Ptr) -> c_uint;
+        fn gtk_widget_get_root(widget: Ptr) -> Ptr;
+        fn gtk_root_get_focus(root: Ptr) -> Ptr;
+        fn gtk_widget_is_ancestor(widget: Ptr, above: Ptr) -> c_int;
+        fn gtk_widget_get_parent(widget: Ptr) -> Ptr;
+        fn gtk_text_get_type() -> usize;
+        fn gtk_toggle_button_new() -> Ptr;
+        fn gtk_label_set_wrap_mode(label: Ptr, mode: c_int);
+        fn gtk_label_set_selectable(label: Ptr, selectable: c_int);
+        fn gtk_flow_box_new() -> Ptr;
+        fn gtk_flow_box_append(parent: Ptr, child: Ptr);
+        fn gtk_flow_box_remove_all(parent: Ptr);
+        fn gtk_flow_box_set_selection_mode(parent: Ptr, mode: c_int);
+        fn gtk_flow_box_set_homogeneous(parent: Ptr, same: c_int);
+        fn gtk_flow_box_set_min_children_per_line(parent: Ptr, count: c_uint);
+        fn gtk_flow_box_set_max_children_per_line(parent: Ptr, count: c_uint);
+        fn gtk_flow_box_set_column_spacing(parent: Ptr, spacing: c_uint);
+        fn gtk_flow_box_set_row_spacing(parent: Ptr, spacing: c_uint);
+        fn gtk_list_box_new() -> Ptr;
+        fn gtk_list_box_append(list: Ptr, child: Ptr);
+        fn gtk_list_box_select_row(list: Ptr, row: Ptr);
+        fn gtk_list_box_get_row_at_index(list: Ptr, index: c_int) -> Ptr;
+        fn gtk_list_box_get_selected_row(list: Ptr) -> Ptr;
+        fn gtk_list_box_row_get_index(row: Ptr) -> c_int;
+        fn gtk_color_dialog_new() -> Ptr;
+        fn gtk_color_dialog_set_with_alpha(dialog: Ptr, with: c_int);
+        fn gtk_color_dialog_button_new(dialog: Ptr) -> Ptr;
+        fn gtk_color_dialog_button_get_rgba(button: Ptr) -> *const Rgba;
+        fn gtk_color_dialog_button_set_rgba(button: Ptr, color: *const Rgba);
+        fn gdk_rgba_parse(color: *mut Rgba, text: *const c_char) -> c_int;
+        fn gtk_string_object_get_type() -> usize;
+        fn gtk_property_expression_new(kind: usize, of: Ptr, property: *const c_char) -> Ptr;
+        fn gtk_expression_unref(expression: Ptr);
+        fn gtk_drop_down_set_expression(list: Ptr, expression: Ptr);
+        fn gtk_drop_down_set_enable_search(list: Ptr, enable: c_int);
+        fn gtk_drop_down_set_search_match_mode(list: Ptr, mode: c_int);
+        fn gtk_text_view_set_monospace(view: Ptr, monospace: c_int);
+        fn gtk_text_buffer_create_tag(buffer: Ptr, name: *const c_char, property: *const c_char, ...) -> Ptr;
+        fn gtk_text_buffer_get_end_iter(buffer: Ptr, end: *mut TextIter);
+        fn gtk_text_buffer_insert_with_tags_by_name(buffer: Ptr, at: *mut TextIter, text: *const c_char, size: c_int, tag: *const c_char, ...);
+        fn gtk_text_buffer_insert(buffer: Ptr, at: *mut TextIter, text: *const c_char, size: c_int);
+        fn gtk_scrolled_window_set_min_content_height(scroller: Ptr, height: c_int);
+        fn gtk_progress_bar_pulse(bar: Ptr);
+        fn gtk_entry_set_max_length(entry: Ptr, length: c_int);
+        fn gtk_editable_set_width_chars(entry: Ptr, characters: c_int);
+        fn gdk_display_get_clipboard(display: Ptr) -> Ptr;
+        fn gdk_clipboard_set_text(clipboard: Ptr, text: *const c_char);
+        fn gtk_css_provider_load_from_path(provider: Ptr, path: *const c_char);
+    }
+
+    #[link(name = "gobject-2.0")]
+    unsafe extern "C" {
+        fn g_object_bind_property(from: Ptr, property: *const c_char, to: Ptr, other: *const c_char, flags: c_uint) -> Ptr;
+        fn g_type_check_instance_is_a(instance: Ptr, kind: usize) -> c_int;
+    }
+
+    #[link(name = "gio-2.0")]
+    unsafe extern "C" {
+        fn g_file_new_for_path(path: *const c_char) -> Ptr;
+        fn g_file_monitor_file(file: Ptr, flags: c_int, stop: Ptr, error: *mut Ptr) -> Ptr;
+    }
+
+    #[link(name = "glib-2.0")]
+    unsafe extern "C" {
+        fn g_set_prgname(name: *const c_char);
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct Rgba {
+        red: f32,
+        green: f32,
+        blue: f32,
+        alpha: f32,
+    }
+
+    /// A place in a text. GTK's own is 80 bytes, and nothing in it is for others.
+    #[repr(C, align(8))]
+    struct TextIter([u8; 80]);
+
+    /// How the desktop knows the program: the icon, the title bar and the taskbar go by it. Call it before `start`.
+    pub fn name_program(id: &str) {
+        unsafe { g_set_prgname(c(id).as_ptr()) }
+    }
+
+    /// The window of a program, which `close-request` may keep open
+    pub fn window(title: &str, width: i32, height: i32) -> Object {
+        unsafe {
+            let window = Object::new(adw_window_new());
+            gtk_window_set_title(window.0, c(title).as_ptr());
+            gtk_window_set_default_size(window.0, width, height);
+            window
+        }
+    }
+
+    pub fn header_bar(title: &Object) -> Object {
+        let bar = Object::new(unsafe { adw_header_bar_new() });
+        unsafe { adw_header_bar_set_title_widget(bar.0, title.0) };
+        bar
+    }
+
+    /// A list at the side, and next to it what was chosen there. In a narrow window the list is a drawer.
+    pub fn split_view(side: &Object, content: &Object, width: (f64, f64)) -> Object {
+        let split = Object::new(unsafe { adw_overlay_split_view_new() });
+        unsafe {
+            adw_overlay_split_view_set_sidebar(split.0, side.0);
+            adw_overlay_split_view_set_content(split.0, content.0);
+            adw_overlay_split_view_set_min_sidebar_width(split.0, width.0);
+            adw_overlay_split_view_set_max_sidebar_width(split.0, width.1);
+        }
+        split
+    }
+
+    /// A row that goes on in the next line when there is no room. Everything in it is stretched to fill the line.
+    pub fn wrapping_row(spacing: i32) -> Object {
+        let row = Object::new(unsafe { adw_wrap_box_new() });
+        unsafe {
+            adw_wrap_box_set_child_spacing(row.0, spacing);
+            adw_wrap_box_set_line_spacing(row.0, spacing);
+            adw_wrap_box_set_justify(row.0, 1); // fill
+            adw_wrap_box_set_justify_last_line(row.0, 1);
+            adw_wrap_box_set_wrap_policy(row.0, 0); // only when the smallest sizes do not fit
+        }
+        row
+    }
+
+    /// Cells of the same size, between `least` and `most` in a line
+    pub fn grid(least: u32, most: u32, spacing: u32) -> Object {
+        let grid = Object::new(unsafe { gtk_flow_box_new() });
+        unsafe {
+            gtk_flow_box_set_selection_mode(grid.0, 0);
+            gtk_flow_box_set_homogeneous(grid.0, 1);
+            gtk_flow_box_set_min_children_per_line(grid.0, least);
+            gtk_flow_box_set_max_children_per_line(grid.0, most);
+            gtk_flow_box_set_column_spacing(grid.0, spacing);
+            gtk_flow_box_set_row_spacing(grid.0, spacing);
+        }
+        grid
+    }
+
+    /// Tells `row-selected`.
+    pub fn list() -> Object {
+        Object::new(unsafe { gtk_list_box_new() })
+    }
+
+    /// For a `stack`: the next page fades in.
+    pub fn fade(stack: &Object) {
+        unsafe { gtk_stack_set_transition_type(stack.0, 1) }
+    }
+
+    pub fn toggle_button_with(child: &Object) -> Object {
+        let button = Object::new(unsafe { gtk_toggle_button_new() });
+        unsafe { gtk_button_set_child(button.0, child.0) };
+        button
+    }
+
+    /// Opens a window to pick a color. Tells `notify::rgba`.
+    pub fn color_button() -> Object {
+        unsafe {
+            let dialog = gtk_color_dialog_new();
+            gtk_color_dialog_set_with_alpha(dialog, 0);
+            Object::new(gtk_color_dialog_button_new(dialog)) // which takes the dialog over
+        }
+    }
+
+    /// Whether GTK understands this as a color
+    pub fn is_color(text: &str) -> bool {
+        unsafe { gdk_rgba_parse(&mut Rgba::default(), c(text).as_ptr()) != 0 }
+    }
+
+    /// Light or dark, for everything the theme leaves to GTK
+    pub fn set_dark(dark: bool) {
+        unsafe { adw_style_manager_set_color_scheme(adw_style_manager_get_default(), if dark { 4 } else { 1 }) }
+    }
+
+    pub fn copy(text: &str) {
+        unsafe { gdk_clipboard_set_text(gdk_display_get_clipboard(gdk_display_get_default()), c(text).as_ptr()) }
+    }
+
+    /// Calls the function when the file changes, for as long as the answer is kept.
+    pub fn watch(path: &Path, call: impl Fn() + 'static) -> Option<Object> {
+        unsafe {
+            let file = Object::owned(g_file_new_for_path(c_path(path).as_ptr()));
+            let mut error = null_mut();
+            let monitor = g_file_monitor_file(file.0, 0, null_mut(), &mut error);
+            if !error.is_null() {
+                g_error_free(error);
+            }
+            let monitor = (!monitor.is_null()).then(|| Object(monitor))?;
+            monitor.on("changed", move |_| {
+                call();
+                true
+            });
+            Some(monitor)
+        }
+    }
+
+    impl Style {
+        /// Pictures that the file names are looked for next to it.
+        pub fn load_file(&self, path: &Path) {
+            unsafe { gtk_css_provider_load_from_path(self.0.0, c_path(path).as_ptr()) }
+        }
+    }
+
+    impl Object {
+        pub fn set_content(&self, content: &Object) {
+            unsafe { adw_window_set_content(self.0, content.0) }
+        }
+        /// For a `header_bar`
+        pub fn at_start(&self, child: &Object) {
+            unsafe { adw_header_bar_pack_start(self.0, child.0) }
+        }
+        /// Sets a yes-or-no property of a part of this window while the window is like this: "max-width: 740sp".
+        pub fn while_window(&self, condition: &str, part: &Object, property: &str, on: bool) {
+            unsafe {
+                let breakpoint = adw_breakpoint_new(adw_breakpoint_condition_parse(c(condition).as_ptr()));
+                adw_breakpoint_add_setters(breakpoint, part.0, c(property).as_ptr(), c_int::from(on), null_mut::<c_void>());
+                adw_window_add_breakpoint(self.0, breakpoint);
+            }
+        }
+        /// The other object's property is always the same as this one's; `both` when it also goes the other way.
+        pub fn ties(&self, property: &str, other: &Object, name: &str, both: bool) {
+            unsafe { g_object_bind_property(self.0, c(property).as_ptr(), other.0, c(name).as_ptr(), 2 | c_uint::from(both)) };
+        }
+        pub fn is_drawer(&self) -> bool {
+            unsafe { adw_overlay_split_view_get_collapsed(self.0) != 0 }
+        }
+        pub fn show_drawer(&self, show: bool) {
+            unsafe { adw_overlay_split_view_set_show_sidebar(self.0, c_int::from(show)) }
+        }
+        /// Adds to a `wrapping_row`.
+        pub fn wrap(self, child: &Object) -> Self {
+            unsafe { adw_wrap_box_append(self.0, child.0) };
+            self
+        }
+        /// Adds to a `grid`.
+        pub fn cell(self, child: &Object) -> Self {
+            unsafe { gtk_flow_box_append(self.0, child.0) };
+            self
+        }
+        pub fn empty_grid(&self) {
+            unsafe { gtk_flow_box_remove_all(self.0) }
+        }
+        /// Adds a row to a `list`.
+        pub fn list_row(self, child: &Object) -> Self {
+            unsafe { gtk_list_box_append(self.0, child.0) };
+            self
+        }
+        pub fn select_row(&self, index: usize) {
+            unsafe { gtk_list_box_select_row(self.0, gtk_list_box_get_row_at_index(self.0, index as c_int)) }
+        }
+        pub fn selected_row(&self) -> Option<usize> {
+            unsafe {
+                let row = gtk_list_box_get_selected_row(self.0);
+                if row.is_null() { None } else { usize::try_from(gtk_list_box_row_get_index(row)).ok() }
+            }
+        }
+        /// A label that breaks long words too, such as the name of a file
+        pub fn anywhere(self) -> Self {
+            unsafe {
+                gtk_label_set_wrap(self.0, 1);
+                gtk_label_set_wrap_mode(self.0, 2);
+            }
+            self
+        }
+        pub fn selectable(self) -> Self {
+            unsafe { gtk_label_set_selectable(self.0, 1) };
+            self
+        }
+        /// The color of a `color_button`, such as #0D9488
+        pub fn color(&self) -> String {
+            // SAFETY: the button keeps the color for as long as it is not changed.
+            let color = unsafe { *gtk_color_dialog_button_get_rgba(self.0) };
+            let part = |value: f32| (value * 255.0).round() as u8;
+            format!("#{:02X}{:02X}{:02X}", part(color.red), part(color.green), part(color.blue))
+        }
+        pub fn set_color(&self, text: &str) {
+            let mut color = Rgba::default();
+            unsafe {
+                if gdk_rgba_parse(&mut color, c(text).as_ptr()) != 0 {
+                    gtk_color_dialog_button_set_rgba(self.0, &color);
+                }
+            }
+        }
+        /// A `choice` with a search field, which finds every text that has the typed one in it
+        pub fn searchable(self) -> Self {
+            unsafe {
+                let text = gtk_property_expression_new(gtk_string_object_get_type(), null_mut(), c"string".as_ptr());
+                gtk_drop_down_set_expression(self.0, text);
+                gtk_expression_unref(text);
+                gtk_drop_down_set_enable_search(self.0, 1);
+                gtk_drop_down_set_search_match_mode(self.0, 2);
+            }
+            self
+        }
+        /// For a text field
+        pub fn characters(self, shown: i32, most: i32) -> Self {
+            unsafe {
+                gtk_editable_set_width_chars(self.0, shown);
+                gtk_entry_set_max_length(self.0, most);
+            }
+            self
+        }
+        /// For a `text_view`: letters of the same width, and a green style for `add_line`
+        pub fn as_log(self) -> Self {
+            unsafe {
+                gtk_text_view_set_monospace(self.0, 1);
+                let (color, bold) = (c"foreground".as_ptr(), c"weight".as_ptr());
+                let buffer = gtk_text_view_get_buffer(self.0);
+                gtk_text_buffer_create_tag(buffer, c"done".as_ptr(), color, c"#2fb457".as_ptr(), bold, 700 as c_int, null_mut::<c_void>());
+            }
+            self
+        }
+        /// Adds a line to a text `as_log`, and scrolls there.
+        pub fn add_line(&self, line: &str, green: bool) {
+            let line = c(&format!("{}\n", line.trim_end()));
+            let mut end = TextIter([0; 80]);
+            unsafe {
+                let buffer = gtk_text_view_get_buffer(self.0);
+                gtk_text_buffer_get_end_iter(buffer, &mut end);
+                if green {
+                    gtk_text_buffer_insert_with_tags_by_name(buffer, &mut end, line.as_ptr(), -1, c"done".as_ptr(), null_mut::<c_void>());
+                } else {
+                    gtk_text_buffer_insert(buffer, &mut end, line.as_ptr(), -1);
+                }
+            }
+            self.show_end();
+        }
+        /// A scroller is at least this high.
+        pub fn at_least(self, height: i32) -> Self {
+            unsafe { gtk_scrolled_window_set_min_content_height(self.0, height) };
+            self
+        }
+        /// Moves a `meter` that does not know how long it takes.
+        pub fn pulse(&self) {
+            unsafe { gtk_progress_bar_pulse(self.0) }
+        }
+        /// Scrolls to the text field in use whenever the height changes, so that the on-screen keyboard does not hide it.
+        pub fn keeps_typing_in_sight(self) -> Self {
+            let page = self.clone();
+            self.on_new_height(move |_| {
+                let page = page.clone();
+                once_after(1, move || unsafe {
+                    let root = gtk_widget_get_root(page.0);
+                    let field = if root.is_null() { null_mut() } else { gtk_root_get_focus(root) };
+                    if !field.is_null() && g_type_check_instance_is_a(field, gtk_text_get_type()) != 0 && gtk_widget_is_ancestor(field, page.0) != 0 {
+                        Object(g_object_ref(gtk_widget_get_parent(field))).scroll_into_view();
+                    }
+                });
+                true
+            });
+            self
+        }
+
+        fn is_maximized(&self) -> bool {
+            unsafe { gtk_window_is_maximized(self.0) != 0 }
+        }
+        /// Not beside another window, and not filling the screen already
+        fn is_free(&self) -> bool {
+            let surface = unsafe { gtk_native_get_surface(self.0) };
+            let tiled = !surface.is_null() && unsafe { gdk_toplevel_get_state(surface) } & 1 << 7 != 0;
+            !self.is_maximized() && !tiled
+        }
+        /// A window made for the wide screen leaves half of the upright one empty, so it gets all of it there, and its
+        /// size back afterwards. Call it before `present`.
+        pub fn fills_upright_screen(&self) {
+            let Some(screen) = monitor() else { return };
+            let (window, watched) = (self.clone(), screen.clone());
+            let before = Cell::new(None);
+            let fit = move || {
+                let (width, height) = size(&watched);
+                if height > width {
+                    if before.get().is_none() && window.is_free() {
+                        let mut size = (0, 0);
+                        unsafe {
+                            gtk_window_get_default_size(window.0, &mut size.0, &mut size.1);
+                            gtk_window_maximize(window.0);
+                        }
+                        before.set(Some(size));
+                    }
+                } else if let Some((width, height)) = before.take()
+                    && window.is_maximized() // not when it was put beside another window in the meantime
+                {
+                    unsafe { gtk_window_unmaximize(window.0) };
+                    let window = window.clone();
+                    // The desktop gives the window a size that fits the upright screen.
+                    once_after(300, move || {
+                        if width.min(height) > 0 && window.is_free() {
+                            unsafe { gtk_window_set_default_size(window.0, width, height) };
+                        }
+                    });
+                }
+            };
+            fit();
+            screen.on("notify::geometry", move |_| {
+                fit();
+                true
+            });
+            // GTK keeps the monitor for as long as there is one.
+        }
+    }
+}
+
 // ---- Style ------------------------------------------------------------------
 
 /// A style sheet for the whole shell

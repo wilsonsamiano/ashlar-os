@@ -167,7 +167,7 @@ impl Taskbar {
             return self.close_menu();
         }
         let me = self.me.clone();
-        let panel = WifiPanel::new(move || {
+        let panel = WifiPanel::new(Some(290), move || {
             if let Some(taskbar) = me.upgrade() {
                 taskbar.show_network();
             }

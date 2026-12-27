@@ -16,6 +16,7 @@ pub mod power;
 pub mod remote;
 pub mod rotation;
 pub mod search;
+pub mod settings;
 pub mod settings_text;
 pub mod taskbar;
 pub mod theme;
@@ -126,6 +127,26 @@ pub fn spawn_shell(command: &str) {
     }
 }
 
+/// The same for a program and its words, as they are
+pub fn spawn(words: &[&str]) {
+    spawn_shell(&words.iter().map(|word| quote_word(word)).collect::<Vec<_>>().join(" "));
+}
+
+/// Runs a program to its end, for this many seconds at most: whether it worked, and everything it printed. Not for the
+/// thread that draws.
+pub fn output(seconds: u32, words: &[&str]) -> (bool, String) {
+    use std::process::{Command, Stdio};
+    let limit = seconds.to_string();
+    // Timeout ends what the program started, too.
+    match Command::new("timeout").args(["-k", "2", &limit]).args(words).stdin(Stdio::null()).output() {
+        Ok(done) => {
+            let printed = [done.stdout, done.stderr].concat();
+            (done.status.success(), String::from_utf8_lossy(&printed).trim().to_string())
+        }
+        Err(error) => (false, error.to_string()),
+    }
+}
+
 /// Asks a program that this one started to end. It must not have been waited for yet, or its id may be another's.
 pub fn terminate(child: &std::process::Child) {
     if let Ok(pid) = c_int::try_from(child.id()) {
@@ -220,11 +241,19 @@ pub fn quote_word(word: &str) -> String {
     format!("'{}'", word.replace('\'', "'\"'\"'"))
 }
 
+fn memory_kb(name: &str) -> Option<u64> {
+    let memory = std::fs::read_to_string("/proc/meminfo").ok()?;
+    memory.lines().find_map(|line| line.strip_prefix(name)?.split_whitespace().next()?.parse().ok())
+}
+
 /// How much memory all programs use, in MB
 pub fn used_memory() -> Option<u64> {
-    let memory = std::fs::read_to_string("/proc/meminfo").ok()?;
-    let kb = |name: &str| memory.lines().find_map(|line| line.strip_prefix(name)?.split_whitespace().next()?.parse::<u64>().ok());
-    Some(kb("MemTotal:")?.saturating_sub(kb("MemAvailable:")?) / 1024)
+    Some(whole_memory()?.saturating_sub(memory_kb("MemAvailable:")? / 1024))
+}
+
+/// How much memory the tablet has, in MB
+pub fn whole_memory() -> Option<u64> {
+    Some(memory_kb("MemTotal:")? / 1024)
 }
 
 /// The volume in percent, from what `wpctl get-volume` prints: "Volume: 0.55 [MUTED]"

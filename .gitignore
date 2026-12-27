@@ -16,6 +16,7 @@ archiso-profile/airootfs/usr/local/bin/ashlar-toplevel
 archiso-profile/airootfs/usr/local/bin/ashlar-autobrightness
 archiso-profile/airootfs/usr/local/bin/ashlar-autorotate
 archiso-profile/airootfs/usr/local/bin/ashlar-theme
+archiso-profile/airootfs/usr/local/bin/ashlar-settings
 archiso-profile/airootfs/usr/local/bin/ashlar-wallpaper
 archiso-profile/airootfs/usr/local/bin/ashlar-open
 archiso-profile/airootfs/usr/local/bin/ashlar-home

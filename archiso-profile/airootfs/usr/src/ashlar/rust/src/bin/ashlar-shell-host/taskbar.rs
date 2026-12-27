@@ -84,7 +84,7 @@ pub struct Taskbar {
 
 thread_local!(static STYLE: Style = {
     let style = Style::new(600);
-    style.load(include_str!("taskbar.css"));
+    style.load(concat!(include_str!("taskbar.css"), include_str!("wifi.css")));
     style
 });
 

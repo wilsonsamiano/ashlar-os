@@ -1,4 +1,4 @@
-//! The Wi-Fi list in the menu of the taskbar: connect, enter a password, disconnect, turn Wi-Fi off
+//! The Wi-Fi list in the menu of the taskbar and in Settings: connect, enter a password, disconnect, turn Wi-Fi off
 
 use crate::gtk::{self, Align, Object, Screen};
 use ashlar_native::network::{self, Nearby, Wifi, nmcli};
@@ -30,7 +30,6 @@ struct Row {
 pub struct WifiPanel {
     me: Weak<WifiPanel>,
     pub widget: Object,
-    scroller: Object,
     summary: Object,
     power: Object,
     search: Object,
@@ -52,13 +51,13 @@ impl Screen for WifiPanel {
 }
 
 impl WifiPanel {
-    /// `on_change` is called when the tablet may be on another network now.
-    pub fn new(on_change: impl Fn() + 'static) -> Rc<WifiPanel> {
+    /// `on_change` is called when the tablet may be on another network now. The list scrolls when it is higher than
+    /// `most`; without that it is as high as it needs, for a page that scrolls as a whole.
+    pub fn new(most: Option<i32>, on_change: impl Fn() + 'static) -> Rc<WifiPanel> {
         let list = gtk::column(6);
         let panel = Rc::new_cyclic(|me| WifiPanel {
             me: me.clone(),
             widget: gtk::column(8),
-            scroller: gtk::list_scroller(&list, 290),
             summary: gtk::label("Looking for networks…").class("wifi-now").left().wrapped().hexpand(),
             power: gtk::switch(true).tooltip("Turn Wi-Fi on or off"),
             search: gtk::button("↻").valign(Align::Center).tooltip("Rescan Wi-Fi networks"),
@@ -72,9 +71,12 @@ impl WifiPanel {
             on_change: Box::new(on_change),
         });
         let top = gtk::row(8).with(&panel.summary).with(&panel.power).with(&panel.search);
-        panel.widget.clone().with(&top).with(&panel.scroller);
-        // The on-screen keyboard takes some of the height, and must not hide what is typed.
-        panel.scroller.on_new_height(panel.handler(|panel, _| panel.later(1, WifiPanel::show_question)));
+        let scroller = most.map(|most| gtk::list_scroller(&panel.list, most));
+        panel.widget.clone().with(&top).with(scroller.as_ref().unwrap_or(&panel.list));
+        if let Some(scroller) = scroller {
+            // The on-screen keyboard takes some of the height, and must not hide what is typed.
+            scroller.on_new_height(panel.handler(|panel, _| panel.later(1, WifiPanel::show_question)));
+        }
         panel.on_click(&panel.search, |panel| panel.refresh(true));
         panel.power.on("notify::active", panel.handler(|panel, _| panel.turn(panel.power.is_switched_on())));
         panel.refresh(true);

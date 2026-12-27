@@ -1,0 +1,119 @@
+//! ashlar-settings — everything there is to set in AshlarOS, for fingers
+//!
+//!   --look      Day and Night Mode, color themes, Glass Desktop or Tile Mode, the angle of upright games
+//!   --display   Night eye protection, brightness, turning the screen
+//!   --audio     Speaker tuning, volume
+//!   --wifi      Wi-Fi, Bluetooth, LocalSend
+//!   --power     Battery and power profiles
+//!   --security  Face unlock and the PIN of the lock screen
+//!   --apps      App Store, games, Airborne and the AI agents
+//!   --system    Memory, time zone, updates, changes made on this tablet, support, restart
+//!
+//! There is only one Settings window. Started again, it shows the page that was asked for.
+
+#[path = "../ashlar-shell-host/gtk.rs"]
+#[allow(dead_code)] // The shell uses the rest of it.
+mod gtk;
+#[path = "../ashlar-shell-host/wifi.rs"]
+mod wifi;
+
+mod app;
+mod changes;
+mod pages;
+mod updates;
+
+use ashlar_native::settings;
+use gtk::{Object, Style};
+use std::cell::Cell;
+use std::rc::Rc;
+
+const ID: &str = "com.ashlar.Settings";
+
+/// The pages in the order of `settings::PAGES`: icon, name, and what makes it
+type Page = (&'static str, &'static str, fn() -> Object);
+const PAGES: [Page; 8] = [
+    ("set-look.svg", "Appearance & Themes", pages::look),
+    ("set-display.svg", "Display & Eye Care", pages::display),
+    ("set-audio.svg", "Sound & Speaker DSP", pages::audio),
+    ("set-wifi.svg", "Network & LocalSend", pages::wifi),
+    ("set-battery.svg", "Battery & Power", pages::power),
+    ("set-face.svg", "Face Unlock & PIN", pages::security),
+    ("set-apps.svg", "Apps, AI & Gaming", pages::apps),
+    ("set-system.svg", "System & Updates", pages::system),
+];
+
+/// The number of the page that was asked for on the command line
+fn asked_page(words: &[String]) -> usize {
+    let page = settings::page_of(words.first().map_or("", |word| word));
+    settings::PAGES.iter().position(|name| *name == page).unwrap_or(0)
+}
+
+fn main() {
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    let Some(listener) = app::only_one(ID, &words) else { return };
+    gtk::app::name_program(ID);
+    if !gtk::start() {
+        eprintln!("ashlar-settings: there is no screen to draw on.");
+        std::process::exit(1);
+    }
+    let style = Style::new(600);
+    style.load(concat!(include_str!("settings.css"), include_str!("../ashlar-shell-host/wifi.css")));
+    app::follow_theme();
+
+    let window = gtk::app::window("Ashlar Settings", 940, 640).size(360, 420);
+    let sections = gtk::toggle_button("").tooltip("Toggle Settings Sections");
+    sections.set_button_icon("open-menu-symbolic");
+    let header = gtk::app::header_bar(&gtk::label("Ashlar OS Settings").class("heading"));
+    header.at_start(&sections);
+
+    let mut names = gtk::app::list().class("navigation-sidebar");
+    for (icon, name, _) in PAGES {
+        let row = gtk::row(10).margins(0, 10, 0);
+        let row = match gtk::icon(&format!("/usr/share/ashlar/icons/{icon}"), 18) {
+            Some(icon) => row.with(&icon),
+            None => row,
+        };
+        names = names.list_row(&row.with(&gtk::label(name).left()));
+    }
+    let stack = gtk::stack(160).hexpand().vexpand();
+    gtk::app::fade(&stack);
+    let side = gtk::scroller(&names, false).class("sidebar-pane");
+    let split = gtk::app::split_view(&side, &stack, (205.0, 225.0)).class("ashlar-body").vexpand();
+    split.ties("show-sidebar", &sections, "active", true);
+    split.ties("collapsed", &sections, "visible", false);
+    // Beside another window the list of pages is a drawer.
+    window.while_window("max-width: 740sp", &split, "collapsed", true);
+
+    let whole = gtk::column(0).with(&header).with(&split);
+    // A page is made when it is shown for the first time.
+    let made: Rc<[Cell<Option<Object>>; 8]> = Rc::default();
+    let list = names.clone();
+    names.on("row-selected", move |_| {
+        let Some(chosen) = list.selected_row() else { return true };
+        let page = made[chosen].take().unwrap_or_else(|| {
+            let page = gtk::scroller(&(PAGES[chosen].2)(), false).keeps_typing_in_sight();
+            stack.add_page(&page);
+            page
+        });
+        stack.show_page(&page);
+        made[chosen].set(Some(page));
+        if split.is_drawer() {
+            split.show_drawer(false);
+        }
+        true
+    });
+    names.select_row(asked_page(&words));
+
+    window.set_content(&whole);
+    app::ends_with(&window);
+    window.fills_upright_screen();
+    window.present();
+    app::when_asked(listener, move |words| {
+        if !words.is_empty() {
+            names.select_row(asked_page(&words));
+        }
+        app::show(&window);
+        app::bring_forward(ID);
+    });
+    gtk::run_main_loop();
+}

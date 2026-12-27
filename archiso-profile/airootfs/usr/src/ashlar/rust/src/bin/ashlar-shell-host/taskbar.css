@@ -226,13 +226,4 @@ window.prism-bar, window.prism-flyout-win {
     color: #f1f5f9;
 }
 
-/* The Wi-Fi list */
-.wifi-net { border-radius: 8px; border: 1px solid alpha(currentColor, 0.22); background: alpha(currentColor, 0.05); }
-.wifi-net > button { background: none; box-shadow: none; border: none; min-height: 48px; padding: 4px 12px; }
-.wifi-net.online { border: 2px solid #22c55e; background: alpha(#22c55e, 0.16); }
-.wifi-net.busy { border: 2px solid #38a8f5; background: alpha(#38a8f5, 0.16); }
-.wifi-net.failed { border: 2px solid #ef4444; background: alpha(#ef4444, 0.14); }
-.wifi-name { font-size: 1.05em; font-weight: 600; }
-.wifi-state { font-size: 0.9em; opacity: 0.86; }
-.wifi-more { padding: 2px 12px 10px 12px; }
-.wifi-now { font-size: 1.05em; font-weight: 600; }
+

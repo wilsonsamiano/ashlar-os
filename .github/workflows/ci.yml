@@ -13,9 +13,6 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Run Settings support-link checks
-        run: python3 tests/test_settings_support.py -v
-
       - name: Run installer UEFI bootability checks
         run: python3 tests/test_install_boot.py -v
 
@@ -28,7 +25,6 @@ jobs:
       - name: Syntax-check Ashlar shell surfaces and native sources
         run: |
           python3 -m py_compile \
-            archiso-profile/airootfs/usr/local/bin/ashlar-settings \
             archiso-profile/airootfs/usr/local/bin/ashlar-installer \
             archiso-profile/airootfs/usr/local/lib/ashlar/shell_ipc.py \
             tests/test_install_boot.py \

@@ -67,7 +67,8 @@ class RustPrograms(unittest.TestCase):
 
     def test_the_shell_and_the_lock_screen_compile(self):
         # Without the libraries it can be checked, but not linked.
-        cargo(rust_programs().parent, "check", "--bin=ashlar-shell-host", "--bin=ashlar-lock-screen", "--bin=ashlar-autorotate")
+        cargo(rust_programs().parent, "check", "--bin=ashlar-shell-host", "--bin=ashlar-lock-screen", "--bin=ashlar-autorotate",
+              "--bin=ashlar-settings")
 
     def test_the_ais_get_an_answer_to_every_request(self):
         requests = [{"id": 1, "method": "initialize"}, {"method": "notifications/initialized"},
@@ -314,7 +315,8 @@ class FaceUnlock(unittest.TestCase):
     def test_lock_looks_for_the_file_enroll_writes(self):
         self.assertIn('f"{user}.npy"', (BIN / "faceunlock").read_text())
         lock_screen = AIROOTFS / "usr/src/ashlar/rust/src/bin/ashlar-lock-screen/main.rs"
-        for file in (lock_screen, *(BIN / name for name in ("ashlar-settings", "ashlar-autostart"))):
+        settings = AIROOTFS / "usr/src/ashlar/rust/src/bin/ashlar-settings/pages.rs"
+        for file in (lock_screen, settings, BIN / "ashlar-autostart"):
             self.assertIn("/etc/keyboardpop/face/ashlar.npy", file.read_text(), file.name)
 
 
@@ -355,13 +357,6 @@ class LockScreen(unittest.TestCase):
             subprocess.run(["bash", BIN / "ashlar-lock"], check=True, timeout=20,
                            env={**os.environ, "XDG_RUNTIME_DIR": tmp})
             self.assertFalse(Path(tmp, "ashlar-lock.pid").exists())
-
-    def test_settings_saves_no_pin_that_cannot_be_entered(self):
-        source = (BIN / "ashlar-settings").read_text()
-        rule = re.search(r"if not (\(4 <= .*?\)):\n", source)[1]
-        for pin, good in {"2580": True, "123456789012": True, "258": False, "1234567890123": False, "abcd": False,
-                          "12 34": False, "\u0661\u0662\u0663\u0664": False}.items():
-            self.assertEqual(eval(rule, {"val": pin, "len": len}), good, pin)
 
 
 class ShellIpc(unittest.TestCase):
@@ -516,25 +511,6 @@ class WayfireConfig(unittest.TestCase):
         self.assertNotIn('"mvp", wf::gles::render_target_aligned', (AIROOTFS / "usr/src/ashlar/ashlar-blur/blur-base.cpp").read_text())
 
 
-class WifiPanel(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        source = (AIROOTFS / "usr/local/lib/ashlar/wifi_panel.py").read_text()
-        cls.m = {"re": re, "subprocess": subprocess}
-        exec(source[source.index("def split_nmcli"):source.index("class NetworkRow")], cls.m)  # the part without GTK
-
-    def test_one_row_per_network_with_the_connected_one_first(self):
-        nets = self.m["parse_networks"]("Cafe:90::no\nHome\\: 5G:40:WPA2:no\nHome\\: 5G:30:WPA2:yes\n:70:WPA2:no\n")
-        self.assertEqual([(n["ssid"], n["active"], n["secure"], n["signal"]) for n in nets],
-                         [("Home: 5G", True, True, 40), ("Cafe", False, False, 90)])
-
-    def test_failures_say_what_to_do(self):
-        why = self.m["explain_failure"]
-        self.assertEqual(why("Error: Secrets were required, but not provided.", True), ("That password did not work. Check it and try again.", True))
-        self.assertTrue(why("Error: Secrets were required, but not provided.", False)[1])
-        self.assertFalse(why("Error: No network with SSID 'x' found.", True)[1])
-
-
 class StoreAiApps(unittest.TestCase):
     def test_every_ai_entry_has_a_recipe_and_starts_it(self):
         import json
@@ -562,10 +538,6 @@ class StoreAiApps(unittest.TestCase):
     def test_antigravity_has_one_set_of_window_buttons(self):
         source = (AIROOTFS / "usr/src/ashlar/ashlar-decoration/deco-subsurface.cpp").read_text()
         self.assertIn('{"antigravity-app", 100, 41}', source)
-
-    def test_long_names_do_not_cover_the_changes_in_settings(self):
-        # A Gtk.Expander keeps room for one line of its name only.
-        self.assertNotIn("Gtk.Expander(", (AIROOTFS / "usr/local/bin/ashlar-settings").read_text())
 
     def test_web_apps_have_one_set_of_window_buttons(self):
         """Brave shows its own in every installed website, also with the system's title bar."""

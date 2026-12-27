@@ -139,6 +139,15 @@ pub fn running(pid_file: &str) -> Option<u32> {
     (pid > 0 && std::path::Path::new(&format!("/proc/{pid}")).exists()).then_some(pid)
 }
 
+/// The same, but only if this number still belongs to this program and not to a newer one, or to one that just ended
+pub fn running_program(pid_file: &str, name: &str) -> Option<u32> {
+    running(pid_file).filter(|pid| {
+        let words = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+        let program = words.split(|byte| *byte == 0).next().unwrap_or_default();
+        program.rsplit(|byte| *byte == b'/').next() == Some(name.as_bytes())
+    })
+}
+
 /// Tells the shell to do something. False when there is no shell.
 pub fn tell_shell(surface: &str, action: &str) -> bool {
     use std::io::{Read, Write};

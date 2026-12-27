@@ -158,8 +158,8 @@ pub fn grok_follows(text: &str) -> Option<String> {
         return None;
     }
     let Some(start) = lines.iter().position(|line| *line == "[ui]") else {
-        // Written another way, such as `ui = {…}` or `[ui.colors]`: it is not touched then.
-        let other = lines.iter().any(|line| line.starts_with("ui") || line.starts_with("[ui") || line.starts_with("[\"ui"));
+        // Written another way, such as `ui = {…}`, `[ ui ]` or `[ui.colors]`: it is not touched then.
+        let other = lines.iter().any(|line| line.trim_start_matches(['[', ' ', '\t', '"', '\'']).starts_with("ui"));
         return (!other).then(|| format!("{}\n\n[ui]\ntheme = \"auto\"\n", text.trim_end_matches('\n')));
     };
     let mut settings = lines[start + 1..].iter().take_while(|line| !line.starts_with('['));
@@ -206,5 +206,8 @@ mod tests {
         assert_eq!(grok_follows("a = 1\n").unwrap(), "a = 1\n\n[ui]\ntheme = \"auto\"\n");
         assert_eq!(grok_follows("[ui]\nx = 1\n[b]\ntheme = 2\n").unwrap(), "[ui]\ntheme = \"auto\"\nx = 1\n[b]\ntheme = 2\n");
         assert_eq!((grok_follows("[ui]\ntheme = \"dark\"\n"), grok_follows("[ui.colors]\n")), (None, None));
+        for other in ["[ ui ]\nx = 1\n", "[[ui]]\n", "['ui']\n", "ui.x = 1\n"] {
+            assert_eq!(grok_follows(other), None);
+        }
     }
 }

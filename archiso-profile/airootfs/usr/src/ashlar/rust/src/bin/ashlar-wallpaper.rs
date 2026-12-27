@@ -6,7 +6,7 @@
 
 use ashlar_native::png::{self, Pixels, fitting};
 use ashlar_native::wayland::{Connection, REGISTRY, numbers, reader, text};
-use ashlar_native::{PollFd, home, running, runtime_dir, wait_for};
+use ashlar_native::{PollFd, home, running_program, runtime_dir, wait_for};
 use std::fs;
 use std::io::{Seek, Write};
 use std::os::fd::AsRawFd;
@@ -212,9 +212,9 @@ fn main() -> ExitCode {
         eprintln!("ashlar-wallpaper: there is no desktop");
         return ExitCode::FAILURE;
     };
-    let before = running(PID_FILE);
+    let before = running_program(PID_FILE, "ashlar-wallpaper");
     let _ = fs::write(runtime_dir().join(PID_FILE), std::process::id().to_string());
-    if let Some(before) = before.filter(|pid| fs::read_to_string(format!("/proc/{pid}/comm")).is_ok_and(|name| name.trim() == "ashlar-wallpape")) {
+    if let Some(before) = before {
         let _ = std::process::Command::new("kill").arg(before.to_string()).status();
     }
     Wallpaper { desktop, globals: Globals::default(), waiting: Vec::new(), screens: Vec::new(), lent: Vec::new() }.run();

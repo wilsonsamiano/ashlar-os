@@ -11,7 +11,7 @@ use ashlar_native::app_look::{self, write_whole};
 use ashlar_native::json::{Json, object};
 use ashlar_native::png::{self, Picture, Pixels};
 use ashlar_native::theme::{self, Theme, gray, shade};
-use ashlar_native::{home, running, tell_shell};
+use ashlar_native::{home, running_program, tell_shell};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
@@ -55,7 +55,7 @@ fn tint_wallpaper(theme: &Theme) {
         save_picture(&tinted, &picture);
     }
     let quiet = |program: &mut Command| drop(program.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status());
-    if let Some(pid) = running("ashlar-wallpaper.pid") {
+    if let Some(pid) = running_program("ashlar-wallpaper.pid", "ashlar-wallpaper") {
         quiet(Command::new("kill").args(["-USR1", &pid.to_string()]));
     } else if std::env::var_os("WAYLAND_DISPLAY").is_some_and(|name| !name.is_empty()) {
         // The desktop was started before there was this program.

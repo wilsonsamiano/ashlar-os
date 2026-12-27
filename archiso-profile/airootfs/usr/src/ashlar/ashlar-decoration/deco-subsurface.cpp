@@ -112,6 +112,9 @@ class simple_decoration_node_t : public wf::scene::node_t, public wf::pointer_in
     int current_thickness;
     int current_titlebar;
 
+    /** The corner that button_cover_node_t kept the app from drawing. What is behind the app is still drawn there. */
+    wf::regionf_t left_out;
+
     simple_decoration_node_t(wayfire_toplevel_view view) :
         node_t(false),
         theme{},
@@ -242,6 +245,8 @@ class simple_decoration_node_t : public wf::scene::node_t, public wf::pointer_in
         void schedule_instructions(std::vector<wf::scene::render_instruction_t>& instructions,
             const wf::render_target_t& target, wf::regionf_t& damage) override
         {
+            damage |= self->left_out;
+            self->left_out.clear();
             auto our_region = self->get_bounding_box();
             wf::regionf_t our_damage = damage & our_region;
             if (!our_damage.empty())
@@ -465,14 +470,39 @@ static const own_buttons_t apps_with_own_buttons[] = {
     {"ai.storyteller.craft-anything", 140, 40}, // the same buttons, in a header 40 high
 };
 
+/** Websites installed as apps in Brave or Chromium. Their bar has window buttons also with the system's title bar. */
+static const own_buttons_t web_app_buttons = {"", 86, 28};
+
+/** Each has a name of its own: brave-<site>-Default, or with "Profile 1" at the end. The browser is "brave-browser". */
+static bool is_web_app(const std::string& app_id)
+{
+    const bool browser = app_id.starts_with("brave-") || app_id.starts_with("chrome-");
+    return browser && (app_id.ends_with("-Default") || (app_id.find("-Profile ") != std::string::npos));
+}
+
+static const own_buttons_t *find_own_buttons(const std::string& app_id)
+{
+    for (auto& buttons : apps_with_own_buttons)
+    {
+        if (app_id == buttons.app_id)
+        {
+            return &buttons;
+        }
+    }
+
+    return is_web_app(app_id) ? &web_app_buttons : nullptr;
+}
+
 /**
  * Covers those buttons, as the frame has them already. The app's own background from just beside them is
  * stretched over the corner, so that it fits whatever colors the app uses, and touches there do nothing.
+ * The app itself is not drawn in that corner, or its buttons would shine through a bar made of glass.
  */
 class button_cover_node_t : public wf::scene::node_t, public wf::pointer_interaction_t,
     public wf::touch_interaction_t
 {
     std::weak_ptr<wf::toplevel_view_interface_t> _view;
+    std::weak_ptr<simple_decoration_node_t> deco;
     const own_buttons_t buttons;
 
     wlr_surface *get_surface()
@@ -490,9 +520,20 @@ class button_cover_node_t : public wf::scene::node_t, public wf::pointer_interac
     }
 
   public:
-    button_cover_node_t(wayfire_toplevel_view view, const own_buttons_t& buttons) :
-        node_t(false), _view(view->weak_from_this()), buttons(buttons)
+    button_cover_node_t(wayfire_toplevel_view view, std::shared_ptr<simple_decoration_node_t> deco,
+        const own_buttons_t& buttons) :
+        node_t(false), _view(view->weak_from_this()), deco(deco), buttons(buttons)
     {}
+
+    /** This is in front of the app and the frame is right behind it, so between the two only the app is left out. */
+    void leave_out(const wf::regionf_t& corner, wf::regionf_t& damage)
+    {
+        if (auto frame = deco.lock())
+        {
+            frame->left_out = corner;
+            damage ^= corner;
+        }
+    }
 
     wf::geometry_t get_bounding_box() override
     {
@@ -585,6 +626,7 @@ class button_cover_node_t : public wf::scene::node_t, public wf::pointer_interac
             const wf::render_target_t& target, wf::regionf_t& damage) override
         {
             wf::regionf_t our_damage = damage & self->get_bounding_box();
+            self->leave_out(our_damage, damage);
             if (!our_damage.empty())
             {
                 instructions.push_back(wf::scene::render_instruction_t{
@@ -655,13 +697,11 @@ wf::simple_decorator_t::simple_decorator_t(wayfire_toplevel_view view)
 
 void wf::simple_decorator_t::cover_own_buttons()
 {
-    for (auto& buttons : apps_with_own_buttons)
+    auto buttons = find_own_buttons(view->get_app_id());
+    if (buttons && !cover && !view->parent)
     {
-        if (!cover && !view->parent && (view->get_app_id() == buttons.app_id))
-        {
-            cover = std::make_shared<button_cover_node_t>(view, buttons);
-            wf::scene::add_front(view->get_surface_root_node(), cover);
-        }
+        cover = std::make_shared<button_cover_node_t>(view, deco, *buttons);
+        wf::scene::add_front(view->get_surface_root_node(), cover);
     }
 }
 

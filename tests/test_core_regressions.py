@@ -593,6 +593,18 @@ class StoreAiApps(unittest.TestCase):
         self.assertIn('{"ai.storyteller.artcraft-launcher", 140, 62}', frame)  # its own buttons are covered
         self.assertIn('{"ai.storyteller.craft-anything", 140, 40}', frame)
 
+    def test_web_apps_have_one_set_of_window_buttons(self):
+        """Brave shows its own in every installed website, also with the system's title bar."""
+        frame = (AIROOTFS / "usr/src/ashlar/ashlar-decoration/deco-subsurface.cpp").read_text()
+        code = frame[frame.index("static bool is_web_app"):frame.index("static const own_buttons_t *find_own_buttons")]
+        names = {"brave-kmginadceoohphchbhblodgccgebnbci-Default": 1, "brave-example.com__-Profile 1": 1,
+                 "chrome-kmginadceoohphchbhblodgccgebnbci-Default": 1, "brave-browser": 0, "chromium": 0, "x-Default": 0}
+        checks = "".join(f'if (is_web_app("{name}") != {wanted}) return 1;' for name, wanted in names.items())
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "a.cpp").write_text(f"#include <string>\n{code}\nint main() {{ {checks} return 0; }}\n")
+            subprocess.run(["g++", "-std=c++20", "-o", f"{tmp}/a", f"{tmp}/a.cpp"], check=True)
+            subprocess.run([f"{tmp}/a"], check=True)
+
     def test_craft_apps_leave_the_window_buttons_to_the_frame(self):
         import tempfile
         import tomllib

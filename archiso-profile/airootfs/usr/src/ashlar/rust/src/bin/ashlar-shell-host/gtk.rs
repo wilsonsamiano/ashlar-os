@@ -10,7 +10,7 @@
 //! A screen's functions must not own the screen, or it can never go away: give them a `Weak`.
 
 use std::cell::{Cell, RefCell};
-use std::ffi::{CString, c_char, c_int, c_uint, c_void};
+use std::ffi::{CStr, CString, c_char, c_int, c_uint, c_void};
 use std::os::fd::RawFd;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
@@ -55,6 +55,11 @@ unsafe extern "C" {
 #[link(name = "adwaita-1")]
 unsafe extern "C" {
     fn adw_init();
+    fn adw_carousel_new() -> Ptr;
+    fn adw_carousel_append(carousel: Ptr, child: Ptr);
+    fn adw_carousel_get_nth_page(carousel: Ptr, page: c_uint) -> Ptr;
+    fn adw_carousel_scroll_to(carousel: Ptr, child: Ptr, animate: c_int);
+    fn adw_carousel_set_allow_scroll_wheel(carousel: Ptr, allow: c_int);
 }
 
 #[link(name = "gtk-4")]
@@ -62,6 +67,8 @@ unsafe extern "C" {
     fn gtk_init_check() -> c_int;
     fn gdk_display_get_default() -> Ptr;
     fn gdk_display_get_default_seat(display: Ptr) -> Ptr;
+    fn gdk_display_get_monitors(display: Ptr) -> Ptr;
+    fn gdk_monitor_get_geometry(monitor: Ptr, area: *mut [c_int; 4]);
     fn gdk_seat_get_keyboard(seat: Ptr) -> Ptr;
     fn gdk_device_get_modifier_state(device: Ptr) -> c_uint;
     fn gdk_frame_clock_get_frame_time(clock: Ptr) -> i64;
@@ -104,26 +111,51 @@ unsafe extern "C" {
     fn gtk_widget_set_visible(widget: Ptr, visible: c_int);
     fn gtk_widget_set_can_target(widget: Ptr, can: c_int);
     fn gtk_widget_set_opacity(widget: Ptr, opacity: f64);
+    fn gtk_widget_set_tooltip_text(widget: Ptr, text: *const c_char);
+    fn gtk_widget_grab_focus(widget: Ptr) -> c_int;
     fn gtk_widget_insert_before(widget: Ptr, parent: Ptr, next: Ptr);
 
     fn gtk_box_new(orientation: c_int, spacing: c_int) -> Ptr;
     fn gtk_box_append(parent: Ptr, child: Ptr);
+    fn gtk_box_set_homogeneous(parent: Ptr, same: c_int);
+    fn gtk_orientable_set_orientation(widget: Ptr, orientation: c_int);
+    fn gtk_scrolled_window_new() -> Ptr;
+    fn gtk_scrolled_window_set_policy(scroller: Ptr, across: c_int, down: c_int);
+    fn gtk_scrolled_window_set_child(scroller: Ptr, child: Ptr);
+    fn gtk_scrolled_window_get_vadjustment(scroller: Ptr) -> Ptr;
+    fn gtk_adjustment_get_value(adjustment: Ptr) -> f64;
+    fn gtk_adjustment_set_value(adjustment: Ptr, value: f64);
+    fn gtk_adjustment_get_upper(adjustment: Ptr) -> f64;
+    fn gtk_adjustment_get_page_size(adjustment: Ptr) -> f64;
     fn gtk_overlay_new() -> Ptr;
     fn gtk_overlay_set_child(overlay: Ptr, child: Ptr);
     fn gtk_overlay_add_overlay(overlay: Ptr, child: Ptr);
     fn gtk_fixed_new() -> Ptr;
     fn gtk_fixed_put(fixed: Ptr, child: Ptr, x: f64, y: f64);
+    fn gtk_fixed_remove(fixed: Ptr, child: Ptr);
     fn gtk_fixed_set_child_transform(fixed: Ptr, child: Ptr, transform: Ptr);
     fn gtk_label_new(text: *const c_char) -> Ptr;
     fn gtk_label_set_text(label: Ptr, text: *const c_char);
     fn gtk_label_set_xalign(label: Ptr, align: f32);
     fn gtk_label_set_ellipsize(label: Ptr, mode: c_int);
+    fn gtk_label_set_wrap(label: Ptr, wrap: c_int);
+    fn gtk_label_set_max_width_chars(label: Ptr, chars: c_int);
+    fn gtk_button_new() -> Ptr;
     fn gtk_button_new_with_label(text: *const c_char) -> Ptr;
+    fn gtk_button_set_child(button: Ptr, child: Ptr);
+    fn gtk_button_set_label(button: Ptr, text: *const c_char);
+    fn gtk_toggle_button_new_with_label(text: *const c_char) -> Ptr;
+    fn gtk_toggle_button_set_active(button: Ptr, on: c_int);
+    fn gtk_toggle_button_get_active(button: Ptr) -> c_int;
+    fn gtk_search_entry_new() -> Ptr;
+    fn gtk_search_entry_set_placeholder_text(entry: Ptr, text: *const c_char);
+    fn gtk_editable_get_text(entry: Ptr) -> *const c_char;
     fn gtk_picture_new_for_paintable(paintable: Ptr) -> Ptr;
     fn gtk_picture_set_paintable(picture: Ptr, paintable: Ptr);
     fn gtk_picture_set_content_fit(picture: Ptr, fit: c_int);
     fn gtk_image_new_from_file(path: *const c_char) -> Ptr;
     fn gtk_image_new_from_icon_name(name: *const c_char) -> Ptr;
+    fn gtk_image_set_from_icon_name(image: Ptr, name: *const c_char);
     fn gtk_image_set_pixel_size(image: Ptr, size: c_int);
 
     fn gtk_event_controller_key_new() -> Ptr;
@@ -131,6 +163,7 @@ unsafe extern "C" {
     fn gtk_event_controller_set_propagation_phase(controller: Ptr, phase: c_int);
     fn gtk_gesture_drag_new() -> Ptr;
     fn gtk_gesture_click_new() -> Ptr;
+    fn gtk_gesture_long_press_new() -> Ptr;
 }
 
 #[link(name = "gobject-2.0")]
@@ -142,10 +175,17 @@ unsafe extern "C" {
     fn g_closure_set_marshal(closure: *mut Closure, marshal: unsafe extern "C" fn(*mut Closure, *mut Value, c_uint, *const Value, Ptr, Ptr));
     fn g_closure_add_finalize_notifier(closure: *mut Closure, data: Ptr, done: unsafe extern "C" fn(Ptr, *mut Closure));
     fn g_signal_connect_closure(object: Ptr, signal: *const c_char, closure: *mut Closure, after: c_int) -> usize;
+    fn g_signal_handler_disconnect(object: Ptr, handler: usize);
+    fn g_value_get_enum(value: *const Value) -> c_int;
     fn g_value_get_double(value: *const Value) -> f64;
     fn g_value_get_uint(value: *const Value) -> c_uint;
     fn g_value_get_flags(value: *const Value) -> c_uint;
     fn g_value_set_boolean(value: *mut Value, to: c_int);
+}
+
+#[link(name = "gio-2.0")]
+unsafe extern "C" {
+    fn g_list_model_get_item(list: Ptr, position: c_uint) -> Ptr;
 }
 
 #[link(name = "glib-2.0")]
@@ -240,6 +280,22 @@ pub fn on_readable(fd: RawFd, call: impl FnMut() -> bool + 'static) {
     unsafe { g_unix_fd_add_full(0, fd, 1 | 8 | 16, on_fd, boxed(call), drop_repeat) };
 }
 
+/// Does the work on another thread, and then calls `done` with the result here.
+pub fn in_background<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static, done: impl FnOnce(T) + 'static) {
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::spawn(move || send.send(work()));
+    let mut done = Some(done);
+    every(50, move || match receive.try_recv() {
+        Ok(result) => {
+            if let Some(done) = done.take() {
+                done(result);
+            }
+            false
+        }
+        Err(error) => error == std::sync::mpsc::TryRecvError::Empty,
+    });
+}
+
 /// Runs until the program is told to stop (SIGTERM, SIGINT).
 pub fn run_main_loop() {
     unsafe {
@@ -313,6 +369,9 @@ impl Value {
     pub fn uint(&self) -> u32 {
         unsafe { g_value_get_uint(self) }
     }
+    pub fn enumeration(&self) -> i32 {
+        unsafe { g_value_get_enum(self) }
+    }
     pub fn flags(&self) -> u32 {
         unsafe { g_value_get_flags(self) }
     }
@@ -344,16 +403,20 @@ impl Object {
     }
 
     /// The function gets the values the signal carries, the sender first, and returns whether it
-    /// has dealt with it (which matters only for keys and scrolling).
-    pub fn on(&self, signal: &str, call: impl Fn(&[Value]) -> bool + 'static) {
+    /// has dealt with it (which matters only for keys and scrolling). The answer is for `off`.
+    pub fn on(&self, signal: &str, call: impl Fn(&[Value]) -> bool + 'static) -> usize {
         let handler: Handler = Box::new(call);
         let data = Box::into_raw(Box::new(handler)).cast();
         unsafe {
             let closure = g_closure_new_simple(size_of::<Closure>() as c_uint, data);
             g_closure_set_marshal(closure, on_signal);
             g_closure_add_finalize_notifier(closure, data, drop_handler);
-            g_signal_connect_closure(self.0, c(signal).as_ptr(), closure, 0);
+            g_signal_connect_closure(self.0, c(signal).as_ptr(), closure, 0)
         }
+    }
+    /// Only needed for an object that stays after the function has become useless.
+    pub fn off(&self, handler: usize) {
+        unsafe { g_signal_handler_disconnect(self.0, handler) }
     }
 
     // ---- Any widget
@@ -407,6 +470,16 @@ impl Object {
         unsafe { gtk_widget_set_overflow(self.0, 0) };
         self
     }
+    pub fn tooltip(self, text: &str) -> Self {
+        self.set_tooltip(text);
+        self
+    }
+    pub fn set_tooltip(&self, text: &str) {
+        unsafe { gtk_widget_set_tooltip_text(self.0, c(text).as_ptr()) }
+    }
+    pub fn focus(&self) {
+        unsafe { gtk_widget_grab_focus(self.0) };
+    }
     pub fn show(&self, visible: bool) {
         unsafe {
             gtk_widget_set_visible(self.0, c_int::from(visible));
@@ -433,8 +506,32 @@ impl Object {
     pub fn add_overlay(&self, child: &Object) {
         unsafe { gtk_overlay_add_overlay(self.0, child.0) }
     }
-    pub fn put(&self, child: &Object) {
-        unsafe { gtk_fixed_put(self.0, child.0, 0.0, 0.0) }
+    pub fn put(&self, child: &Object, x: i32, y: i32) {
+        unsafe { gtk_fixed_put(self.0, child.0, f64::from(x), f64::from(y)) }
+    }
+    /// Takes a child out of a `fixed`.
+    pub fn remove(&self, child: &Object) {
+        unsafe { gtk_fixed_remove(self.0, child.0) }
+    }
+    /// All children of a row or column get the same space.
+    pub fn even(self) -> Self {
+        unsafe { gtk_box_set_homogeneous(self.0, 1) };
+        self
+    }
+    /// How far a `scroller` is scrolled down, and how far it can be
+    pub fn scrolled(&self) -> (f64, f64) {
+        unsafe {
+            let down = gtk_scrolled_window_get_vadjustment(self.0);
+            let most = gtk_adjustment_get_upper(down) - gtk_adjustment_get_page_size(down);
+            (gtk_adjustment_get_value(down), most.max(0.0))
+        }
+    }
+    pub fn scroll_to_top(&self) {
+        unsafe { gtk_adjustment_set_value(gtk_scrolled_window_get_vadjustment(self.0), 0.0) }
+    }
+    /// Goes to a page of `pages`.
+    pub fn go_to_page(&self, page: u32, animate: bool) {
+        unsafe { adw_carousel_scroll_to(self.0, adw_carousel_get_nth_page(self.0, page), c_int::from(animate)) }
     }
     /// Draws the child of a `fixed` after, and so on top of, all others.
     pub fn raise(&self, child: &Object) {
@@ -462,6 +559,36 @@ impl Object {
         }
         self
     }
+    pub fn left(self) -> Self {
+        unsafe { gtk_label_set_xalign(self.0, 0.0) };
+        self
+    }
+    /// A label that goes on in the next line when there is no room
+    pub fn wrapped(self) -> Self {
+        unsafe { gtk_label_set_wrap(self.0, 1) };
+        self
+    }
+    pub fn at_most(self, characters: i32) -> Self {
+        unsafe { gtk_label_set_max_width_chars(self.0, characters) };
+        self
+    }
+    pub fn set_button_text(&self, text: &str) {
+        unsafe { gtk_button_set_label(self.0, c(text).as_ptr()) }
+    }
+    pub fn is_on(&self) -> bool {
+        unsafe { gtk_toggle_button_get_active(self.0) != 0 }
+    }
+    pub fn turn(&self, on: bool) {
+        unsafe { gtk_toggle_button_set_active(self.0, c_int::from(on)) }
+    }
+    /// What has been typed into a `search_field`
+    pub fn typed(&self) -> String {
+        // SAFETY: GTK gives text that ends with a zero, and it is copied before anything can change it.
+        unsafe { CStr::from_ptr(gtk_editable_get_text(self.0)) }.to_string_lossy().into_owned()
+    }
+    pub fn set_icon(&self, name: &str) {
+        unsafe { gtk_image_set_from_icon_name(self.0, c(name).as_ptr()) }
+    }
     pub fn set_picture(&self, texture: &Object) {
         unsafe { gtk_picture_set_paintable(self.0, texture.0) }
     }
@@ -484,14 +611,22 @@ impl Object {
     }
 }
 
-/// A window over the whole screen, on top of everything, that gets all keys
-pub fn screen_window(title: &str, namespace: &str) -> Object {
+#[derive(Clone, Copy)]
+pub enum Layer {
+    /// Above windows, and below the taskbar's menus and the side rail
+    Top = 2,
+    /// On top of everything
+    Overlay = 3,
+}
+
+/// A window over the whole screen, which gets all keys
+pub fn screen_window(title: &str, namespace: &str, layer: Layer) -> Object {
     unsafe {
         let window = Object::new(gtk_window_new());
         gtk_window_set_title(window.0, c(title).as_ptr());
         gtk_layer_init_for_window(window.0);
         gtk_layer_set_namespace(window.0, c(namespace).as_ptr());
-        gtk_layer_set_layer(window.0, 3); // overlay
+        gtk_layer_set_layer(window.0, layer as c_int);
         for edge in 0..4 {
             gtk_layer_set_anchor(window.0, edge, 1);
         }
@@ -528,6 +663,46 @@ pub fn button(text: &str) -> Object {
     Object::new(unsafe { gtk_button_new_with_label(c(text).as_ptr()) })
 }
 
+/// A button with something else than text in it
+pub fn button_with(child: &Object) -> Object {
+    let button = Object::new(unsafe { gtk_button_new() });
+    unsafe { gtk_button_set_child(button.0, child.0) };
+    button
+}
+
+pub fn toggle_button(text: &str) -> Object {
+    Object::new(unsafe { gtk_toggle_button_new_with_label(c(text).as_ptr()) })
+}
+
+pub fn search_field(hint: &str) -> Object {
+    let entry = Object::new(unsafe { gtk_search_entry_new() });
+    unsafe { gtk_search_entry_set_placeholder_text(entry.0, c(hint).as_ptr()) };
+    entry
+}
+
+/// Something that may be bigger than its place. It scrolls down, and also `across` (without a bar) if allowed.
+pub fn scroller(child: &Object, across: bool) -> Object {
+    let scroller = Object::new(unsafe { gtk_scrolled_window_new() });
+    unsafe {
+        gtk_scrolled_window_set_policy(scroller.0, if across { 3 } else { 2 }, 1); // external, never, automatic
+        gtk_scrolled_window_set_child(scroller.0, child.0);
+    }
+    scroller
+}
+
+/// Pages below each other. A swipe moves them with the finger.
+pub fn pages(pages: &[&Object]) -> Object {
+    let carousel = Object::new(unsafe { adw_carousel_new() });
+    unsafe {
+        gtk_orientable_set_orientation(carousel.0, 1);
+        adw_carousel_set_allow_scroll_wheel(carousel.0, 0);
+        for page in pages {
+            adw_carousel_append(carousel.0, page.0);
+        }
+    }
+    carousel
+}
+
 pub fn picture(texture: &Object, fit: Fit) -> Object {
     let picture = Object::new(unsafe { gtk_picture_new_for_paintable(texture.0) });
     unsafe { gtk_picture_set_content_fit(picture.0, fit as c_int) };
@@ -539,10 +714,12 @@ pub fn icon(name: &str, size: i32) -> Option<Object> {
     let from_file = |path: &Path| Object::new(unsafe { gtk_image_new_from_file(c_path(path).as_ptr()) });
     let theme = unsafe { gtk_icon_theme_get_for_display(gdk_display_get_default()) };
     let in_theme = |name: &str| (unsafe { gtk_icon_theme_has_icon(theme, c(name).as_ptr()) } != 0).then(|| c(name));
+    let bare = [".png", ".svg", ".xpm"].iter().find_map(|end| name.strip_suffix(end)).unwrap_or(name);
+    let names = [name, &name.to_lowercase(), bare, &bare.to_lowercase()];
     let path = Path::new(name);
     let image = if path.is_absolute() {
         path.is_file().then(|| from_file(path))?
-    } else if let Some(name) = in_theme(name).or_else(|| in_theme(&name.to_lowercase())) {
+    } else if let Some(name) = names.iter().filter(|name| !name.is_empty()).find_map(|name| in_theme(name)) {
         Object::new(unsafe { gtk_image_new_from_icon_name(name.as_ptr()) })
     } else {
         from_file(&ashlar_native::apps::icon_file(name)?)
@@ -577,9 +754,7 @@ pub fn texture_from_pixels(width: usize, height: usize, pixels: &[u8]) -> Option
 
 /// Sees keys before the widgets do.
 pub fn key_controller() -> Object {
-    let controller = Object::owned(unsafe { gtk_event_controller_key_new() });
-    unsafe { gtk_event_controller_set_propagation_phase(controller.0, 1) };
-    controller
+    first(Object::owned(unsafe { gtk_event_controller_key_new() }))
 }
 
 /// Scrolling up and down, a step at a time
@@ -589,6 +764,29 @@ pub fn scroll_controller() -> Object {
 
 pub fn drag_gesture() -> Object {
     Object::owned(unsafe { gtk_gesture_drag_new() })
+}
+
+pub fn long_press_gesture() -> Object {
+    Object::owned(unsafe { gtk_gesture_long_press_new() })
+}
+
+/// The gesture sees the finger before the widgets below do.
+pub fn first(gesture: Object) -> Object {
+    unsafe { gtk_event_controller_set_propagation_phase(gesture.0, 1) };
+    gesture
+}
+
+/// The screen: tells `notify::geometry` when it is turned
+pub fn monitor() -> Option<Object> {
+    let monitor = unsafe { g_list_model_get_item(gdk_display_get_monitors(gdk_display_get_default()), 0) };
+    (!monitor.is_null()).then_some(Object(monitor))
+}
+
+/// The width of a `monitor`
+pub fn width(monitor: &Object) -> i32 {
+    let mut area = [0; 4]; // x, y, width, height
+    unsafe { gdk_monitor_get_geometry(monitor.0, &mut area) };
+    area[2]
 }
 
 pub fn click_gesture() -> Object {

@@ -12,6 +12,7 @@ import shutil
 import socket
 import struct
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -119,6 +120,18 @@ esac
     def test_shared_code(self):
         """The tests inside of the Rust code: JSON, icons, pairing of windows, the movement of Cascade 3D."""
         cargo(rust_programs().parent, "test", "--lib")
+
+    def test_home_knows_the_same_removable_apps_as_the_store(self):
+        """Home and the screens in Python each have the list, until the last of those is in Rust too."""
+        sys.path.insert(0, str(AIROOTFS / "usr/local/lib/ashlar"))
+        import builtin_apps
+
+        source = (AIROOTFS / "usr/src/ashlar/rust/src/apps.rs").read_text()
+        entries = re.search(r"const REMOVABLE.*?= \[\n(.*?)\n\];", source, re.S)[1]
+        in_rust = {app: (launcher, " ".join(re.findall(r'"(.*?)"', words)))
+                   for app, launcher, words in re.findall(r'\("(.*?)", "(.*?)", &\[(.*?)\]\)', entries)}
+        in_python = {app: (*about["launchers"], *about["programs"]) for app, about in builtin_apps.APPS.items()}
+        self.assertEqual(in_rust, in_python)
 
     def test_the_shell_starts_again_after_a_crash(self):
         script = (AIROOTFS / "usr/local/bin/ashlar-shell-run").read_text()

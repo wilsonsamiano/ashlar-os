@@ -1,0 +1,125 @@
+/* Home. The program puts the background from settings.json in place of the mark. */
+.ashlar-home-bg {
+    background-color: %BACKGROUND%;
+    color: #ffffff;
+}
+.ashlar-stage {
+    opacity: 0;
+    transform: translateX(36px);
+    transition: transform 360ms cubic-bezier(0.1, 0.9, 0.2, 1.0),
+                opacity 160ms linear;
+}
+.ashlar-stage-in {
+    opacity: 1;
+    transform: translateX(0px);
+}
+.ashlar-stage-out {
+    opacity: 0;
+    transform: translateX(18px); /* not a scale: see glide_in in home.rs */
+    transition: transform 140ms cubic-bezier(0.1, 0.9, 0.2, 1.0),
+                opacity 120ms linear;
+}
+.ashlar-title {
+    font-size: 42px;
+    font-weight: 200;
+    letter-spacing: -0.6px;
+    color: #ffffff;
+}
+.tile-btn {
+    background: rgba(255,255,255,0.10);
+    color: #ffffff;
+    border: 1px solid rgba(255,255,255,0.18);
+    border-radius: 0px;
+    padding: 8px 16px;
+    font-weight: 600;
+    font-size: 13px;
+    transition: transform 80ms cubic-bezier(0.1, 0.9, 0.2, 1.0), background-color 120ms linear;
+}
+.tile-btn:active {
+    transform: scale(0.95);
+}
+.tile-btn:checked {
+    background: #ffffff;
+    color: %BACKGROUND%;
+    border-color: #ffffff;
+}
+.ashlar-circle-arrow {
+    min-width: 42px;
+    min-height: 42px;
+    padding: 0px;
+    border-radius: 999px;
+    border: 2px solid rgba(255,255,255,0.82);
+    background: transparent;
+    color: #ffffff;
+    font-size: 18px;
+    font-weight: 700;
+    transition: transform 90ms cubic-bezier(0.1, 0.9, 0.2, 1.0), background-color 120ms linear;
+}
+.ashlar-circle-arrow:active {
+    transform: scale(0.92);
+    background: rgba(255,255,255,0.22);
+}
+.install-banner {
+    background-color: #00702a;
+    padding: 12px 18px;
+    font-size: 15px;
+}
+.install-banner-btn {
+    background: #ffffff;
+    color: #00502a;
+    border-radius: 0px;
+    min-height: 44px;
+    padding: 0px 22px;
+    font-weight: 700;
+}
+.tile-search {
+    min-height: 44px;
+    font-size: 15px;
+    border-radius: 0px;
+}
+.square-tile {
+    min-width: 0px;
+    min-height: 0px;
+    padding: 12px;
+    color: #ffffff;
+    border: 2px solid transparent;
+    border-radius: 0px;
+    box-shadow: none;
+    transition: transform 80ms cubic-bezier(0.1, 0.9, 0.2, 1.0), border-color 120ms linear;
+}
+.square-tile:hover {
+    border-color: rgba(255,255,255,0.48);
+}
+.square-tile:active {
+    transform: scale(0.955);
+}
+.tile-size-small {
+    padding: 6px;
+}
+.tile-glyph {
+    font-size: 40px;
+}
+.tile-label {
+    font-size: 13px;
+    font-weight: 600;
+    color: #ffffff;
+}
+.tile-edit-btn {
+    background: rgba(0,0,0,0.42);
+    color: #ffffff;
+    border: 1px solid rgba(255,255,255,0.22);
+    border-radius: 0px;
+    padding: 0px;
+    min-height: 0px;
+    min-width: 0px;
+    font-size: 13px;
+}
+.app-row {
+    background: rgba(255,255,255,0.08);
+    border-radius: 0px;
+    padding: 10px 14px;
+}
+.ashlar-hint {
+    font-size: 12px;
+    color: rgba(255,255,255,0.62);
+}

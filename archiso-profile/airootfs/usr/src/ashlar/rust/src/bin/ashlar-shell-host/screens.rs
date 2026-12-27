@@ -1,4 +1,4 @@
-//! The screens that are still written in Python (Home, side rail, switcher, taskbar, Start, search and
+//! The screens that are still written in Python (the side rail, switcher, taskbar, Start, search and
 //! Airborne). They run in one program of their own, `ashlar-shell --screens`, which this starts, keeps
 //! running and passes commands to.
 
@@ -79,10 +79,6 @@ impl Screens {
         state.lifeline = None;
     }
 
-    pub fn ready(&self) -> bool {
-        runtime_dir().join("ashlar-screens.sock").exists()
-    }
-
     pub fn is_open(&self, name: &str) -> bool {
         self.lock().open.iter().any(|open| open == name)
     }
@@ -131,6 +127,6 @@ impl Screens {
 
     /// Whether one of them hides the windows, so that a swipe cannot be meant for a window
     pub fn cover_windows(&self) -> bool {
-        screen_locked() || self.is_open("home") || self.is_open("switcher")
+        screen_locked() || self.is_open("switcher")
     }
 }

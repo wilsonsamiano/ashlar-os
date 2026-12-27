@@ -48,6 +48,47 @@ impl Json {
         }
     }
 
+    /// Changes the value at this key, or adds it at the end.
+    pub fn set(&mut self, key: &str, value: Json) {
+        if let Json::Object(entries) = self {
+            match entries.iter_mut().find(|(name, _)| name == key) {
+                Some(entry) => entry.1 = value,
+                None => entries.push((key.to_string(), value)),
+            }
+        }
+    }
+
+    /// Text for a file that people read too: every entry on a line of its own
+    pub fn pretty(&self) -> String {
+        fn write(value: &Json, indent: &str, out: &mut String) {
+            let deeper = format!("{indent}  ");
+            let (open, close, count) = match value {
+                Json::List(items) => ('[', ']', items.len()),
+                Json::Object(entries) => ('{', '}', entries.len()),
+                _ => (' ', ' ', 0),
+            };
+            if count == 0 {
+                return out.push_str(&value.to_string());
+            }
+            out.push(open);
+            for i in 0..count {
+                out.push_str(&format!("{}\n{deeper}", if i > 0 { "," } else { "" }));
+                match value {
+                    Json::List(items) => write(&items[i], &deeper, out),
+                    Json::Object(entries) => {
+                        out.push_str(&format!("{}: ", quoted(&entries[i].0)));
+                        write(&entries[i].1, &deeper, out);
+                    }
+                    _ => {}
+                }
+            }
+            out.push_str(&format!("\n{indent}{close}"));
+        }
+        let mut out = String::new();
+        write(self, "", &mut out);
+        out + "\n"
+    }
+
     pub fn list(&self) -> &[Json] {
         match self {
             Json::List(items) => items,
@@ -241,6 +282,16 @@ mod tests {
         let value = Json::parse(text).unwrap();
         assert_eq!(value.to_string(), text);
         assert_eq!(value.get("b").unwrap().text("c"), "q\"\\\n é 日 \u{1}");
+    }
+
+    #[test]
+    fn changes_and_writes_for_people() {
+        let mut value = Json::parse(r#"{"a":1,"b":[{"c":"d"},[]]}"#).unwrap();
+        value.set("a", 2.0.into());
+        value.set("e", "f".into());
+        let text = value.pretty();
+        assert_eq!(text, "{\n  \"a\": 2,\n  \"b\": [\n    {\n      \"c\": \"d\"\n    },\n    []\n  ],\n  \"e\": \"f\"\n}\n");
+        assert_eq!(Json::parse(&text), Some(value));
     }
 
     #[test]

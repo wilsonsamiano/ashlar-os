@@ -4,6 +4,8 @@
 pub mod apps;
 pub mod cascade_anim;
 pub mod json;
+pub mod network;
+pub mod tiles;
 pub mod wayfire;
 
 use std::ffi::{c_int, c_ulong};
@@ -122,4 +124,62 @@ pub fn screen_locked() -> bool {
 pub fn home(path: &str) -> PathBuf {
     let home = std::env::var_os("HOME").filter(|home| !home.is_empty());
     PathBuf::from(home.unwrap_or("/home/ashlar".into())).join(path)
+}
+
+/// The words of a command, split as a shell does it. None when a quote is not closed.
+pub fn split_words(command: &str) -> Option<Vec<String>> {
+    let (mut words, mut word, mut quote) = (Vec::new(), None::<String>, None);
+    let mut chars = command.chars();
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (Some(open), c) if c == open => quote = None,
+            (Some('"'), '\\') => {
+                let c = chars.next()?;
+                let word = word.get_or_insert_default();
+                if !matches!(c, '"' | '\\') {
+                    word.push('\\');
+                }
+                word.push(c);
+            }
+            (Some(_), c) => word.get_or_insert_default().push(c),
+            (None, '"' | '\'') => {
+                word.get_or_insert_default();
+                quote = Some(c);
+            }
+            (None, '\\') => word.get_or_insert_default().push(chars.next()?),
+            (None, c) if c.is_ascii_whitespace() => words.extend(word.take()),
+            (None, c) => word.get_or_insert_default().push(c),
+        }
+    }
+    words.extend(word);
+    quote.is_none().then_some(words)
+}
+
+/// The word with quotes around it, if a shell would not take it as it is
+pub fn quote_word(word: &str) -> String {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c);
+    if !word.is_empty() && word.chars().all(plain) {
+        return word.to_string();
+    }
+    format!("'{}'", word.replace('\'', "'\"'\"'"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn splits_commands_like_a_shell() {
+        let split = |command| split_words(command).map(|words| words.join("|"));
+        assert_eq!(split(r#" a  "b c" d\ e 'f"g' "" h"i\"j\k" "#), Some(r#"a|b c|d e|f"g||hi"j\k"#.into()));
+        assert_eq!((split("a 'b"), split("a \\"), split("")), (None, None, Some("".into())));
+    }
+
+    #[test]
+    fn quotes_only_what_needs_it() {
+        for word in ["plain/path-1.2", "two words", "it's", "", "$HOME"] {
+            assert_eq!(split_words(&quote_word(word)), Some(vec![word.to_string()]));
+        }
+        assert_eq!(quote_word("--app=x"), "--app=x");
+    }
 }

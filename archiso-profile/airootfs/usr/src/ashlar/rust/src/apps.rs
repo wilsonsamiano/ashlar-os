@@ -1,6 +1,7 @@
-//! Which icon belongs to a window. The same rules as apps.py, which the Python screens use.
+//! The installed apps and their icons. The same rules as apps.py and builtin_apps.py, which the Python
+//! screens use.
 
-use crate::home;
+use crate::{home, quote_word, split_words};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -32,16 +33,52 @@ fn known_icon(name: &str) -> Option<String> {
     }
 }
 
-/// A launcher (.desktop file) of an installed app
-struct Launcher {
-    id: String,
-    name: String,
-    icon: String,
+/// An installed app, as its launcher (.desktop file) describes it
+#[derive(Clone, Debug)]
+pub struct App {
+    pub id: String,
+    pub title: String,
+    /// A file, or a name in the icon theme. May be empty.
+    pub icon: String,
+    pub command: String,
     window_class: String,
-    program: String,
 }
 
-fn read_launcher(path: &Path) -> Option<Launcher> {
+/// The programs and launchers of the apps AshlarOS comes with that can be removed in the App Store
+const REMOVABLE: [(&str, &str, &[&str]); 5] = [
+    ("localsend", "localsend", &["localsend"]),
+    ("brave", "ashlar-brave", &["ashlar-browser"]),
+    ("airborne", "ashlar-airborne", &["airborne-voice"]),
+    ("brightguard", "ashlar-brightguard", &["ashlar-games", "launch", "brightguard"]),
+    ("ember", "ashlar-emberos", &["ashlar-games", "launch", "ember"]),
+];
+
+/// The apps that have been removed. An update brings their launchers back, so they are on a list.
+pub fn removed_apps() -> Vec<String> {
+    let list = fs::read_to_string("/var/lib/ashlar/removed-apps").unwrap_or_default();
+    list.split_whitespace().map(String::from).collect()
+}
+
+/// False if the app that a tile or taskbar button starts has been removed. In doubt, true.
+pub fn launchable(command: &str, removed: &[String]) -> bool {
+    let Some(words) = split_words(command) else { return true };
+    let mut words: Vec<&str> = words.iter().map(String::as_str).collect();
+    if words.len() > 2 && words[0].ends_with("ashlar-desktop") && ["enter", "tile"].contains(&words[1]) {
+        words.drain(..2);
+    }
+    let Some(program) = words.first_mut() else { return true };
+    *program = program.rsplit('/').next().unwrap_or_default();
+    // A website with its own tile, like YouTube, still opens in another browser.
+    let website = words.iter().any(|word| word.starts_with("--app="));
+    let gone = |(id, _, start): &(&str, &str, &[&str])| removed.iter().any(|app| app == id) && words.starts_with(start);
+    if !website && REMOVABLE.iter().any(gone) {
+        return false;
+    }
+    // /usr/local/bin has stand-ins with these names.
+    !["foot", "thunar"].contains(&words[0]) || Path::new("/usr/bin").join(words[0]).exists()
+}
+
+fn read_launcher(path: &Path) -> Option<App> {
     let text = String::from_utf8_lossy(&fs::read(path).ok()?).into_owned();
     let mut values = HashMap::new();
     let entry = text.lines().map(str::trim).skip_while(|line| *line != "[Desktop Entry]").skip(1);
@@ -50,73 +87,98 @@ fn read_launcher(path: &Path) -> Option<Launcher> {
     }
     let get = |key| values.get(key).copied().unwrap_or("");
     let hidden = |key| get(key).eq_ignore_ascii_case("true");
-    if get("Name").is_empty() || get("Exec").is_empty() || hidden("NoDisplay") || hidden("Hidden") {
+    if get("Name").is_empty() || hidden("NoDisplay") || hidden("Hidden") {
         return None;
     }
+    // Without places for files, like %U, and Flatpak's marks around them, @@u … @@
+    let words = split_words(get("Exec"))?.into_iter().filter(|word| !word.starts_with('%') && !word.starts_with("@@"));
+    let command = words.map(|word| quote_word(&word)).collect::<Vec<_>>().join(" ");
     let id = path.file_stem()?.to_string_lossy().to_lowercase();
-    let first = get("Exec").trim_start_matches('"').split([' ', '"']).next()?;
-    Some(Launcher {
+    (!command.is_empty()).then(|| App {
         icon: known_icon(&id).unwrap_or(get("Icon").to_string()),
         id,
-        name: get("Name").to_string(),
+        title: get("Name").to_string(),
+        command,
         window_class: get("StartupWMClass").to_lowercase(),
-        program: Path::new(first).file_name()?.to_string_lossy().to_lowercase(),
     })
 }
 
-/// The icons of all installed apps, by every name their windows may go by
+/// All installed apps, by name
+pub fn installed_apps() -> Vec<App> {
+    let folders = [
+        "/usr/share/applications".into(),
+        "/var/lib/flatpak/exports/share/applications".into(),
+        home(".local/share/flatpak/exports/share/applications"),
+        home(".local/share/applications"),
+    ];
+    // The user's own launcher replaces the system's with the same name.
+    let mut apps = HashMap::new();
+    for entry in folders.iter().filter_map(|folder| fs::read_dir(folder).ok()).flatten().flatten() {
+        let path = entry.path();
+        if path.extension().is_some_and(|end| end == "desktop")
+            && let Some(app) = read_launcher(&path)
+        {
+            apps.insert(app.id.clone(), app);
+        }
+    }
+    let removed = removed_apps();
+    for (id, launcher, _) in REMOVABLE {
+        if removed.iter().any(|app| app == id) {
+            apps.remove(launcher);
+        }
+    }
+    if apps.contains_key("localsend") {
+        apps.remove("org.localsend.localsend_app"); // installed again from Flathub, which adds its own
+    }
+    let mut apps: Vec<_> = apps.into_values().collect();
+    apps.sort_by_cached_key(|app| (app.title.to_lowercase(), app.id.clone()));
+    apps
+}
+
+/// The icons of installed apps, by every name their windows may go by
 pub struct Icons(HashMap<String, String>);
 
 impl Icons {
     pub fn load() -> Icons {
-        let folders = [
-            "/usr/share/applications".into(),
-            "/var/lib/flatpak/exports/share/applications".into(),
-            home(".local/share/flatpak/exports/share/applications"),
-            home(".local/share/applications"),
-        ];
-        // The user's own launcher replaces the system's with the same name.
-        let mut launchers = HashMap::new();
-        for entry in folders.iter().filter_map(|folder| fs::read_dir(folder).ok()).flatten().flatten() {
-            let path = entry.path();
-            if path.extension().is_some_and(|end| end == "desktop")
-                && let Some(launcher) = read_launcher(&path)
-            {
-                launchers.insert(launcher.id.clone(), launcher);
-            }
-        }
-        let mut launchers: Vec<_> = launchers.into_values().filter(|launcher| !launcher.icon.is_empty()).collect();
-        launchers.sort_by_key(|launcher| (launcher.name.to_lowercase(), launcher.id.clone()));
+        Icons::of_apps(&installed_apps())
+    }
+
+    pub fn of_apps(apps: &[App]) -> Icons {
         let mut icons = HashMap::new();
-        for launcher in launchers {
-            let starter = ["env", "flatpak", "sh", "bash", "python", "python3"].contains(&launcher.program.as_str());
-            let program = if starter { String::new() } else { launcher.program };
-            for name in [launcher.id, launcher.window_class, launcher.name.to_lowercase(), program] {
+        for app in apps.iter().filter(|app| !app.icon.is_empty()) {
+            let words = split_words(&app.command).unwrap_or_default();
+            let program = words.first().map_or("", |word| word.rsplit('/').next().unwrap_or("")).to_lowercase();
+            let starter = ["env", "flatpak", "sh", "bash", "python", "python3"].contains(&program.as_str());
+            let program = if starter { String::new() } else { program };
+            for name in [app.id.clone(), app.window_class.clone(), app.title.to_lowercase(), program] {
                 if !name.is_empty() {
-                    icons.entry(name).or_insert_with(|| launcher.icon.clone());
+                    icons.entry(name).or_insert_with(|| app.icon.clone());
                 }
             }
         }
         Icons(icons)
     }
 
-    /// The icon of a window: a file, or a name in the icon theme
-    pub fn of(&self, app_id: &str, title: &str) -> String {
-        let (app, title) = (app_id.trim().to_lowercase(), title.trim().to_lowercase());
-        if title.contains("youtube") || app == "youtube" {
+    /// The icon of an app that is started with this command
+    pub fn of_command(&self, app_id: &str, title: &str, command: &str) -> String {
+        let command = command.to_lowercase();
+        if command.contains("youtube.com") {
             return "youtube".into();
         }
-        let last = app.rsplit_once('.').map_or("", |(_, last)| last);
-        let installed = |name: &str| self.0.get(name).cloned();
-        let exact = known_icon(&app)
-            .or_else(|| known_icon(&title))
-            .or_else(|| installed(&app))
-            .or_else(|| installed(&title))
-            .or_else(|| known_icon(last))
-            .or_else(|| installed(last));
-        if let Some(icon) = exact {
+        self.exact(app_id, title).unwrap_or_else(|| {
+            let words = split_words(&command).unwrap_or_default();
+            let programs = words.iter().rev().filter(|word| !word.starts_with('-'));
+            let mut names = programs.map(|word| word.rsplit('/').next().unwrap_or(""));
+            names.find_map(|name| known_icon(name).or_else(|| self.0.get(name).cloned())).unwrap_or(self.of(app_id, title))
+        })
+    }
+
+    /// The icon of a window: a file, or a name in the icon theme
+    pub fn of(&self, app_id: &str, title: &str) -> String {
+        if let Some(icon) = self.exact(app_id, title) {
             return icon;
         }
+        let (app, title) = (app_id.trim().to_lowercase(), title.trim().to_lowercase());
         let all = format!("{app} {title}");
         let parts = [
             ("brightguard", "brightguard"),
@@ -135,6 +197,21 @@ impl Icons {
         ];
         let known = parts.iter().find(|(part, _)| all.contains(part)).and_then(|(_, name)| known_icon(name));
         known.unwrap_or(if app.is_empty() { "application-x-executable".into() } else { app })
+    }
+
+    fn exact(&self, app_id: &str, title: &str) -> Option<String> {
+        let (app, title) = (app_id.trim().to_lowercase(), title.trim().to_lowercase());
+        if title.contains("youtube") || app == "youtube" {
+            return Some("youtube".into());
+        }
+        let last = app.rsplit_once('.').map_or("", |(_, last)| last);
+        let installed = |name: &str| self.0.get(name).cloned();
+        known_icon(&app)
+            .or_else(|| known_icon(&title))
+            .or_else(|| installed(&app))
+            .or_else(|| installed(&title))
+            .or_else(|| known_icon(last))
+            .or_else(|| installed(last))
     }
 }
 
@@ -169,6 +246,29 @@ mod tests {
             ("", "", "application-x-executable"),
         ] {
             assert_eq!(icons.of(app, title), icon, "{app} {title}");
+        }
+    }
+    #[test]
+    fn finds_the_icon_of_a_command() {
+        let icons = Icons(HashMap::from([("spotube".into(), "sp".into())]));
+        assert_eq!(icons.of_command("x", "X", "/usr/bin/env A=1 /opt/Spotube --flag"), "sp");
+        assert_eq!(icons.of_command("web", "Web", "b --app=https://www.youtube.com"), "youtube");
+        assert_eq!(icons.of_command("x", "Brave tab", "unknown"), "brave");
+    }
+
+    #[test]
+    fn knows_the_tiles_of_removed_apps() {
+        let removed = ["brave".to_string(), "ember".to_string()];
+        for (command, wanted) in [
+            ("/usr/local/bin/ashlar-desktop enter /usr/local/bin/ashlar-browser", false),
+            ("/usr/local/bin/ashlar-desktop tile /usr/local/bin/ashlar-browser --app=https://www.youtube.com", true),
+            ("/usr/local/bin/ashlar-games launch ember --portrait", false),
+            ("/usr/local/bin/ashlar-games launch brightguard --portrait", true),
+            ("/usr/local/bin/ashlar-desktop enter", true),
+            ("broken 'quote", true),
+            ("", true),
+        ] {
+            assert_eq!(launchable(command, &removed), wanted, "{command}");
         }
     }
 }

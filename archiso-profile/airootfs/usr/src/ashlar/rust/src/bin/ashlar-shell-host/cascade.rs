@@ -8,7 +8,7 @@
 //!     front window to open it, or a card behind it to bring that forward.
 //!   - Opened with Super+Tab, it opens the front window as soon as Super is let go.
 
-use crate::gtk::{self, Align, Fit, Object, Style};
+use crate::gtk::{self, Align, Fit, Layer, Object, Style};
 use ashlar_native::apps::Icons;
 use ashlar_native::cascade_anim::{self as anim, CARD_H, CARD_W};
 use ashlar_native::json::{Json, object};
@@ -164,11 +164,11 @@ impl Cascade {
 
         let stage = gtk::fixed().unclipped().halign(Align::Start).valign(Align::Start);
         for card in &cards {
-            stage.put(&card.widget);
+            stage.put(&card.widget, 0, 0);
         }
         let cascade = Rc::new_cyclic(|me| Cascade {
             me: me.clone(),
-            window: gtk::screen_window("Cascade 3D", "ashlar-cascade").class("cascade-window"),
+            window: gtk::screen_window("Cascade 3D", "ashlar-cascade", Layer::Overlay).class("cascade-window"),
             title: gtk::label("").class("flip-header"),
             stage,
             target: Cell::new(if cards.len() > 1 { step.unwrap_or(0) as f64 } else { 0.0 }),

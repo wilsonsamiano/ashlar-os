@@ -3,8 +3,15 @@
 //! The on-screen keyboard is not a cover. The built-in AT keyboard also stays listed when the
 //! cover is gone, so the taskbar follows this switch and not either of those.
 
+use std::fs::{self, File, OpenOptions};
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
+
 /// linux/input-event-codes.h. Bit 1 of the switch bitmap. The lid is bit 0.
 pub const SW_TABLET_MODE: u16 = 1;
+
+const O_NONBLOCK: i32 = 0o4000;
 
 /// Whether `text` is a sysfs capability bitmap (`capabilities/sw`) with this bit set.
 /// The last word is the lowest one: "2" is this switch, "1" is only the lid.
@@ -23,6 +30,63 @@ pub fn switch_on(bits: &[u8], code: u16) -> bool {
 /// Tile Mode, a game, and a cover that is off or folded back leave it away.
 pub fn show_taskbar(desktop: bool, game: bool, keyboard_away: bool) -> bool {
     desktop && !game && !keyboard_away
+}
+
+/// True when the cover is off or folded back. False when it is on, or when this machine has no
+/// cover switch to ask.
+pub fn keyboard_away() -> bool {
+    cover_is_away().unwrap_or(false)
+}
+
+/// Every input device that reports the cover switch.
+pub fn cover_switches() -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir("/sys/class/input") else { return Vec::new() };
+    let mut found = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if !name.starts_with("event") {
+            continue;
+        }
+        let caps = fs::read_to_string(format!("/sys/class/input/{name}/device/capabilities/sw")).unwrap_or_default();
+        if bitmap_has(&caps, SW_TABLET_MODE) {
+            found.push(PathBuf::from(format!("/dev/input/{name}")));
+        }
+    }
+    found
+}
+
+pub fn open_event(path: &Path) -> std::io::Result<File> {
+    OpenOptions::new().read(true).custom_flags(O_NONBLOCK).open(path)
+}
+
+/// None when this tablet has no cover switch, or it cannot be read.
+pub fn cover_is_away() -> Option<bool> {
+    let switches = cover_switches();
+    if switches.is_empty() {
+        return None;
+    }
+    let mut away = false;
+    let mut saw = false;
+    for path in switches {
+        let Ok(file) = open_event(&path) else { continue };
+        let Ok(on) = switch_pressed(&file) else { continue };
+        saw = true;
+        away |= on;
+    }
+    saw.then_some(away)
+}
+
+fn switch_pressed(file: &File) -> std::io::Result<bool> {
+    unsafe extern "C" {
+        fn ioctl(fd: i32, request: u64, ...) -> i32;
+    }
+    let mut bits = [0u8; 16];
+    // EVIOCGSW(16): _IOC(_IOC_READ, 'E', 0x1b, 16)
+    let request = (2u64 << 30) | (16 << 16) | (u64::from(b'E') << 8) | 0x1b;
+    // SAFETY: the kernel writes the switch bitmap into `bits` and nothing past it.
+    let done = unsafe { ioctl(file.as_raw_fd(), request, bits.as_mut_ptr()) };
+    if done < 0 { Err(std::io::Error::last_os_error()) } else { Ok(switch_on(&bits, SW_TABLET_MODE)) }
 }
 
 #[cfg(test)]

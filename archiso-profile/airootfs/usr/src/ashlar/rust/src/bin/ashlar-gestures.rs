@@ -1,12 +1,13 @@
 //! ashlar-gestures — touchscreen gestures for AshlarOS (Surface Go 2 + Wayfire)
 //!
-//!   - Right edge swipe in                   side rail
-//!   - Left edge swipe in                    open windows (hold and drag to snap)
-//!   - Top edge drag straight down (>38%)    close the active window
-//!   - Top edge drag down, veer left/right   snap the active window to that side
-//!   - Bottom edge quick swipe up            KeyboardPOP
-//!   - Bottom edge swipe up and hold         Tile Home
-//!   - 3 or more fingers left/right          3D window switcher
+//!   - Right edge swipe in                        side rail
+//!   - Top edge drag straight down (>38%)         close the active window
+//!   - Top edge drag down, veer left/right        snap the active window to that side
+//!   - Bottom edge, cover off, left or right      previous and next window
+//!   - Bottom edge, cover off, swipe up           Cascade 3D
+//!   - Bottom edge, cover on, quick swipe up      KeyboardPOP
+//!   - Bottom edge, cover on, swipe up and hold   Tile Home
+//!   - 3 or more fingers left or right            previous and next window
 //!
 //! Side panels, and the window pulled down from the top edge, follow the finger: positions stream
 //! to ashlar-shell while the swipe is in progress.
@@ -16,7 +17,7 @@
 //! right edge open the side rail.
 //!
 //! Test hooks:
-//!   --test-eval sx0 sy0 sx sy dt_ms fingers gamemode [transform]   print what a swipe would do
+//!   --test-eval sx0 sy0 sx sy dt_ms fingers gamemode [transform] [keyboard-away]   print what a swipe would do
 //!   --replay                                                       read touch events from stdin
 
 use ashlar_native::{
@@ -90,9 +91,9 @@ fn rotated((x, y): (f64, f64), degrees: i32) -> (f64, f64) {
 #[derive(Clone, Copy, PartialEq)]
 enum Action {
     Rail,
-    Switcher,
     Home,
     Keyboard,
+    Cascade,
     CloseActive,
     SnapLeft,
     SnapRight,
@@ -104,9 +105,9 @@ impl Action {
     fn name(self) -> &'static str {
         match self {
             Self::Rail => "rail",
-            Self::Switcher => "switcher",
             Self::Home => "home",
             Self::Keyboard => "keyboard",
+            Self::Cascade => "cascade",
             Self::CloseActive => "close-active",
             Self::SnapLeft => "snap-left",
             Self::SnapRight => "snap-right",
@@ -119,9 +120,9 @@ impl Action {
     fn run(self) {
         let (request, command) = match self {
             Self::Rail => (Some(("rail", "toggle")), "/usr/local/bin/ashlar-rail toggle"),
-            Self::Switcher => (Some(("switcher", "toggle")), "/usr/local/bin/ashlar-switcher toggle"),
             Self::Home => (Some(("home", "toggle")), "/usr/local/bin/ashlar-home toggle"),
             Self::Keyboard => (Some(("home", "edge-up")), "/usr/local/bin/keyboardpop toggle"),
+            Self::Cascade => (Some(("cascade", "open")), "/usr/local/bin/ashlar-cascade open"),
             Self::CloseActive => (
                 Some(("window", "close")),
                 "/usr/local/bin/ashlar-toplevel close-active || /usr/local/bin/ashlar-ctl key alt+F4",
@@ -145,7 +146,7 @@ struct Swipe {
     fingers: usize,
 }
 
-fn classify(swipe: &Swipe, game_mode: bool) -> Option<Action> {
+fn classify(swipe: &Swipe, game_mode: bool, keyboard_away: bool) -> Option<Action> {
     let ((x0, y0), (x, y)) = (swipe.from, swipe.to);
     let (dx, dy) = (x - x0, y - y0);
     let (across, along) = (dx.abs(), dy.abs());
@@ -164,9 +165,6 @@ fn classify(swipe: &Swipe, game_mode: bool) -> Option<Action> {
     if x0 >= 1.0 - EDGE && -dx >= EDGE_TRAVEL && across > along {
         return Some(Action::Rail);
     }
-    if x0 <= EDGE && dx >= EDGE_TRAVEL && across > along {
-        return Some(Action::Switcher);
-    }
     if y0 <= EDGE && dy >= 0.18 {
         if dy >= TOP_CLOSE_TRAVEL && (0.25..=0.75).contains(&x) {
             return Some(Action::CloseActive);
@@ -178,8 +176,19 @@ fn classify(swipe: &Swipe, game_mode: bool) -> Option<Action> {
             return Some(Action::SnapRight);
         }
     }
-    if y0 >= 1.0 - EDGE && -dy >= EDGE_TRAVEL && along > across {
-        return Some(if swipe.ms >= HOLD_MS { Action::Home } else { Action::Keyboard });
+    // With the cover off, the bottom edge is the iPad gesture: sideways changes windows, and up
+    // opens Cascade. With the cover on, up still opens the keyboard or, held, Tile Home.
+    if y0 >= 1.0 - EDGE {
+        if keyboard_away {
+            if across >= EDGE_TRAVEL && across > along {
+                return Some(if dx < 0.0 { Action::NextWindow } else { Action::PrevWindow });
+            }
+            if -dy >= EDGE_TRAVEL && along > across {
+                return Some(Action::Cascade);
+            }
+        } else if -dy >= EDGE_TRAVEL && along > across {
+            return Some(if swipe.ms >= HOLD_MS { Action::Home } else { Action::Keyboard });
+        }
     }
     None
 }
@@ -223,7 +232,6 @@ impl DragLine {
 #[derive(Clone, Copy, PartialEq)]
 enum Drag {
     Rail,
-    Switcher,
     Window,
 }
 
@@ -231,7 +239,6 @@ impl Drag {
     fn name(self) -> &'static str {
         match self {
             Self::Rail => "rail",
-            Self::Switcher => "switcher",
             Self::Window => "window",
         }
     }
@@ -363,25 +370,25 @@ impl Screen {
             return;
         }
 
-        let right = self.drag.map_or(from.0 >= 1.0 - EDGE, |drag| drag == Drag::Rail);
-        let distance = if right { 1.0 - at.0 } else { at.0 };
+        // Only the side rail follows a finger in from the edge. The left edge is not a gesture.
+        let from_right = from.0 >= 1.0 - EDGE;
+        if self.drag != Some(Drag::Rail) && !from_right {
+            return;
+        }
+        let distance = 1.0 - at.0;
         let now = now_ms();
-        if let Some(drag) = self.drag {
+        if self.drag.is_some() {
             if now > self.drag_ms {
                 let speed = (distance - self.drag_x) / (now - self.drag_ms) * 1000.0;
                 self.drag_speed = 0.6 * self.drag_speed + 0.4 * speed;
             }
-            gestures.line.send(drag, "move", distance, self.drag_speed);
+            gestures.line.send(Drag::Rail, "move", distance, self.drag_speed);
         } else {
-            let inward = if right { from.0 - at.0 } else { at.0 - from.0 };
-            let drag = if right { Drag::Rail } else { Drag::Switcher };
-            if (!right && from.0 > EDGE)
-                || !self.may_start(inward, at.1 - from.1, DRAG_START)
-                || !gestures.line.send(drag, "begin", distance, 0.0)
-            {
+            let inward = from.0 - at.0;
+            if !self.may_start(inward, at.1 - from.1, DRAG_START) || !gestures.line.send(Drag::Rail, "begin", distance, 0.0) {
                 return;
             }
-            self.drag = Some(drag);
+            self.drag = Some(Drag::Rail);
             self.drag_speed = 0.0;
         }
         self.drag_x = distance;
@@ -394,7 +401,8 @@ impl Screen {
             let (from, to) = finger.path?;
             Some(Swipe { from, to, ms: now - finger.since_ms, fingers: self.most_fingers })
         });
-        let action = || swipe.as_ref().and_then(|swipe| classify(swipe, game_mode())).filter(|_| !gestures_blocked());
+        let away = ashlar_native::tablet::keyboard_away();
+        let action = || swipe.as_ref().and_then(|swipe| classify(swipe, game_mode(), away)).filter(|_| !gestures_blocked());
         match self.drag.take() {
             Some(Drag::Window) => {
                 gestures.last_fired = now;
@@ -513,7 +521,7 @@ fn test_eval(args: &[String]) {
         ms: number(4),
         fingers: number(5) as usize,
     };
-    println!("{}", classify(&swipe, number(6) != 0.0).map_or("none", Action::name));
+    println!("{}", classify(&swipe, number(6) != 0.0, number(8) != 0.0).map_or("none", Action::name));
 }
 
 fn main() {

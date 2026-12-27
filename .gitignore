@@ -12,6 +12,7 @@ archiso-profile/airootfs/usr/share/keyboardpop/face/*.onnx
 archiso-profile/airootfs/usr/share/ashlar/surface.asc
 archiso-profile/airootfs/usr/share/ashlar/voice/
 archiso-profile/airootfs/usr/local/bin/ashlar-gestures
+archiso-profile/airootfs/usr/local/bin/ashlar-palm
 archiso-profile/airootfs/usr/local/bin/ashlar-toplevel
 archiso-profile/airootfs/usr/local/bin/ashlar-autobrightness
 archiso-profile/airootfs/usr/local/bin/ashlar-autorotate

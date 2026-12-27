@@ -46,7 +46,7 @@ def rust_programs() -> Path:
     """The folder with AshlarOS's Rust programs, compiled from this repository."""
     target = Path(tempfile.gettempdir(), f"ashlar-rust-tests-{os.getuid()}")
     # The shell needs GTK's libraries, which a computer that only runs the tests does not have.
-    small = ("ashlar-gestures", "ashlar-toplevel", "ashlar-autobrightness", "ashlar-theme", "ashlar-wallpaper", "ashlar-open", "ashlar-ai", "airborne-mcp",
+    small = ("ashlar-gestures", "ashlar-palm", "ashlar-toplevel", "ashlar-autobrightness", "ashlar-theme", "ashlar-wallpaper", "ashlar-open", "ashlar-ai", "airborne-mcp",
              "airborne-web")
     cargo(target, "build", *(f"--bin={name}" for name in small))
     return target / "release"
@@ -229,12 +229,18 @@ esac
     def test_gestures_do_what_the_swipe_means(self):
         for swipe, wanted in {
             "0.98 0.5 0.7 0.5 100 1 0": "rail",
-            "0.01 0.5 0.3 0.5 100 1 0": "switcher",
+            "0.01 0.5 0.3 0.5 100 1 0": "none",  # the left edge is no longer a switcher
+            "0.01 0.5 0.3 0.5 100 1 0 0 1": "none",
             "0.5 0.02 0.5 0.6 300 1 0": "close-active",
             "0.5 0.02 0.1 0.4 300 1 0": "snap-left",
             "0.5 0.02 0.9 0.4 300 1 0": "snap-right",
             "0.5 0.99 0.5 0.7 100 1 0": "keyboard",
             "0.5 0.99 0.5 0.7 400 1 0": "home",
+            "0.5 0.99 0.5 0.7 100 1 0 0 1": "cascade",  # cover off: swipe up opens Cascade
+            "0.5 0.99 0.5 0.7 400 1 0 0 1": "cascade",
+            "0.7 0.98 0.4 0.97 120 1 0 0 1": "next-window",  # bottom, finger moves left
+            "0.3 0.98 0.6 0.97 120 1 0 0 1": "prev-window",
+            "0.7 0.98 0.4 0.97 120 1 0": "none",  # the same swipe does nothing with the cover on
             "0.7 0.5 0.3 0.5 100 3 0": "next-window",
             "0.98 0.5 0.7 0.5 100 1 1": "none",  # a thumb on a controller
             "0.98 0.5 0.7 0.5 100 2 1": "rail",

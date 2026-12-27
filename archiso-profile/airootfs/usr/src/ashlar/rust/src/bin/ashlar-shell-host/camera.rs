@@ -26,12 +26,7 @@ impl Camera {
         wayfire::match_views(windows, &views)
     }
 
-    /// How the window looks right now, also when it is minimized
-    pub fn picture(&mut self, view: u64) -> Option<Object> {
-        self.small_picture(view, 1.0)
-    }
-
-    /// The same in a part of the size, which is quicker
+    /// How the window looks right now, also when it is minimized, in a part of the size
     pub fn small_picture(&mut self, view: u64, part: f64) -> Option<Object> {
         let request = object([
             ("id", (view as f64).into()),

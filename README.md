@@ -6,10 +6,10 @@ A lightweight (**under 512 MB RAM on idle**), multipurpose, **touch-first** Arch
 
 ## Highlights
 
-- **Taskbar-Free Tile Mode (`ashlar-home` + `ashlar-rail` + `ashlar-switcher`)**
+- **Taskbar-Free Tile Mode (`ashlar-home` + `ashlar-rail`)**
   - **Zero top taskbar**: the top edge is 100% clear for **drag down from top edge to close** (straight down) or **split-snap** (drag down and veer left/right via native Wayfire `$WAYFIRE_SOCKET` IPC).
   - **Pure flat static 1:1 square tiles (`ashlar-home`)**: sharp corners, fluid `cubic-bezier(0.1, 0.9, 0.2, 1.0)` staggered band entrance, tactile `80ms` press depression, and bottom-left circular `↓` A–Z All Apps slide.
-  - **Left-Edge Open-Window Switcher (`ashlar-switcher` + native Rust `ashlar-toplevel`)**: swipe in from the left edge to view live Wayland open windows. **Tap** opens full screen; **touch-and-hold then drag** to Left or Right across the black snap divider snaps **two apps side by side**.
+  - **Bottom-edge windows, with the keyboard cover off**: swipe left or right along the bottom edge to move to the next or previous window, and swipe up to open Cascade 3D and pick one. With the cover on, a quick swipe up still opens the on-screen keyboard and a held swipe up opens Tile Home.
   - **Right-Edge Side Rail (`ashlar-rail`)**: sleek 108 px matte-black rail (Search, Airborne, Home, Desktop, Controls, Settings) + simultaneous bottom-left Clock / Date / Wi-Fi / Battery / live RAM HUD.
   - **Swipe-Up Lock Curtain + Auto-Lock on Boot + IR Face Unlock (`ashlar-lock` + `faceunlock`)**: hands-free IR facial recognition via OV7251 + `tps68470-irled` DKMS plus a built-in touch PIN keypad.
 - **Luminous Glass Desktop Mode (`ashlar-desktop` + `wayfire` + `libashlar-glass-anim.so`)**

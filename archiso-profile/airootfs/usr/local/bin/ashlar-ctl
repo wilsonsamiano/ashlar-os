@@ -398,9 +398,8 @@ def main() -> int:
         if sub in ("left", "right", "up"):
             wf_snap({"left": "left", "right": "right", "up": "max"}[sub], None, env)
         elif sub in ("tab", "shift-tab"):
-            desktop = (Path(env["XDG_RUNTIME_DIR"]) / "ashlar-desktop-mode").exists()
             subprocess.Popen(
-                ["/usr/local/bin/ashlar-cascade" if desktop else "/usr/local/bin/ashlar-switcher", "toggle"],
+                ["/usr/local/bin/ashlar-cascade", "toggle"],
                 env=env, start_new_session=True,
             )
         return 0
@@ -460,7 +459,7 @@ def main() -> int:
     if cmd == "rebuild":
         rc = subprocess.run(["sudo", "/usr/src/ashlar/build-native.sh", "/usr/src/ashlar", "/usr/local/bin", "/usr/lib/wayfire"], check=False).returncode
         if rc == 0:
-            for name in ("ashlar-gestures", "ashlar-autobrightness", "ashlar-autorotate"):
+            for name in ("ashlar-gestures", "ashlar-palm", "ashlar-autobrightness", "ashlar-autorotate"):
                 subprocess.run(["pkill", "-x", name[:15]], check=False)  # Linux keeps only 15 letters of the name
                 subprocess.Popen([f"/usr/local/bin/{name}"], env=env, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             print("Rebuilt the Rust programs & Wayfire plugins (baseline x86-64)!")

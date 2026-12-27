@@ -172,7 +172,6 @@ unsafe extern "C" {
     fn gtk_stack_set_transition_duration(stack: Ptr, ms: c_uint);
     fn gtk_stack_set_transition_type(stack: Ptr, kind: c_int);
     fn gtk_stack_set_visible_child(stack: Ptr, child: Ptr);
-    fn gtk_widget_compute_point(widget: Ptr, target: Ptr, point: *const Point, result: *mut Point) -> c_int;
     fn gtk_widget_get_width(widget: Ptr) -> c_int;
     fn gtk_widget_set_name(widget: Ptr, name: *const c_char);
     fn gtk_overlay_set_child(overlay: Ptr, child: Ptr);
@@ -501,7 +500,6 @@ pub enum Align {
 #[derive(Clone, Copy)]
 pub enum Fit {
     Fill = 0,
-    Contain = 1,
     Cover = 2,
 }
 
@@ -548,12 +546,6 @@ impl Object {
     pub fn name(self, name: &str) -> Self {
         unsafe { gtk_widget_set_name(self.0, c(name).as_ptr()) };
         self
-    }
-    /// Where a place in this widget is in another one, from the left
-    pub fn x_in(&self, other: &Object, x: f64, y: f64) -> f64 {
-        let (point, mut result) = (Point { x: x as f32, y: y as f32 }, Point { x: x as f32, y: y as f32 });
-        unsafe { gtk_widget_compute_point(self.0, other.0, &point, &mut result) };
-        f64::from(result.x)
     }
     /// For a gesture: the finger is for this one only, not for what is below or around it.
     pub fn claim(&self) {
@@ -1159,13 +1151,6 @@ pub fn pages(pages: &[&Object]) -> Object {
         }
     }
     carousel
-}
-
-/// A picture that shows nothing until `set_picture`
-pub fn empty_picture(fit: Fit) -> Object {
-    let picture = Object::new(unsafe { gtk_picture_new_for_paintable(null_mut()) });
-    unsafe { gtk_picture_set_content_fit(picture.0, fit as c_int) };
-    picture
 }
 
 pub fn picture(texture: &Object, fit: Fit) -> Object {

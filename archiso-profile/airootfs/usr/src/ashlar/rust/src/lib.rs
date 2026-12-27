@@ -12,6 +12,7 @@ pub mod clock;
 pub mod json;
 pub mod lock;
 pub mod network;
+pub mod palm;
 pub mod png;
 pub mod power;
 pub mod recipes;

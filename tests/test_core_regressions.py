@@ -3,9 +3,12 @@
 
 from __future__ import annotations
 
+import array
+import ast
 import fcntl
 import functools
 import importlib.util
+import math
 import os
 import re
 import shutil
@@ -429,6 +432,32 @@ class WayfireConfig(unittest.TestCase):
         ini = (AIROOTFS / "home/ashlar/.config/wayfire.ini").read_text()
         self.assertIsNone(re.search(r"(?m)^  blur\b", ini))
         self.assertNotIn('"mvp", wf::gles::render_target_aligned', (AIROOTFS / "usr/src/ashlar/ashlar-blur/blur-base.cpp").read_text())
+
+
+class AirborneEar(unittest.TestCase):
+    """Notices speech. A frame is 80 ms, and here just as loud as its number."""
+
+    def hear(self, levels: list[int]):
+        source = (BIN / "airborne-voice").read_text()
+        parts = [ast.get_source_segment(source, node) for node in ast.parse(source).body
+                 if getattr(node, "name", "") in ("Ear", "frame_rms")]
+        names = {"math": math, "array": array, "LOUD_ROOM": 900.0}
+        exec("from __future__ import annotations\n" + "\n".join(parts), names)
+        ear = names["Ear"]()
+        for level in levels:
+            ear.hear(array.array("h", [level, -level] * 640).tobytes())
+        return ear
+
+    def test_keeps_the_first_words_when_speech_starts_at_once(self):
+        speech = [1500, 1800, 1400, 1700, 1600, 1500, 1700, 1500, 700, 2500, 3000, 2600, 2400]
+        ear = self.hear(speech + [100] * 13)
+        self.assertTrue(ear.speaking)
+        self.assertEqual((len(ear.frames), ear.silent_frames), (len(speech) + 13, 13))
+
+    def test_leaves_out_the_silence_before(self):
+        ear = self.hear([100] * 40 + [2000] * 10 + [100] * 3)
+        self.assertEqual((ear.speaking, len(ear.frames), ear.silent_frames), (True, 5 + 10 + 3, 3))
+        self.assertFalse(self.hear([100, 130, 90, 110] * 20).speaking)
 
 
 class WifiPanel(unittest.TestCase):

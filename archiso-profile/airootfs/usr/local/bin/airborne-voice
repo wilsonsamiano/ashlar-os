@@ -175,8 +175,9 @@ def find_whisper_model() -> Path | None:
 
 
 def listening_window(seconds: float) -> int:
-    """How much Whisper looks at, in 1/50 s. Its usual 30 s take three times as long; much less makes it repeat itself."""
-    return min(1500, max(512, math.ceil(seconds * 50) + 128))
+    """How much Whisper looks at, in 1/50 s. Its usual 1500 take twice as long. With 512 it repeated one short
+    sentence in ten again and again, with 768 none."""
+    return min(1500, max(768, math.ceil(seconds * 50) + 256))
 
 
 def lower_microphone() -> bool:
@@ -489,13 +490,20 @@ class Ear:
         if start is not None and len(loud) > 6:
             self.speaking = True
             self.silent_frames = loud[::-1].index(True)
-            self._forget(start - self.BEFORE_SPEECH)
+            self._forget(self._first_word(start) - self.BEFORE_SPEECH)
         else:
             self._forget(len(self.frames) - self.KEPT_FRAMES)
 
     def is_deafened(self) -> bool:
         """The microphone is turned up so far that nothing is quiet."""
         return not self.speaking and len(self.levels) == 6 and min(self.levels) > LOUD_ROOM
+
+    def _first_word(self, start: int) -> int:
+        """Without a quiet moment before it, softer words at the beginning were taken for noise. Goes back to them."""
+        quiet = min(self.levels) * 1.5
+        while earlier := [i for i in range(max(0, start - self.BEFORE_SPEECH), start) if self.levels[i] > quiet]:
+            start = earlier[0]
+        return start
 
     def _loud(self) -> float:
         return max(self._noise * 2.6, 520.0)

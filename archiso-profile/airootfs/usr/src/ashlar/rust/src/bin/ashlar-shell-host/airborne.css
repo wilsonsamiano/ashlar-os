@@ -40,7 +40,7 @@
 }
 textview.sd-text, textview.sd-text text {
     background: none;
-    font-size: 13.5px;
+    font-size: 14px;
     color: #f4f4f5;
 }
 .sd-meter trough { min-height: 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); }

@@ -62,7 +62,6 @@ qt6-base
 qt6-declarative
 qt6-wayland
 qt5-wayland
-layer-shell-qt
 wayland
 libxkbcommon
 gtk4

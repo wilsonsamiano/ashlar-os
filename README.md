@@ -51,7 +51,7 @@ side rail counts it (`MemTotal - MemAvailable`). A Surface adds its touch, Bluet
 | Linux, systemd, NetworkManager, PipeWire, portals and the memory the kernel keeps free | ~280 MB |
 | `ashlar-shell` with Tile Home open | ~90 MB |
 | `wayfire` with its plugins | ~50 MB |
-| `keyboardpop hide` | ~25 MB |
+| `keyboardpop hide` | ~3 MB (~25 MB when this was measured, before it was rewritten in Rust) |
 
 `tailscaled` adds about 15 MB, and only runs once somebody has signed in to it.
 

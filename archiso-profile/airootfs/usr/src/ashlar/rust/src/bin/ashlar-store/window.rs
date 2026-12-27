@@ -239,6 +239,8 @@ impl Store {
         if self.shown.borrow().is_empty() && self.tab.get() != Tab::Updates {
             self.switch_to(Tab::Browse);
         }
+        // GTK would choose the search, and the on-screen keyboard would hide half of the apps before anyone types.
+        self.tabs[0].1.focus();
         app::show(&self.window);
         if again {
             app::bring_forward(crate::ID);
@@ -438,6 +440,8 @@ impl Store {
                     None => {
                         if installs {
                             store::pin(&item);
+                        } else {
+                            store::unpin(&item);
                         }
                         self.show_done(id, if installs { "✓ Installed" } else { "✓ Removed" });
                     }

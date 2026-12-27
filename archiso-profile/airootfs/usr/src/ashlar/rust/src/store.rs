@@ -396,6 +396,23 @@ pub fn pin(item: &Json) {
     }
 }
 
+/// Takes the tile of a removed app off Home, as it would open nothing. One that the user made for something else stays,
+/// and those of AshlarOS's own apps are hidden by Home itself.
+pub fn unpin(item: &Json) {
+    let mut tiles = tiles::load(&removed_apps());
+    let before = tiles.len();
+    tiles.retain(|tile| !is_tile_of(tile, item));
+    if tiles.len() < before
+        && let Err(error) = tiles::save(&tiles)
+    {
+        eprintln!("ashlar-store: could not take a tile away: {error}");
+    }
+}
+
+fn is_tile_of(tile: &Json, item: &Json) -> bool {
+    backend(item) != "builtin" && !item.text("cmd").is_empty() && ["id", "cmd"].iter().all(|key| tile.text(key) == item.text(key))
+}
+
 /// Makes Start, search and All Apps open Flathub apps with the Store's own command.
 ///
 /// Some apps only work here with extra words (VPN Unlimited needs "-platform wayland", as X11 breaks its window), and
@@ -670,6 +687,16 @@ mod tests {
         ] {
             assert_eq!(reason(&printed.lines().map(String::from).collect::<Vec<_>>()), wanted);
         }
+    }
+
+    #[test]
+    fn only_the_tile_of_the_removed_app_goes() {
+        let entry = |id: &str, command: &str, backend: &str| object([("id", id.into()), ("cmd", command.into()), ("backend", backend.into())]);
+        let app = entry("vlc", "vlc", "pacman");
+        assert!(is_tile_of(&entry("vlc", "vlc", ""), &app));
+        assert!(!is_tile_of(&entry("vlc", "vlc ~/my-film.mkv", ""), &app));
+        assert!(!is_tile_of(&entry("other", "vlc", ""), &app));
+        assert!(!is_tile_of(&entry("brave", "x", ""), &entry("brave", "x", "builtin")));
     }
 
     #[test]

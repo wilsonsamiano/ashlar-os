@@ -1313,11 +1313,11 @@ pub mod session {
 
 // ---- Programs with a window of their own -------------------------------------
 
-/// Only for Settings and the App Store
 #[allow(dead_code)]
 #[path = "web.rs"]
 pub mod web;
 
+/// Only for Settings, the App Store and the web apps
 #[allow(dead_code)]
 pub mod app {
     use super::*;

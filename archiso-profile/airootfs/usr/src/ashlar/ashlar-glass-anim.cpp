@@ -411,6 +411,17 @@ wf::json_t save_window_picture(const wf::json_t& data) {
     return reply;
 }
 
+/* Noted on a screen while its on-screen keyboard is open: the free area without the keyboard */
+struct area_without_keyboard_t : public wf::custom_data_t {
+    wf::geometry_t area{};
+    wf::dimensionsf_t screen{};
+};
+
+wf::geometry_t area_without_keyboard(wf::output_t *output) {
+    auto noted = output->get_data<area_without_keyboard_t>();
+    return noted ? noted->area : output->workarea->get_workarea();
+}
+
 /* The size and place a window had before turning the tablet made it too big for the screen. */
 struct size_before_turn_t : public wf::custom_data_t {
     wf::geometry_t original{};
@@ -479,7 +490,7 @@ class fit_after_turn_t {
                 if (state.tiled_edges == wf::TILED_EDGES_ALL) {
                     if (view->get_geometry() != area) view->set_geometry(area);
                 } else if (!state.tiled_edges) {
-                    fit(view, area, size.height > size.width);
+                    fit(view, area_without_keyboard(output), size.height > size.width);
                 }
             }
         }
@@ -499,16 +510,6 @@ class fit_after_turn_t {
   private:
     wf::wl_timer<false> settle;
 };
-
-/* Noted on a screen while its on-screen keyboard is open: the free area without the keyboard */
-struct area_without_keyboard_t : public wf::custom_data_t {
-    wf::geometry_t area{};
-};
-
-wf::geometry_t area_without_keyboard(wf::output_t *output) {
-    auto noted = output->get_data<area_without_keyboard_t>();
-    return noted ? noted->area : output->workarea->get_workarea();
-}
 
 /* Where a window was before it made room for the on-screen keyboard */
 struct place_before_keyboard_t : public wf::custom_data_t {
@@ -588,8 +589,21 @@ class room_for_keyboard_t {
         auto now = ev->new_workarea;
         bool was_open = is_open(ev->output);
         auto without = was_open ? area_without_keyboard(ev->output) : ev->old_workarea;
+        auto screen = ev->output->get_screen_size();
+        if (was_open) {
+            auto before = ev->output->get_data<area_without_keyboard_t>()->screen;
+            if (before != screen) { /* The tablet was turned, and the keyboard is still open */
+                put_back(ev->output);
+                without.width += screen.width - before.width;
+                without.height += screen.height - before.height;
+                /* Apps may still change their windows for the new shape */
+                after_turn.set_timeout(1000, [this] () { make_room_for_active(); });
+            }
+        }
         if (now.width == without.width && without.height - now.height >= LEAST_HEIGHT) {
-            ev->output->get_data_safe<area_without_keyboard_t>()->area = without;
+            auto noted = ev->output->get_data_safe<area_without_keyboard_t>();
+            noted->area = without;
+            noted->screen = screen;
             make_room_for_active();
         } else if (was_open) {
             put_back(ev->output);
@@ -628,7 +642,7 @@ class room_for_keyboard_t {
         before->original.height = std::min(height, area.height);
         before->original.y = area.y + (area.height - before->original.height) / 2;
     };
-    wf::wl_timer<false> settle;
+    wf::wl_timer<false> settle, after_turn;
     wf::signal::connection_t<wf::output_added_signal> on_output =
         [this] (wf::output_added_signal *ev) { ev->output->connect(&on_workarea); };
 
@@ -649,6 +663,7 @@ class room_for_keyboard_t {
         on_new_tx.disconnect();
         on_output.disconnect();
         settle.disconnect();
+        after_turn.disconnect();
         for (auto output : wf::get_core().output_layout->get_outputs()) put_back(output);
     }
 };

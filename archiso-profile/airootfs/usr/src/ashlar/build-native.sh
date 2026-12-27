@@ -59,15 +59,20 @@ build_rust() {
     done
 }
 
-# Tablets installed before AshlarOS used Rust get it here.
+# Tablets installed before AshlarOS used Rust get it here, but only when that adds packages and replaces none:
+# a newer llvm-libs without the rest of the system can stop the desktop from starting. Update All brings Rust too.
 if ! command -v cargo >/dev/null 2>&1 && [[ "$EUID" == 0 ]] && command -v pacman >/dev/null 2>&1; then
-    echo "==> Installing Rust..."
-    pacman -S --needed --noconfirm rust || true
+    packages="$(pacman -Sp --needed --noconfirm --print-format '%n' rust 2>/dev/null </dev/null)" || packages=""
+    # shellcheck disable=SC2086
+    if [[ -n "$packages" ]] && ! pacman -Qq $packages 2>/dev/null | grep -q .; then
+        echo "==> Installing Rust..."
+        pacman -S --needed --noconfirm rust </dev/null || true
+    fi
 fi
 if command -v cargo >/dev/null 2>&1; then
     build_rust
 elif [[ -x /usr/local/bin/ashlar-gestures ]]; then
-    echo "WARNING: Rust could not be installed. Gestures, the window list and auto-brightness stay as they are." >&2
+    echo "Gestures, the window list and auto-brightness stay as they are for now. Update All brings their new version." >&2
 else
     echo "ERROR: Rust is needed to build AshlarOS (package: rust)." >&2
     exit 1

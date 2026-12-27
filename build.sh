@@ -11,7 +11,7 @@ if [[ "$EUID" -ne 0 ]]; then
     exit 1
 fi
 
-for cmd in pacman gcc g++ cmake python3 curl unzip tar file readelf objdump; do
+for cmd in pacman gcc g++ cargo cmake python3 curl unzip tar file readelf objdump; do
     if ! command -v "$cmd" >/dev/null 2>&1; then
         echo "ERROR: required build tool '$cmd' is missing." >&2
         exit 1

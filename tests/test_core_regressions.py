@@ -57,6 +57,26 @@ class RustPrograms(unittest.TestCase):
             self.assertIn(f"usr/local/bin/{name}\n", ignored)
         self.assertIn("rust", (PROFILE / "packages.x86_64").read_text().split())
 
+    def test_rust_never_replaces_part_of_an_older_system(self):
+        """A newer llvm-libs alone leaves Mesa without its library, and then the desktop does not start."""
+        script = (AIROOTFS / "usr/src/ashlar/build-native.sh").read_text()
+        step = script[script.index("# Tablets installed before AshlarOS used Rust"):script.index("if command -v cargo")]
+        step = step.replace("command -v cargo", "false").replace('"$EUID" == 0', "1 == 1")
+        for installed, expected in (("mesa llvm-libs", False), ("mesa", True)):
+            with tempfile.TemporaryDirectory() as tmp:
+                stub = Path(tmp, "pacman")
+                stub.write_text(f"""#!/bin/bash
+case "$1" in
+    -Sp) printf '%s\\n' llvm-libs llvm rust ;;
+    -Qq) for p in "${{@:2}}"; do [[ " {installed} " == *" $p "* ]] && echo "$p"; done; true ;;
+    -S) touch "{tmp}/installed" ;;
+esac
+""")
+                stub.chmod(0o755)
+                subprocess.run(["bash", "-euo", "pipefail", "-c", step], check=True, stdout=subprocess.DEVNULL,
+                               env={**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}"})
+                self.assertEqual(Path(tmp, "installed").exists(), expected, installed)
+
     def test_gestures_do_what_the_swipe_means(self):
         for swipe, wanted in {
             "0.98 0.5 0.7 0.5 100 1 0": "rail",

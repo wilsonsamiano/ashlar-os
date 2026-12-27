@@ -48,10 +48,7 @@ jobs:
           bash -n archiso-profile/airootfs/usr/local/sbin/ashlar-install-backend
           # profiledef.sh uses mkarchiso associative arrays; syntax-check by sourcing in bash.
           bash -c 'declare -A file_permissions; source archiso-profile/profiledef.sh; test -n "$iso_name"'
-          gcc -fsyntax-only -Wall -Wextra -Werror -march=x86-64 -mno-avx -mno-avx2 \
-            archiso-profile/airootfs/usr/src/ashlar/ashlar-gestures.c \
-            archiso-profile/airootfs/usr/src/ashlar/ashlar-toplevel.c \
-            archiso-profile/airootfs/usr/src/ashlar/ashlar-autobrightness.c
+          bash -n archiso-profile/airootfs/usr/src/ashlar/build-native.sh
 
       - name: Run core regression checks
         run: python3 tests/test_core_regressions.py -v

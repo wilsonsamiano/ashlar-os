@@ -132,10 +132,12 @@ case "$cmd" in
         prepare_pacman
         wayfire_before="$(pacman -Q wayfire 2>/dev/null || true)"
         echo "==> Updating Arch & linux-surface packages..."
-        pacman -Syu --needed --noconfirm xorg-xwayland  # apps made for the older X11 need it to open
-        if [[ "$(pacman -Q wayfire 2>/dev/null || true)" != "$wayfire_before" ]]; then
-            echo "==> Wayfire changed: rebuilding the Glass animation plugin to match..."
-            /usr/src/ashlar/build-native.sh || echo "WARNING: could not rebuild the Glass animations." >&2
+        rust_before="$(command -v cargo || true)"
+        # Apps made for the older X11 need xorg-xwayland to open. AshlarOS's own programs are built with rust.
+        pacman -Syu --needed --noconfirm xorg-xwayland rust
+        if [[ "$(pacman -Q wayfire 2>/dev/null || true)" != "$wayfire_before" || -z "$rust_before" ]]; then
+            echo "==> Rebuilding AshlarOS's own programs and window effects to match..."
+            /usr/src/ashlar/build-native.sh || echo "WARNING: could not rebuild them." >&2
         fi
         echo "==> Ensuring TPS68470 IR LED DKMS is built for current kernel..."
         /usr/local/sbin/ashlar-irled-setup || true

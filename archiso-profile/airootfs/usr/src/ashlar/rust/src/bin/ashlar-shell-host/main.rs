@@ -4,17 +4,19 @@
 //!   - commands, one line of JSON each, on ashlar-shell.sock: {"surface":"cascade","action":"open"}
 //!   - where the finger is during a swipe, from ashlar-gestures, on ashlar-drag.sock
 //!
-//! The shell is being moved from Python to Rust, screen by screen (GitHub issue #7). Cascade 3D is
-//! part of this program. The other screens are not yet: see screens.rs.
+//! The shell is being moved from Python to Rust, screen by screen (GitHub issue #7). Home and
+//! Cascade 3D are part of this program. The other screens are not yet: see screens.rs.
 
 mod cascade;
 mod gtk;
+mod home;
 mod screens;
 
 use ashlar_native::json::{Json, object};
 use ashlar_native::wayfire::{self, Wayfire};
-use ashlar_native::{home, runtime_dir, screen_locked, spawn_shell};
+use ashlar_native::{runtime_dir, screen_locked, spawn_shell};
 use cascade::Cascade;
+use home::Home;
 use screens::Screens;
 use std::cell::{Cell, RefCell};
 use std::fs;
@@ -29,6 +31,7 @@ struct Shell {
     screens: Screens,
     drag_line: UnixDatagram,
     cascade: RefCell<Option<Rc<Cascade>>>,
+    home: RefCell<Option<Rc<Home>>>,
     wayfire: RefCell<Wayfire>,
     /// The style sheet of the theme and the user's changes, and when these were made
     style: RefCell<Option<(gtk::Style, Option<SystemTime>)>>,
@@ -59,20 +62,63 @@ impl Shell {
             ("ping", _) => "ok pong".into(),
             ("css", "reload") => {
                 self.load_style(true);
+                if self.home.borrow().is_some() {
+                    home::load_style();
+                }
                 self.screens.send(line.into());
                 "ok css".into()
             }
             ("all", "close") => {
                 self.close_cascade();
+                self.close_home();
                 self.screens.send(line.into());
                 "ok closed".into()
             }
             ("window", "close" | "left" | "right") => self.finish_window(action),
             ("super-nav", _) => return self.super_key(action),
             ("cascade", _) => self.cascade_command(action),
+            ("home", _) => self.home_command(action),
             _ => return None,
         };
         Some(answer)
+    }
+
+    fn home_command(self: &Rc<Self>, action: &str) -> String {
+        let open = self.home.borrow().is_some();
+        match action {
+            "close" => self.close_home(),
+            _ if screen_locked() => return "ok locked".into(),
+            // A swipe up from the bottom. Home deals with it by itself; elsewhere it is for the keyboard.
+            "edge-up" => return if open { "ok" } else { "err closed" }.into(),
+            "toggle" if open => self.close_home(),
+            "open" if open => {}
+            _ => {
+                self.close_home();
+                if gtk::start() {
+                    self.load_style(false);
+                }
+                let shell = Rc::downgrade(self);
+                let home = Home::open(action == "search", move || {
+                    if let Some(shell) = shell.upgrade() {
+                        shell.close_home();
+                    }
+                });
+                if home.is_none() {
+                    return "err no-screen".into();
+                }
+                self.home.replace(home);
+                // The side rail looks here whether to show Home or Desktop.
+                let _ = fs::write(runtime_dir().join("ashlar-home.open"), std::process::id().to_string());
+            }
+        }
+        "ok".into()
+    }
+
+    fn close_home(&self) {
+        if self.home.take().is_some() {
+            let _ = fs::remove_file(runtime_dir().join("ashlar-home.open"));
+            gtk::once_after(2000, gtk::tidy_memory);
+        }
     }
 
     fn cascade_command(self: &Rc<Self>, action: &str) -> String {
@@ -131,8 +177,8 @@ impl Shell {
         if again && style.is_none() {
             return; // Nothing has been shown yet, and it will be read then.
         }
-        let own = std::env::var_os("ASHLAR_USER_CSS").map_or(home(".config/ashlar/shell.css"), Into::into);
-        let files = [home(".config/ashlar/theme.css"), own];
+        let own = std::env::var_os("ASHLAR_USER_CSS").map_or(ashlar_native::home(".config/ashlar/shell.css"), Into::into);
+        let files = [ashlar_native::home(".config/ashlar/theme.css"), own];
         let changed = files.iter().filter_map(|file| fs::metadata(file).ok()?.modified().ok()).max();
         let (sheet, loaded) = style.get_or_insert_with(|| (gtk::Style::new(800), None));
         if again || *loaded != changed {
@@ -211,7 +257,7 @@ impl Shell {
 
     /// Whether a screen hides the windows, so that a swipe cannot be meant for a window
     fn over_windows(&self) -> bool {
-        self.cascade.borrow().is_some() || self.screens.cover_windows()
+        self.home.borrow().is_some() || self.cascade.borrow().is_some() || self.screens.cover_windows()
     }
 
     fn pull_window(&self, phase: &str, x: f64, y: f64) {
@@ -284,8 +330,9 @@ impl Shell {
                 received.drain(..4 + text.len());
                 let window = event.get("view").is_some_and(|view| view.text("type") == "toplevel");
                 if window && event.text("event") == "view-mapped" {
-                    for screen in ["home", "start"].into_iter().filter(|name| shell.screens.is_open(name)) {
-                        shell.screens.send(command(screen, "close"));
+                    shell.close_home();
+                    if shell.screens.is_open("start") {
+                        shell.screens.send(command("start", "close"));
                     }
                 }
             }
@@ -342,6 +389,7 @@ fn main() -> std::io::Result<()> {
         path
     };
     let private = |name: &str| fs::set_permissions(runtime.join(name), fs::Permissions::from_mode(0o600));
+    let _ = fs::remove_file(runtime.join("ashlar-home.open")); // left behind by a crash
     let drag_line = UnixDatagram::bind(own_socket("ashlar-drag.sock"))?;
     private("ashlar-drag.sock")?;
     drag_line.set_nonblocking(true)?;
@@ -350,6 +398,7 @@ fn main() -> std::io::Result<()> {
         screens: Screens::start(),
         drag_line,
         cascade: RefCell::new(None),
+        home: RefCell::new(None),
         wayfire: RefCell::default(),
         style: RefCell::new(None),
         pulling: Cell::new(false),
@@ -365,37 +414,20 @@ fn main() -> std::io::Result<()> {
         eprintln!("cannot watch for new windows: {error}");
     }
 
-    // At login the lock screen starts as soon as Home has opened, and Home does not open over it. So
-    // nobody may think that the shell is there before the Python screens are.
-    let mut waited = 0;
-    let on_command = shell.clone();
     let socket = own_socket("ashlar-shell.sock");
-    gtk::every(50, move || {
-        waited += 50;
-        if !on_command.screens.ready() && waited < 20_000 {
-            return true;
-        }
-        let listener = UnixListener::bind(&socket).and_then(|listener| {
-            fs::set_permissions(&socket, fs::Permissions::from_mode(0o600))?;
-            listener.set_nonblocking(true)?;
-            Ok(listener)
-        });
-        match listener {
-            Ok(listener) => {
-                let shell = on_command.clone();
-                gtk::on_readable(listener.as_raw_fd(), move || {
-                    shell.accept(&listener);
-                    true
-                });
-            }
-            Err(error) => eprintln!("ashlar-shell.sock: {error}"),
-        }
-        false
+    let listener = UnixListener::bind(&socket)?;
+    private("ashlar-shell.sock")?;
+    listener.set_nonblocking(true)?;
+    let on_command = shell.clone();
+    gtk::on_readable(listener.as_raw_fd(), move || {
+        on_command.accept(&listener);
+        true
     });
 
     gtk::run_main_loop();
 
     shell.screens.stop();
+    shell.close_home();
     for name in ["ashlar-shell.sock", "ashlar-drag.sock"] {
         let _ = fs::remove_file(runtime.join(name));
     }

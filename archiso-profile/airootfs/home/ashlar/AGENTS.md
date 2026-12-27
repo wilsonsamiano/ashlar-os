@@ -65,6 +65,7 @@ You have **full root (`sudo`, passwordless) and live Wayland session access** on
   - Policy-Stripped Brave (ads/Rewards/Leo/Wallet/News disabled; Sync & Passwords intact): `/etc/brave/policies/managed/ashlar-clean.json`, `/etc/brave/ashlar-flags.conf`, `/usr/local/bin/ashlar-browser`. Its colors come from `~/.config/gtk-3.0/gtk.css` (Brave's "Use GTK", set in `app_frames.py`; `--gtk-version=3` is needed for the glossy tab strip); its new tab page shows the theme's wallpaper (`_new_tab_wallpaper` there)
   - KeyboardPOP (sole Wayland IME): `/usr/local/bin/keyboardpop`, `~/.config/keyboardpop/keyboardpop.conf`
   - Airborne On-Device Voice AI + Computer-Use MCP + Phone Web: `/usr/local/bin/airborne-voice`, `/usr/local/bin/airborne-mcp`, `/usr/local/bin/airborne-web`, `/usr/local/bin/ashlar-agents`
+    - Speech recognition needs the Whisper model `ggml-tiny.en-q8_0.bin`: q5_1 takes 13 s and more per sentence without AVX. The microphone must not be above about 30 % (`wpctl`), or a quiet room is as loud as speech. It listens only after a tap unless Hands-free is on. Test it with a pretend `pw-record`, never by recording the room.
   - Brightguard & Ember OS Portrait Game Mode: `/usr/local/bin/ashlar-games`, `/usr/local/bin/ashlar-autorotate`, `/etc/udev/rules.d/60-ashlar-controllers.rules`
 
 ## Critical Surface Go 2 Hardware Guardrails

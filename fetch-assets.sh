@@ -5,7 +5,7 @@
 #   3. Ember OS Desktop (wilsonsamiano/emberos latest Linux x86_64 tarball)
 #   4. Surface Go 2 IR Face Unlock ONNX models (yunet.onnx, sface.onnx)
 #   5. linux-surface Arch repository PGP signing key
-#   6. Airborne voice engine: whisper.cpp tiny.en-q5_1 + Piper voice (skip with --without-voice)
+#   6. Airborne voice engine: whisper.cpp tiny.en-q8_0 + Piper voice (skip with --without-voice)
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

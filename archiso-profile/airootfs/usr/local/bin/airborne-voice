@@ -3,10 +3,11 @@
 
 Designed to feel instant and naturally conversational (Freefall / Skydive style):
 - Instant wake inside the resident `ashlar-shell` host (~15 ms instead of ~500 ms cold start).
-- Real-time energy Voice Activity Detection (VAD) over `pw-record` raw PCM stream:
-  auto-calibrates ambient noise, preserves a 400 ms pre-roll buffer so first syllables are
-  never clipped, detects end-of-speech automatically, and resumes listening after replying.
-- Fast greedy Whisper.cpp (`-bs 1 -nf -nt -np -t 4`) writing WAV frames to RAM (`/dev/shm`).
+- Real-time energy Voice Activity Detection (VAD) over `pw-record` raw PCM stream (`Ear`):
+  measures the room's noise, keeps what came before so first syllables are never clipped, detects end-of-speech automatically, and resumes listening after replying.
+- Fast greedy Whisper.cpp (`-bs 1 -nf -nt -np -t 4`) writing WAV frames to RAM (`/dev/shm`). The q8_0 model takes
+  1-3 s on a Pentium without AVX; q5_1, which was used before, takes 13 s and more.
+- Listens after a tap on the microphone. With Hands-free it listens all the time, and then acts on a TV in the room too.
 - Pre-warmed streaming Piper neural TTS (`en_US-lessac-medium`) speaking sentence-by-sentence
   with < 200 ms first-word latency and instant tap-to-interrupt (barge-in).
 - Streams replies live from your AI subscription (Claude Code, Antigravity `agy`, Grok,
@@ -16,7 +17,6 @@ Designed to feel instant and naturally conversational (Freefall / Skydive style)
 from __future__ import annotations
 
 import array
-import collections
 import ctypes
 import json
 import math
@@ -84,6 +84,9 @@ AGENTS = [
 
 SAMPLE_RATE = 16000
 FRAME_MS = 80
+FAST_MODEL = "ggml-tiny.en-q8_0.bin"
+GOOD_MIC = 0.3
+LOUD_ROOM = 900.0  # louder than this without speech means that the microphone is turned up too far
 FRAME_BYTES = (SAMPLE_RATE * 2 * FRAME_MS) // 1000  # 2560 bytes per 80ms s16 mono frame
 
 
@@ -144,7 +147,7 @@ def load_settings() -> dict:
     try:
         return json.loads(SETTINGS_FILE.read_text())
     except (OSError, json.JSONDecodeError):
-        return {"voice_agent": "claude", "voice_speak_replies": True, "voice_hands_free": True}
+        return {"voice_agent": "claude", "voice_speak_replies": True, "voice_hands_free": False}
 
 
 def save_settings(patch: dict) -> None:
@@ -163,12 +166,29 @@ def find_whisper_bin() -> str:
 
 
 def find_whisper_model() -> Path | None:
-    for base in (VOICE_DATA / "models", SYS_VOICE_DATA / "models"):
-        for fname in ("ggml-tiny.en-q5_1.bin", "ggml-tiny.en.bin", "ggml-base.en-q5_1.bin"):
+    for fname in (FAST_MODEL, "ggml-tiny.en-q5_1.bin", "ggml-tiny.en.bin", "ggml-base.en-q5_1.bin"):
+        for base in (VOICE_DATA / "models", SYS_VOICE_DATA / "models"):
             cand = base / fname
             if cand.exists() and cand.stat().st_size > 1_000_000:
                 return cand
     return None
+
+
+def listening_window(seconds: float) -> int:
+    """How much Whisper looks at, in 1/50 s. Its usual 30 s take three times as long; much less makes it repeat itself."""
+    return min(1500, max(512, math.ceil(seconds * 50) + 128))
+
+
+def lower_microphone() -> bool:
+    """The Surface amplifies its microphone so much that a quiet room is as loud as speech. False if it is not turned up."""
+    source = "@DEFAULT_AUDIO_SOURCE@"
+    try:
+        out = subprocess.check_output(["wpctl", "get-volume", source], env=tool_env(), text=True, timeout=2)
+        if float(out.split()[1]) <= GOOD_MIC:
+            return False
+        return subprocess.run(["wpctl", "set-volume", source, str(GOOD_MIC)], env=tool_env(), timeout=2).returncode == 0
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return False
 
 
 def find_piper() -> tuple[str, Path | None]:
@@ -441,6 +461,50 @@ def frame_rms(raw: bytes) -> float:
     return math.sqrt(total / n)
 
 
+class Ear:
+    """Notices when somebody speaks, and when they stop. The room's noise is the level of the quietest moments, so
+    speech that starts right after the tap is not taken for noise."""
+
+    KEPT_FRAMES = 30  # before speech is noticed
+    BEFORE_SPEECH = 5  # so that the first sound is not cut off
+
+    def __init__(self):
+        self.frames: list[bytes] = []
+        self.levels: list[float] = []
+        self.speaking = False
+        self.silent_frames = 0
+        self._noise = math.inf
+
+    def hear(self, frame: bytes) -> None:
+        self.frames.append(frame)
+        self.levels.append(frame_rms(frame))
+        noise = sorted(self.levels)[len(self.levels) // 10]
+        if self.speaking:
+            self._noise = min(self._noise, noise)
+            self.silent_frames = 0 if self.levels[-1] >= self._loud() * 0.72 else self.silent_frames + 1
+            return
+        self._noise = noise
+        loud = [level >= self._loud() for level in self.levels]
+        start = next((i for i in range(len(loud) - 1) if loud[i] and loud[i + 1]), None)
+        if start is not None and len(loud) > 6:
+            self.speaking = True
+            self.silent_frames = loud[::-1].index(True)
+            self._forget(start - self.BEFORE_SPEECH)
+        else:
+            self._forget(len(self.frames) - self.KEPT_FRAMES)
+
+    def is_deafened(self) -> bool:
+        """The microphone is turned up so far that nothing is quiet."""
+        return not self.speaking and len(self.levels) == 6 and min(self.levels) > LOUD_ROOM
+
+    def _loud(self) -> float:
+        return max(self._noise * 2.6, 520.0)
+
+    def _forget(self, count: int) -> None:
+        if count > 0:
+            del self.frames[:count], self.levels[:count]
+
+
 class WarmSpeaker:
     """Lazy-warmed sentence-streaming Piper neural TTS engine with zero leak & 45s idle unload."""
 
@@ -565,6 +629,19 @@ class WarmSpeaker:
         with self._spawn_lock:
             self._kill_pair()
 
+    def _finish_playing(self):
+        with self._lock:
+            piper, player = self._piper, self._player
+        if piper is None or player is None:
+            return
+        try:
+            piper.stdin.close()
+        except OSError:
+            pass
+        while player.poll() is None and not self._stop_flag.is_set() and not self._closed:
+            time.sleep(0.05)
+        self._kill_pair()
+
     def _loop(self):
         while not self._closed:
             try:
@@ -576,9 +653,8 @@ class WarmSpeaker:
             if self._closed:
                 break
             if item is None:
-                # Wait briefly for PipeWire playback tail, then fire turn-done callback
-                if not self._stop_flag.is_set():
-                    time.sleep(0.35)
+                # Until everything has been spoken, or the microphone would hear Airborne itself
+                self._finish_playing()
                 self._speaking.clear()
                 cb = self._on_done_cb
                 self._on_done_cb = None
@@ -595,11 +671,6 @@ class WarmSpeaker:
                 try:
                     p1.stdin.write((item + "\n").encode("utf-8"))
                     p1.stdin.flush()
-                    # Estimate spoken duration (~14 chars/sec) so speaking state tracks playback
-                    est = max(0.45, min(9.0, len(item) / 14.5))
-                    deadline = time.monotonic() + est
-                    while time.monotonic() < deadline and not self._stop_flag.is_set() and not self._closed:
-                        time.sleep(0.06)
                     continue
                 except OSError:
                     self._kill_pair()
@@ -617,7 +688,7 @@ class AirborneVoiceApp(Adw.Application):
         self._dismissed = False
         self.win: Gtk.ApplicationWindow | None = None
         self.settings = load_settings()
-        self.hands_free = bool(self.settings.get("voice_hands_free", True))
+        self.hands_free = bool(self.settings.get("voice_hands_free", False))
         self.listening = False
         self.busy = False
         self._vad_stop = threading.Event()
@@ -793,18 +864,20 @@ class AirborneVoiceApp(Adw.Application):
         self.meter.set_fraction(0.0)
         root.append(self.meter)
 
-        self.lbl_status = Gtk.Label(label="Ready — just start speaking!", xalign=0)
+        self.lbl_status = Gtk.Label(label="Ready. Tap 🎙 and speak, or type below.", xalign=0)
         self.lbl_status.add_css_class("sd-status")
         root.append(self.lbl_status)
 
         # Voice engine install banner if whisper-cli or model missing
-        voice_ready = bool(find_whisper_bin() and find_whisper_model())
+        whisper_model = find_whisper_model()
+        voice_ready = bool(find_whisper_bin() and whisper_model)
+        fast = voice_ready and whisper_model.name == FAST_MODEL
         self.setup_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        b_setup = Gtk.Button(label="⬇ Set up voice (125 MB download, once)", hexpand=True)
+        b_setup = Gtk.Button(label="⬇ Understand speech faster (44 MB download, once)" if voice_ready else "⬇ Set up voice (140 MB download, once)", hexpand=True)
         b_setup.add_css_class("sd-btn")
         b_setup.connect("clicked", self._on_setup_voice)
         self.setup_box.append(b_setup)
-        self.setup_box.set_visible(not voice_ready)
+        self.setup_box.set_visible(not fast)
         root.append(self.setup_box)
 
         # Controls row: Mic + Text Entry + Send
@@ -889,7 +962,7 @@ class AirborneVoiceApp(Adw.Application):
         if streaming_reply is not None:
             chunks.append(f"Airborne ({self._selected_agent()}): {streaming_reply}")
         if not chunks:
-            self.buf.set_text("Airborne is listening — just start talking, or type below.\n")
+            self.buf.set_text("Tap 🎙 and speak, or type below.\n")
         else:
             self.buf.set_text("\n\n".join(chunks) + "\n")
         GLib.idle_add(self._scroll_to_bottom)
@@ -916,7 +989,7 @@ class AirborneVoiceApp(Adw.Application):
                 if line.startswith("==> "):
                     GLib.idle_add(self.lbl_status.set_text, line[4:].strip())
             ok = proc.wait() == 0
-            msg = "Voice is ready — just start speaking!" if ok else "Voice setup stopped. Check Wi-Fi and try again."
+            msg = "Voice is ready. Tap 🎙 and speak." if ok else "Voice setup stopped. Check Wi-Fi and try again."
             GLib.idle_add(self._finish_setup, ok, msg, btn)
 
         threading.Thread(target=worker, daemon=True).start()
@@ -988,13 +1061,8 @@ class AirborneVoiceApp(Adw.Application):
             GLib.idle_add(self._set_idle_status, f"Mic error: {exc}")
             return
 
-        pre_roll: collections.deque[bytes] = collections.deque(maxlen=6)  # 480ms pre-roll
-        captured: list[bytes] = []
-        speech_started = False
-        voiced_streak = 0
-        silent_frames = 0
-        calib_rms: list[float] = []
-        noise_floor = 240.0
+        ear = Ear()
+        heard_anything = False
         max_speech_frames = int(20_000 / FRAME_MS)  # 20s cap
         end_silence_frames = int(1_050 / FRAME_MS)  # ~1.05s pause ends utterance
 
@@ -1003,41 +1071,20 @@ class AirborneVoiceApp(Adw.Application):
             chunk = proc.stdout.read(FRAME_BYTES)
             if not chunk:
                 break
-            rms = frame_rms(chunk)
-            level = min(1.0, rms / 3500.0)
+            heard_anything = True
+            was_speaking = ear.speaking
+            ear.hear(chunk)
+            level = min(1.0, ear.levels[-1] / 3500.0)
             GLib.idle_add(lambda lv=level: (self.meter.set_fraction(lv), False)[1] if not self._dismissed else False)
-
-            if len(calib_rms) < 6:
-                if rms < 1.0 and not calib_rms:
-                    continue
-                calib_rms.append(rms)
-                noise_floor = max(180.0, min(3200.0, sum(calib_rms) / len(calib_rms)))
-                pre_roll.append(chunk)
-                continue
-
-            thresh = max(noise_floor * 2.6, 520.0)
-            if not speech_started:
-                pre_roll.append(chunk)
-                if rms >= thresh:
-                    voiced_streak += 1
-                    if voiced_streak >= 2:
-                        speech_started = True
-                        captured.extend(pre_roll)
-                        silent_frames = 0
-                        GLib.idle_add(self.lbl_status.set_text, "Hearing you…")
-                else:
-                    voiced_streak = 0
-                    noise_floor = noise_floor * 0.94 + rms * 0.06
-                if self._vad_force_send.is_set():
-                    break
-            else:
-                captured.append(chunk)
-                if rms >= thresh * 0.72:
-                    silent_frames = 0
-                else:
-                    silent_frames += 1
-                if self._vad_force_send.is_set() or (self.hands_free and silent_frames >= end_silence_frames) or len(captured) >= max_speech_frames:
-                    break
+            if ear.speaking and not was_speaking:
+                GLib.idle_add(self.lbl_status.set_text, "Hearing you…")
+            if ear.is_deafened() and lower_microphone():
+                ear = Ear()
+            if self._vad_force_send.is_set() or ear.silent_frames >= end_silence_frames:
+                break
+            if ear.speaking and len(ear.frames) >= max_speech_frames:
+                break
+        captured = ear.frames if ear.speaking else []
 
         try:
             proc.terminate()
@@ -1053,9 +1100,14 @@ class AirborneVoiceApp(Adw.Application):
 
         if self._dismissed or (self._vad_stop.is_set() and not self._vad_force_send.is_set()):
             return
-        if not captured or len(captured) < 4:
-            if self.hands_free and not self._dismissed:
+        if not heard_anything:
+            GLib.idle_add(self._set_idle_status, "The microphone gives no sound. Check it in Settings, or type below.")
+            return
+        if len(captured) < 4:
+            if self.hands_free and not self._vad_force_send.is_set():
                 GLib.idle_add(lambda: (self._start_listening(), False)[1])
+            else:
+                GLib.idle_add(self._set_idle_status, "Heard nothing. Tap 🎙 and speak, or type below.")
             return
 
         # Write PCM directly to RAM (/dev/shm) for zero disk latency
@@ -1094,7 +1146,8 @@ class AirborneVoiceApp(Adw.Application):
             wbin = find_whisper_bin()
             wmod = find_whisper_model()
             res = subprocess.run(
-                [wbin, "-m", str(wmod), "-f", str(wav), "-bs", "1", "-nf", "-nt", "-np", "-t", "4"],
+                [wbin, "-m", str(wmod), "-f", str(wav), "-bs", "1", "-nf", "-nt", "-np", "-t", "4",
+                 "-ac", str(listening_window(wav.stat().st_size / 2 / SAMPLE_RATE))],
                 capture_output=True,
                 text=True,
                 env=tool_env(),
@@ -1107,8 +1160,10 @@ class AirborneVoiceApp(Adw.Application):
             # Drop Whisper silence hallucinations like "(blank audio)" or "[BLANK_AUDIO]"
             if re.fullmatch(r"[\[(].*[\])]|you\.?|thank you\.?", transcript.lower()):
                 transcript = ""
+        except subprocess.TimeoutExpired:
+            GLib.idle_add(self._set_idle_status, "Understanding this took too long. Please try again, or type below.")
+            return
         except (subprocess.SubprocessError, OSError) as exc:
-            transcript = ""
             GLib.idle_add(self._set_idle_status, f"Whisper error: {exc}")
             return
         finally:
@@ -1221,7 +1276,8 @@ class AirborneVoiceApp(Adw.Application):
 
             reply = "".join(full_chunks).strip()
             if not reply and err_text:
-                reply = err_text.splitlines()[-1][:280]
+                lines = err_text.splitlines()
+                reply = next((line for line in lines if line.lower().startswith("error")), lines[-1])[:280]
             if not reply:
                 reply = "Done."
             if should_speak and pending.strip() and not self._dismissed:

@@ -5,7 +5,7 @@ Manages:
 - Google Antigravity (`agy`), Claude Code (`claude`), Grok (`grok`), OpenAI Codex (`codex`),
   Gemini CLI (`gemini`), OpenCode (`opencode`)
 - Local Airborne Voice engine (`setup-voice [folder]`): baseline x86_64 whisper.cpp
-  (NO AVX/AVX2/BMI) + ggml-tiny.en-q5_1.bin + Piper TTS voice.
+  (NO AVX/AVX2/BMI) + ggml-tiny.en-q8_0.bin + Piper TTS voice.
 - Tailscale & SSH remote access helpers.
 """
 
@@ -23,7 +23,8 @@ VOICE_DATA = HOME / ".local/share/airborne"
 SYSTEM_VOICE = Path("/usr/share/ashlar/voice")  # comes with the ISO
 HUGGINGFACE = "https://huggingface.co"
 WHISPER_VERSION = "v1.9.6"
-WHISPER_MODEL = "ggml-tiny.en-q5_1.bin"
+WHISPER_MODEL = "ggml-tiny.en-q8_0.bin"  # q5_1 is smaller, and three times slower without AVX
+MODEL_URL = f"{HUGGINGFACE}/ggerganov/whisper.cpp/resolve/main/{WHISPER_MODEL}"
 PIPER_VERSION = "2023.11.14-2"
 PIPER_VOICE = "en_US-lessac-medium.onnx"
 AGENT_PATH = (
@@ -110,12 +111,16 @@ def setup_voice(dest: Path = VOICE_DATA) -> int:
     if dest == VOICE_DATA and voice_ready():
         print("==> The voice engine is already installed.")
         return 0
+    if dest == VOICE_DATA and engine_ready():  # it came with AshlarOS, before the faster model
+        (dest / "models").mkdir(parents=True, exist_ok=True)
+        download(MODEL_URL, dest / "models" / WHISPER_MODEL, "speech recognition (44 MB)")
+        print("==> The voice engine is ready.")
+        return 0
     bin_dir, mod_dir, piper_dir = dest / "bin", dest / "models", dest / "piper"
     bin_dir.mkdir(parents=True, exist_ok=True)
     mod_dir.mkdir(parents=True, exist_ok=True)
 
-    download(f"{HUGGINGFACE}/ggerganov/whisper.cpp/resolve/main/{WHISPER_MODEL}", mod_dir / WHISPER_MODEL,
-             "speech recognition (32 MB)")
+    download(MODEL_URL, mod_dir / WHISPER_MODEL, "speech recognition (44 MB)")
     voice = f"{HUGGINGFACE}/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium"
     download(f"{voice}/{PIPER_VOICE}.json", mod_dir / f"{PIPER_VOICE}.json", "voice settings")
     download(f"{voice}/{PIPER_VOICE}", mod_dir / PIPER_VOICE, "the speaking voice (63 MB)")
@@ -161,9 +166,13 @@ def setup_voice(dest: Path = VOICE_DATA) -> int:
 
 
 def voice_ready() -> bool:
-    return any((d / "bin/whisper-cli").exists() and (d / "models" / WHISPER_MODEL).exists()
-               and (d / "piper/piper").exists() and (d / "models" / PIPER_VOICE).exists()
-               for d in (VOICE_DATA, SYSTEM_VOICE))
+    return engine_ready() and any((d / "models" / WHISPER_MODEL).exists() for d in (VOICE_DATA, SYSTEM_VOICE))
+
+
+def engine_ready() -> bool:
+    """Without the model for recognizing speech, which may be an older one"""
+    parts = ("bin/whisper-cli", "piper/piper", f"models/{PIPER_VOICE}")
+    return any(all((d / part).exists() for part in parts) for d in (VOICE_DATA, SYSTEM_VOICE))
 
 
 def status_json() -> dict:

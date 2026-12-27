@@ -3,7 +3,6 @@
   "portrait_game_transform": "90",
   "voice_agent": "claude",
   "voice_speak_replies": true,
-  "voice_whisper_model": "tiny.en-q5_1",
   "nightlight_enabled": false,
   "nightlight_temp": 3400,
   "auto_brightness": true,

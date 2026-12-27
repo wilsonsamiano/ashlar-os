@@ -4,7 +4,7 @@ use crate::json::Json;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::mpsc;
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
 pub const CTL: &str = "/usr/local/bin/ashlar-ctl";
@@ -28,22 +28,23 @@ pub fn run(command: &mut Command, limit: Duration) -> Result<Printed, String> {
     let name = command.get_program().to_string_lossy().into_owned();
     let spawned = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn();
     let mut child = spawned.map_err(|error| format!("{name}: {error}"))?;
-    let read = |pipe: Option<Box<dyn Read + Send>>| {
-        let (send, receive) = mpsc::channel();
+    let read = |mut pipe: Option<Box<dyn Read + Send>>| {
+        let (all, (send, ended)) = (Arc::new(Mutex::new(Vec::new())), mpsc::channel());
+        let so_far = all.clone();
         std::thread::spawn(move || {
-            let mut all = Vec::new();
-            if let Some(mut pipe) = pipe {
-                let _ = pipe.read_to_end(&mut all);
+            let mut part = [0; 1 << 16];
+            while let Some(size @ 1..) = pipe.as_mut().and_then(|pipe| pipe.read(&mut part).ok()) {
+                so_far.lock().unwrap_or_else(PoisonError::into_inner).extend_from_slice(&part[..size]);
             }
-            let _ = send.send(all);
+            let _ = send.send(());
         });
-        receive
+        (all, ended)
     };
-    let out = read(child.stdout.take().map(|pipe| Box::new(pipe) as _));
-    let err = read(child.stderr.take().map(|pipe| Box::new(pipe) as _));
+    let (out, out_ended) = read(child.stdout.take().map(|pipe| Box::new(pipe) as _));
+    let (err, err_ended) = read(child.stderr.take().map(|pipe| Box::new(pipe) as _));
     let end = Instant::now() + limit;
     // Its output ends when it does. What it started may keep the output open for longer, so look at both.
-    let (mut printed, mut pause) = (None, 2);
+    let (mut has_ended, mut pause) = (false, 2);
     let status = loop {
         if let Ok(Some(status)) = child.try_wait() {
             break status;
@@ -53,17 +54,20 @@ pub fn run(command: &mut Command, limit: Duration) -> Result<Printed, String> {
             let _ = child.wait();
             return Err(format!("{name} took longer than {} seconds", limit.as_secs()));
         }
-        match printed {
-            None => printed = out.recv_timeout(Duration::from_millis(50)).ok(),
-            Some(_) => {
-                std::thread::sleep(Duration::from_millis(pause));
-                pause = (pause * 2).min(50);
-            }
+        if has_ended {
+            std::thread::sleep(Duration::from_millis(pause));
+            pause = (pause * 2).min(50);
+        } else {
+            has_ended = out_ended.recv_timeout(Duration::from_millis(50)).is_ok();
         }
     };
     let rest = Duration::from_millis(500);
-    let out = printed.or_else(|| out.recv_timeout(rest).ok()).unwrap_or_default();
-    let err = String::from_utf8_lossy(&err.recv_timeout(rest).unwrap_or_default()).into_owned();
+    if !has_ended {
+        let _ = out_ended.recv_timeout(rest);
+    }
+    let _ = err_ended.recv_timeout(rest);
+    let taken = |all: &Mutex<Vec<u8>>| std::mem::take(&mut *all.lock().unwrap_or_else(PoisonError::into_inner));
+    let (out, err) = (taken(&out), String::from_utf8_lossy(&taken(&err)).into_owned());
     Ok(Printed { success: status.success(), code: status.code().unwrap_or(-1), out, err })
 }
 
@@ -191,6 +195,8 @@ mod tests {
         assert_eq!((printed.text().as_str(), printed.err.as_str(), printed.code, printed.success), ("out\n", "err\n", 3, false));
         assert!(shell("sleep 5", 200).is_err());
         assert!(run(&mut Command::new("/no/such/program"), Duration::from_secs(1)).is_err());
+        // Something that goes on afterwards does not hide what was printed.
+        assert_eq!(shell("echo out; sleep 5 &", 3000).unwrap().text(), "out\n");
         // More than fits in a pipe
         assert_eq!(shell("head -c 300000 /dev/zero", 5000).unwrap().out.len(), 300_000);
     }

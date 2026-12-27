@@ -5,12 +5,14 @@
 //!   - where the finger is during a swipe, from ashlar-gestures, on ashlar-drag.sock
 //!
 //! The shell is being moved from Python to Rust, screen by screen (GitHub issue #7). Home,
-//! the taskbar and Cascade 3D are part of this program. The other screens are not yet: see screens.rs.
+//! the taskbar, the side rail and Cascade 3D are part of this program. The other screens are not yet: see screens.rs.
 
 mod cascade;
 mod gtk;
 mod home;
 mod menus;
+mod panel;
+mod rail;
 mod screens;
 mod taskbar;
 mod wifi;
@@ -20,6 +22,7 @@ use ashlar_native::wayfire::{self, Wayfire};
 use ashlar_native::{runtime_dir, screen_locked, spawn_shell};
 use cascade::Cascade;
 use home::Home;
+use rail::Rail;
 use screens::Screens;
 use taskbar::Taskbar;
 use std::cell::{Cell, RefCell};
@@ -37,6 +40,7 @@ struct Shell {
     cascade: RefCell<Option<Rc<Cascade>>>,
     home: RefCell<Option<Rc<Home>>>,
     taskbar: RefCell<Option<Rc<Taskbar>>>,
+    rail: RefCell<Option<Rc<Rail>>>,
     wayfire: RefCell<Wayfire>,
     /// The style sheet of the theme and the user's changes, and when these were made
     style: RefCell<Option<(gtk::Style, Option<SystemTime>)>>,
@@ -77,6 +81,7 @@ impl Shell {
                 self.close_cascade();
                 self.close_home();
                 self.close_taskbar();
+                self.close_rail();
                 self.screens.send(line.into());
                 "ok closed".into()
             }
@@ -84,6 +89,7 @@ impl Shell {
             ("super-nav", _) => return self.super_key(action),
             ("cascade", _) => self.cascade_command(action),
             ("home", _) => self.home_command(action),
+            ("rail", _) => self.rail_command(action),
             ("prism-bar", _) => self.taskbar_command(action),
             _ => return None,
         };
@@ -114,7 +120,7 @@ impl Shell {
                     return "err no-screen".into();
                 }
                 self.home.replace(home);
-                // The side rail looks here whether to show Home or Desktop.
+                // ashlar-shell-run looks here whether to bring it back after a crash.
                 let _ = fs::write(runtime_dir().join("ashlar-home.open"), std::process::id().to_string());
             }
         }
@@ -152,6 +158,53 @@ impl Shell {
     fn close_taskbar(&self) {
         if self.taskbar.take().is_some() {
             gtk::once_after(2000, gtk::tidy_memory);
+        }
+    }
+
+    /// `drag` opens it for a finger that has just begun to pull it in.
+    fn rail_command(self: &Rc<Self>, action: &str) -> String {
+        let open = self.rail.borrow().as_ref().is_some_and(|rail| !rail.is_closing());
+        match action {
+            "close" => self.close_rail(),
+            _ if screen_locked() => return "ok locked".into(),
+            "toggle" if open => self.close_rail(),
+            "open" | "drag" if open => {}
+            _ => {
+                self.close_rail();
+                if !gtk::start() {
+                    return "err no-screen".into();
+                }
+                self.load_style(false);
+                let start = match action {
+                    "controls" | "devices" => rail::Start::Controls,
+                    "drag" => rail::Start::Finger,
+                    _ => rail::Start::Buttons,
+                };
+                let shell = Rc::downgrade(self);
+                let rail = Rail::open(start, self.home.borrow().is_some(), move || {
+                    if let Some(shell) = shell.upgrade() {
+                        shell.close_rail();
+                    }
+                });
+                self.rail.replace(Some(rail));
+            }
+        }
+        "ok".into()
+    }
+
+    fn close_rail(&self) {
+        if self.rail.take().is_some() {
+            gtk::once_after(2000, gtk::tidy_memory);
+        }
+    }
+
+    fn drag_rail(self: &Rc<Self>, phase: &str, distance: f64, speed: f64) {
+        if phase == "begin" {
+            self.rail_command("drag");
+        }
+        let rail = self.rail.borrow().clone();
+        if let Some(rail) = rail {
+            rail.drag(phase == "end", distance, speed);
         }
     }
 
@@ -264,15 +317,15 @@ impl Shell {
     /// Reads what ashlar-gestures sends: '<rail|switcher> <begin|move|end> <distance> <speed>', or for the
     /// window pulled down from the top edge 'window <begin|move|cancel> <y> <x>'. The Python screens send
     /// 'screens <names>' when one of them opened or closed.
-    fn read_drag_line(&self) {
+    fn read_drag_line(self: &Rc<Self>) {
         let mut messages: Vec<String> = Vec::new();
         let mut message = [0; 256];
         while let Ok(size) = self.drag_line.recv(&mut message) {
             messages.push(String::from_utf8_lossy(&message[..size]).into_owned());
         }
-        let moves = |message: &String| message.starts_with("window move ");
+        let moves = |message: &String| ["window move ", "rail move "].into_iter().find(|start| message.starts_with(start));
         for (i, message) in messages.iter().enumerate() {
-            if moves(message) && messages.get(i + 1).is_some_and(moves) {
+            if moves(message).is_some_and(|what| messages.get(i + 1).and_then(moves) == Some(what)) {
                 continue; // Only the newest position matters.
             }
             let words: Vec<_> = message.split_whitespace().collect();
@@ -282,6 +335,11 @@ impl Shell {
                 ["window", phase, y, x] => {
                     if let (Ok(x), Ok(y)) = (x.parse(), y.parse()) {
                         self.pull_window(phase, x, y);
+                    }
+                }
+                ["rail", phase, distance, speed] => {
+                    if let (Ok(distance), Ok(speed)) = (distance.parse(), speed.parse()) {
+                        self.drag_rail(phase, distance, speed);
                     }
                 }
                 _ => self.screens.drag(&self.drag_line, message.as_bytes()),
@@ -438,6 +496,7 @@ fn main() -> std::io::Result<()> {
         cascade: RefCell::new(None),
         home: RefCell::new(None),
         taskbar: RefCell::new(None),
+        rail: RefCell::new(None),
         wayfire: RefCell::default(),
         style: RefCell::new(None),
         pulling: Cell::new(false),
@@ -468,6 +527,7 @@ fn main() -> std::io::Result<()> {
     shell.screens.stop();
     shell.close_home();
     shell.close_taskbar();
+    shell.close_rail();
     for name in ["ashlar-shell.sock", "ashlar-drag.sock"] {
         let _ = fs::remove_file(runtime.join(name));
     }

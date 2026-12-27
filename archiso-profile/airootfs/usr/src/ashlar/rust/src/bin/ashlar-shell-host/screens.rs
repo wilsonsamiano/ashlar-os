@@ -1,5 +1,5 @@
-//! The screens that are still written in Python (the side rail, switcher, Start, search and Airborne). They run in one program of their own, `ashlar-shell --screens`, which this starts, keeps
-//! running and passes commands to.
+//! The screens that are still written in Python (the switcher, Start, search and Airborne). They run in one
+//! program of their own, `ashlar-shell --screens`, which this starts, keeps running and passes commands to.
 
 use ashlar_native::{runtime_dir, screen_locked};
 use std::io::{Read, Write};

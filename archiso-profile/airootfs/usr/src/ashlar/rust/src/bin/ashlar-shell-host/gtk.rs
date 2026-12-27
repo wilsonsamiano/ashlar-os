@@ -85,6 +85,7 @@ unsafe extern "C" {
 
     fn gtk_css_provider_new() -> Ptr;
     fn gtk_css_provider_load_from_string(provider: Ptr, css: *const c_char);
+    fn gtk_style_context_remove_provider_for_display(display: Ptr, provider: Ptr);
     fn gtk_style_context_add_provider_for_display(display: Ptr, provider: Ptr, priority: c_uint);
     fn gtk_icon_theme_get_for_display(display: Ptr) -> Ptr;
     fn gtk_icon_theme_has_icon(theme: Ptr, name: *const c_char) -> c_int;
@@ -157,6 +158,15 @@ unsafe extern "C" {
     fn gtk_adjustment_get_upper(adjustment: Ptr) -> f64;
     fn gtk_adjustment_get_page_size(adjustment: Ptr) -> f64;
     fn gtk_overlay_new() -> Ptr;
+    fn gtk_scrolled_window_set_propagate_natural_width(scroller: Ptr, propagate: c_int);
+    fn gtk_stack_new() -> Ptr;
+    fn gtk_stack_add_child(stack: Ptr, child: Ptr) -> Ptr;
+    fn gtk_stack_set_hhomogeneous(stack: Ptr, same: c_int);
+    fn gtk_stack_set_transition_duration(stack: Ptr, ms: c_uint);
+    fn gtk_stack_set_transition_type(stack: Ptr, kind: c_int);
+    fn gtk_stack_set_visible_child(stack: Ptr, child: Ptr);
+    fn gtk_widget_get_width(widget: Ptr) -> c_int;
+    fn gtk_widget_set_name(widget: Ptr, name: *const c_char);
     fn gtk_overlay_set_child(overlay: Ptr, child: Ptr);
     fn gtk_overlay_add_overlay(overlay: Ptr, child: Ptr);
     fn gtk_fixed_new() -> Ptr;
@@ -406,6 +416,10 @@ impl Value {
     fn claim(&self) {
         unsafe { gtk_gesture_set_state(g_value_get_object(self), 1) };
     }
+    /// The widget that sent the signal, as the first value
+    pub fn object(&self) -> Object {
+        Object(unsafe { g_object_ref(g_value_get_object(self)) })
+    }
     pub fn enumeration(&self) -> i32 {
         unsafe { g_value_get_enum(self) }
     }
@@ -465,6 +479,15 @@ impl Object {
     pub fn set_class(&self, class: &str, on: bool) {
         let set = if on { gtk_widget_add_css_class } else { gtk_widget_remove_css_class };
         unsafe { set(self.0, c(class).as_ptr()) }
+    }
+    /// For a style that is only for this widget
+    pub fn name(self, name: &str) -> Self {
+        unsafe { gtk_widget_set_name(self.0, c(name).as_ptr()) };
+        self
+    }
+    /// How wide it is on the screen, 0 before it is shown
+    pub fn width(&self) -> i32 {
+        unsafe { gtk_widget_get_width(self.0) }
     }
     pub fn margins(self, top: i32, sides: i32, bottom: i32) -> Self {
         unsafe {
@@ -567,6 +590,13 @@ impl Object {
     pub fn scroll_to_top(&self) {
         unsafe { gtk_adjustment_set_value(gtk_scrolled_window_get_vadjustment(self.0), 0.0) }
     }
+    /// Adds a page to a `stack`.
+    pub fn add_page(&self, page: &Object) {
+        unsafe { gtk_stack_add_child(self.0, page.0) };
+    }
+    pub fn show_page(&self, page: &Object) {
+        unsafe { gtk_stack_set_visible_child(self.0, page.0) }
+    }
     /// Goes to a page of `pages`.
     pub fn go_to_page(&self, page: u32, animate: bool) {
         unsafe { adw_carousel_scroll_to(self.0, adw_carousel_get_nth_page(self.0, page), c_int::from(animate)) }
@@ -618,6 +648,9 @@ impl Object {
     }
     pub fn spin(&self, on: bool) {
         unsafe { gtk_spinner_set_spinning(self.0, c_int::from(on)) }
+    }
+    pub fn set_slider(&self, value: f64) {
+        unsafe { gtk_range_set_value(self.0, value) }
     }
     pub fn slider_value(&self) -> f64 {
         unsafe { gtk_range_get_value(self.0) }
@@ -824,6 +857,24 @@ pub fn list_scroller(child: &Object, most: i32) -> Object {
     scroller
 }
 
+/// As wide as the child. It scrolls when that is higher than the place for it.
+pub fn column_scroller(child: &Object) -> Object {
+    let scroller = scroller(child, false);
+    unsafe { gtk_scrolled_window_set_propagate_natural_width(scroller.0, 1) };
+    scroller
+}
+
+/// Shows one of its pages, as wide as that one. Another slides in from the side.
+pub fn stack(ms: u32) -> Object {
+    let stack = Object::new(unsafe { gtk_stack_new() });
+    unsafe {
+        gtk_stack_set_hhomogeneous(stack.0, 0);
+        gtk_stack_set_transition_type(stack.0, 6); // left and right
+        gtk_stack_set_transition_duration(stack.0, ms);
+    }
+    stack
+}
+
 /// A row that scrolls to the side when there is no room
 pub fn row_scroller(child: &Object) -> Object {
     let scroller = scroller(child, false);
@@ -1003,6 +1054,10 @@ impl Style {
         let provider = Object::owned(unsafe { gtk_css_provider_new() });
         unsafe { gtk_style_context_add_provider_for_display(gdk_display_get_default(), provider.0, priority) };
         Self(provider)
+    }
+
+    pub fn remove(&self) {
+        unsafe { gtk_style_context_remove_provider_for_display(gdk_display_get_default(), self.0.0) }
     }
 
     pub fn load(&self, css: &str) {

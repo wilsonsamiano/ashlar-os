@@ -1,0 +1,53 @@
+/* The side rail, and the card with the clock next to it */
+.rail-transparent { background-color: transparent; }
+.rail-bar {
+    background-color: #111111;
+    border-left: 1px solid rgba(255,255,255,0.12);
+    color: #ffffff;
+}
+.rail-hud {
+    background-color: rgba(17, 17, 17, 0.96);
+    border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 0px;
+    padding: 18px 24px;
+    color: #ffffff;
+    opacity: 0;
+    transform: translateX(-24px);
+    transition: transform 260ms cubic-bezier(0.1, 0.9, 0.2, 1.0), opacity 150ms linear;
+}
+.rail-hud-in {
+    opacity: 1;
+    transform: translateX(0px);
+}
+.hud-time { font-size: 54px; font-weight: 200; }
+.hud-date { font-size: 18px; font-weight: 300; color: #e5e7eb; }
+.hud-net { font-size: 14px; font-weight: 600; margin-top: 8px; }
+.hud-meta { font-size: 12px; color: #60a5fa; margin-top: 8px; }
+.rail-btn {
+    background: transparent;
+    color: #ffffff;
+    border: none;
+    border-radius: 0px;
+    min-width: 96px;
+    min-height: 82px;
+    padding: 8px;
+    transition: transform 80ms cubic-bezier(0.1, 0.9, 0.2, 1.0), background-color 110ms linear;
+}
+.rail-btn:hover { background: rgba(255,255,255,0.12); }
+.rail-btn:active { background: #0078d7; transform: scale(0.95); }
+.rail-icon { font-size: 26px; }
+.rail-text { font-size: 11px; font-weight: 600; }
+.quick-btn {
+    background: #20242c;
+    color: #ffffff;
+    border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 0px;
+    min-height: 46px;
+    padding: 8px 12px;
+    font-weight: 600;
+    transition: transform 80ms cubic-bezier(0.1, 0.9, 0.2, 1.0);
+}
+.quick-btn:active { transform: scale(0.96); }
+.quick-btn:checked { background: #0078d7; border-color: #38bdf8; }
+.danger-btn { background: #991b1b; border-color: #ef4444; }
+.install-btn { background: #00a300; border-color: #22c55e; }

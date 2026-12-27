@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 pub struct Battery {
     /// None without a battery
     pub percent: Option<i64>,
+    pub charging: bool,
     pub icon: String,
     /// How long it lasts, or what it is doing
     pub state: String,
@@ -39,6 +40,7 @@ fn read(folder: &Path) -> Battery {
     let Some((path, percent)) = found else {
         return Battery {
             percent: None,
+            charging: false,
             icon: "ac-adapter-symbolic".into(),
             state: "Running on AC power".into(),
             health: String::new(),
@@ -83,7 +85,7 @@ fn read(folder: &Path) -> Battery {
     let health = health.map(|percent| format!("Health {percent}%"));
     let cycles = number(path.join("cycle_count")).filter(|cycles| *cycles > 0).map(|cycles| format!("{cycles} cycles"));
     let health = health.into_iter().chain(cycles).collect::<Vec<_>>().join("  •  ");
-    Battery { percent: Some(percent), icon, state, health }
+    Battery { percent: Some(percent), charging: status == "Charging", icon, state, health }
 }
 
 /// The power mode that was chosen: battery, balanced or performance
@@ -126,6 +128,7 @@ mod tests {
         let charging = battery("charging", &[("BAT1/status", "Charging"), ("ADP1/online", "1")]);
         assert_eq!((charging.state.as_str(), charging.icon.as_str()), ("45m until full", "battery-level-80-charging-symbolic"));
         let full = with("full", &[("BAT1/status", "Not charging"), ("BAT1/capacity", "100"), ("ADP1/online", "1")]);
+        assert_eq!((charging.charging, using.charging, full.charging), (true, false, false));
         assert_eq!((full.state.as_str(), full.icon.as_str()), ("Plugged in", "battery-level-100-charged-symbolic"));
         assert_eq!(with("none", &[("ADP1/online", "1")]).percent, None);
     }

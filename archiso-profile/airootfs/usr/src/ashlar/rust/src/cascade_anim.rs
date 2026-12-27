@@ -66,6 +66,63 @@ impl Layout {
     }
 }
 
+/// How far a finger must move before Cascade treats it as a swipe rather than a tap.
+pub const FINGER_SLOP: f64 = 12.0;
+
+/// What a finger on the cards is doing. Left, right and down move through the windows.
+/// Up closes the front one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Finger {
+    /// Sideways. Positive is to the right, which goes to the next card.
+    Across,
+    /// Down through the open windows. Positive is downward, which goes to the next card.
+    Browse,
+    /// Up on the front window, which closes it once the finger has gone far enough.
+    Close,
+}
+
+/// The direction of a finger, once one way is clearly ahead of the other. `across` and `down`
+/// are how far it is from where it touched, in points. Down is positive. A direction already
+/// chosen stays chosen, so a small wobble does not jump from browsing to closing.
+pub fn finger_kind(across: f64, down: f64, chosen: Option<Finger>) -> Option<Finger> {
+    if chosen.is_some() {
+        return chosen;
+    }
+    let (ax, ay) = (across.abs(), down.abs());
+    let lead = ax.max(ay);
+    if lead < FINGER_SLOP || lead < ax.min(ay) * 1.5 {
+        return None;
+    }
+    Some(if ay > ax {
+        if down > 0.0 { Finger::Browse } else { Finger::Close }
+    } else {
+        Finger::Across
+    })
+}
+
+/// Where the front card sits while a finger closes it, and how solid it still looks.
+/// `up` is how far the finger has moved up, in points. The card stays under the finger.
+pub fn closing_card(up: f64, card_h: f64) -> (f64, f64) {
+    let up = up.max(0.0);
+    let fade = (1.0 - up / (card_h * 0.65)).clamp(0.2, 1.0);
+    (-up, fade)
+}
+
+/// A swipe up closes the front window when it has travelled this far, or when it was a flick
+/// that had already left the card.
+pub fn should_close(up: f64, speed_up: f64) -> bool {
+    up >= SWIPE || (up >= 24.0 && speed_up >= 700.0)
+}
+
+/// Which card is in front after the one at `front` is removed. The card that was behind it takes its place.
+pub fn after_dismiss(front: usize, cards: usize) -> usize {
+    if cards <= 1 {
+        return 0;
+    }
+    let next = (front + 1) % cards;
+    if next > front { next - 1 } else { next }
+}
+
 pub fn ease_out_cubic(t: f64) -> f64 {
     1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
 }
@@ -206,6 +263,25 @@ mod tests {
         let settle = |distance: f64, speed| layout.settle(0.0, layout.flips(distance), distance, speed);
         assert_eq!([settle(60.0, 10.0), settle(-60.0, -10.0), settle(20.0, 0.0), settle(30.0, 2500.0)], [1.0, -1.0, 0.0, 1.0]);
         assert_eq!([settle(150.0, -400.0), settle(900.0, 100.0)], [0.0, 2.0]); // taken back; two cards on
+    }
+
+    #[test]
+    fn down_browses_and_up_closes() {
+        assert_eq!([finger_kind(8.0, 4.0, None), finger_kind(40.0, 40.0, None)], [None, None]);
+        assert_eq!(finger_kind(90.0, 10.0, None), Some(Finger::Across));
+        assert_eq!(finger_kind(-90.0, 12.0, None), Some(Finger::Across));
+        assert_eq!(finger_kind(8.0, 70.0, None), Some(Finger::Browse));
+        assert_eq!(finger_kind(8.0, -70.0, None), Some(Finger::Close));
+        // A chosen direction stays, even when the finger then moves the other way.
+        assert_eq!(finger_kind(200.0, -40.0, Some(Finger::Close)), Some(Finger::Close));
+        assert_eq!(finger_kind(4.0, 200.0, Some(Finger::Across)), Some(Finger::Across));
+        assert!(closing_card(0.0, 800.0) == (0.0, 1.0));
+        let (y, fade) = closing_card(130.0, 800.0);
+        assert_eq!(y, -130.0);
+        assert!(fade < 1.0 && fade > 0.2, "{fade}");
+        assert!(should_close(60.0, 0.0) && !should_close(40.0, 0.0));
+        assert!(should_close(30.0, 900.0) && !should_close(10.0, 2000.0));
+        assert_eq!([after_dismiss(0, 4), after_dismiss(2, 4), after_dismiss(3, 4), after_dismiss(0, 1)], [0, 2, 0, 0]);
     }
 
     #[test]

@@ -4,9 +4,10 @@
 //!     use is in front.
 //!   - Every card is a live picture of its window, also of a minimized one. A window without a
 //!     picture gets a small title bar with the app's icon and name.
-//!   - The cards fill almost the whole screen. The front one follows the finger: swipe left or right,
-//!     scroll, or press Tab or the arrows to flip through the stack. Tap the front window to open it,
-//!     or a card behind it to bring that forward. A tap beside the cards, or Escape, closes Cascade.
+//!   - The cards fill almost the whole screen. Swipe left, right or down to move through them, and
+//!     swipe up to close the front window. Scroll, or press Tab or the arrows, to flip as well.
+//!     Tap the front window to open it, or a card behind it to bring that forward. A tap beside the
+//!     cards, or Escape, closes Cascade.
 //!   - Opened with Super+Tab, it opens the front window as soon as Super is let go.
 
 use crate::camera::Camera;
@@ -24,7 +25,7 @@ const PICTURE_REFRESH_MS: u32 = 110;
 /// The cards behind the front one, and all of them at first, have pictures of this part of the size.
 const SMALL: f64 = 0.5;
 /// A finger that moves less than this taps.
-const TAP: f64 = 12.0;
+const TAP: f64 = anim::FINGER_SLOP;
 
 // From gdkkeysyms.h and gdkenums.h
 const TAB: u32 = 0xff09;
@@ -69,12 +70,17 @@ struct Swipe {
     y: f64,
     /// Where the stack was
     start: f64,
-    distance: f64,
     /// The furthest it was from where it began
     furthest: f64,
-    /// In points a second, and when that was
-    speed: f64,
+    /// Smoothed speed on each axis, in points a second, so the first sample is not a flick
+    speed_x: f64,
+    speed_y: f64,
+    /// The last offsets from where the finger touched
+    across: f64,
+    down: f64,
     time: f64,
+    /// None until left, right, down or up has clearly won
+    kind: Option<anim::Finger>,
 }
 
 pub struct Cascade {
@@ -86,7 +92,11 @@ pub struct Cascade {
     layout: Layout,
     /// The screen, and the function that hears when it is turned
     screen: (Object, Cell<usize>),
-    cards: Vec<Card>,
+    cards: RefCell<Vec<Card>>,
+    /// How far the front card is pushed up while a finger closes it. Negative is up.
+    lift: Cell<f64>,
+    lift_from: Cell<f64>,
+    lift_since: Cell<Option<f64>>,
     camera: RefCell<Camera>,
     /// Opened with Super+Tab
     hold_super: bool,
@@ -175,7 +185,10 @@ impl Cascade {
             screen: (screen, Cell::new(0)),
             swipe: Cell::new(None),
             target: Cell::new(if cards.len() > 1 { step.unwrap_or(0) as f64 } else { 0.0 }),
-            cards,
+            cards: RefCell::new(cards),
+            lift: Cell::new(0.0),
+            lift_from: Cell::new(0.0),
+            lift_since: Cell::new(None),
             camera: RefCell::new(camera),
             hold_super: step.is_some(),
             saw_super: Cell::new(false),
@@ -270,7 +283,10 @@ impl Cascade {
         swipe.on("drag-begin", self.handler(|cascade, values| cascade.finger_down(values[1].double(), values[2].double())));
         swipe.on("drag-update", self.handler(|cascade, values| cascade.finger_moves(values[1].double(), values[2].double())));
         swipe.on("drag-end", self.handler(|cascade, _| cascade.finger_up()));
-        swipe.on("cancel", self.handler(|cascade, _| cascade.settle(cascade.position.get().round())));
+        swipe.on("cancel", self.handler(|cascade, _| {
+            cascade.spring_lift();
+            cascade.settle(cascade.position.get().round());
+        }));
         self.window.add_controller(swipe);
 
         // The cards have the size of the screen as it was.
@@ -283,39 +299,70 @@ impl Cascade {
     fn finger_down(&self, x: f64, y: f64) {
         if !self.closing.get() {
             let start = self.position.get();
-            self.swipe.set(Some(Swipe { x, y, start, distance: 0.0, furthest: 0.0, speed: 0.0, time: now_s() }));
+            self.lift.set(0.0);
+            self.swipe.set(Some(Swipe {
+                x,
+                y,
+                start,
+                furthest: 0.0,
+                speed_x: 0.0,
+                speed_y: 0.0,
+                across: 0.0,
+                down: 0.0,
+                time: now_s(),
+                kind: None,
+            }));
         }
     }
 
-    fn finger_moves(&self, distance: f64, down: f64) {
+    fn finger_moves(&self, across: f64, down: f64) {
         let Some(mut swipe) = self.swipe.get().filter(|_| !self.closing.get()) else { return };
-        let (now, before) = (now_s(), swipe.distance);
+        let now = now_s();
         let passed = (now - swipe.time).max(0.001);
         // The last hundredths of a second count, not one event alone.
         let weight = (passed / 0.04).min(1.0);
-        swipe.speed += ((distance - before) / passed - swipe.speed) * weight;
-        (swipe.distance, swipe.time) = (distance, now);
-        swipe.furthest = swipe.furthest.max(distance.hypot(down));
+        let smooth = |speed: f64, delta: f64| speed + (delta / passed - speed) * weight;
+        swipe.speed_x = smooth(swipe.speed_x, across - swipe.across);
+        swipe.speed_y = smooth(swipe.speed_y, down - swipe.down);
+        swipe.kind = anim::finger_kind(across, down, swipe.kind);
+        swipe.across = across;
+        swipe.down = down;
+        swipe.time = now;
+        swipe.furthest = swipe.furthest.max(across.hypot(down));
         self.swipe.set(Some(swipe));
-        if swipe.furthest >= TAP && self.cards.len() > 1 {
-            let position = swipe.start + self.layout.flips(distance);
-            self.position.set(position);
-            if self.target.replace(position.round()) != position.round() {
-                self.show_title();
+        match swipe.kind {
+            Some(anim::Finger::Close) => {
+                let (y, _) = anim::closing_card((-down).max(0.0), self.layout.card_h);
+                self.lift.set(y);
+                self.arrange(1.0);
             }
-            self.arrange(1.0);
+            Some(kind) if self.cards.borrow().len() > 1 => {
+                self.lift.set(0.0);
+                let distance = if kind == anim::Finger::Browse { down } else { across };
+                let position = swipe.start + self.layout.flips(distance);
+                self.position.set(position);
+                if self.target.replace(position.round()) != position.round() {
+                    self.show_title();
+                }
+                self.arrange(1.0);
+            }
+            _ => {}
         }
     }
 
     fn finger_up(&self) {
         let Some(swipe) = self.swipe.get().filter(|_| !self.closing.get()) else { return };
+        self.swipe.set(None);
         if swipe.furthest < TAP {
-            self.swipe.set(None);
-            let poses = anim::poses(&self.layout, self.position.get(), self.cards.len(), 1.0, 1.0);
-            let sizes: Vec<_> = self.cards.iter().map(|card| card.size).collect();
-            match anim::card_at(&self.layout, &poses, &sizes, swipe.x, swipe.y) {
+            let cards = self.cards.borrow();
+            let poses = anim::poses(&self.layout, self.position.get(), cards.len(), 1.0, 1.0);
+            let sizes: Vec<_> = cards.iter().map(|card| card.size).collect();
+            let count = cards.len();
+            let hit = anim::card_at(&self.layout, &poses, &sizes, swipe.x, swipe.y);
+            drop(cards);
+            match hit {
                 None => self.close(),
-                Some(card) => match anim::flips_to(card, self.target.get(), self.cards.len()) {
+                Some(card) => match anim::flips_to(card, self.target.get(), count) {
                     0 => self.open_front(),
                     flips => self.step(flips),
                 },
@@ -323,15 +370,74 @@ impl Cascade {
             return;
         }
         // A finger that rested before it let go has no speed left.
-        let speed = if now_s() - swipe.time > 0.08 { 0.0 } else { swipe.speed };
-        self.settle(self.layout.settle(swipe.start, self.position.get(), swipe.distance, speed));
+        let rested = now_s() - swipe.time > 0.08;
+        match swipe.kind {
+            Some(anim::Finger::Close) => {
+                let up = (-swipe.down).max(0.0);
+                let speed = if rested { 0.0 } else { -swipe.speed_y };
+                if anim::should_close(up, speed) && self.dismiss_front() {
+                    return;
+                }
+                self.spring_lift();
+                self.settle(self.position.get());
+            }
+            Some(kind) => {
+                self.lift.set(0.0);
+                let (distance, speed) = if kind == anim::Finger::Browse {
+                    (swipe.down, swipe.speed_y)
+                } else {
+                    (swipe.across, swipe.speed_x)
+                };
+                let speed = if rested { 0.0 } else { speed };
+                self.settle(self.layout.settle(swipe.start, self.position.get(), distance, speed));
+            }
+            None => {
+                self.lift.set(0.0);
+                self.settle(swipe.start);
+            }
+        }
+    }
+
+    /// Lets a card that was pushed up fall back into the stack.
+    fn spring_lift(&self) {
+        self.lift_from.set(self.lift.get());
+        self.lift_since.set(None);
+    }
+
+    /// Closes the front window and lets the card behind it take the front. False when the front
+    /// card is the desktop, which is not a window.
+    fn dismiss_front(&self) -> bool {
+        let mut cards = self.cards.borrow_mut();
+        let count = cards.len();
+        if count == 0 {
+            return false;
+        }
+        let front = anim::front_card(self.position.get(), count);
+        let Some(id) = cards[front].window.as_ref().map(|window| window.id) else {
+            return false;
+        };
+        let widget = cards[front].widget.clone();
+        cards.remove(front);
+        let at = anim::after_dismiss(front, count) as f64;
+        drop(cards);
+        self.stage.remove(&widget);
+        self.lift.set(0.0);
+        self.position.set(at);
+        self.from.set(at);
+        self.target.set(at);
+        self.flipping.set(None);
+        self.order.borrow_mut().clear();
+        spawn_shell(&format!("/usr/local/bin/ashlar-toplevel close {id}"));
+        self.show_title();
+        self.arrange(1.0);
+        true
     }
 
     /// Lets the stack come to rest at this card.
     fn settle(&self, target: f64) {
         self.swipe.set(None);
         self.from.set(self.position.get());
-        self.target.set(if self.cards.len() > 1 { target } else { 0.0 });
+        self.target.set(if self.cards.borrow().len() > 1 { target } else { 0.0 });
         self.flipping.set(None);
         self.show_title();
         self.move_cards();
@@ -390,23 +496,30 @@ impl Cascade {
         }
     }
 
-    fn front(&self) -> &Card {
-        &self.cards[anim::front_card(self.target.get(), self.cards.len())]
-    }
-
     fn open_front(&self) {
         if self.closing.get() {
             return;
         }
-        spawn_shell(&match &self.front().window {
-            Some(window) => format!("sleep 0.06 && /usr/local/bin/ashlar-toplevel activate {}", window.id),
-            None => "sleep 0.06 && /usr/local/bin/ashlar-toplevel show-desktop".into(),
-        });
+        let command = {
+            let cards = self.cards.borrow();
+            let front = &cards[anim::front_card(self.target.get(), cards.len())];
+            match &front.window {
+                Some(window) => format!("sleep 0.06 && /usr/local/bin/ashlar-toplevel activate {}", window.id),
+                None => "sleep 0.06 && /usr/local/bin/ashlar-toplevel show-desktop".into(),
+            }
+        };
+        spawn_shell(&command);
         self.close();
     }
 
     fn show_title(&self) {
-        self.title.set_text(self.front().title());
+        let cards = self.cards.borrow();
+        if cards.is_empty() {
+            return;
+        }
+        let title = cards[anim::front_card(self.target.get(), cards.len())].title().to_string();
+        drop(cards);
+        self.title.set_text(&title);
     }
 
     /// Keeps the pictures live, one window at a time and the front one most often. Never during a
@@ -415,12 +528,24 @@ impl Cascade {
         if self.moving.get() || self.swipe.get().is_some() {
             return;
         }
-        let live = || self.cards.iter().filter(|card| card.picture.is_some());
-        let card = if turn % 2 == 1 { Some(self.front()) } else { live().nth(turn / 2 % live().count().max(1)) };
-        let part = |card: &Card| if std::ptr::eq(card, self.front()) { 1.0 } else { SMALL };
-        if let Some(card @ Card { picture: Some(picture), view: Some(view), .. }) = card
-            && let Some(texture) = self.camera.borrow_mut().small_picture(*view, part(card))
-        {
+        let cards = self.cards.borrow();
+        if cards.is_empty() {
+            return;
+        }
+        let front = anim::front_card(self.target.get(), cards.len());
+        let live: Vec<usize> = cards.iter().enumerate().filter(|(_, card)| card.picture.is_some()).map(|(index, _)| index).collect();
+        let index = if turn % 2 == 1 {
+            front
+        } else if live.is_empty() {
+            return;
+        } else {
+            live[turn / 2 % live.len()]
+        };
+        let part = if index == front { 1.0 } else { SMALL };
+        let Some(view) = cards[index].view else { return };
+        let Some(picture) = cards[index].picture.clone() else { return };
+        drop(cards);
+        if let Some(texture) = self.camera.borrow_mut().small_picture(view, part) {
             picture.set_picture(&texture);
         }
     }
@@ -464,23 +589,33 @@ impl Cascade {
             let (from, target) = (self.from.get(), self.target.get());
             self.position.set(if flip < 1.0 { from + (target - from) * anim::ease_out_cubic(flip) } else { target });
         }
+        // A card pushed up to be closed falls back when the finger lets go short of closing it.
+        let holding_close = self.swipe.get().is_some_and(|swipe| swipe.kind == Some(anim::Finger::Close));
+        if !holding_close && self.lift.get() != 0.0 {
+            let back = progress(&self.lift_since, now, 200.0);
+            let from = self.lift_from.get();
+            self.lift.set(if back < 1.0 { from * (1.0 - anim::ease_out_cubic(back)) } else { 0.0 });
+        }
         self.arrange(1.0);
-        let moving = !self.opened.get() || (!held && self.position.get() != self.target.get());
+        let moving = !self.opened.get() || (!held && self.position.get() != self.target.get()) || self.lift.get() != 0.0;
         self.moving.set(moving);
         moving
     }
 
     /// Puts every card where it belongs right now. `shown` goes from 1 to 0 while closing.
     fn arrange(&self, shown: f64) {
-        let poses = anim::poses(&self.layout, self.position.get(), self.cards.len(), self.open.get(), shown);
+        let cards = self.cards.borrow();
+        let poses = anim::poses(&self.layout, self.position.get(), cards.len(), self.open.get(), shown);
         let order = anim::paint_order(&poses);
         if order != *self.order.borrow() {
             for card in &order {
-                self.stage.raise(&self.cards[*card].widget);
+                self.stage.raise(&cards[*card].widget);
             }
             self.order.replace(order);
         }
-        for (card, pose) in self.cards.iter().zip(&poses) {
+        let front = anim::front_card(self.position.get(), cards.len());
+        let lift = self.lift.get();
+        for (index, (card, pose)) in cards.iter().zip(&poses).enumerate() {
             let (was_visible, was_front) = card.look.replace((pose.visible, pose.front));
             if was_visible != pose.visible {
                 card.widget.show(pose.visible);
@@ -489,8 +624,14 @@ impl Cascade {
                 card.widget.set_class("flip-card-front", pose.front);
             }
             if pose.visible {
-                card.widget.set_opacity(pose.opacity);
-                self.stage.place(&card.widget, pose.x, pose.y, pose.scale, pose.scale);
+                let (y, opacity) = if index == front && lift < 0.0 {
+                    let (_, fade) = anim::closing_card(-lift, self.layout.card_h);
+                    (pose.y + lift, pose.opacity * fade)
+                } else {
+                    (pose.y, pose.opacity)
+                };
+                card.widget.set_opacity(opacity);
+                self.stage.place(&card.widget, pose.x, y, pose.scale, pose.scale);
             }
         }
     }

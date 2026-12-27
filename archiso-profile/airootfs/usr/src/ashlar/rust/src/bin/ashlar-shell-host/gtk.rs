@@ -96,6 +96,7 @@ unsafe extern "C" {
     fn gtk_window_present(window: Ptr);
     fn gtk_window_destroy(window: Ptr);
     fn gtk_window_is_active(window: Ptr) -> c_int;
+    fn gtk_window_set_focus(window: Ptr, widget: Ptr);
 
     fn gtk_widget_add_css_class(widget: Ptr, class: *const c_char);
     fn gtk_widget_remove_css_class(widget: Ptr, class: *const c_char);
@@ -192,6 +193,7 @@ unsafe extern "C" {
     fn gtk_toggle_button_get_active(button: Ptr) -> c_int;
     fn gtk_search_entry_new() -> Ptr;
     fn gtk_search_entry_set_placeholder_text(entry: Ptr, text: *const c_char);
+    fn gtk_search_entry_set_key_capture_widget(entry: Ptr, widget: Ptr);
     fn gtk_editable_get_text(entry: Ptr) -> *const c_char;
     fn gtk_picture_new_for_paintable(paintable: Ptr) -> Ptr;
     fn gtk_picture_set_paintable(picture: Ptr, paintable: Ptr);
@@ -202,6 +204,7 @@ unsafe extern "C" {
     fn gtk_image_set_pixel_size(image: Ptr, size: c_int);
 
     fn gtk_event_controller_key_new() -> Ptr;
+    fn gtk_event_controller_focus_new() -> Ptr;
     fn gtk_event_controller_scroll_new(flags: c_int) -> Ptr;
     fn gtk_event_controller_set_propagation_phase(controller: Ptr, phase: c_int);
     fn gtk_gesture_drag_new() -> Ptr;
@@ -741,6 +744,10 @@ impl Object {
         // SAFETY: GTK gives text that ends with a zero, and it is copied before anything can change it.
         unsafe { CStr::from_ptr(gtk_editable_get_text(self.0)) }.to_string_lossy().into_owned()
     }
+    /// What is typed anywhere in the window goes to this `search_field`, which then tells `search-started`.
+    pub fn takes_keys_of(&self, window: &Object) {
+        unsafe { gtk_search_entry_set_key_capture_widget(self.0, window.0) }
+    }
     pub fn set_icon(&self, name: &str) {
         unsafe { gtk_image_set_from_icon_name(self.0, c(name).as_ptr()) }
     }
@@ -757,6 +764,15 @@ impl Object {
     }
     pub fn present(&self) {
         unsafe { gtk_window_present(self.0) }
+    }
+    /// Nothing in the window has the focus, so the on-screen keyboard stays away.
+    pub fn focus_nothing(&self) {
+        unsafe { gtk_window_set_focus(self.0, null_mut()) }
+    }
+    /// A `screen_window` that ends above the taskbar
+    pub fn above_taskbar(self) -> Self {
+        unsafe { gtk_layer_set_exclusive_zone(self.0, 0) };
+        self
     }
     pub fn is_active(&self) -> bool {
         unsafe { gtk_window_is_active(self.0) != 0 }
@@ -1027,6 +1043,11 @@ pub fn texture_from_pixels(width: usize, height: usize, pixels: &[u8]) -> Option
 /// Sees keys before the widgets do.
 pub fn key_controller() -> Object {
     first(Object::owned(unsafe { gtk_event_controller_key_new() }))
+}
+
+/// Tells `enter` when a widget, or something in it, gets the focus
+pub fn focus_controller() -> Object {
+    Object::owned(unsafe { gtk_event_controller_focus_new() })
 }
 
 /// Scrolling up and down, a step at a time

@@ -2,14 +2,13 @@
 # Locks the screen: a curtain with the clock, the keypad for the PIN, and face unlock.
 #
 # This runs the lock screen and starts it again if it ends without unlocking. The compositor keeps the screen
-# locked all that time, so without a lock screen nobody could get in again. For the same reason it does not give
-# up, and takes turns with the lock screen in Python (ashlar-lock-old) in case the one in Rust does not work.
+# locked all that time, so without a lock screen nobody could get in again. For the same reason it does not give up.
 export MALLOC_ARENA_MAX=2 WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-1}"
 runtime="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 pid_file="$runtime/ashlar-lock.pid" # while this program runs, everybody knows that the screen is locked
-screens=(/usr/local/bin/ashlar-lock-screen /usr/local/bin/ashlar-lock-old)
-# A tablet that could not build the one in Rust yet
-[[ -x "${screens[0]}" ]] || screens=(/usr/local/bin/ashlar-lock-old)
+screen=/usr/local/bin/ashlar-lock-screen
+# A tablet that could not build it yet still has the old one in Python.
+[[ -x "$screen" ]] || screen=/usr/local/bin/ashlar-lock-old
 
 # Only one at a time, also when two are started at the same moment
 exec 9>"$runtime/ashlar-lock.lock"
@@ -30,7 +29,7 @@ trap 'rm -f "$pid_file"' EXIT
 
 crashes=0
 # Only a real unlock ends with 0.
-until "${screens[crashes % ${#screens[@]}]}" 9>&-; do
+until "$screen" 9>&-; do
     ((++crashes))
     # When the desktop ends, the lock screen may notice before the desktop has let go of its lock.
     sleep "$((crashes > 4 ? 2 : 0)).3"

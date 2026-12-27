@@ -314,14 +314,14 @@ class FaceUnlock(unittest.TestCase):
     def test_lock_looks_for_the_file_enroll_writes(self):
         self.assertIn('f"{user}.npy"', (BIN / "faceunlock").read_text())
         lock_screen = AIROOTFS / "usr/src/ashlar/rust/src/bin/ashlar-lock-screen/main.rs"
-        for file in (lock_screen, *(BIN / name for name in ("ashlar-lock-old", "ashlar-settings", "ashlar-autostart"))):
+        for file in (lock_screen, *(BIN / name for name in ("ashlar-settings", "ashlar-autostart"))):
             self.assertIn("/etc/keyboardpop/face/ashlar.npy", file.read_text(), file.name)
 
 
 class LockScreen(unittest.TestCase):
     """`ashlar-lock` must bring the lock screen back until it was unlocked, or nobody can get in anymore."""
 
-    def lock(self, new: str | None, old: str, desktop_runs: bool = True) -> tuple[int, list[str], bool]:
+    def lock(self, new: str | None, old: str | None, desktop_runs: bool = True) -> tuple[int, list[str], bool]:
         """How it ended, which lock screens ran, and whether the tablet still counts as locked"""
         with (tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX) as desktop,
               open(f"{tmp}/wayland-1.lock", "w") as held):
@@ -341,14 +341,13 @@ class LockScreen(unittest.TestCase):
 
     def test_it_comes_back_until_it_was_unlocked(self):
         new, old = "ashlar-lock-screen", "ashlar-lock-old"
-        self.assertEqual(self.lock("exit 0", "exit 0"), (0, [new], False))
-        self.assertEqual(self.lock("exit 1", "exit 0"), (0, [new, old], False))
-        self.assertEqual(self.lock("kill -9 $$", "exit 0"), (0, [new, old], False))
-        self.assertEqual(self.lock(None, "((n == 3))"), (0, [old] * 3, False))
-        self.assertEqual(self.lock("((n == 21))", "exit 1"), (0, [new, old] * 10 + [new], False))
+        self.assertEqual(self.lock("exit 0", None), (0, [new], False))
+        self.assertEqual(self.lock("((n == 21))", None), (0, [new] * 21, False))
+        self.assertEqual(self.lock("((n == 3)) || kill -9 $$", None), (0, [new] * 3, False))
+        self.assertEqual(self.lock(None, "((n == 3))"), (0, [old] * 3, False))  # a tablet that could not build it yet
 
     def test_it_ends_with_its_desktop(self):
-        self.assertEqual(self.lock("exit 1", "exit 0", desktop_runs=False), (1, ["ashlar-lock-screen"], False))
+        self.assertEqual(self.lock("exit 1", None, desktop_runs=False), (1, ["ashlar-lock-screen"], False))
 
     def test_only_one_runs(self):
         with tempfile.TemporaryDirectory() as tmp, open(f"{tmp}/ashlar-lock.lock", "w") as held:

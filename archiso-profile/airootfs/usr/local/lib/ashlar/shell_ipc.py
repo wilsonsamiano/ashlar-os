@@ -76,6 +76,8 @@ def send_shell_cmd(surface: str, action: str, *args: str, timeout: float = 0.5) 
         s.close()
 
 
+# Only for the old lock screen in Python (ashlar-lock-old), on tablets that could not build the one in Rust.
+# Without this function it would not start there, and nobody could get in.
 def apply_user_css(force: bool = False) -> bool:
     """Load or live-reload theme.css (written by ashlar-theme) and shell.css (yours) at STYLE_PROVIDER_PRIORITY_USER."""
     global _USER_CSS_PROVIDER, _USER_CSS_MTIME

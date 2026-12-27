@@ -1,5 +1,6 @@
 //! What search finds: apps, AI assistants, pages of Settings, files and websites. It also calculates and runs commands.
 
+use crate::ai_apps::command_of;
 use crate::apps::{self, App, Icons};
 use crate::calculator::calculate;
 use crate::{home, quote_word};
@@ -123,7 +124,10 @@ fn in_terminal(command: &str) -> String {
 
 impl Search {
     pub fn load() -> Search {
-        let apps = apps::installed_apps();
+        let mut apps = apps::installed_apps();
+        // These have their own entry here.
+        let own = |app: &App| ASSISTANTS.iter().any(|(program, ..)| app.is_ai_tool() && command_of(&app.id) == *program);
+        apps.retain(|app| !own(app));
         let removed = apps::removed_apps();
         let assistants = ASSISTANTS.iter().filter(|(program, ..)| !removed.iter().any(|app| app == program));
         let assistants = assistants.map(|&(program, title, about, words)| {

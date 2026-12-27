@@ -6,6 +6,7 @@
 //! Left out on purpose: apps that need AVX/AVX2, which this tablet's processor lacks (Jan and LM Studio say so
 //! themselves).
 
+use crate::apps::App;
 use crate::recipes::{self, Result, Workplace, fetch, fetch_json, files_in, is_in, is_program, program, run, say, write};
 use crate::{home, quote_word};
 use std::collections::BTreeSet;
@@ -495,6 +496,24 @@ pub fn update_all() -> bool {
         }
     }
     all_worked
+}
+
+/// The installed tools for the terminal, as apps for Start, Home and search: they bring no launchers.
+pub fn tools() -> Vec<App> {
+    let ids = all().into_iter().filter(|id| !has_window(id) && installed(id)).collect::<Vec<_>>();
+    if ids.is_empty() {
+        return Vec::new();
+    }
+    let catalog = crate::store::catalog();
+    let name = |id: &str| catalog.iter().find(|item| item.text("id") == id).map_or(id, |item| item.text("name")).to_string();
+    let app = |id: &str| App {
+        id: id.into(),
+        title: name(id),
+        icon: "foot".into(),
+        command: format!("foot -e ashlar-ai run {id}"),
+        window_class: String::new(),
+    };
+    ids.into_iter().map(app).collect()
 }
 
 /// The id of every app there is a recipe for

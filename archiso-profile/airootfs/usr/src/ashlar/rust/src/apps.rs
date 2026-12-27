@@ -46,6 +46,11 @@ pub struct App {
 }
 
 impl App {
+    /// An AI in the terminal, such as Grok CLI
+    pub fn is_ai_tool(&self) -> bool {
+        self.command.starts_with("foot -e ashlar-ai run ")
+    }
+
     pub fn matches(&self, wanted: &str) -> bool {
         self.title.to_lowercase().contains(wanted) || self.id.contains(wanted)
     }
@@ -140,6 +145,9 @@ pub fn installed_apps() -> Vec<App> {
         {
             apps.insert(app.id.clone(), app);
         }
+    }
+    for tool in crate::ai_apps::tools() {
+        apps.entry(tool.id.clone()).or_insert(tool);
     }
     let removed = removed_apps();
     for (id, launcher, _) in REMOVABLE {

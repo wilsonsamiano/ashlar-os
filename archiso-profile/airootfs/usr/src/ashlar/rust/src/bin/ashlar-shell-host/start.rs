@@ -190,7 +190,8 @@ impl Start {
             return (0..self.apps.len()).collect();
         }
         let mut ids: Vec<String> = ALWAYS.map(String::from).into();
-        ids.extend(recent().into_iter().filter(|id| !ALWAYS.contains(&id.as_str())));
+        ids.extend(self.apps.iter().filter(|app| app.is_ai_tool()).map(|app| app.id.clone()));
+        ids.extend(recent().into_iter().filter(|id| !ids.contains(id)).collect::<Vec<_>>());
         ids.iter().filter_map(|id| self.apps.iter().position(|app| app.id == *id)).collect()
     }
 

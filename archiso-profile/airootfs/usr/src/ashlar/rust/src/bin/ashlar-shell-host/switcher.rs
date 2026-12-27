@@ -139,12 +139,16 @@ impl Switcher {
         self.on_click(&close, |switcher| switcher.leave(""));
         let title = gtk::label("OPEN WINDOWS").class("sw-title").left().hexpand();
         let hint = gtk::label("Tap: Full Screen\nHold & drag: Snap Left or Right").class("sw-hint").left().wrapped();
-        let foot = |text: &str, command: &'static str| {
-            let button = gtk::button(text).class("sw-foot-btn").hexpand();
+        let foot = |file: &str, otherwise: &str, name: &str, command: &'static str| {
+            // The same icons as in the side rail
+            let icon = gtk::icon_or(&format!("/usr/share/ashlar/icons/{file}"), 24, otherwise);
+            let content = gtk::row(8).halign(Align::Center).with(&icon).with(&gtk::label(name));
+            let button = gtk::button_with(&content).class("sw-foot-btn").hexpand();
             self.on_click(&button, move |switcher| switcher.leave(command));
             button
         };
-        let desktop = foot("◫ Desktop", "/usr/local/bin/ashlar-desktop enter").class("sw-foot-desktop");
+        let desktop = foot("app-desktop.svg", "◫", "Desktop", "/usr/local/bin/ashlar-desktop enter").class("sw-foot-desktop");
+        let home = foot("ashlar-logo.svg", "▤", "Home", "/usr/local/bin/ashlar-home open");
         let inner = gtk::column(10)
             .size(INNER_WIDTH, -1)
             .margins(20, 12, 18)
@@ -152,7 +156,7 @@ impl Switcher {
             .with(&gtk::row(6).with(&title).with(&close))
             .with(&hint)
             .with(&self.scroller)
-            .with(&gtk::row(8).with(&desktop).with(&foot("⊞ Home", "/usr/local/bin/ashlar-home open")));
+            .with(&gtk::row(8).with(&desktop).with(&home));
         self.strip.clone().with(&inner);
 
         // The window is as big as the screen, so that a tap anywhere else closes it.

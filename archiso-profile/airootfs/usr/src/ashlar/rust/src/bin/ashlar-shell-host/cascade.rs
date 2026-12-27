@@ -4,9 +4,9 @@
 //!     use is in front.
 //!   - Every card is a live picture of its window, also of a minimized one. A window without a
 //!     picture gets a small title bar with the app's icon and name.
-//!   - The cards fill almost the whole screen. Swipe left, right or down to move through them, and
-//!     swipe up to close the front window. Two fingers on the touchpad do the same and follow the
-//!     fingers. Scroll, or press Tab or the arrows, to flip as well.
+//!   - The cards fill almost the whole screen. Swipe left, right or down to move through them.
+//!     Down has to travel as far as left or right. Swipe up to close the front window. Two fingers
+//!     on the touchpad follow in the same way. A mouse wheel flips one card, and so do Tab and the arrows.
 //!     Tap the front window to open it, or a card behind it to bring that forward. A tap beside the
 //!     cards, or Escape, closes Cascade.
 //!   - Opened with Super+Tab, it opens the front window as soon as Super is let go.
@@ -27,6 +27,14 @@ const PICTURE_REFRESH_MS: u32 = 110;
 const SMALL: f64 = 0.5;
 /// A finger that moves less than this taps.
 const TAP: f64 = anim::FINGER_SLOP;
+/// Scroll events closer than this are a touchpad stream, not a mouse wheel.
+const SCROLL_STREAM: f64 = 0.03;
+/// How long a finger, or that stream, keeps the wheel from also flipping a card.
+const SCROLL_QUIET: f64 = 0.25;
+/// A lone wheel notch waits this long, so a stream that follows can cancel it.
+const SCROLL_HOLD_MS: u32 = 50;
+/// Speed comes from samples at least this far apart. One packet must not look like a flick.
+const SPEED_GAP: f64 = 0.008;
 
 // From gdkkeysyms.h and gdkenums.h
 const TAB: u32 = 0xff09;
@@ -110,6 +118,11 @@ pub struct Cascade {
     from: Cell<f64>,
     target: Cell<f64>,
     swipe: Cell<Option<Swipe>>,
+    /// Bumps when a newer scroll, or a finger, should cancel a wheel step that is waiting.
+    scroll_gen: Cell<u64>,
+    /// When the last scroll event arrived, and until when a stream of them is ignored.
+    scroll_at: Cell<f64>,
+    scroll_quiet: Cell<f64>,
     // When each movement began, in frame time
     opening: Cell<Option<f64>>,
     open: Cell<f64>,
@@ -187,6 +200,9 @@ impl Cascade {
             layout,
             screen: (screen, Cell::new(0)),
             swipe: Cell::new(None),
+            scroll_gen: Cell::new(0),
+            scroll_at: Cell::new(0.0),
+            scroll_quiet: Cell::new(0.0),
             target: Cell::new(if cards.len() > 1 { step.unwrap_or(0) as f64 } else { 0.0 }),
             cards: RefCell::new(cards),
             lift: Cell::new(0.0),
@@ -279,7 +295,7 @@ impl Cascade {
         self.window.add_controller(keys);
 
         let scroll = gtk::scroll_controller();
-        scroll.on("scroll", self.handler(|cascade, values| cascade.step(if values[2].double() > 0.0 { 1 } else { -1 })));
+        scroll.on("scroll", self.handler(|cascade, values| cascade.note_scroll(values[2].double())));
         self.window.add_controller(scroll);
 
         let swipe = gtk::drag_gesture();
@@ -287,6 +303,7 @@ impl Cascade {
         swipe.on("drag-update", self.handler(|cascade, values| cascade.finger_moves(values[1].double(), values[2].double())));
         swipe.on("drag-end", self.handler(|cascade, _| cascade.finger_up()));
         swipe.on("cancel", self.handler(|cascade, _| {
+            cascade.quiet_scroll();
             cascade.spring_lift();
             cascade.settle(cascade.position.get().round());
         }));
@@ -314,6 +331,7 @@ impl Cascade {
             "end" => self.finger_up(),
             "cancel" => {
                 let start = self.swipe.get().map(|swipe| swipe.start);
+                self.quiet_scroll();
                 self.swipe.set(None);
                 self.spring_lift();
                 if let Some(start) = start {
@@ -326,6 +344,7 @@ impl Cascade {
 
     fn finger_down(&self, x: f64, y: f64) {
         if !self.closing.get() {
+            self.quiet_scroll();
             let start = self.position.get();
             self.lift.set(0.0);
             self.swipe.set(Some(Swipe {
@@ -347,23 +366,25 @@ impl Cascade {
     fn finger_moves(&self, across: f64, down: f64) {
         let Some(mut swipe) = self.swipe.get().filter(|_| !self.closing.get()) else { return };
         let now = now_s();
-        let passed = (now - swipe.time).max(0.001);
-        // The last hundredths of a second count, not one event alone.
-        let weight = (passed / 0.04).min(1.0);
-        let smooth = |speed: f64, delta: f64| speed + (delta / passed - speed) * weight;
-        swipe.speed_x = smooth(swipe.speed_x, across - swipe.across);
-        swipe.speed_y = smooth(swipe.speed_y, down - swipe.down);
+        let passed = now - swipe.time;
+        // Samples closer than this stay out of the speed, or the first packet looks like a flick.
+        if passed >= SPEED_GAP {
+            let weight = (passed / 0.04).min(1.0);
+            let smooth = |speed: f64, delta: f64| speed + (delta / passed - speed) * weight;
+            swipe.speed_x = smooth(swipe.speed_x, across - swipe.across);
+            swipe.speed_y = smooth(swipe.speed_y, down - swipe.down);
+            swipe.across = across;
+            swipe.down = down;
+            swipe.time = now;
+        }
         swipe.kind = anim::finger_kind(across, down, swipe.kind);
-        swipe.across = across;
-        swipe.down = down;
-        swipe.time = now;
         swipe.furthest = swipe.furthest.max(across.hypot(down));
         self.swipe.set(Some(swipe));
         match swipe.kind {
             Some(anim::Finger::Close) => {
                 let (y, _) = anim::closing_card((-down).max(0.0), self.layout.card_h);
                 self.lift.set(y);
-                self.arrange(1.0);
+                self.move_cards();
             }
             Some(kind) if self.cards.borrow().len() > 1 => {
                 self.lift.set(0.0);
@@ -373,7 +394,7 @@ impl Cascade {
                 if self.target.replace(position.round()) != position.round() {
                     self.show_title();
                 }
-                self.arrange(1.0);
+                self.move_cards();
             }
             _ => {}
         }
@@ -381,6 +402,7 @@ impl Cascade {
 
     fn finger_up(&self) {
         let Some(swipe) = self.swipe.get().filter(|_| !self.closing.get()) else { return };
+        self.quiet_scroll();
         self.swipe.set(None);
         if swipe.furthest < TAP {
             if swipe.from_pad {
@@ -514,6 +536,45 @@ impl Cascade {
         self.closing.get()
     }
 
+    /// A touchpad streams scroll on the same fingers that move the cards. That stream must not
+    /// also flip a card on every tick. A mouse wheel is one notch on its own, so it waits a moment
+    /// and flips one card when nothing else arrives.
+    fn note_scroll(&self, down: f64) {
+        if down == 0.0 || self.closing.get() {
+            return;
+        }
+        let now = now_s();
+        if self.swipe.get().is_some() || now < self.scroll_quiet.get() {
+            self.quiet_scroll();
+            return;
+        }
+        let gap = now - self.scroll_at.replace(now);
+        if gap < SCROLL_STREAM {
+            self.quiet_scroll();
+            return;
+        }
+        let dir = if down > 0.0 { 1 } else { -1 };
+        let generation = self.scroll_gen.get().wrapping_add(1);
+        self.scroll_gen.set(generation);
+        let me = self.me.clone();
+        gtk::once_after(SCROLL_HOLD_MS, move || {
+            let Some(cascade) = me.upgrade() else { return };
+            if cascade.scroll_gen.get() != generation || cascade.swipe.get().is_some() || now_s() < cascade.scroll_quiet.get() {
+                return;
+            }
+            cascade.step(dir);
+        });
+    }
+
+    /// The fingers own the cards until this quiet time has passed.
+    fn quiet_scroll(&self) {
+        self.scroll_gen.set(self.scroll_gen.get().wrapping_add(1));
+        let until = now_s() + SCROLL_QUIET;
+        if self.scroll_quiet.get() < until {
+            self.scroll_quiet.set(until);
+        }
+    }
+
     /// Flips this many cards on.
     pub fn step(&self, flips: i64) {
         if self.closing.get() || flips == 0 {
@@ -616,8 +677,9 @@ impl Cascade {
             self.open.set(anim::ease_out_cubic(open));
             self.opened.set(open >= 1.0);
         }
-        let held = self.swipe.get().is_some_and(|swipe| swipe.furthest >= TAP);
-        if !held && self.position.get() != self.target.get() {
+        // While a finger is down the cards follow it, once a frame. They are not placed on every event.
+        let tracking = self.swipe.get().is_some_and(|swipe| swipe.furthest >= TAP);
+        if !tracking && self.position.get() != self.target.get() {
             let flip = progress(&self.flipping, now, anim::FLIP_MS);
             let (from, target) = (self.from.get(), self.target.get());
             self.position.set(if flip < 1.0 { from + (target - from) * anim::ease_out_cubic(flip) } else { target });
@@ -630,7 +692,7 @@ impl Cascade {
             self.lift.set(if back < 1.0 { from * (1.0 - anim::ease_out_cubic(back)) } else { 0.0 });
         }
         self.arrange(1.0);
-        let moving = !self.opened.get() || (!held && self.position.get() != self.target.get()) || self.lift.get() != 0.0;
+        let moving = !self.opened.get() || tracking || self.position.get() != self.target.get() || self.lift.get() != 0.0;
         self.moving.set(moving);
         moving
     }

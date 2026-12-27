@@ -21,6 +21,8 @@ pub const CLOSE_MS: f64 = 200.0;
 const OPEN_SCALE: f64 = 0.88;
 /// A finger that lets go moves the stack on as if it had gone on for this many seconds.
 const GLIDE_S: f64 = 0.16;
+/// Momentum adds at most this many cards. A fast flick must not skip a row of windows.
+const GLIDE_CARDS: f64 = 1.0;
 /// A swipe of this length always goes to another card.
 const SWIPE: f64 = 55.0;
 
@@ -57,7 +59,8 @@ impl Layout {
     /// The card at rest after a swipe that began at `start` and has come to `position`. `distance` and `speed` are those
     /// of the finger, in points and points a second.
     pub fn settle(&self, start: f64, position: f64, distance: f64, speed: f64) -> f64 {
-        let target = (position + self.flips(speed * GLIDE_S)).round();
+        let glide = self.flips(speed * GLIDE_S).clamp(-GLIDE_CARDS, GLIDE_CARDS);
+        let target = (position + glide).round();
         // Not when the finger went back at the end
         if target == start.round() && distance.abs() > SWIPE && speed * distance >= 0.0 {
             return target + distance.signum();
@@ -263,6 +266,8 @@ mod tests {
         let settle = |distance: f64, speed| layout.settle(0.0, layout.flips(distance), distance, speed);
         assert_eq!([settle(60.0, 10.0), settle(-60.0, -10.0), settle(20.0, 0.0), settle(30.0, 2500.0)], [1.0, -1.0, 0.0, 1.0]);
         assert_eq!([settle(150.0, -400.0), settle(900.0, 100.0)], [0.0, 2.0]); // taken back; two cards on
+        // A very fast flick adds one card. It does not run through the stack.
+        assert_eq!([settle(30.0, 20_000.0), settle(-40.0, -20_000.0)], [1.0, -1.0]);
     }
 
     #[test]

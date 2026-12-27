@@ -8,9 +8,13 @@
 //!   - Bottom edge, cover on, quick swipe up      KeyboardPOP
 //!   - Bottom edge, cover on, swipe up and hold   Tile Home
 //!   - 3 or more fingers left or right            previous and next window
+//!   - Touchpad, 3 fingers left or right          previous and next window
+//!   - Touchpad, 3 fingers up                     Cascade 3D
+//!   - Touchpad, 2 fingers while Cascade is open  the cards follow, as a finger on the screen does
 //!
 //! Side panels, the window pulled down from the top edge, and the cover-off bottom window slide
-//! follow the finger: positions stream to ashlar-shell while the swipe is in progress.
+//! follow the finger: positions stream to ashlar-shell while the swipe is in progress. The same
+//! line carries a two-finger touchpad swipe to Cascade (`cascade begin|move|end|cancel`).
 //!
 //! In Portrait Game Mode ($XDG_RUNTIME_DIR/ashlar-gamemode exists) one-finger edge swipes do
 //! nothing, so that thumbs on a telescoping controller never set them off. Two fingers in from the
@@ -18,7 +22,9 @@
 //!
 //! Test hooks:
 //!   --test-eval sx0 sy0 sx sy dt_ms fingers gamemode [transform] [keyboard-away]   print what a swipe would do
+//!   --test-pad dx_mm dy_mm fingers                                 print what a touchpad swipe would do
 //!   --replay                                                       read touch events from stdin
+//!   --replay-pad                                                   read touchpad events from stdin
 
 use ashlar_native::{
     POLL_GONE, POLLIN, PollFd, home, now_s, running, runtime_dir, screen_locked, sleep, spawn_shell, stop_on_signals,
@@ -30,7 +36,7 @@ use std::io::{ErrorKind, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, RawFd};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::os::unix::net::{UnixDatagram, UnixStream};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 const SLOTS: usize = 16;
@@ -52,6 +58,12 @@ const PULL_START: f64 = 0.006;
 const HOLD_MS: f64 = 280.0;
 const COOLDOWN_MS: f64 = 420.0;
 const SIDEWAYS_RATIO: f64 = 1.4;
+/// How far three fingers must travel on the touchpad. Shorter than this is a click, not a swipe.
+const PAD_SWIPE_MM: f64 = 16.0;
+/// Two fingers must move this far before Cascade follows them, so a tap still clicks.
+const PAD_FOLLOW_MM: f64 = 2.0;
+const PAD_CLONE: &str = "Ashlar Palm Touchpad";
+const PAD_REAL: &str = "Microsoft Surface Keyboard Touchpad";
 
 // From linux/input-event-codes.h
 const EV_SYN: u16 = 0;
@@ -209,6 +221,24 @@ fn classify(swipe: &Swipe, game_mode: bool, keyboard_away: bool) -> Option<Actio
     None
 }
 
+/// A finished three-finger swipe on the touchpad. `dx` and `dy` are millimetres from where the
+/// fingers landed. Right is positive. Down, toward the front of the pad and away from the keys, is
+/// positive, so up is negative. Left is the next window and right the previous, as on the screen.
+/// Up opens Cascade.
+fn classify_pad(dx: f64, dy: f64, fingers: usize) -> Option<Action> {
+    if fingers < 3 {
+        return None;
+    }
+    let (across, along) = (dx.abs(), dy.abs());
+    if across >= PAD_SWIPE_MM && across >= along * SIDEWAYS_RATIO {
+        return Some(if dx < 0.0 { Action::NextWindow } else { Action::PrevWindow });
+    }
+    if -dy >= PAD_SWIPE_MM && along >= across * SIDEWAYS_RATIO {
+        return Some(Action::Cascade);
+    }
+    None
+}
+
 /// True when the shell took the command.
 fn ask_shell(surface: &str, action: &str) -> bool {
     let Ok(mut shell) = UnixStream::connect(runtime_dir().join("ashlar-shell.sock")) else { return false };
@@ -239,6 +269,15 @@ impl DragLine {
     /// False when the shell is not listening
     fn send(&self, surface: Drag, phase: &str, distance: f64, velocity: f64) -> bool {
         let message = format!("{} {phase} {distance:.5} {velocity:.3}", surface.name());
+        self.deliver(&message)
+    }
+
+    /// `x` and `y` are millimetres. Right and down are positive.
+    fn send_xy(&self, surface: &str, phase: &str, x: f64, y: f64) -> bool {
+        self.deliver(&format!("{surface} {phase} {x:.2} {y:.2}"))
+    }
+
+    fn deliver(&self, message: &str) -> bool {
         let to = runtime_dir().join("ashlar-drag.sock");
         self.0.as_ref().is_some_and(|socket| socket.send_to(message.as_bytes(), to).is_ok())
     }
@@ -539,8 +578,8 @@ impl Screen {
     }
 }
 
-/// Lowest and highest value of an axis
-fn axis_range(fd: RawFd, axis: u16) -> Option<(i32, i32)> {
+/// Lowest and highest value of an axis, and how many units make a millimetre.
+fn axis_info(fd: RawFd, axis: u16) -> Option<(i32, i32, i32)> {
     unsafe extern "C" {
         fn ioctl(fd: c_int, request: c_ulong, ...) -> c_int;
     }
@@ -548,7 +587,28 @@ fn axis_range(fd: RawFd, axis: u16) -> Option<(i32, i32)> {
     let request = (2 << 30) | (24 << 16) | (0x45 << 8) | (0x40 + c_ulong::from(axis)); // EVIOCGABS(axis)
     // SAFETY: the kernel writes one struct input_absinfo, which is what `info` has room for.
     let done = unsafe { ioctl(fd, request, info.as_mut_ptr()) };
-    (done == 0 && info[2] > info[1]).then_some((info[1], info[2]))
+    // A pad that does not say its resolution is the Type Cover, which is 32 units per millimetre.
+    let resolution = if info[5] > 0 { info[5] } else { 32 };
+    (done == 0 && info[2] > info[1]).then_some((info[1], info[2], resolution))
+}
+
+fn axis_range(fd: RawFd, axis: u16) -> Option<(i32, i32)> {
+    axis_info(fd, axis).map(|(min, max, _)| (min, max))
+}
+
+fn device_name(file: &File) -> String {
+    unsafe extern "C" {
+        fn ioctl(fd: c_int, request: c_ulong, ...) -> c_int;
+    }
+    let mut buf = [0u8; 256];
+    let request = (2 << 30) | ((buf.len() as c_ulong) << 16) | ((b'E' as c_ulong) << 8) | 0x06; // EVIOCGNAME
+    // SAFETY: the kernel writes a C string of at most `buf`'s length.
+    let done = unsafe { ioctl(file.as_raw_fd(), request, buf.as_mut_ptr()) };
+    if done < 0 {
+        return String::new();
+    }
+    let end = buf.iter().position(|byte| *byte == 0).unwrap_or(buf.len());
+    String::from_utf8_lossy(&buf[..end]).into_owned()
 }
 
 fn is_touchscreen(device: &Path) -> bool {
@@ -558,13 +618,260 @@ fn is_touchscreen(device: &Path) -> bool {
         let minor = (id & 0xff) | ((id >> 12) & !0xff);
         fs::read_to_string(format!("/run/udev/data/c{major}:{minor}")).ok()
     });
-    if udev.is_some_and(|text| text.contains("E:ID_INPUT_TOUCHSCREEN=1")) {
+    // The Type Cover's name contains "surface", which used to count as the screen.
+    if udev.as_ref().is_some_and(|text| text.contains("E:ID_INPUT_TOUCHPAD=1")) {
+        return false;
+    }
+    if udev.as_ref().is_some_and(|text| text.contains("E:ID_INPUT_TOUCHSCREEN=1")) {
         return true;
     }
     let name = device.file_name().unwrap_or_default();
     let name = fs::read_to_string(Path::new("/sys/class/input").join(name).join("device/name")).unwrap_or_default();
     let name = name.to_lowercase();
+    if name.contains("touchpad") {
+        return false;
+    }
     ["ipts", "touchscreen", "elan", "goodix", "surface"].iter().any(|known| name.contains(known))
+}
+
+/// Where the fingers are on the touchpad, in millimetres. 0 is the left and the edge by the keys.
+#[derive(Clone, Copy)]
+struct Contact {
+    x: Option<f64>,
+    y: Option<f64>,
+}
+
+/// The Type Cover. Palm rejection keeps the real pad, so this reads its copy when that exists,
+/// and it never grabs: the pointer still moves.
+struct Pad {
+    input: File,
+    path: PathBuf,
+    x_min: i32,
+    y_min: i32,
+    x_res: f64,
+    y_res: f64,
+    slot: usize,
+    fingers: [Option<Contact>; SLOTS],
+    /// 2 while Cascade follows. 3 while a swipe may switch windows or open Cascade.
+    gesture: u8,
+    origin: Option<(f64, f64)>,
+    last: (f64, f64),
+    /// Cascade has been told this swipe began.
+    begun: bool,
+    /// These fingers went down while Cascade was closed, so they keep scrolling.
+    scrolling: bool,
+}
+
+impl Pad {
+    fn open(path: &Path) -> Option<Self> {
+        let input = OpenOptions::new().read(true).custom_flags(O_NONBLOCK).open(path).ok()?;
+        let (x_min, _, x_res) = axis_info(input.as_raw_fd(), ABS_MT_POSITION_X)?;
+        let (y_min, _, y_res) = axis_info(input.as_raw_fd(), ABS_MT_POSITION_Y)?;
+        Some(Self::new(input, path.to_path_buf(), x_min, y_min, f64::from(x_res), f64::from(y_res)))
+    }
+
+    /// The Type Cover's axes, so a replay is in the same millimetres as the tablet.
+    fn replay(input: File) -> Self {
+        Self::new(input, PathBuf::new(), 0, 0, 32.0, 32.0)
+    }
+
+    fn new(input: File, path: PathBuf, x_min: i32, y_min: i32, x_res: f64, y_res: f64) -> Self {
+        Self {
+            input,
+            path,
+            x_min,
+            y_min,
+            x_res,
+            y_res,
+            slot: 0,
+            fingers: [None; SLOTS],
+            gesture: 0,
+            origin: None,
+            last: (0.0, 0.0),
+            begun: false,
+            scrolling: false,
+        }
+    }
+
+    fn event(&mut self, kind: u16, code: u16, value: i32) {
+        let mm = |value: i32, min: i32, res: f64| f64::from(value - min) / res;
+        match (kind, code) {
+            (EV_ABS, ABS_MT_SLOT) => {
+                if let Some(slot) = usize::try_from(value).ok().filter(|slot| *slot < SLOTS) {
+                    self.slot = slot;
+                }
+            }
+            (EV_ABS, ABS_MT_TRACKING_ID) if value < 0 => self.fingers[self.slot] = None,
+            (EV_ABS, ABS_MT_TRACKING_ID) => self.fingers[self.slot] = Some(Contact { x: None, y: None }),
+            (EV_ABS, ABS_MT_POSITION_X) => {
+                if let Some(finger) = &mut self.fingers[self.slot] {
+                    finger.x = Some(mm(value, self.x_min, self.x_res));
+                }
+            }
+            (EV_ABS, ABS_MT_POSITION_Y) => {
+                if let Some(finger) = &mut self.fingers[self.slot] {
+                    finger.y = Some(mm(value, self.y_min, self.y_res));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// How many fingers have a place, and their centre.
+    fn placed(&self) -> (usize, (f64, f64)) {
+        let mut count = 0usize;
+        let mut sum = (0.0, 0.0);
+        for finger in self.fingers.iter().flatten() {
+            if let (Some(x), Some(y)) = (finger.x, finger.y) {
+                count += 1;
+                sum.0 += x;
+                sum.1 += y;
+            }
+        }
+        if count == 0 { (0, (0.0, 0.0)) } else { (count, (sum.0 / count as f64, sum.1 / count as f64)) }
+    }
+
+    fn clear(&mut self) {
+        self.gesture = 0;
+        self.origin = None;
+        self.begun = false;
+    }
+
+    fn delta(&self) -> (f64, f64) {
+        self.origin.map(|origin| (self.last.0 - origin.0, self.last.1 - origin.1)).unwrap_or((0.0, 0.0))
+    }
+
+    fn finish_switch(&mut self, gestures: &mut Gestures) {
+        let (dx, dy) = self.delta();
+        self.clear();
+        if gestures_blocked() {
+            return;
+        }
+        let Some(action) = classify_pad(dx, dy, 3) else { return };
+        // Two fingers move through Cascade. A sideways swipe must not also change the window behind the cards.
+        if cascade_open() && matches!(action, Action::NextWindow | Action::PrevWindow) {
+            return;
+        }
+        let now = now_ms();
+        if now - gestures.last_fired < COOLDOWN_MS {
+            return;
+        }
+        gestures.last_fired = now;
+        action.run();
+    }
+
+    fn finish_follow(&mut self, gestures: &Gestures) {
+        if self.begun {
+            let (dx, dy) = self.delta();
+            gestures.line.send_xy("cascade", "end", dx, dy);
+        }
+        self.clear();
+    }
+
+    fn cancel_follow(&mut self, gestures: &Gestures) {
+        if self.begun {
+            gestures.line.send_xy("cascade", "cancel", 0.0, 0.0);
+        }
+        self.clear();
+    }
+
+    /// `at` is where the fingers are now. Cascade hears how far that is from where they started.
+    fn follow(&mut self, at: (f64, f64), gestures: &Gestures) {
+        let Some(origin) = self.origin else { return };
+        let (dx, dy) = (at.0 - origin.0, at.1 - origin.1);
+        if !self.begun {
+            if dx.hypot(dy) < PAD_FOLLOW_MM {
+                return;
+            }
+            if !gestures.line.send_xy("cascade", "begin", 0.0, 0.0) {
+                return;
+            }
+            self.begun = true;
+        }
+        gestures.line.send_xy("cascade", "move", dx, dy);
+    }
+
+    fn report(&mut self, gestures: &mut Gestures) {
+        let (count, at) = self.placed();
+        if self.gesture == 3 && count < 3 {
+            self.finish_switch(gestures);
+            // Fingers still down belong to the swipe that just finished. They must lift before two can follow.
+            if count > 0 {
+                self.scrolling = true;
+            }
+        } else if self.gesture == 2 && count < 2 {
+            self.finish_follow(gestures);
+        }
+        if count == 0 {
+            self.scrolling = false;
+            return;
+        }
+        if count >= 3 {
+            self.scrolling = false;
+            if self.gesture == 2 {
+                self.cancel_follow(gestures);
+            }
+            if self.gesture != 3 {
+                self.gesture = 3;
+                self.origin = Some(at);
+            }
+            self.last = at;
+            return;
+        }
+        if count == 2 && self.gesture == 0 && !self.scrolling && cascade_open() && !gestures_blocked() {
+            self.gesture = 2;
+            self.origin = Some(at);
+            self.begun = false;
+        }
+        if self.gesture == 2 {
+            self.last = at;
+            self.follow(at, gestures);
+        } else if count == 2 {
+            self.scrolling = true;
+        }
+    }
+
+    fn read(&mut self, gestures: &mut Gestures) -> bool {
+        let mut events = [0; EVENT_SIZE * 64];
+        let size = match self.input.read(&mut events) {
+            Ok(0) => return false,
+            Ok(size) => size,
+            Err(error) => return matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted),
+        };
+        for event in events[..size].chunks_exact(EVENT_SIZE) {
+            let kind = u16::from_ne_bytes([event[16], event[17]]);
+            let code = u16::from_ne_bytes([event[18], event[19]]);
+            let value = i32::from_ne_bytes([event[20], event[21], event[22], event[23]]);
+            self.event(kind, code, value);
+            if kind == EV_SYN && code == SYN_REPORT {
+                self.report(gestures);
+            }
+        }
+        true
+    }
+}
+
+/// The copy palm rejection shows the pointer, or the real pad when that program is not running.
+fn pad_path() -> Option<PathBuf> {
+    let mut real = None;
+    let mut clone = None;
+    let nodes = fs::read_dir("/dev/input").into_iter().flatten().flatten().map(|entry| entry.path());
+    for path in nodes {
+        if !path.file_name().is_some_and(|name| name.as_encoded_bytes().starts_with(b"event")) {
+            continue;
+        }
+        let Ok(file) = OpenOptions::new().read(true).custom_flags(O_NONBLOCK).open(&path) else { continue };
+        match device_name(&file).as_str() {
+            PAD_CLONE => clone = Some(path),
+            PAD_REAL => real = Some(path),
+            _ => {}
+        }
+    }
+    clone.or(real)
+}
+
+fn cascade_open() -> bool {
+    runtime_dir().join(ashlar_native::CASCADE_MARK).exists()
 }
 
 fn touchscreens() -> Vec<Screen> {
@@ -581,21 +888,47 @@ fn touchscreens() -> Vec<Screen> {
         .collect()
 }
 
-/// Listens until a screen disappears (it comes back after sleep) or this program has to stop.
-fn listen(screens: &mut [Screen], gestures: &mut Gestures) {
-    let mut waiting: Vec<_> = screens.iter().map(|screen| PollFd::readable(screen.input.as_raw_fd())).collect();
+/// Listens until a screen or the touchpad disappears, or this program has to stop.
+/// `watch` looks again for the touchpad. Palm rejection replaces it with a copy after this starts,
+/// and a touch on the screen must not put off that change.
+fn listen(screens: &mut [Screen], pad: &mut Option<Pad>, gestures: &mut Gestures, watch: bool) {
+    let mut looked = 0.0;
     while !stopping() {
+        if watch && now_ms() - looked >= 2000.0 {
+            looked = now_ms();
+            if pad.as_ref().map(|pad| pad.path.as_path()) != pad_path().as_deref() {
+                return;
+            }
+        }
+        let mut waiting: Vec<_> = screens.iter().map(|screen| PollFd::readable(screen.input.as_raw_fd())).collect();
+        let pad_at = pad.as_ref().map(|pad| {
+            waiting.push(PollFd::readable(pad.input.as_raw_fd()));
+            waiting.len() - 1
+        });
         if !wait_for(&mut waiting, 2000) {
             continue;
         }
-        for (screen, ready) in screens.iter_mut().zip(&waiting) {
-            if ready.revents & POLLIN != 0 {
-                if !screen.read(gestures) {
-                    return;
+        let mut pad_gone = false;
+        for (index, ready) in waiting.iter().enumerate() {
+            if ready.revents == 0 {
+                continue;
+            }
+            if Some(index) == pad_at {
+                let failed = ready.revents & POLLIN != 0 && !pad.as_mut().is_some_and(|pad| pad.read(gestures));
+                if failed || ready.revents & POLL_GONE != 0 {
+                    pad_gone = true;
                 }
-            } else if ready.revents & POLL_GONE != 0 {
+                continue;
+            }
+            if ready.revents & POLLIN != 0 && !screens[index].read(gestures) {
                 return;
             }
+            if ready.revents & POLL_GONE != 0 {
+                return;
+            }
+        }
+        if pad_gone {
+            return;
         }
     }
 }
@@ -612,28 +945,42 @@ fn test_eval(args: &[String]) {
     println!("{}", classify(&swipe, number(6) != 0.0, number(8) != 0.0).map_or("none", Action::name));
 }
 
+fn test_pad(args: &[String]) {
+    let number = |i: usize| args.get(i).and_then(|arg| arg.parse::<f64>().ok()).unwrap_or(0.0);
+    println!("{}", classify_pad(number(0), number(1), number(2) as usize).map_or("none", Action::name));
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut gestures = Gestures { line: DragLine::new(), last_fired: f64::NEG_INFINITY };
     match args.first().map(String::as_str) {
         Some("--test-eval") if args.len() >= 8 => return test_eval(&args[1..]),
+        Some("--test-pad") if args.len() >= 4 => return test_pad(&args[1..]),
         Some("--replay") => {
             stop_on_signals();
             // SAFETY: nothing else in this program uses standard input.
             let input = unsafe { File::from_raw_fd(0) };
-            return listen(&mut [Screen::new(input, (0, 10000), (0, 10000))], &mut gestures);
+            return listen(&mut [Screen::new(input, (0, 10000), (0, 10000))], &mut None, &mut gestures, false);
+        }
+        Some("--replay-pad") => {
+            stop_on_signals();
+            // SAFETY: nothing else in this program uses standard input.
+            let input = unsafe { File::from_raw_fd(0) };
+            return listen(&mut [], &mut Some(Pad::replay(input)), &mut gestures, false);
         }
         _ => {}
     }
     stop_on_signals();
     while !stopping() {
         let mut screens = touchscreens();
-        if screens.is_empty() {
+        let mut pad = pad_path().and_then(|path| Pad::open(&path));
+        if screens.is_empty() && pad.is_none() {
             sleep(Duration::from_secs(3));
             continue;
         }
-        listen(&mut screens, &mut gestures);
+        listen(&mut screens, &mut pad, &mut gestures, true);
         drop(screens);
+        drop(pad);
         sleep(Duration::from_secs(1));
     }
 }

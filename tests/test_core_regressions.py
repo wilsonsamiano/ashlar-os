@@ -500,6 +500,63 @@ class FingerFollowingSwipe(unittest.TestCase):
             proc.wait(5)
             drag.close()
 
+    def test_touchpad_swipes_switch_or_open_cascade(self):
+        # Millimetres: right and down are positive. Three fingers left is the next window.
+        for swipe, wanted in {
+            "-20 1 3": "next-window",
+            "20 1 3": "prev-window",
+            "1 -20 3": "cascade",
+            "1 20 3": "none",
+            "-20 0 2": "none",
+            "8 0 3": "none",
+        }.items():
+            done = subprocess.run([rust_program("ashlar-gestures"), "--test-pad", *swipe.split()],
+                                  capture_output=True, text=True)
+            self.assertEqual(done.stdout.strip(), wanted, swipe)
+
+    def test_two_fingers_follow_only_while_cascade_is_open(self):
+        """The touchpad reports 32 units per millimetre. Two fingers stream that distance to Cascade."""
+        exe = rust_program("ashlar-gestures")
+
+        def swipe(tmp, mark):
+            if mark:
+                Path(tmp, "ashlar-cascade").write_text("")
+            drag = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+            drag.bind(f"{tmp}/ashlar-drag.sock")
+            drag.settimeout(0.4 if not mark else 2)
+            env = {**os.environ, "XDG_RUNTIME_DIR": tmp, "HOME": tmp}
+            proc = subprocess.Popen([exe, "--replay-pad"], stdin=subprocess.PIPE, env=env)
+
+            def frame(*events):
+                proc.stdin.write(b"".join(struct.pack("llHHi", 0, 0, *e) for e in (*events, (0, 0, 0))))
+                proc.stdin.flush()
+                time.sleep(0.02)
+
+            frame((3, 0x2F, 0), (3, 0x39, 1), (3, 0x35, 1500), (3, 0x36, 800),
+                  (3, 0x2F, 1), (3, 0x39, 2), (3, 0x35, 1800), (3, 0x36, 800))
+            for dx in (-320, -640):
+                frame((3, 0x2F, 0), (3, 0x35, 1500 + dx), (3, 0x2F, 1), (3, 0x35, 1800 + dx))
+            frame((3, 0x2F, 0), (3, 0x39, -1), (3, 0x2F, 1), (3, 0x39, -1))
+            return drag, proc
+
+        with tempfile.TemporaryDirectory() as tmp:
+            drag, proc = swipe(tmp, False)
+            with self.assertRaises(TimeoutError):
+                drag.recv(128)
+            proc.stdin.close()
+            proc.wait(5)
+            drag.close()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            drag, proc = swipe(tmp, True)
+            heard = [drag.recv(128).decode().split() for _ in range(4)]
+            self.assertEqual([m[:2] for m in heard], [["cascade", p] for p in ("begin", "move", "move", "end")])
+            self.assertAlmostEqual(float(heard[-1][2]), -20.0, places=1)
+            self.assertAlmostEqual(float(heard[-1][3]), 0.0, places=1)
+            proc.stdin.close()
+            proc.wait(5)
+            drag.close()
+
 
 class Rotation(unittest.TestCase):
     def test_rotation_is_stored_where_reloads_keep_it(self):

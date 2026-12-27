@@ -45,6 +45,16 @@ use std::os::unix::net::{UnixDatagram, UnixListener, UnixStream};
 use std::rc::Rc;
 use std::time::{Duration, SystemTime};
 
+/// ashlar-gestures reads this to decide whether two fingers on the touchpad move Cascade.
+fn mark_cascade(open: bool) {
+    let path = runtime_dir().join(ashlar_native::CASCADE_MARK);
+    if open {
+        let _ = fs::File::create(path);
+    } else {
+        let _ = fs::remove_file(path);
+    }
+}
+
 struct Shell {
     drag_line: UnixDatagram,
     cascade: RefCell<Option<Rc<Cascade>>>,
@@ -309,10 +319,12 @@ impl Shell {
             if let Some(shell) = shell.upgrade() {
                 shell.cascade.replace(None);
             }
+            mark_cascade(false);
             gtk::once_after(2000, gtk::tidy_memory);
         };
         let cascade = Cascade::open(step, on_closed);
         let answer = if cascade.is_some() { "ok" } else { "err no-screen" };
+        mark_cascade(cascade.is_some());
         self.cascade.replace(cascade);
         answer.into()
     }
@@ -378,8 +390,9 @@ impl Shell {
     // ---- Swipes
 
     /// Reads what ashlar-gestures sends: 'rail <begin|move|end> <distance> <speed>',
-    /// 'window <begin|move|cancel> <y> <x>' for a pull from the top, or
-    /// 'slide <begin|move|end|cancel> <x> <speed>' for the cover-off bottom window change.
+    /// 'window <begin|move|cancel> <y> <x>' for a pull from the top,
+    /// 'slide <begin|move|end|cancel> <x> <speed>' for the cover-off bottom window change, or
+    /// 'cascade <begin|move|end|cancel> <dx_mm> <dy_mm>' for two fingers on the touchpad.
     fn read_drag_line(self: &Rc<Self>) {
         let mut messages: Vec<String> = Vec::new();
         let mut message = [0; 256];
@@ -387,7 +400,9 @@ impl Shell {
             messages.push(String::from_utf8_lossy(&message[..size]).into_owned());
         }
         let moves = |message: &String| {
-            ["window move ", "rail move ", "slide move "].into_iter().find(|start| message.starts_with(start))
+            ["window move ", "rail move ", "slide move ", "cascade move "]
+                .into_iter()
+                .find(|start| message.starts_with(start))
         };
         for (i, message) in messages.iter().enumerate() {
             if moves(message).is_some_and(|what| messages.get(i + 1).and_then(moves) == Some(what)) {
@@ -403,6 +418,11 @@ impl Shell {
                 ["slide", phase, x, speed] => {
                     if let (Ok(x), Ok(speed)) = (x.parse(), speed.parse()) {
                         self.slide_windows(phase, x, speed);
+                    }
+                }
+                ["cascade", phase, x, y] => {
+                    if let (Ok(x), Ok(y)) = (x.parse(), y.parse()) {
+                        self.drag_cascade(phase, x, y);
                     }
                 }
                 [screen, phase, distance, speed] => {
@@ -443,6 +463,15 @@ impl Shell {
             let which = if x < self.slide_from.get() { "next" } else { "prev" };
             spawn_shell(&format!("/usr/local/bin/ashlar-toplevel cycle {which}"));
         }
+    }
+
+    /// Two fingers on the touchpad, in millimetres. Right and down are positive.
+    /// The long edge of this panel is 214 mm, so the cards move as far as a finger on the screen.
+    fn drag_cascade(&self, phase: &str, dx_mm: f64, dy_mm: f64) {
+        let Some(cascade) = self.cascade.borrow().clone().filter(|cascade| !cascade.is_closing()) else { return };
+        let (width, height) = gtk::monitor().map(|monitor| gtk::size(&monitor)).unwrap_or((1280, 853));
+        let points = f64::from(width.max(height)) / 214.0;
+        cascade.pad(phase, dx_mm * points, dy_mm * points);
     }
 
     /// Whether a screen hides the windows, so that a swipe cannot be meant for a window
@@ -591,6 +620,7 @@ fn main() -> std::io::Result<()> {
     };
     let private = |name: &str| fs::set_permissions(runtime.join(name), fs::Permissions::from_mode(0o600));
     let _ = fs::remove_file(runtime.join("ashlar-home.open")); // left behind by a crash
+    let _ = fs::remove_file(runtime.join(ashlar_native::CASCADE_MARK));
     if fs::remove_file(runtime.join(backlight::PID_FILE)).is_ok() {
         backlight::turn_on(); // it crashed while the screen was off
     }
@@ -652,7 +682,7 @@ fn main() -> std::io::Result<()> {
     shell.close(&shell.search);
     shell.close(&shell.airborne);
     shell.close(&shell.blackout);
-    for name in ["ashlar-shell.sock", "ashlar-drag.sock"] {
+    for name in ["ashlar-shell.sock", "ashlar-drag.sock", ashlar_native::CASCADE_MARK] {
         let _ = fs::remove_file(runtime.join(name));
     }
     if fs::read_to_string(&pid_file).is_ok_and(|pid| pid.trim() == std::process::id().to_string()) {

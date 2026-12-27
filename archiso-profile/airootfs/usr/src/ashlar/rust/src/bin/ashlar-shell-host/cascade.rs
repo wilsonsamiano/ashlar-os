@@ -5,7 +5,8 @@
 //!   - Every card is a live picture of its window, also of a minimized one. A window without a
 //!     picture gets a small title bar with the app's icon and name.
 //!   - The cards fill almost the whole screen. Swipe left, right or down to move through them, and
-//!     swipe up to close the front window. Scroll, or press Tab or the arrows, to flip as well.
+//!     swipe up to close the front window. Two fingers on the touchpad do the same and follow the
+//!     fingers. Scroll, or press Tab or the arrows, to flip as well.
 //!     Tap the front window to open it, or a card behind it to bring that forward. A tap beside the
 //!     cards, or Escape, closes Cascade.
 //!   - Opened with Super+Tab, it opens the front window as soon as Super is let go.
@@ -81,6 +82,8 @@ struct Swipe {
     time: f64,
     /// None until left, right, down or up has clearly won
     kind: Option<anim::Finger>,
+    /// A touchpad swipe has no point on the screen, so letting go must not tap a card.
+    from_pad: bool,
 }
 
 pub struct Cascade {
@@ -296,6 +299,31 @@ impl Cascade {
 
     // ---- The finger
 
+    /// A two-finger swipe on the touchpad. `across` and `down` are how far the fingers have moved,
+    /// in the same points as a finger on the screen. Down is positive.
+    pub fn pad(&self, phase: &str, across: f64, down: f64) {
+        match phase {
+            "begin" => {
+                self.finger_down(0.0, 0.0);
+                if let Some(mut swipe) = self.swipe.get() {
+                    swipe.from_pad = true;
+                    self.swipe.set(Some(swipe));
+                }
+            }
+            "move" => self.finger_moves(across, down),
+            "end" => self.finger_up(),
+            "cancel" => {
+                let start = self.swipe.get().map(|swipe| swipe.start);
+                self.swipe.set(None);
+                self.spring_lift();
+                if let Some(start) = start {
+                    self.settle(start.round());
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn finger_down(&self, x: f64, y: f64) {
         if !self.closing.get() {
             let start = self.position.get();
@@ -311,6 +339,7 @@ impl Cascade {
                 down: 0.0,
                 time: now_s(),
                 kind: None,
+                from_pad: false,
             }));
         }
     }
@@ -354,6 +383,10 @@ impl Cascade {
         let Some(swipe) = self.swipe.get().filter(|_| !self.closing.get()) else { return };
         self.swipe.set(None);
         if swipe.furthest < TAP {
+            if swipe.from_pad {
+                self.swipe.set(None);
+                return;
+            }
             let cards = self.cards.borrow();
             let poses = anim::poses(&self.layout, self.position.get(), cards.len(), 1.0, 1.0);
             let sizes: Vec<_> = cards.iter().map(|card| card.size).collect();

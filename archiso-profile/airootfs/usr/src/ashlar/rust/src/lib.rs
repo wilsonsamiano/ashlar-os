@@ -85,6 +85,9 @@ pub fn now_s() -> f64 {
     START.get_or_init(Instant::now).elapsed().as_secs_f64()
 }
 
+/// Touched while Cascade is on screen. The touchpad follows two fingers only then.
+pub const CASCADE_MARK: &str = "ashlar-cascade";
+
 /// $XDG_RUNTIME_DIR
 pub fn runtime_dir() -> PathBuf {
     match std::env::var_os("XDG_RUNTIME_DIR") {

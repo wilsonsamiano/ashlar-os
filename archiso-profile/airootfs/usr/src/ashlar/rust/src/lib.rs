@@ -167,6 +167,19 @@ pub fn quote_word(word: &str) -> String {
     format!("'{}'", word.replace('\'', "'\"'\"'"))
 }
 
+/// How much memory all programs use, in MB
+pub fn used_memory() -> Option<u64> {
+    let memory = std::fs::read_to_string("/proc/meminfo").ok()?;
+    let kb = |name: &str| memory.lines().find_map(|line| line.strip_prefix(name)?.split_whitespace().next()?.parse::<u64>().ok());
+    Some(kb("MemTotal:")?.saturating_sub(kb("MemAvailable:")?) / 1024)
+}
+
+/// The volume in percent, from what `wpctl get-volume` prints: "Volume: 0.55 [MUTED]"
+pub fn volume(printed: &str) -> Option<f64> {
+    let volume: f64 = printed.split_whitespace().nth(1)?.parse().ok()?;
+    Some((volume * 100.0).clamp(0.0, 100.0))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -176,6 +189,12 @@ mod tests {
         let split = |command| split_words(command).map(|words| words.join("|"));
         assert_eq!(split(r#" a  "b c" d\ e 'f"g' "" h"i\"j\k" "#), Some(r#"a|b c|d e|f"g||hi"j\k"#.into()));
         assert_eq!((split("a 'b"), split("a \\"), split("")), (None, None, Some("".into())));
+    }
+
+    #[test]
+    fn reads_volume_and_memory() {
+        assert_eq!((volume("Volume: 0.50 [MUTED]\n"), volume("Volume: 1.40"), volume("")), (Some(50.0), Some(100.0), None));
+        assert!(used_memory().unwrap() > 50);
     }
 
     #[test]

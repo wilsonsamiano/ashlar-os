@@ -8,14 +8,13 @@
 //!     front window to open it, or a card behind it to bring that forward.
 //!   - Opened with Super+Tab, it opens the front window as soon as Super is let go.
 
+use crate::camera::Camera;
 use crate::gtk::{self, Align, Fit, Layer, Object, Style};
 use ashlar_native::apps::Icons;
 use ashlar_native::cascade_anim::{self as anim, CARD_H, CARD_W};
-use ashlar_native::json::{Json, object};
-use ashlar_native::wayfire::{self, Wayfire, Window};
-use ashlar_native::{home, runtime_dir, spawn_shell};
+use ashlar_native::wayfire::{self, Window};
+use ashlar_native::{home, spawn_shell};
 use std::cell::{Cell, RefCell};
-use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 
 /// Sharp on the Surface's 150 % screen
@@ -53,32 +52,6 @@ impl Card {
             Some(window) => [&window.title, &window.app_id].into_iter().find(|s| !s.is_empty()).map_or("Window", |s| s),
             None => "Ashlar Glass Desktop",
         }
-    }
-}
-
-/// Takes pictures of windows, through the ashlar-glass-anim plugin of the compositor
-struct Camera {
-    wayfire: Wayfire,
-    file: PathBuf,
-}
-
-impl Camera {
-    fn picture(&mut self, view: u64) -> Option<Object> {
-        let request = object([
-            ("id", (view as f64).into()),
-            ("path", self.file.to_string_lossy().as_ref().into()),
-            ("width", (CARD_W * PICTURE_SCALE).floor().into()),
-            ("height", (CARD_H * PICTURE_SCALE).floor().into()),
-        ]);
-        let answer = self.wayfire.call("ashlar/window-picture", request)?;
-        let pixels = std::fs::read(&self.file).ok()?;
-        gtk::texture_from_pixels(answer.number("width")? as usize, answer.number("height")? as usize, &pixels)
-    }
-}
-
-impl Drop for Camera {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.file);
     }
 }
 
@@ -127,11 +100,8 @@ impl Cascade {
         // The window in use first, so that Super+Tab goes to another one.
         let mut windows = wayfire::windows();
         windows.sort_by_key(|window| !window.activated);
-        let mut wayfire = Wayfire::default();
-        let views = wayfire.call("window-rules/list-views", object([])).unwrap_or(Json::Null);
-        let views = wayfire::match_views(&windows, &views);
-        let file = runtime_dir().join(format!("ashlar-window-picture-{}", std::process::id()));
-        let mut camera = Camera { wayfire, file };
+        let mut camera = Camera::new("cascade", CARD_W * PICTURE_SCALE, CARD_H * PICTURE_SCALE);
+        let views = camera.views(&windows);
 
         let own = home(".config/ashlar/wallpaper.png");
         let wallpaper = if own.exists() { own } else { "/usr/share/ashlar/aurora.png".into() };

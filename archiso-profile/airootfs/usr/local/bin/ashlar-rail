@@ -442,7 +442,7 @@ class AshlarRailApp(Adw.Application):
         grid.set_column_homogeneous(True)
 
         rot_locked = run_out(["/usr/local/bin/ashlar-autorotate", "status"]) == "locked"
-        b_rotlock = Gtk.ToggleButton(label="🔒 Rot Lock" if rot_locked else "🔓 Auto-Rot")
+        b_rotlock = Gtk.ToggleButton(label="🔒 Rotation Lock" if rot_locked else "🔓 Auto Rotate")
         b_rotlock.add_css_class("quick-btn")
         b_rotlock.set_active(rot_locked)
         b_rotlock.connect("toggled", self._on_rot_lock)
@@ -503,7 +503,7 @@ class AshlarRailApp(Adw.Application):
 
     def _on_rot_lock(self, btn):
         spawn("/usr/local/bin/ashlar-autorotate lock")
-        btn.set_label("🔒 Rot Lock" if btn.get_active() else "🔓 Auto-Rot")
+        btn.set_label("🔒 Rotation Lock" if btn.get_active() else "🔓 Auto Rotate")
 
     def _on_game_mode(self, btn):
         if btn.get_active():

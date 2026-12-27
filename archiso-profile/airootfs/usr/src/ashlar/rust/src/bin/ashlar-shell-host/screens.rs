@@ -1,9 +1,9 @@
-//! The screens that are still written in Python (the side rail, switcher, Start, search and Airborne). They run in one program of their own, `ashlar-shell --screens`, which this starts, keeps
-//! running and passes commands to.
+//! The screens that are still written in Python (Start, search and Airborne). They run in one
+//! program of their own, `ashlar-shell --screens`, which this starts, keeps running and passes commands to.
 
-use ashlar_native::{runtime_dir, screen_locked};
+use ashlar_native::runtime_dir;
 use std::io::{Read, Write};
-use std::os::unix::net::{UnixDatagram, UnixStream};
+use std::os::unix::net::UnixStream;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -112,15 +112,5 @@ impl Screens {
             let answer = screens.command(&line).unwrap_or("err screens\n".into());
             let _ = to.write_all(answer.as_bytes());
         });
-    }
-
-    /// Passes on where the finger is.
-    pub fn drag(&self, from: &UnixDatagram, message: &[u8]) {
-        let _ = from.send_to(message, runtime_dir().join("ashlar-screens-drag.sock"));
-    }
-
-    /// Whether one of them hides the windows, so that a swipe cannot be meant for a window
-    pub fn cover_windows(&self) -> bool {
-        screen_locked() || self.is_open("switcher")
     }
 }

@@ -41,6 +41,8 @@ const APPROACH_S: f64 = 1.0;
 const SPEED_UP_S: f64 = 0.25;
 /// The slider has been let go after this long
 const SLIDER_REST_S: f64 = 1.0;
+/// Bed Mode puts the level from before back around the time that this is on again, which is not somebody at the slider.
+const TURNED_ON_S: f64 = 2.0;
 
 /// The level for this much light: 0 lux 0.10, 10 lux 0.35, 100 lux 0.58, 500 lux 0.75
 fn lux_to_level(lux: f64) -> f64 {
@@ -243,6 +245,7 @@ fn follow_the_light() -> Option<()> {
     let mut last = now_s();
     let mut sensed = last;
     let mut enabled = true;
+    let mut off_until = last;
     while !stopping() {
         sleep(Duration::from_millis(if control.following && enabled { 16 } else { 250 }));
         let now = now_s();
@@ -250,7 +253,10 @@ fn follow_the_light() -> Option<()> {
         last = now;
         if now - sensed >= SENSE_S * 0.95 {
             sensed = now;
-            enabled = enabled_in_settings();
+            if !enabled_in_settings() {
+                off_until = now + TURNED_ON_S;
+            }
+            enabled = now >= off_until;
             if enabled && let Some(lux) = lux() {
                 control.light(lux);
             }

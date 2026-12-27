@@ -203,7 +203,8 @@ pub fn tell_shell(surface: &str, action: &str) -> bool {
     let _ = shell.set_read_timeout(Some(Duration::from_secs(2)));
     let command = json::object([("surface", surface.into()), ("action", action.into())]);
     let mut answer = String::new();
-    if writeln!(shell, "{command}").is_err() {
+    // In one piece, or the other side may read half of it.
+    if shell.write_all(format!("{command}\n").as_bytes()).is_err() {
         return false;
     }
     match shell.read_to_string(&mut answer) {

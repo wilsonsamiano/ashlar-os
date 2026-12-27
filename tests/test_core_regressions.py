@@ -77,20 +77,22 @@ class RustPrograms(unittest.TestCase):
             (run / "ashlar-shell-host").write_text(
                 f'#!/bin/bash\n[[ -e "{tmp}/crashed" ]] && {{ sleep 0.3; ls "{tmp}" >"{tmp}/after"; exit 0; }}\n'
                 f'touch "{tmp}/crashed"; exit 1\n')
-            (run / "ashlar-prism-bar").write_text(f'#!/bin/bash\ntouch "{tmp}/bar-$1"\n')
+            for screen in ("home", "prism-bar"):
+                (run / f"ashlar-{screen}").write_text(f'#!/bin/bash\ntouch "{tmp}/{screen}-$1"\n')
             script = (AIROOTFS / "usr/local/bin/ashlar-shell-run").read_text()
             (run / "run").write_text(script.replace("/usr/local/bin", tmp))
-            for name in ("ashlar-shell-host", "ashlar-prism-bar", "run"):
+            for name in ("ashlar-shell-host", "ashlar-home", "ashlar-prism-bar", "run"):
                 (run / name).chmod(0o755)
             subprocess.run([run / "run"], check=True, stderr=subprocess.DEVNULL,
                            env={**os.environ, "XDG_RUNTIME_DIR": tmp, "WAYLAND_DISPLAY": "wayland-1"})
             return (run / "after").read_text().split() if (run / "after").exists() else None
 
-    def test_taskbar_returns_after_the_shell_crashed(self):
-        for mode, expected in (("ashlar-desktop-mode", True), ("tile", False)):
+    def test_home_or_taskbar_returns_after_the_shell_crashed(self):
+        for files, expected in ((["ashlar-desktop-mode"], {"prism-bar-open"}), (["ashlar-home.open"], {"home-open"}),
+                                (["ashlar-home.open", "ashlar-desktop-mode"], {"home-open"}), ([], set())):
             with tempfile.TemporaryDirectory() as tmp:
-                after = self.crash_the_shell(tmp, mode)
-                self.assertEqual("bar-open" in after, expected, mode)
+                after = self.crash_the_shell(tmp, *files)
+                self.assertEqual({name for name in after if name.endswith("-open")}, expected, files)
                 self.assertNotIn("ashlar-shell.sock", after)
 
     def test_shell_does_not_outlive_its_desktop(self):

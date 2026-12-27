@@ -219,10 +219,23 @@ pub fn display() -> Object {
         spawn(&["/usr/local/bin/ashlar-nightlight", mode, &warmth.to_string()]);
         shown.set_text(&format!("Warmth: {warmth} K  (Mode: {})", mode.to_uppercase()));
     });
-    let shown = state.clone();
+    let (shown, moves) = (state.clone(), Rc::new(Cell::new(0_u32)));
     when_moved(&slider, move |warmth| {
         settings::save("night_light_temp", warmth as f64);
-        shown.set_text(&format!("Warmth: {warmth} K"));
+        let mode = settings::load().text("night_light_mode").to_string();
+        shown.set_text(&match mode.as_str() {
+            "on" => format!("Warmth: {warmth} K"),
+            "auto" => format!("Warmth: {warmth} K  (from 7 pm to 7 am)"),
+            _ => format!("Warmth: {warmth} K  (the filter is off: tap Enable Now to see it)"),
+        });
+        // The filter starts again for every change, and the screen blinks then, so wait until the finger rests.
+        moves.set(moves.get() + 1);
+        let (moves, this) = (moves.clone(), moves.get());
+        gtk::once_after(200, move || {
+            if moves.get() == this && (mode == "on" || mode == "auto") {
+                spawn(&["/usr/local/bin/ashlar-nightlight", &mode, &warmth.to_string()]);
+            }
+        });
     });
 
     let automatic = window::wrapping_row(8);

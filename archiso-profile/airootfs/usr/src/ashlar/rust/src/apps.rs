@@ -5,6 +5,7 @@ use crate::{home, quote_word, split_words};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 const ICONS: &str = "/usr/share/ashlar/icons";
 
@@ -41,7 +42,8 @@ pub struct App {
     /// A file, or a name in the icon theme. May be empty.
     pub icon: String,
     pub command: String,
-    window_class: String,
+    /// What its windows call themselves, if the launcher tells
+    pub window_class: String,
 }
 
 /// The programs and launchers of the apps AshlarOS comes with that can be removed in the App Store
@@ -53,9 +55,11 @@ const REMOVABLE: [(&str, &str, &[&str]); 5] = [
     ("ember", "ashlar-emberos", &["ashlar-games", "launch", "ember"]),
 ];
 
+const REMOVED_APPS: &str = "/var/lib/ashlar/removed-apps";
+
 /// The apps that have been removed. An update brings their launchers back, so they are on a list.
 pub fn removed_apps() -> Vec<String> {
-    let list = fs::read_to_string("/var/lib/ashlar/removed-apps").unwrap_or_default();
+    let list = fs::read_to_string(REMOVED_APPS).unwrap_or_default();
     list.split_whitespace().map(String::from).collect()
 }
 
@@ -103,14 +107,24 @@ fn read_launcher(path: &Path) -> Option<App> {
     })
 }
 
-/// All installed apps, by name
-pub fn installed_apps() -> Vec<App> {
-    let folders = [
+fn launcher_folders() -> [PathBuf; 4] {
+    [
         "/usr/share/applications".into(),
         "/var/lib/flatpak/exports/share/applications".into(),
         home(".local/share/flatpak/exports/share/applications"),
         home(".local/share/applications"),
-    ];
+    ]
+}
+
+/// When apps were installed or removed the last time. Another answer means that the apps have to be read again.
+pub fn last_change() -> Vec<Option<SystemTime>> {
+    let changed = |path: &PathBuf| fs::metadata(path).ok()?.modified().ok();
+    launcher_folders().iter().chain([&PathBuf::from(REMOVED_APPS)]).map(changed).collect()
+}
+
+/// All installed apps, by name
+pub fn installed_apps() -> Vec<App> {
+    let folders = launcher_folders();
     // The user's own launcher replaces the system's with the same name.
     let mut apps = HashMap::new();
     for entry in folders.iter().filter_map(|folder| fs::read_dir(folder).ok()).flatten().flatten() {

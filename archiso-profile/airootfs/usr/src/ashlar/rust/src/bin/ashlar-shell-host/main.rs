@@ -4,13 +4,16 @@
 //!   - commands, one line of JSON each, on ashlar-shell.sock: {"surface":"cascade","action":"open"}
 //!   - where the finger is during a swipe, from ashlar-gestures, on ashlar-drag.sock
 //!
-//! The shell is being moved from Python to Rust, screen by screen (GitHub issue #7). Home and
-//! Cascade 3D are part of this program. The other screens are not yet: see screens.rs.
+//! The shell is being moved from Python to Rust, screen by screen (GitHub issue #7). Home,
+//! the taskbar and Cascade 3D are part of this program. The other screens are not yet: see screens.rs.
 
 mod cascade;
 mod gtk;
 mod home;
+mod menus;
 mod screens;
+mod taskbar;
+mod wifi;
 
 use ashlar_native::json::{Json, object};
 use ashlar_native::wayfire::{self, Wayfire};
@@ -18,6 +21,7 @@ use ashlar_native::{runtime_dir, screen_locked, spawn_shell};
 use cascade::Cascade;
 use home::Home;
 use screens::Screens;
+use taskbar::Taskbar;
 use std::cell::{Cell, RefCell};
 use std::fs;
 use std::io::{ErrorKind, Read, Write};
@@ -32,6 +36,7 @@ struct Shell {
     drag_line: UnixDatagram,
     cascade: RefCell<Option<Rc<Cascade>>>,
     home: RefCell<Option<Rc<Home>>>,
+    taskbar: RefCell<Option<Rc<Taskbar>>>,
     wayfire: RefCell<Wayfire>,
     /// The style sheet of the theme and the user's changes, and when these were made
     style: RefCell<Option<(gtk::Style, Option<SystemTime>)>>,
@@ -71,6 +76,7 @@ impl Shell {
             ("all", "close") => {
                 self.close_cascade();
                 self.close_home();
+                self.close_taskbar();
                 self.screens.send(line.into());
                 "ok closed".into()
             }
@@ -78,6 +84,7 @@ impl Shell {
             ("super-nav", _) => return self.super_key(action),
             ("cascade", _) => self.cascade_command(action),
             ("home", _) => self.home_command(action),
+            ("prism-bar", _) => self.taskbar_command(action),
             _ => return None,
         };
         Some(answer)
@@ -117,6 +124,33 @@ impl Shell {
     fn close_home(&self) {
         if self.home.take().is_some() {
             let _ = fs::remove_file(runtime_dir().join("ashlar-home.open"));
+            gtk::once_after(2000, gtk::tidy_memory);
+        }
+    }
+
+    fn taskbar_command(&self, action: &str) -> String {
+        let open = self.taskbar.borrow().is_some();
+        match action {
+            "close" => self.close_taskbar(),
+            _ if screen_locked() => return "ok locked".into(),
+            "toggle" if open => self.close_taskbar(),
+            _ if open => {}
+            _ => {
+                if gtk::start() {
+                    self.load_style(false);
+                }
+                let taskbar = Taskbar::open();
+                if taskbar.is_none() {
+                    return "err no-screen".into();
+                }
+                self.taskbar.replace(taskbar);
+            }
+        }
+        "ok".into()
+    }
+
+    fn close_taskbar(&self) {
+        if self.taskbar.take().is_some() {
             gtk::once_after(2000, gtk::tidy_memory);
         }
     }
@@ -306,10 +340,11 @@ impl Shell {
 
     // ---- Windows
 
-    /// A new window must not stay hidden behind Home or Start.
+    /// A new window must not stay hidden behind Home or Start, and the taskbar shows all of them.
     fn watch_windows(self: &Rc<Self>) -> std::io::Result<()> {
         let mut socket = wayfire::connect()?;
-        let events = Json::List(vec!["view-mapped".into()]);
+        let events = ["mapped", "unmapped", "focused", "minimized", "title-changed", "app-id-changed"];
+        let events = Json::List(events.iter().map(|event| format!("view-{event}").as_str().into()).collect());
         socket.write_all(&wayfire::message("window-rules/events/watch", object([("events", events)])))?;
         socket.set_nonblocking(true)?;
         let shell = self.clone();
@@ -328,6 +363,9 @@ impl Shell {
                 let Some(text) = rest.get(..u32::from_le_bytes(*size) as usize) else { break };
                 let event = Json::parse(&String::from_utf8_lossy(text)).unwrap_or(Json::Null);
                 received.drain(..4 + text.len());
+                if let Some(taskbar) = shell.taskbar.borrow().as_ref() {
+                    taskbar.windows_changed(event.text("event") == "view-title-changed");
+                }
                 let window = event.get("view").is_some_and(|view| view.text("type") == "toplevel");
                 if window && event.text("event") == "view-mapped" {
                     shell.close_home();
@@ -399,6 +437,7 @@ fn main() -> std::io::Result<()> {
         drag_line,
         cascade: RefCell::new(None),
         home: RefCell::new(None),
+        taskbar: RefCell::new(None),
         wayfire: RefCell::default(),
         style: RefCell::new(None),
         pulling: Cell::new(false),
@@ -428,6 +467,7 @@ fn main() -> std::io::Result<()> {
 
     shell.screens.stop();
     shell.close_home();
+    shell.close_taskbar();
     for name in ["ashlar-shell.sock", "ashlar-drag.sock"] {
         let _ = fs::remove_file(runtime.join(name));
     }

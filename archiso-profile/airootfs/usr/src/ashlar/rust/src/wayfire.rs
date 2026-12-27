@@ -53,12 +53,13 @@ impl Wayfire {
 }
 
 /// A window, as `ashlar-toplevel list` tells it
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Window {
     pub id: u64,
     pub app_id: String,
     pub title: String,
     pub activated: bool,
+    pub minimized: bool,
 }
 
 pub fn windows() -> Vec<Window> {
@@ -71,6 +72,7 @@ pub fn windows() -> Vec<Window> {
             app_id: window.text("app_id").to_string(),
             title: window.text("title").to_string(),
             activated: window.flag("activated", false),
+            minimized: window.flag("minimized", false),
         })
     };
     list.list().iter().filter_map(window).collect()
@@ -105,7 +107,7 @@ mod tests {
                 {"id":2,"role":"desktop-environment","app-id":"foot","title":"a"},
                 {"id":5,"role":"toplevel","mapped":false,"app-id":"x","title":"y"}]"#,
         );
-        let window = |id, app: &str, title: &str| Window { id, app_id: app.into(), title: title.into(), activated: false };
+        let window = |id, app: &str, title: &str| Window { id, app_id: app.into(), title: title.into(), activated: false, minimized: false };
         let windows = [window(1, "foot", "a"), window(2, "x", "y"), window(3, "foot", "a"), window(4, "foot", "a")];
         assert_eq!(match_views(&windows, &views.unwrap()), [Some(4), None, Some(9), None]);
     }

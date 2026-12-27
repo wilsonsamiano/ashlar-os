@@ -3,8 +3,11 @@
 
 pub mod apps;
 pub mod cascade_anim;
+pub mod clock;
 pub mod json;
 pub mod network;
+pub mod power;
+pub mod taskbar;
 pub mod tiles;
 pub mod wayfire;
 

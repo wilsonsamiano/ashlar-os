@@ -1,5 +1,4 @@
-//! The screens that are still written in Python (the side rail, switcher, taskbar, Start, search and
-//! Airborne). They run in one program of their own, `ashlar-shell --screens`, which this starts, keeps
+//! The screens that are still written in Python (the side rail, switcher, Start, search and Airborne). They run in one program of their own, `ashlar-shell --screens`, which this starts, keeps
 //! running and passes commands to.
 
 use ashlar_native::{runtime_dir, screen_locked};
@@ -35,14 +34,9 @@ impl Screens {
             while let Some(mut child) = keep_running.launch() {
                 let started = Instant::now();
                 let _ = child.wait();
-                let lost = std::mem::take(&mut keep_running.lock().open);
+                keep_running.lock().open.clear();
                 if started.elapsed() < Duration::from_secs(5) {
                     thread::sleep(Duration::from_secs(2)); // broken, so do not try all the time
-                }
-                // Only the taskbar is there all the time. The others can be opened again.
-                if lost.iter().any(|name| name == "prism-bar") {
-                    let bar = keep_running.clone();
-                    thread::spawn(move || bar.command(r#"{"surface":"prism-bar","action":"open"}"#));
                 }
             }
         });

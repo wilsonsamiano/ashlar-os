@@ -4,7 +4,7 @@
 //!   - Hold a tile, or tap Arrange, to move, resize or remove tiles.
 //!   - The tiles are in tiles.json, which the App Store writes too.
 
-use crate::gtk::{self, Align, Layer, Object, Style};
+use crate::gtk::{self, Align, Layer, Object, Screen, Style};
 use ashlar_native::apps::{self, App, Icons};
 use ashlar_native::json::Json;
 use ashlar_native::network::{Network, network};
@@ -80,6 +80,12 @@ thread_local! {
     static BACKGROUND: RefCell<String> = RefCell::default();
 }
 
+impl Screen for Home {
+    fn me(&self) -> &Weak<Home> {
+        &self.me
+    }
+}
+
 impl Home {
     /// `on_closed` is called when it wants to go. It is gone from the screen once nobody keeps it.
     pub fn open(search: bool, on_closed: impl Fn() + 'static) -> Option<Rc<Home>> {
@@ -139,30 +145,6 @@ impl Home {
             });
         }
         Some(home)
-    }
-
-    /// A function for GTK that does nothing any more once Home is gone
-    fn handler(&self, call: impl Fn(&Home, &[gtk::Value]) + 'static) -> impl Fn(&[gtk::Value]) -> bool + 'static {
-        let me = self.me.clone();
-        move |values| {
-            if let Some(home) = me.upgrade() {
-                call(&home, values);
-            }
-            true
-        }
-    }
-
-    fn later(&self, ms: u32, call: impl Fn(&Home) + 'static) {
-        let me = self.me.clone();
-        gtk::once_after(ms, move || {
-            if let Some(home) = me.upgrade() {
-                call(&home);
-            }
-        });
-    }
-
-    fn on_click(&self, button: &Object, call: impl Fn(&Home) + 'static) {
-        button.on("clicked", self.handler(move |home, _| call(home)));
     }
 
     fn build(&self) {
@@ -234,12 +216,7 @@ impl Home {
         if let Some((screen, handler)) = &self.screen {
             handler.set(screen.on("notify::geometry", self.handler(|home, _| home.show_tiles())));
         }
-        let me = self.me.clone();
-        gtk::every(5000, move || {
-            let Some(home) = me.upgrade() else { return false };
-            home.refresh_network();
-            true
-        });
+        self.every(5000, Home::refresh_network);
     }
 
     /// Scrolling on at the end of the tiles goes to the apps, and at the top of the apps to the tiles.
@@ -303,9 +280,7 @@ impl Home {
     }
 
     fn refresh_network(&self) {
-        let me = self.me.clone();
-        gtk::in_background(network, move |network| {
-            let Some(home) = me.upgrade() else { return };
+        self.work(network, |home, network| {
             home.network_icon.set_icon(network.icon());
             home.network_name.set_text(match &network {
                 Network::Wifi(name) => name,

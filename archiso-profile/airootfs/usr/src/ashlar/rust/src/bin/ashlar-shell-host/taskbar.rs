@@ -1,0 +1,380 @@
+//! The taskbar of the glass desktop: Start, pinned apps, open windows, Wi-Fi, battery and clock.
+//! Its menus are in menus.rs.
+
+use crate::gtk::{self, Align, Object, Screen, Style};
+use ashlar_native::apps::{self, App, Icons, launchable};
+use ashlar_native::json::Json;
+use ashlar_native::network::{self, Network};
+use ashlar_native::power::{self, Battery};
+use ashlar_native::taskbar::Config;
+use ashlar_native::wayfire::{Window, windows};
+use ashlar_native::{clock, runtime_dir, spawn_shell};
+use std::any::Any;
+use std::cell::{Cell, RefCell};
+use std::fs;
+use std::path::Path;
+use std::rc::{Rc, Weak};
+use std::time::SystemTime;
+
+const TICK_MS: u32 = 1500;
+
+/// The installed apps, read again after a change
+pub struct Installed {
+    pub apps: Vec<App>,
+    pub icons: Icons,
+    removed: Vec<String>,
+    changed: Vec<Option<SystemTime>>,
+}
+
+impl Installed {
+    fn read() -> Installed {
+        let changed = apps::last_change();
+        let apps = apps::installed_apps();
+        Installed { icons: Icons::of_apps(&apps), apps, removed: apps::removed_apps(), changed }
+    }
+}
+
+/// The button of a window
+struct Pill {
+    window: Window,
+    button: Object,
+    text: Object,
+}
+
+/// What is open above the taskbar
+pub struct Menu {
+    pub name: String,
+    pub window: Object,
+    /// What its buttons work with. It lives as long as the menu.
+    pub _parts: Option<Rc<dyn Any>>,
+}
+
+impl Drop for Menu {
+    fn drop(&mut self) {
+        self.window.destroy();
+    }
+}
+
+pub struct Taskbar {
+    pub me: Weak<Taskbar>,
+    window: Object,
+    pins_box: Object,
+    windows_box: Object,
+    update: Object,
+    network: Object,
+    battery: Object,
+    battery_icon: Object,
+    battery_text: Object,
+    clock: Object,
+    pub show_desktop: Object,
+    pub config: RefCell<Config>,
+    pub installed: RefCell<Installed>,
+    pins: RefCell<Vec<Object>>,
+    pills: RefCell<Vec<Pill>>,
+    pub menu: RefCell<Option<Menu>>,
+    ticks: Cell<u32>,
+    links: RefCell<String>,
+    last_battery: RefCell<Option<Battery>>,
+    /// Whether the windows will be read again soon, after a new title and after something else
+    planned: [Cell<bool>; 2],
+    /// The number of the last time they were read
+    round: Cell<u32>,
+}
+
+thread_local!(static STYLE: Style = {
+    let style = Style::new(600);
+    style.load(include_str!("taskbar.css"));
+    style
+});
+
+impl Screen for Taskbar {
+    fn me(&self) -> &Weak<Taskbar> {
+        &self.me
+    }
+}
+
+impl Taskbar {
+    pub fn open() -> Option<Rc<Taskbar>> {
+        if !gtk::start() {
+            return None;
+        }
+        STYLE.with(|_| ());
+        let config = Config::load();
+        let taskbar = Rc::new_cyclic(|me| Taskbar {
+            me: me.clone(),
+            window: gtk::bar_window("Ashlar Prism Bar", "ashlar-prism-bar").class("prism-bar"),
+            pins_box: gtk::row(2).valign(Align::Center).left_margin(2),
+            windows_box: gtk::row(6).valign(Align::Center).margins(0, 8, 0),
+            update: gtk::button("⬆ Update").class("prism-pill-green").valign(Align::Center),
+            network: gtk::icon_button(Network::Offline.icon()).class("prism-ql").valign(Align::Center).tooltip("Wi-Fi"),
+            battery: gtk::button("").class("prism-ql").valign(Align::Center),
+            battery_icon: gtk::icon_or("battery-level-50-symbolic", 17, ""),
+            battery_text: gtk::label("--%").class("prism-bat-pct"),
+            clock: gtk::label("--:--").class("prism-clock").lines_centered(),
+            show_desktop: gtk::button("").class("prism-show-desktop"),
+            config: RefCell::new(config),
+            installed: RefCell::new(Installed::read()),
+            pins: RefCell::default(),
+            pills: RefCell::default(),
+            menu: RefCell::default(),
+            ticks: Cell::new(0),
+            links: RefCell::default(),
+            last_battery: RefCell::default(),
+            planned: Default::default(),
+            round: Cell::new(0),
+        });
+        taskbar.build();
+        taskbar.show_pins();
+        taskbar.tick();
+        taskbar.every(TICK_MS, Taskbar::tick);
+        Some(taskbar)
+    }
+
+    fn build(&self) {
+        let icon = |file: &str, size, otherwise| gtk::icon_or(&format!("/usr/share/ashlar/icons/{file}"), size, otherwise);
+        let jewel = gtk::overlay(&gtk::row(0)).class("ashlar-jewel").size(34, 34).centered();
+        jewel.add_overlay(&icon("ashlar-logo.svg", 20, "▤").centered());
+        let start = gtk::button_with(&jewel).class("ashlar-jewel-hit").tooltip("Start");
+        self.starts(&start, "/usr/local/bin/ashlar-start toggle");
+
+        let windows = gtk::row_scroller(&self.windows_box).hexpand();
+        self.on_hold(&windows, Taskbar::customize_menu);
+
+        let mut tray = gtk::row(3).class("prism-tray");
+        self.on_hold(&tray, Taskbar::customize_menu);
+        if Path::new("/run/archiso").exists() {
+            let install = gtk::button("⬇ Install").class("prism-pill-green").valign(Align::Center);
+            self.starts(&install, "/usr/local/bin/ashlar-installer");
+            tray = tray.with(&install);
+        }
+        self.update.show(false);
+        self.starts(&self.update, "/usr/local/bin/ashlar-settings --system");
+        tray = tray.with(&self.update);
+        for (file, otherwise, name, command) in [
+            ("app-keyboard.svg", "⌨", "KeyboardPOP", "/usr/local/bin/keyboardpop toggle"),
+            ("app-blackout.svg", "🌙", "Screen Off", "/usr/local/bin/ashlar-blackout"),
+        ] {
+            let button = gtk::button_with(&icon(file, 18, otherwise)).class("prism-ql").valign(Align::Center);
+            self.starts(&button, command);
+            tray = tray.with(&button.tooltip(name));
+        }
+        self.on_click(&self.network, Taskbar::wifi_menu);
+        self.battery.set_button_child(&gtk::row(4).with(&self.battery_icon).with(&self.battery_text));
+        self.on_click(&self.battery, Taskbar::battery_menu);
+        let clock = gtk::button_with(&self.clock).class("prism-ql").valign(Align::Center);
+        self.on_click(&clock, Taskbar::calendar_menu);
+        let tray = tray.with(&self.network).with(&self.battery).with(&clock);
+
+        self.show_desktop.set_tooltip("Show desktop (click again to restore windows)");
+        self.show_desktop.show(self.config.borrow().show_desktop);
+        self.starts(&self.show_desktop, "/usr/local/bin/ashlar-ctl show-desktop");
+        self.on_button_hold(&self.show_desktop, Taskbar::customize_menu);
+
+        let bar = gtk::row(0).size(-1, 38).with(&start).with(&self.pins_box).with(&windows).with(&tray);
+        self.window.set_child(&bar.with(&self.show_desktop));
+        self.window.present();
+    }
+
+    /// The button closes the menu and starts this command.
+    pub fn starts(&self, button: &Object, command: &str) {
+        let command = command.to_string();
+        self.on_click(button, move |taskbar| {
+            taskbar.close_menu();
+            spawn_shell(&command);
+        });
+    }
+
+    pub fn close_menu(&self) {
+        drop(self.menu.take());
+    }
+
+    // ---- What changes by itself
+
+    fn tick(&self) {
+        let tick = self.ticks.get();
+        self.ticks.set(tick.wrapping_add(1));
+        self.window.show(!runtime_dir().join("ashlar-gamemode").exists());
+        self.clock.set_text(&clock::text("%-I:%M %p\n%-m/%-d/%Y"));
+        if tick.is_multiple_of(2) {
+            self.show_battery();
+        }
+        // A new connection has its name only some seconds after the device is up.
+        let links = network::links();
+        if *self.links.borrow() != links {
+            self.links.replace(links);
+            self.show_network();
+            self.later(3000, Taskbar::show_network);
+        } else if tick % 20 == 10 {
+            self.show_network();
+        }
+        if tick.is_multiple_of(4) {
+            let status = fs::read_to_string("/var/lib/ashlar/update-status.json").ok();
+            let status = status.and_then(|text| Json::parse(&text)).unwrap_or(Json::Null);
+            self.update.show(status.flag("updates_available", false));
+            if apps::last_change() != self.installed.borrow().changed {
+                self.installed.replace(Installed::read());
+                self.show_pins();
+            }
+            self.read_windows(); // The compositor tells about changes. This is in case one was missed.
+        }
+    }
+
+    fn show_battery(&self) {
+        let battery = power::battery();
+        if self.last_battery.borrow().as_ref() == Some(&battery) {
+            return;
+        }
+        let percent = battery.percent.map_or("AC".into(), |percent| format!("{percent}%"));
+        self.battery_icon.set_icon(&battery.icon);
+        self.battery_text.set_text(&percent);
+        self.battery.set_tooltip(&format!("Battery {percent} — {}", battery.state));
+        self.last_battery.replace(Some(battery));
+    }
+
+    pub fn show_network(&self) {
+        self.work(network::network, |taskbar, network| {
+            taskbar.network.set_button_icon(network.icon());
+            taskbar.network.set_tooltip(&match network {
+                Network::Wifi(name) => format!("Connected: {name}"),
+                Network::Wired => "Connected: Wired network".into(),
+                Network::Offline => "Not connected".into(),
+            });
+        });
+    }
+
+    // ---- Windows
+
+    /// Some programs change their title many times a second, so that has time.
+    pub fn windows_changed(&self, only_title: bool) {
+        let kind = usize::from(!only_title);
+        if !self.planned[kind].replace(true) {
+            self.later(if only_title { 1000 } else { 60 }, move |taskbar| {
+                taskbar.planned[kind].set(false);
+                taskbar.read_windows();
+            });
+        }
+    }
+
+    fn read_windows(&self) {
+        let round = self.round.get().wrapping_add(1);
+        self.round.set(round);
+        self.work(windows, move |taskbar, windows| {
+            if taskbar.round.get() == round {
+                taskbar.show_windows(windows);
+            }
+        });
+    }
+
+    /// Changes the buttons that are there, so that one under a finger stays. Makes new ones when windows
+    /// were opened or closed.
+    fn show_windows(&self, windows: Vec<Window>) {
+        let same = |pills: &[Pill]| {
+            let id = |window: &Window| (window.id, window.app_id.clone());
+            pills.iter().map(|pill| id(&pill.window)).eq(windows.iter().map(id))
+        };
+        if !same(&self.pills.borrow()) {
+            for pill in self.pills.take() {
+                self.windows_box.take_out(&pill.button);
+            }
+            for window in windows {
+                let pill = self.pill(window);
+                self.windows_box.clone().with(&pill.button);
+                self.pills.borrow_mut().push(pill);
+            }
+            return;
+        }
+        for (pill, window) in self.pills.borrow_mut().iter_mut().zip(windows) {
+            if pill.window != window {
+                pill.text.set_text(&short_title(&window));
+                pill.button.set_class("prism-task-active", in_front(&window));
+                pill.window = window;
+            }
+        }
+    }
+
+    fn pill(&self, window: Window) -> Pill {
+        let icon = self.installed.borrow().icons.of(&window.app_id, &window.title);
+        let text = gtk::label(&short_title(&window)).cut_off();
+        let button = gtk::button_with(&gtk::row(6).with(&app_icon(&icon, 16)).with(&text)).class("prism-task");
+        button.set_class("prism-task-active", in_front(&window));
+        let id = window.id;
+        self.on_click(&button, move |taskbar| {
+            taskbar.close_menu();
+            let active = taskbar.window_with(id).is_some_and(|window| in_front(&window));
+            let what = if active { "minimize" } else { "activate" };
+            spawn_shell(&format!("/usr/local/bin/ashlar-toplevel {what} {id}"));
+        });
+        self.on_button_hold(&button, move |taskbar| {
+            if let Some(window) = taskbar.window_with(id) {
+                taskbar.window_menu(&window);
+            }
+        });
+        Pill { window, button, text }
+    }
+
+    fn window_with(&self, id: u64) -> Option<Window> {
+        self.pills.borrow().iter().find(|pill| pill.window.id == id).map(|pill| pill.window.clone())
+    }
+
+    // ---- Pinned apps
+
+    pub fn pin_icon(&self, pin: &Json) -> String {
+        let known = || self.installed.borrow().icons.of_command(pin.text("id"), pin.text("title"), pin.text("cmd"));
+        Some(pin.text("icon")).filter(|icon| !icon.is_empty()).map_or_else(known, String::from)
+    }
+
+    /// Without apps that were removed in the App Store. They come back when they are installed again.
+    fn show_pins(&self) {
+        for old in self.pins.take() {
+            self.pins_box.take_out(&old);
+        }
+        for (i, pin) in self.config.borrow().pins.iter().enumerate() {
+            if !launchable(pin.text("cmd"), &self.installed.borrow().removed) {
+                continue;
+            }
+            let button = gtk::button_with(&app_icon(&self.pin_icon(pin), 20)).class("prism-ql").valign(Align::Center);
+            button.set_tooltip(pin_title(pin));
+            self.starts(&button, pin.text("cmd"));
+            self.on_button_hold(&button, move |taskbar| taskbar.pin_menu(i));
+            self.pins_box.clone().with(&button);
+            self.pins.borrow_mut().push(button);
+        }
+    }
+
+    /// Changes what is pinned, saves it and shows it.
+    pub fn change(&self, change: impl FnOnce(&mut Config)) {
+        change(&mut self.config.borrow_mut());
+        if let Err(error) = self.config.borrow().save() {
+            eprintln!("taskbar.json: {error}");
+        }
+        self.show_desktop.show(self.config.borrow().show_desktop);
+        self.show_pins();
+    }
+}
+
+impl Drop for Taskbar {
+    fn drop(&mut self) {
+        self.close_menu();
+        self.window.destroy();
+    }
+}
+
+pub fn app_icon(name: &str, size: i32) -> Object {
+    gtk::icon(name, size).unwrap_or_else(|| gtk::icon_or("application-x-executable", size, "▪"))
+}
+
+pub fn pin_title(pin: &Json) -> &str {
+    [pin.text("title"), pin.text("id")].into_iter().find(|name| !name.is_empty()).unwrap_or("App")
+}
+
+pub fn window_title(window: &Window) -> &str {
+    [&window.title, &window.app_id].into_iter().find(|name| !name.is_empty()).map_or("Window", |name| name)
+}
+
+fn short_title(window: &Window) -> String {
+    window_title(window).chars().take(22).collect()
+}
+
+fn in_front(window: &Window) -> bool {
+    window.activated && !window.minimized
+}

@@ -129,6 +129,12 @@ impl From<&str> for Json {
     }
 }
 
+impl From<bool> for Json {
+    fn from(on: bool) -> Json {
+        Json::Bool(on)
+    }
+}
+
 impl From<f64> for Json {
     fn from(number: f64) -> Json {
         Json::Number(number)

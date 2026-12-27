@@ -46,7 +46,7 @@ impl SearchScreen {
         let list = gtk::column(4);
         let screen = Rc::new_cyclic(|me| SearchScreen {
             me: me.clone(),
-            window: gtk::screen_window("Ashlar Search", "ashlar-search", Layer::Overlay).class("search-win"),
+            window: gtk::screen_window("Ashlar Search", "ashlar-search", Layer::Overlay).above_taskbar().class("search-win"),
             field: gtk::search_field("Search apps, settings, files, web, AI CLI, or calculate…").class("search-input"),
             scroller: gtk::list_scroller(&list, LIST_HEIGHT),
             list,

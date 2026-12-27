@@ -283,7 +283,7 @@ impl WifiPanel {
 
     fn show_question(&self) {
         if let Some(row) = self.rows.borrow().iter().find(|row| row.ask.is_unfolded()) {
-            row.widget.scroll_into_view();
+            self.scroller.scroll_to(&row.widget);
         }
     }
 

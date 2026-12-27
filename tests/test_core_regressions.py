@@ -65,6 +65,10 @@ class RustPrograms(unittest.TestCase):
             self.assertIn(f"usr/local/bin/{name}\n", ignored)
         self.assertIn("rust", (PROFILE / "packages.x86_64").read_text().split())
 
+    def test_the_shell_compiles(self):
+        # Without the libraries it can be checked, but not linked.
+        cargo(rust_programs().parent, "check", "--bin=ashlar-shell-host")
+
     def crash_the_shell(self, tmp: str, *files: str, desktop_runs: bool = True) -> list[str] | None:
         """What is in the runtime folder when the shell runs again after a crash. None when it does not."""
         run = Path(tmp)

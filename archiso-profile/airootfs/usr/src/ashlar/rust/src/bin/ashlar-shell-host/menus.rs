@@ -1,6 +1,6 @@
 //! The menus of the taskbar: Wi-Fi, battery, calendar, and what a long press on it opens
 
-use crate::gtk::{self, Align, Object, Screen};
+use crate::gtk::{self, Align, Layer, Object, Screen};
 use crate::taskbar::{Menu, Taskbar, app_icon, pin_title, window_title};
 use crate::wifi::WifiPanel;
 use ashlar_native::taskbar::{Config, Pinnable, app_of_window, pinnable};
@@ -50,7 +50,7 @@ impl Taskbar {
         if was_open {
             return;
         }
-        let window = gtk::menu_window(&format!("Ashlar {name}"), &format!("ashlar-flyout-{name}"));
+        let window = gtk::screen_window(&format!("Ashlar {name}"), &format!("ashlar-flyout-{name}"), Layer::Overlay).above_taskbar();
         let keys = gtk::key_controller();
         let me = self.me.clone();
         keys.on("key-pressed", move |values| {

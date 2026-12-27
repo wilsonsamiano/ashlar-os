@@ -930,6 +930,22 @@ pub fn corner_window(title: &str, namespace: &str, bottom: i32, right: i32) -> O
     }
 }
 
+/// A small window in the middle of the top of the screen. It does not take the keyboard or push other windows aside.
+pub fn osd_window(title: &str, namespace: &str) -> Object {
+    unsafe {
+        let window = Object::new(gtk_window_new());
+        gtk_window_set_title(window.0, c(title).as_ptr());
+        gtk_layer_init_for_window(window.0);
+        gtk_layer_set_namespace(window.0, c(namespace).as_ptr());
+        gtk_layer_set_layer(window.0, Layer::Overlay as c_int);
+        gtk_layer_set_anchor(window.0, 2, 1); // top, and centered across
+        gtk_layer_set_margin(window.0, 2, 28);
+        gtk_layer_set_exclusive_zone(window.0, 0);
+        gtk_layer_set_keyboard_mode(window.0, 0); // none: the keys stay with the app underneath
+        window
+    }
+}
+
 /// The same, but without the taskbar and the on-screen keyboard, so that these never hide a part of it
 pub fn menu_window(title: &str, namespace: &str) -> Object {
     let window = screen_window(title, namespace, Layer::Overlay);

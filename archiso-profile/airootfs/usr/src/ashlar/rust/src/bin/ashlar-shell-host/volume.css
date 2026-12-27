@@ -1,0 +1,30 @@
+/* A dark card, in day or night, so the level stays readable on any wallpaper. */
+.vol-osd { background-color: transparent; }
+.vol-card {
+    background-color: rgba(17, 17, 17, 0.94);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: #ffffff;
+    padding: 14px 16px;
+}
+.vol-icon { font-size: 28px; }
+.vol-title { font-size: 13px; font-weight: 600; color: #e5e7eb; }
+.vol-percent { font-size: 20px; font-weight: 300; min-width: 3.2em; }
+.vol-card progressbar,
+.vol-card progressbar trough,
+.vol-card progressbar progress {
+    min-height: 8px;
+    border: none;
+    border-radius: 0;
+}
+.vol-card progressbar trough {
+    background-color: rgba(255, 255, 255, 0.18);
+    background-image: none;
+}
+.vol-card progressbar progress {
+    background-color: #38bdf8;
+    background-image: none;
+}
+.vol-card.muted progressbar progress {
+    background-color: #9ca3af;
+    background-image: none;
+}

@@ -21,6 +21,7 @@ mod start;
 mod switcher;
 mod taskbar;
 mod voice;
+mod volume;
 mod wifi;
 
 use ashlar_native::json::{Json, object};
@@ -619,6 +620,11 @@ fn main() -> std::io::Result<()> {
     });
 
     shell.replace_strays();
+    if gtk::start()
+        && let Err(error) = volume::start()
+    {
+        eprintln!("volume indicator: {error}");
+    }
     gtk::run_main_loop();
 
     shell.close_home();

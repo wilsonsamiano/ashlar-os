@@ -32,7 +32,7 @@ verify_baseline_isa() {
 mkdir -p "$OUT_DIR"
 
 # The Rust programs, in rust/src/bin. They use nothing but Rust's own library, so this needs no internet.
-RUST_PROGRAMS=(ashlar-gestures ashlar-toplevel ashlar-autobrightness)
+RUST_PROGRAMS=(ashlar-gestures ashlar-toplevel ashlar-autobrightness ashlar-shell-host)
 
 build_rust() {
     local target name bin
@@ -72,7 +72,7 @@ fi
 if command -v cargo >/dev/null 2>&1; then
     build_rust
 elif [[ -x /usr/local/bin/ashlar-gestures ]]; then
-    echo "Gestures, the window list and auto-brightness stay as they are for now. Update All brings their new version." >&2
+    echo "Gestures, the window list and auto-brightness stay as they are for now, and so does the shell. Update All brings their new version." >&2
 else
     echo "ERROR: Rust is needed to build AshlarOS (package: rust)." >&2
     exit 1

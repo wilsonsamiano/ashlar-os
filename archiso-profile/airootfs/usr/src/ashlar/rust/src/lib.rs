@@ -1,6 +1,11 @@
 //! What the small AshlarOS programs share. The few system calls the standard library has no
 //! function for are declared here, so that nothing has to be downloaded to build them.
 
+pub mod apps;
+pub mod cascade_anim;
+pub mod json;
+pub mod wayfire;
+
 use std::ffi::{c_int, c_ulong};
 use std::os::fd::RawFd;
 use std::path::PathBuf;
@@ -101,4 +106,20 @@ pub fn spawn_shell(command: &str) {
         // Something has to notice that it ended, or it stays in the process list.
         std::thread::spawn(move || child.wait());
     }
+}
+
+/// The id in a file that a running program wrote, if that program still runs
+pub fn running(pid_file: &str) -> Option<u32> {
+    let pid = std::fs::read_to_string(runtime_dir().join(pid_file)).ok()?.trim().parse().ok()?;
+    (pid > 0 && std::path::Path::new(&format!("/proc/{pid}")).exists()).then_some(pid)
+}
+
+pub fn screen_locked() -> bool {
+    running("ashlar-lock.pid").is_some()
+}
+
+/// A file or folder in the user's own folder
+pub fn home(path: &str) -> PathBuf {
+    let home = std::env::var_os("HOME").filter(|home| !home.is_empty());
+    PathBuf::from(home.unwrap_or("/home/ashlar".into())).join(path)
 }

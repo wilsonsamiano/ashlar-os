@@ -55,7 +55,7 @@ jobs:
               pacman-key --init
               pacman-key --populate archlinux
               pacman -Syu --noconfirm archlinux-keyring
-              pacman -Syu --noconfirm archiso curl unzip python tar gnupg gcc rust binutils file which wayfire glm pkgconf cmake make
+              pacman -Syu --noconfirm archiso curl unzip python tar gnupg gcc rust binutils file which wayfire glm pkgconf cmake make gtk4 libadwaita gtk4-layer-shell
               ./build.sh
               cd out
               iso="$(ls -1 ashlar-os-*.iso | head -n 1)"

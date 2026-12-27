@@ -9,6 +9,7 @@
 //! It speaks the few Wayland messages it needs by itself, as it runs every other second and has to
 //! be done in milliseconds.
 
+use ashlar_native::json::quoted;
 use ashlar_native::{PollFd, runtime_dir, wait_for};
 use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
@@ -240,28 +241,11 @@ impl Client {
         let windows: Vec<_> = self.windows.iter().map(|w| {
             format!(
                 "{{\"id\":{},\"app_id\":{},\"title\":{},\"activated\":{},\"maximized\":{},\"minimized\":{},\"fullscreen\":{}}}",
-                w.id, json(&w.app_id), json(&w.title), w.activated, w.maximized, w.minimized, w.fullscreen
+                w.id, quoted(&w.app_id), quoted(&w.title), w.activated, w.maximized, w.minimized, w.fullscreen
             )
         }).collect();
         format!("[{}]", windows.join(","))
     }
-}
-
-fn json(text: &str) -> String {
-    let mut out = String::from("\"");
-    for c in text.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if c < ' ' => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
 }
 
 /// None when there is no such window or command.

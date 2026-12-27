@@ -19,7 +19,10 @@
 //!   --test-eval sx0 sy0 sx sy dt_ms fingers gamemode [transform]   print what a swipe would do
 //!   --replay                                                       read touch events from stdin
 
-use ashlar_native::{POLL_GONE, POLLIN, PollFd, now_s, runtime_dir, sleep, spawn_shell, stop_on_signals, stopping, wait_for};
+use ashlar_native::{
+    POLL_GONE, POLLIN, PollFd, home, now_s, running, runtime_dir, screen_locked, sleep, spawn_shell, stop_on_signals,
+    stopping, wait_for,
+};
 use std::ffi::{c_int, c_ulong};
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
@@ -65,15 +68,11 @@ fn game_mode() -> bool {
 
 /// Edge swipes must not reach the shell from the lock screen or while the screen is off.
 fn gestures_blocked() -> bool {
-    ["ashlar-lock.pid", "ashlar-blackout.pid"].iter().any(|name| {
-        let pid = fs::read_to_string(runtime_dir().join(name)).ok().and_then(|text| text.trim().parse::<u32>().ok());
-        pid.is_some_and(|pid| pid > 0 && Path::new(&format!("/proc/{pid}")).exists())
-    })
+    screen_locked() || running("ashlar-blackout.pid").is_some()
 }
 
 fn screen_rotation() -> i32 {
-    let home = std::env::var("HOME").ok().filter(|home| !home.is_empty()).unwrap_or("/home/ashlar".into());
-    let text = fs::read_to_string(Path::new(&home).join(".local/state/autorotate/transform")).unwrap_or_default();
+    let text = fs::read_to_string(home(".local/state/autorotate/transform")).unwrap_or_default();
     [90, 180, 270].into_iter().find(|degrees| text.starts_with(&degrees.to_string())).unwrap_or(0)
 }
 

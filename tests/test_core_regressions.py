@@ -33,13 +33,19 @@ def load_shell_ipc():
     return mod
 
 
+def cargo(target: Path, command: str, *args: str):
+    subprocess.run(["cargo", command, "--release", "--offline", "--locked", "--quiet", "--manifest-path",
+                    AIROOTFS / "usr/src/ashlar/rust/Cargo.toml", *args], check=True,
+                   env={**os.environ, "CARGO_TARGET_DIR": str(target), "RUSTFLAGS": "-C target-cpu=x86-64 -D warnings"})
+
+
 @functools.cache
 def rust_programs() -> Path:
     """The folder with AshlarOS's Rust programs, compiled from this repository."""
     target = Path(tempfile.gettempdir(), f"ashlar-rust-tests-{os.getuid()}")
-    subprocess.run(["cargo", "build", "--release", "--offline", "--locked", "--quiet", "--manifest-path",
-                    AIROOTFS / "usr/src/ashlar/rust/Cargo.toml"], check=True,
-                   env={**os.environ, "CARGO_TARGET_DIR": str(target), "RUSTFLAGS": "-C target-cpu=x86-64 -D warnings"})
+    # The shell needs GTK's libraries, which a computer that only runs the tests does not have.
+    small = ("ashlar-gestures", "ashlar-toplevel", "ashlar-autobrightness")
+    cargo(target, "build", *(f"--bin={name}" for name in small))
     return target / "release"
 
 
@@ -51,7 +57,7 @@ class RustPrograms(unittest.TestCase):
     def test_every_program_is_built_and_kept_out_of_the_repository(self):
         script = (AIROOTFS / "usr/src/ashlar/build-native.sh").read_text()
         listed = set(re.search(r"RUST_PROGRAMS=\((.*?)\)", script)[1].split())
-        self.assertEqual(listed, {p.stem for p in (AIROOTFS / "usr/src/ashlar/rust/src/bin").glob("*.rs")})
+        self.assertEqual(listed, {p.stem for p in (AIROOTFS / "usr/src/ashlar/rust/src/bin").iterdir()})
         ignored = (ROOT / ".gitignore").read_text()
         for name in listed:
             self.assertIn(f"usr/local/bin/{name}\n", ignored)
@@ -76,6 +82,23 @@ esac
                 subprocess.run(["bash", "-euo", "pipefail", "-c", step], check=True, stdout=subprocess.DEVNULL,
                                env={**os.environ, "PATH": f"{tmp}:{os.environ['PATH']}"})
                 self.assertEqual(Path(tmp, "installed").exists(), expected, installed)
+
+    def test_shared_code(self):
+        """The tests inside of the Rust code: JSON, icons, pairing of windows, the movement of Cascade 3D."""
+        cargo(rust_programs().parent, "test", "--lib")
+
+    def test_the_shell_starts_again_after_a_crash(self):
+        script = (AIROOTFS / "usr/local/bin/ashlar-shell-run").read_text()
+        for ends, wanted in (("exit 0", 1), ("[[ $(wc -l < $RUNS) == 3 ]]", 3)):
+            with tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX) as desktop:
+                desktop.bind(f"{tmp}/wayland-1")
+                Path(tmp, "host").write_text(f"#!/bin/bash\necho >> $RUNS\n{ends}\n")
+                Path(tmp, "host").chmod(0o755)
+                Path(tmp, "run").write_text(script.replace("/usr/local/bin/ashlar-shell-host", f"{tmp}/host")
+                                            .replace("sleep 1", ":"))
+                env = {**os.environ, "RUNS": f"{tmp}/runs", "XDG_RUNTIME_DIR": tmp, "WAYLAND_DISPLAY": "wayland-1"}
+                subprocess.run(["bash", f"{tmp}/run"], env=env, check=True, timeout=20, stderr=subprocess.DEVNULL)
+                self.assertEqual(len(Path(tmp, "runs").read_text().splitlines()), wanted)
 
     def test_gestures_do_what_the_swipe_means(self):
         for swipe, wanted in {

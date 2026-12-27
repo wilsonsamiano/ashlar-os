@@ -1,0 +1,174 @@
+//! Which icon belongs to a window. The same rules as apps.py, which the Python screens use.
+
+use crate::home;
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+const ICONS: &str = "/usr/share/ashlar/icons";
+
+/// One icon per app everywhere: public apps have their own, AshlarOS's apps have the files in ICONS.
+fn known_icon(name: &str) -> Option<String> {
+    let own = |file: &str| Some(format!("{ICONS}/{file}"));
+    let theme = |icon: &str| Some(icon.to_string());
+    match name {
+        "brave" | "ashlar-brave" | "brave-browser" => theme("brave"),
+        "files" | "thunar" | "org.xfce.thunar" => theme("org.xfce.thunar"),
+        "terminal" | "foot" | "footclient" | "foot-server" => theme("foot"),
+        "localsend" | "localsend_app" | "org.localsend.localsend_app" => theme("localsend"),
+        "youtube" => theme("youtube"),
+        "airborne" | "ashlar-airborne" | "airborne-voice" | "com.ashlar.airborne" => own("app-airborne.svg"),
+        "settings" | "ashlar-settings" | "com.ashlar.settings" => own("app-settings.svg"),
+        "store" | "ashlar-store" | "com.ashlar.store" => own("app-store.svg"),
+        "brightguard" | "ashlar-brightguard" => own("brightguard-icon.png"),
+        "ember" | "emberos" | "ashlar-emberos" => own("app-ember.svg"),
+        "ashlar-pkg-install" | "com.ashlar.pkginstall" => own("app-pkg-install.svg"),
+        "desktop" | "__desktop__" => own("app-desktop.svg"),
+        "blackout" | "ashlar-blackout" => own("app-blackout.svg"),
+        "cascade" | "ashlar-cascade" | "com.ashlar.cascade" => own("app-cascade.svg"),
+        "keyboard" | "keyboardpop" => own("app-keyboard.svg"),
+        "home" | "ashlar-home" | "ashlar" => own("ashlar-logo.svg"),
+        _ => None,
+    }
+}
+
+/// A launcher (.desktop file) of an installed app
+struct Launcher {
+    id: String,
+    name: String,
+    icon: String,
+    window_class: String,
+    program: String,
+}
+
+fn read_launcher(path: &Path) -> Option<Launcher> {
+    let text = String::from_utf8_lossy(&fs::read(path).ok()?).into_owned();
+    let mut values = HashMap::new();
+    let entry = text.lines().map(str::trim).skip_while(|line| *line != "[Desktop Entry]").skip(1);
+    for (key, value) in entry.take_while(|line| !line.starts_with('[')).filter_map(|line| line.split_once('=')) {
+        values.entry(key).or_insert(value.trim());
+    }
+    let get = |key| values.get(key).copied().unwrap_or("");
+    let hidden = |key| get(key).eq_ignore_ascii_case("true");
+    if get("Name").is_empty() || get("Exec").is_empty() || hidden("NoDisplay") || hidden("Hidden") {
+        return None;
+    }
+    let id = path.file_stem()?.to_string_lossy().to_lowercase();
+    let first = get("Exec").trim_start_matches('"').split([' ', '"']).next()?;
+    Some(Launcher {
+        icon: known_icon(&id).unwrap_or(get("Icon").to_string()),
+        id,
+        name: get("Name").to_string(),
+        window_class: get("StartupWMClass").to_lowercase(),
+        program: Path::new(first).file_name()?.to_string_lossy().to_lowercase(),
+    })
+}
+
+/// The icons of all installed apps, by every name their windows may go by
+pub struct Icons(HashMap<String, String>);
+
+impl Icons {
+    pub fn load() -> Icons {
+        let folders = [
+            "/usr/share/applications".into(),
+            "/var/lib/flatpak/exports/share/applications".into(),
+            home(".local/share/flatpak/exports/share/applications"),
+            home(".local/share/applications"),
+        ];
+        // The user's own launcher replaces the system's with the same name.
+        let mut launchers = HashMap::new();
+        for entry in folders.iter().filter_map(|folder| fs::read_dir(folder).ok()).flatten().flatten() {
+            let path = entry.path();
+            if path.extension().is_some_and(|end| end == "desktop")
+                && let Some(launcher) = read_launcher(&path)
+            {
+                launchers.insert(launcher.id.clone(), launcher);
+            }
+        }
+        let mut launchers: Vec<_> = launchers.into_values().filter(|launcher| !launcher.icon.is_empty()).collect();
+        launchers.sort_by_key(|launcher| (launcher.name.to_lowercase(), launcher.id.clone()));
+        let mut icons = HashMap::new();
+        for launcher in launchers {
+            let starter = ["env", "flatpak", "sh", "bash", "python", "python3"].contains(&launcher.program.as_str());
+            let program = if starter { String::new() } else { launcher.program };
+            for name in [launcher.id, launcher.window_class, launcher.name.to_lowercase(), program] {
+                if !name.is_empty() {
+                    icons.entry(name).or_insert_with(|| launcher.icon.clone());
+                }
+            }
+        }
+        Icons(icons)
+    }
+
+    /// The icon of a window: a file, or a name in the icon theme
+    pub fn of(&self, app_id: &str, title: &str) -> String {
+        let (app, title) = (app_id.trim().to_lowercase(), title.trim().to_lowercase());
+        if title.contains("youtube") || app == "youtube" {
+            return "youtube".into();
+        }
+        let last = app.rsplit_once('.').map_or("", |(_, last)| last);
+        let installed = |name: &str| self.0.get(name).cloned();
+        let exact = known_icon(&app)
+            .or_else(|| known_icon(&title))
+            .or_else(|| installed(&app))
+            .or_else(|| installed(&title))
+            .or_else(|| known_icon(last))
+            .or_else(|| installed(last));
+        if let Some(icon) = exact {
+            return icon;
+        }
+        let all = format!("{app} {title}");
+        let parts = [
+            ("brightguard", "brightguard"),
+            ("ember", "ember"),
+            ("localsend", "localsend"),
+            ("airborne", "airborne"),
+            ("ashlar settings", "settings"),
+            ("ashlar-settings", "settings"),
+            ("ashlar store", "store"),
+            ("ashlar-store", "store"),
+            ("thunar", "thunar"),
+            ("brave", "brave"),
+            ("foot", "foot"),
+            ("keyboardpop", "keyboardpop"),
+            ("desktop", "desktop"),
+        ];
+        let known = parts.iter().find(|(part, _)| all.contains(part)).and_then(|(_, name)| known_icon(name));
+        known.unwrap_or(if app.is_empty() { "application-x-executable".into() } else { app })
+    }
+}
+
+/// The file of an icon that the icon theme does not know
+pub fn icon_file(name: &str) -> Option<PathBuf> {
+    let mut places: Vec<PathBuf> = Vec::new();
+    for folder in [ICONS, "/usr/share/pixmaps"] {
+        places.extend(["", ".svg", ".png"].map(|end| Path::new(folder).join(format!("{name}{end}"))));
+    }
+    for size in ["256x256", "128x128", "64x64", "48x48", "scalable"] {
+        let folder = home(".local/share/icons/hicolor").join(size).join("apps");
+        places.extend(["png", "svg"].map(|end| folder.join(format!("{name}.{end}"))));
+    }
+    places.into_iter().find(|place| place.is_file())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_the_icon_of_a_window() {
+        let icons = Icons(HashMap::from([("spotube".into(), "sp".into()), ("my notes".into(), "notes".into())]));
+        for (app, title, icon) in [
+            ("foot", "x", "foot"),
+            ("brave-browser", "Cats - YouTube", "youtube"),
+            ("com.example.Spotube", "", "sp"),
+            ("", "My Notes", "notes"),
+            ("com.ashlar.Store", "", "/usr/share/ashlar/icons/app-store.svg"),
+            ("brave-abc-Default", "", "brave"),
+            ("Some.Thing", "t", "some.thing"),
+            ("", "", "application-x-executable"),
+        ] {
+            assert_eq!(icons.of(app, title), icon, "{app} {title}");
+        }
+    }
+}

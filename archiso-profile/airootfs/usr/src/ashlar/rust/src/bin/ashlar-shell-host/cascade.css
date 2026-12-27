@@ -1,0 +1,103 @@
+/* Cascade 3D. The wallpaper itself is a picture behind this. */
+.cascade-window {
+    background-color: #06182c;
+    color: #ffffff;
+}
+.cascade-backdrop {
+    background-image: radial-gradient(circle at 50% 45%, rgba(8, 28, 52, 0.30) 0%, rgba(2, 10, 22, 0.72) 100%);
+}
+.flip-header {
+    font-size: 22px;
+    font-weight: 300;
+    color: #f0f8ff;
+    text-shadow: 0 2px 10px rgba(72, 196, 255, 0.75);
+}
+.flip-sub {
+    font-size: 12px;
+    color: #93c5fd;
+}
+/* Cascading 3D Glass Window Card; the program moves it, frame by frame */
+.flip-card {
+    background: linear-gradient(180deg, rgba(226, 240, 252, 0.96) 0%, rgba(196, 220, 242, 0.93) 100%);
+    border: 2px solid rgba(154, 212, 252, 0.88);
+    border-radius: 8px;
+    box-shadow: 0 20px 44px rgba(0, 0, 0, 0.72), 0 0 18px rgba(72, 184, 255, 0.35);
+    color: #0e2238;
+    transition: none;
+}
+.flip-card-front {
+    border-color: #c2ebff;
+    box-shadow: 0 26px 56px rgba(0, 0, 0, 0.82), 0 0 28px rgba(96, 214, 255, 0.65);
+}
+.flip-titlebar {
+    background-image:
+        linear-gradient(135deg, transparent 14%, rgba(255,255,255,0.28) 20%, transparent 28%, transparent 56%, rgba(255,255,255,0.20) 63%, transparent 72%),
+        linear-gradient(
+        180deg,
+        rgba(155, 210, 245, 0.78) 0%,
+        rgba(71, 131, 184, 0.76) 48%,
+        rgba(19, 56, 94, 0.84) 50%,
+        rgba(34, 88, 140, 0.80) 100%
+    );
+    border-bottom: 1px solid rgba(14, 38, 66, 0.56);
+    border-top-left-radius: 6px;
+    border-top-right-radius: 6px;
+    padding: 0px 0px 0px 10px;
+    min-height: 28px;
+    color: #ffffff;
+}
+.flip-win-title {
+    font-size: 12px;
+    font-weight: 700;
+    color: #ffffff;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.75);
+}
+/* Top-right corner-flush miniature candy cluster on each Cascade 3D card */
+.candy-mini {
+    min-width: 20px;
+    min-height: 20px;
+    border-radius: 0px;
+    border-top: none;
+    border-bottom: 1px solid rgba(210, 238, 255, 0.80);
+    border-left: 1px solid rgba(210, 238, 255, 0.76);
+    border-right: 1px solid rgba(10, 28, 48, 0.55);
+    background: linear-gradient(180deg, #d7eefc 0%, #68a4d6 48%, #1a4c7c 50%, #2f75b0 100%);
+    color: #ffffff;
+    font-size: 9.5px;
+    font-weight: 700;
+    padding: 0;
+    margin-top: 0;
+    margin-bottom: 8px;
+}
+.candy-mini-close {
+    border-left: none;
+    border-right: none;
+    border-bottom-color: #ffc2ba;
+    background: linear-gradient(180deg, #ffd2cc 0%, #e46357 48%, #a61610 50%, #d63528 100%);
+}
+.flip-card-picture, .flip-card-picture.flip-card-front {
+    background: none;
+    border-color: transparent;
+    box-shadow: none;
+}
+.flip-picture {
+    border-radius: 6px;
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.62);
+}
+.flip-body-glyph {
+    font-size: 62px;
+}
+.flip-body-meta {
+    font-size: 13px;
+    font-weight: 600;
+    color: #1e3a5f;
+}
+.flip-nav-btn {
+    background: linear-gradient(180deg, rgba(220,242,255,0.45) 0%, rgba(92,158,214,0.38) 48%, rgba(16,52,88,0.75) 50%, rgba(36,92,144,0.68) 100%);
+    border: 1px solid rgba(196, 232, 255, 0.78);
+    border-radius: 8px;
+    color: #ffffff;
+    min-height: 44px;
+    padding: 6px 18px;
+    font-weight: 700;
+}

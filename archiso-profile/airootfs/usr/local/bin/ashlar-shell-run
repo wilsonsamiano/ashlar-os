@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Runs the shell of AshlarOS, and starts it again if it crashes: without it there is no Home and no taskbar.
+export MALLOC_ARENA_MAX=2
+shell=/usr/local/bin/ashlar-shell-host
+# A tablet that could not build the Rust shell yet keeps the one in Python.
+[[ -x "$shell" ]] || shell=/usr/local/bin/ashlar-shell
+
+for _ in 1 2 3 4 5; do
+    started=$SECONDS
+    "$shell" && exit 0
+    # The desktop itself has ended
+    [[ -S "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/${WAYLAND_DISPLAY:-wayland-1}" ]] || exit 0
+    echo "The shell ended by itself. Starting it again." >&2
+    # Only crashes that follow each other at once count.
+    if ((SECONDS - started > 60)); then
+        exec "$0"
+    fi
+    sleep 1
+done
+echo "$shell keeps crashing. Starting the shell in Python." >&2
+exec /usr/local/bin/ashlar-shell

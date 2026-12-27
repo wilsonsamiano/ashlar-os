@@ -66,9 +66,9 @@ env -u QT_QPA_PLATFORMTHEME MALLOC_ARENA_MAX=2 QT_QUICK_BACKEND=software /usr/lo
 /usr/local/bin/ashlar-autorotate >"${XDG_RUNTIME_DIR:-/tmp}/autorotate.log" 2>&1 &
 /usr/local/bin/ashlar-autobrightness >"${XDG_RUNTIME_DIR:-/tmp}/autobrightness.log" 2>&1 &
 
-# Resident instant-wake GTK4 shell host (~38 MB shared, < 15 ms swipe response + live CSS reload)
-MALLOC_ARENA_MAX=2 /usr/local/bin/ashlar-shell >"${XDG_RUNTIME_DIR:-/tmp}/ashlar-shell.log" 2>&1 &
-# Recorded at once, so nothing below starts a duplicate before Python is up
+# The shell (Home, taskbar, side rail, switcher, Cascade 3D). It is always there, so that they open at once.
+/usr/local/bin/ashlar-shell-run >"${XDG_RUNTIME_DIR:-/tmp}/ashlar-shell.log" 2>&1 &
+# Recorded at once, so nothing below starts a duplicate before the shell is up
 echo $! >"${XDG_RUNTIME_DIR:-/tmp}/ashlar-shell.pid"
 
 # Touch edge & multi-finger gestures (native baseline C, ~1.5 MB RSS)

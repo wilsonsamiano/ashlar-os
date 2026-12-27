@@ -1,0 +1,403 @@
+//! ashlar-shell-host — the shell of AshlarOS
+//!
+//! It is always there, and opens and closes the screens of the shell when it is told to:
+//!   - commands, one line of JSON each, on ashlar-shell.sock: {"surface":"cascade","action":"open"}
+//!   - where the finger is during a swipe, from ashlar-gestures, on ashlar-drag.sock
+//!
+//! The shell is being moved from Python to Rust, screen by screen (GitHub issue #7). Cascade 3D is
+//! part of this program. The other screens are not yet: see screens.rs.
+
+mod cascade;
+mod gtk;
+mod screens;
+
+use ashlar_native::json::{Json, object};
+use ashlar_native::wayfire::{self, Wayfire};
+use ashlar_native::{home, runtime_dir, screen_locked, spawn_shell};
+use cascade::Cascade;
+use screens::Screens;
+use std::cell::{Cell, RefCell};
+use std::fs;
+use std::io::{ErrorKind, Read, Write};
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::{UnixDatagram, UnixListener, UnixStream};
+use std::rc::Rc;
+use std::time::{Duration, SystemTime};
+
+struct Shell {
+    screens: Screens,
+    drag_line: UnixDatagram,
+    cascade: RefCell<Option<Rc<Cascade>>>,
+    wayfire: RefCell<Wayfire>,
+    /// The style sheet of the theme and the user's changes, and when these were made
+    style: RefCell<Option<(gtk::Style, Option<SystemTime>)>>,
+    /// The window under the finger hangs from the top edge (Tile Mode)
+    pulling: Cell<bool>,
+    /// The finger has picked the window up (Glass Desktop Mode)
+    carrying: Cell<bool>,
+    pull_y: Cell<f64>,
+}
+
+fn glass_desktop() -> bool {
+    runtime_dir().join("ashlar-desktop-mode").exists()
+}
+
+fn command(surface: &str, action: &str) -> String {
+    object([("surface", surface.into()), ("action", action.into())]).to_string()
+}
+
+impl Shell {
+    // ---- Commands
+
+    /// The answer, or None for a command that the Python screens have to answer
+    fn run(self: &Rc<Self>, line: &str) -> Option<String> {
+        let Some(message) = Json::parse(line) else { return Some("err json".into()) };
+        let surface = message.text("surface").trim();
+        let action = Some(message.text("action").trim()).filter(|action| !action.is_empty()).unwrap_or("toggle");
+        let answer = match (surface, action) {
+            ("ping", _) => "ok pong".into(),
+            ("css", "reload") => {
+                self.load_style(true);
+                self.screens.send(line.into());
+                "ok css".into()
+            }
+            ("all", "close") => {
+                self.close_cascade();
+                self.screens.send(line.into());
+                "ok closed".into()
+            }
+            ("window", "close" | "left" | "right") => self.finish_window(action),
+            ("super-nav", _) => return self.super_key(action),
+            ("cascade", _) => self.cascade_command(action),
+            _ => return None,
+        };
+        Some(answer)
+    }
+
+    fn cascade_command(self: &Rc<Self>, action: &str) -> String {
+        if action != "close" && screen_locked() {
+            return "ok locked".into(); // It would be on top of the lock screen.
+        }
+        let open = self.cascade.borrow().clone();
+        match (open, action) {
+            (_, "close") => self.close_cascade(),
+            (Some(cascade), _) if cascade.is_closing() => {
+                // A new one takes its place at once.
+                if action != "toggle" {
+                    return self.open_cascade(action);
+                }
+            }
+            (Some(cascade), "next") => cascade.step(1),
+            (Some(cascade), "prev") => cascade.step(-1),
+            (Some(cascade), "toggle") => cascade.close(),
+            (Some(_), _) => {}
+            (None, _) => return self.open_cascade(action),
+        }
+        "ok".into()
+    }
+
+    fn open_cascade(self: &Rc<Self>, action: &str) -> String {
+        if gtk::start() {
+            self.load_style(false);
+        }
+        let step = match action {
+            "next" => Some(1),
+            "prev" => Some(-1),
+            _ => None,
+        };
+        let shell = Rc::downgrade(self);
+        let on_closed = move || {
+            if let Some(shell) = shell.upgrade() {
+                shell.cascade.replace(None);
+            }
+            gtk::once_after(2000, gtk::tidy_memory);
+        };
+        let cascade = Cascade::open(step, on_closed);
+        let answer = if cascade.is_some() { "ok" } else { "err no-screen" };
+        self.cascade.replace(cascade);
+        answer.into()
+    }
+
+    fn close_cascade(&self) {
+        if let Some(cascade) = self.cascade.borrow().clone() {
+            cascade.close();
+        }
+    }
+
+    /// theme.css is written by ashlar-theme, shell.css is the user's own. Read again when changed.
+    fn load_style(&self, again: bool) {
+        let mut style = self.style.borrow_mut();
+        if again && style.is_none() {
+            return; // Nothing has been shown yet, and it will be read then.
+        }
+        let own = std::env::var_os("ASHLAR_USER_CSS").map_or(home(".config/ashlar/shell.css"), Into::into);
+        let files = [home(".config/ashlar/theme.css"), own];
+        let changed = files.iter().filter_map(|file| fs::metadata(file).ok()?.modified().ok()).max();
+        let (sheet, loaded) = style.get_or_insert_with(|| (gtk::Style::new(800), None));
+        if again || *loaded != changed {
+            let texts: Vec<_> = files.iter().filter_map(|file| fs::read_to_string(file).ok()).collect();
+            sheet.load(&texts.join("\n"));
+            *loaded = changed;
+        }
+    }
+
+    /// Super with Tab or an arrow: flips through Cascade while that is open. Otherwise Tab opens it (in
+    /// Tile Mode the switcher), and the arrows snap the window.
+    fn super_key(self: &Rc<Self>, key: &str) -> Option<String> {
+        if screen_locked() {
+            return Some("ok locked".into());
+        }
+        let cascade = self.cascade.borrow().clone().filter(|cascade| !cascade.is_closing());
+        match (key, cascade) {
+            ("tab" | "right" | "down", Some(cascade)) => cascade.step(1),
+            ("shift-tab" | "left" | "up", Some(cascade)) => cascade.step(-1),
+            ("tab", None) if glass_desktop() => return Some(self.cascade_command("next")),
+            ("shift-tab", None) if glass_desktop() => return Some(self.cascade_command("prev")),
+            ("tab" | "shift-tab", None) => self.screens.send(command("switcher", "toggle")),
+            ("left", None) => self.snap("grid/slot_l"),
+            ("right", None) => self.snap("grid/slot_r"),
+            ("up", None) => self.snap("grid/slot_c"),
+            ("down", None) => self.snap("grid/restore"),
+            _ => return Some(format!("err unknown-super-nav:{key}")),
+        }
+        Some("ok".into())
+    }
+
+    fn snap(&self, method: &str) {
+        let mut wayfire = self.wayfire.borrow_mut();
+        let output = wayfire.call("window-rules/get-focused-output", object([]));
+        let output = output.as_ref().and_then(|output| output.get("info")?.number("id"));
+        let views = wayfire.call("window-rules/list-views", object([])).unwrap_or(Json::Null);
+        let windows = || {
+            let window = |view: &&Json| view.text("type") == "toplevel" || view.text("role") == "toplevel";
+            views.list().iter().filter(window).filter(|view| view.flag("mapped", true))
+        };
+        let window = windows().find(|view| view.flag("activated", false)).or_else(|| windows().next());
+        if let (Some(output), Some(window)) = (output, window.and_then(|window| window.number("id"))) {
+            wayfire.call(method, object([("output_id", output.into()), ("view_id", window.into())]));
+        }
+    }
+
+    // ---- Swipes
+
+    /// Reads what ashlar-gestures sends: '<rail|switcher> <begin|move|end> <distance> <speed>', or for the
+    /// window pulled down from the top edge 'window <begin|move|cancel> <y> <x>'. The Python screens send
+    /// 'screens <names>' when one of them opened or closed.
+    fn read_drag_line(&self) {
+        let mut messages: Vec<String> = Vec::new();
+        let mut message = [0; 256];
+        while let Ok(size) = self.drag_line.recv(&mut message) {
+            messages.push(String::from_utf8_lossy(&message[..size]).into_owned());
+        }
+        let moves = |message: &String| message.starts_with("window move ");
+        for (i, message) in messages.iter().enumerate() {
+            if moves(message) && messages.get(i + 1).is_some_and(moves) {
+                continue; // Only the newest position matters.
+            }
+            let words: Vec<_> = message.split_whitespace().collect();
+            match words[..] {
+                ["screens"] => self.screens.set_open(""),
+                ["screens", names] => self.screens.set_open(names),
+                ["window", phase, y, x] => {
+                    if let (Ok(x), Ok(y)) = (x.parse(), y.parse()) {
+                        self.pull_window(phase, x, y);
+                    }
+                }
+                _ => self.screens.drag(&self.drag_line, message.as_bytes()),
+            }
+        }
+    }
+
+    /// Whether a screen hides the windows, so that a swipe cannot be meant for a window
+    fn over_windows(&self) -> bool {
+        self.cascade.borrow().is_some() || self.screens.cover_windows()
+    }
+
+    fn pull_window(&self, phase: &str, x: f64, y: f64) {
+        self.pull_y.set(y);
+        let mut wayfire = self.wayfire.borrow_mut();
+        let mut pull = |phase: &str| {
+            let data = object([("phase", phase.into()), ("x", x.into()), ("y", y.into())]);
+            wayfire.call("ashlar/pull-window", data)
+        };
+        if phase == "begin" {
+            // On the glass desktop the finger picks the window up, as on iPadOS. In Tile Mode it hangs
+            // from the top edge, to be closed or snapped.
+            let allowed = !self.over_windows();
+            self.carrying.set(allowed && glass_desktop());
+            self.pulling.set(allowed && !glass_desktop() && pull("begin").is_some());
+            if self.carrying.get() {
+                wayfire.call("ashlar/grab-window", object([]));
+            }
+        } else if self.pulling.get() {
+            pull(phase);
+            self.pulling.set(phase == "move");
+        } else if phase == "cancel" {
+            self.carrying.set(false);
+        }
+    }
+
+    /// The finger lifted: closes the window, or snaps it to a side.
+    fn finish_window(&self, action: &str) -> String {
+        if self.over_windows() {
+            return "ok".into();
+        }
+        // A window that was carried is where it was let go. Only one dropped on the taskbar closes.
+        if self.carrying.replace(false) && (action != "close" || self.pull_y.get() < 0.92) {
+            return "ok".into();
+        }
+        // A snap needs the window back at its real size at once; a closing one stays where it is.
+        if action == "close" {
+            self.pull_window("close", 0.0, 0.0);
+            spawn_shell("/usr/local/bin/ashlar-toplevel close-active || /usr/local/bin/ashlar-ctl key alt+F4");
+        } else {
+            self.pull_window("drop", 0.0, 0.0);
+            spawn_shell(&format!("/usr/local/bin/ashlar-ctl snap {action}"));
+        }
+        "ok".into()
+    }
+
+    // ---- Windows
+
+    /// A new window must not stay hidden behind Home or Start.
+    fn watch_windows(self: &Rc<Self>) -> std::io::Result<()> {
+        let mut socket = wayfire::connect()?;
+        let events = Json::List(vec!["view-mapped".into()]);
+        socket.write_all(&wayfire::message("window-rules/events/watch", object([("events", events)])))?;
+        socket.set_nonblocking(true)?;
+        let shell = self.clone();
+        let mut received = Vec::new();
+        gtk::on_readable(socket.as_raw_fd(), move || {
+            let mut part = [0; 16384];
+            match socket.read(&mut part) {
+                Ok(0) => return false,
+                Ok(size) => received.extend(&part[..size]),
+                Err(error) => return matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted),
+            }
+            while let Some((size, rest)) = received.split_first_chunk() {
+                let Some(text) = rest.get(..u32::from_le_bytes(*size) as usize) else { break };
+                let event = Json::parse(&String::from_utf8_lossy(text)).unwrap_or(Json::Null);
+                received.drain(..4 + text.len());
+                let window = event.get("view").is_some_and(|view| view.text("type") == "toplevel");
+                if window && event.text("event") == "view-mapped" {
+                    for screen in ["home", "start"].into_iter().filter(|name| shell.screens.is_open(name)) {
+                        shell.screens.send(command(screen, "close"));
+                    }
+                }
+            }
+            true
+        });
+        Ok(())
+    }
+
+    // ---- Sockets
+
+    fn accept(self: &Rc<Self>, listener: &UnixListener) {
+        while let Ok((mut client, _)) = listener.accept() {
+            let line = read_line(&mut client);
+            match self.run(&line) {
+                Some(answer) => drop(client.write_all(format!("{answer}\n").as_bytes())),
+                None => self.screens.answer(line, client),
+            }
+        }
+    }
+}
+
+fn read_line(client: &mut UnixStream) -> String {
+    let _ = client.set_read_timeout(Some(Duration::from_millis(300)));
+    let _ = client.set_write_timeout(Some(Duration::from_millis(300)));
+    let (mut line, mut part) = (Vec::new(), [0; 1024]);
+    while !line.contains(&b'\n') && line.len() < 4096 {
+        match client.read(&mut part) {
+            Ok(size @ 1..) => line.extend(&part[..size]),
+            _ => break,
+        }
+    }
+    String::from_utf8_lossy(&line).trim().to_string()
+}
+
+fn main() -> std::io::Result<()> {
+    let runtime = runtime_dir();
+    // First of all, so that programs which need the shell wait for it.
+    let pid_file = runtime.join("ashlar-shell.pid");
+    fs::write(&pid_file, std::process::id().to_string())?;
+
+    if std::env::var_os("WAYFIRE_SOCKET").is_none() {
+        let files = fs::read_dir(&runtime)?.flatten().map(|entry| entry.path());
+        let ours = |name: &str| name.starts_with("wayfire-wayland-") && name.ends_with(".socket");
+        let found = files.filter(|path| path.file_name().is_some_and(|name| ours(&name.to_string_lossy()))).min();
+        if let Some(path) = found {
+            // SAFETY: no other thread has been started yet.
+            unsafe { std::env::set_var("WAYFIRE_SOCKET", path) };
+        }
+    }
+
+    let own_socket = |name: &str| {
+        let path = runtime.join(name);
+        let _ = fs::remove_file(&path);
+        path
+    };
+    let private = |name: &str| fs::set_permissions(runtime.join(name), fs::Permissions::from_mode(0o600));
+    let drag_line = UnixDatagram::bind(own_socket("ashlar-drag.sock"))?;
+    private("ashlar-drag.sock")?;
+    drag_line.set_nonblocking(true)?;
+
+    let shell = Rc::new(Shell {
+        screens: Screens::start(),
+        drag_line,
+        cascade: RefCell::new(None),
+        wayfire: RefCell::default(),
+        style: RefCell::new(None),
+        pulling: Cell::new(false),
+        carrying: Cell::new(false),
+        pull_y: Cell::new(0.0),
+    });
+    let on_drag = shell.clone();
+    gtk::on_readable(shell.drag_line.as_raw_fd(), move || {
+        on_drag.read_drag_line();
+        true
+    });
+    if let Err(error) = shell.watch_windows() {
+        eprintln!("cannot watch for new windows: {error}");
+    }
+
+    // At login the lock screen starts as soon as Home has opened, and Home does not open over it. So
+    // nobody may think that the shell is there before the Python screens are.
+    let mut waited = 0;
+    let on_command = shell.clone();
+    let socket = own_socket("ashlar-shell.sock");
+    gtk::every(50, move || {
+        waited += 50;
+        if !on_command.screens.ready() && waited < 20_000 {
+            return true;
+        }
+        let listener = UnixListener::bind(&socket).and_then(|listener| {
+            fs::set_permissions(&socket, fs::Permissions::from_mode(0o600))?;
+            listener.set_nonblocking(true)?;
+            Ok(listener)
+        });
+        match listener {
+            Ok(listener) => {
+                let shell = on_command.clone();
+                gtk::on_readable(listener.as_raw_fd(), move || {
+                    shell.accept(&listener);
+                    true
+                });
+            }
+            Err(error) => eprintln!("ashlar-shell.sock: {error}"),
+        }
+        false
+    });
+
+    gtk::run_main_loop();
+
+    shell.screens.stop();
+    for name in ["ashlar-shell.sock", "ashlar-drag.sock"] {
+        let _ = fs::remove_file(runtime.join(name));
+    }
+    if fs::read_to_string(&pid_file).is_ok_and(|pid| pid.trim() == std::process::id().to_string()) {
+        let _ = fs::remove_file(&pid_file);
+    }
+    Ok(())
+}

@@ -16,7 +16,8 @@
 //!   ashlar-autobrightness              run (ends at once without a light sensor or a backlight)
 //!   ashlar-autobrightness --self-test  check the movement against made-up rooms
 
-use ashlar_native::{now_s, sleep, stop_on_signals, stopping};
+use ashlar_native::json::Json;
+use ashlar_native::{home, now_s, sleep, stop_on_signals, stopping};
 use std::fs::{self, File, OpenOptions};
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
@@ -222,10 +223,8 @@ fn find_backlight() -> Option<(PathBuf, i64)> {
 
 /// "auto_brightness" in ~/.config/ashlar/settings.json; on unless it says false
 fn enabled_in_settings() -> bool {
-    let Some(home) = std::env::var_os("HOME") else { return true };
-    let Ok(text) = fs::read_to_string(Path::new(&home).join(".config/ashlar/settings.json")) else { return true };
-    let value = text.split_once("\"auto_brightness\"").and_then(|(_, rest)| rest.split_once(':'));
-    !value.is_some_and(|(_, value)| value.trim_start().starts_with("false"))
+    let settings = fs::read_to_string(home(".config/ashlar/settings.json")).ok().and_then(|text| Json::parse(&text));
+    settings.is_none_or(|settings| settings.flag("auto_brightness", true))
 }
 
 fn write_level(file: &File, level: i64) -> bool {

@@ -10,7 +10,7 @@ You have **full root (`sudo`, passwordless) and live Wayland session access** on
 2. **Edit any OS file directly**:
    - **Themes & Live CSS (instant)**: edit `~/.config/ashlar/shell.css`, `~/.config/gtk-3.0/gtk.css`, `~/.config/gtk-4.0/gtk.css`, or run `ashlar-theme apply <crystal|obsidian|emerald|amethyst|ruby|slate> <day|night>`.
    - **Wayfire compositor & Glass DWM animations (auto-reloads on save via inotify)**: edit `~/.config/wayfire.ini` (or talk live over `$WAYFIRE_SOCKET`).
-   - **Shell surfaces (auto-reloaded by `ashlar-shell` via `mtime` on next open)**: edit `/usr/local/bin/ashlar-{home,rail,switcher,cascade,prism-bar}`.
+   - **Shell surfaces (auto-reloaded by `ashlar-shell` via `mtime` on next open)**: edit `/usr/local/bin/ashlar-{home,rail,switcher,prism-bar}`. Cascade 3D is Rust now: edit `/usr/src/ashlar/rust/src/bin/ashlar-shell-host/cascade.{rs,css}`, then `ashlar-ctl rebuild` and `ashlar-ctl reload shell`.
    - **Native baseline `x86-64` Rust programs & C++ Wayfire plugins (a few seconds to rebuild)**: edit `/usr/src/ashlar/rust/src/bin/{ashlar-gestures,ashlar-toplevel,ashlar-autobrightness}.rs` or `/usr/src/ashlar/ashlar-glass-anim.cpp`, then run `ashlar-ctl rebuild`.
 3. **Apply live immediately without logging out**:
    ```bash
@@ -28,7 +28,7 @@ You have **full root (`sudo`, passwordless) and live Wayland session access** on
 
 ## Complete Live OS File Map
 - **Tile Mode (Taskbar-Free, Flat Static Square Tiles, `cubic-bezier(0.1, 0.9, 0.2, 1.0)`)**:
-  - Instant-Wake Resident GTK4 Shell Host (~38 MB shared, < 15 ms swipe response): `/usr/local/bin/ashlar-shell`, `/usr/local/lib/ashlar/shell_ipc.py`
+  - The shell, always running (Rust): `/usr/src/ashlar/rust/src/bin/ashlar-shell-host/` → `/usr/local/bin/ashlar-shell-host`, started by `/usr/local/bin/ashlar-shell-run`, which also starts it again after a crash. It draws Cascade 3D and passes everything else to `/usr/local/bin/ashlar-shell --screens`, the Python screens. `gtk.rs` there is the only place for GTK calls. A screen's handlers must hold it weakly (`Weak`), or it stays in memory. Python clients: `/usr/local/lib/ashlar/shell_ipc.py`
   - Live-Reloadable Shell Stylesheet: `~/.config/ashlar/shell.css`
   - Tile Home: `/usr/local/bin/ashlar-home` + `~/.config/ashlar/tiles.json` + `~/.config/ashlar/settings.json`
   - Right-Edge Side Rail & Bottom-Left Clock/Battery/RAM HUD: `/usr/local/bin/ashlar-rail`
@@ -46,7 +46,7 @@ You have **full root (`sudo`, passwordless) and live Wayland session access** on
   - Session Autostart: `/usr/local/bin/ashlar-autostart`
   - Mode Switcher (`enter|tile|exit|toggle`): `/usr/local/bin/ashlar-desktop`
   - Glossy Glass Bottom Bar + 3D Glowing Ashlar Jewel + Cascade 3D icon: `/usr/local/bin/ashlar-prism-bar`
-  - Cascade 3D Touch Window Switcher (clean Aurora backdrop): `/usr/local/bin/ashlar-cascade`
+  - Cascade 3D Touch Window Switcher (clean Aurora backdrop): `/usr/src/ashlar/rust/src/bin/ashlar-shell-host/cascade.rs`. `/usr/local/bin/ashlar-cascade` opens it, and is the old version for tablets without the Rust shell
   - Day/Night Mode & 6 Color Themes (45° glassy glare top bezel, luminous glass trim, 1:1 square candy buttons): `/usr/local/bin/ashlar-theme`, `~/.config/gtk-3.0/gtk.css`, `~/.config/gtk-4.0/gtk.css`. AshlarOS's own GTK4 windows call `follow_theme()` (`/usr/local/lib/ashlar/theme_follow.py`) to switch live
   - Day Mode in the terminal, agy, Claude Code and Grok: `/usr/local/lib/ashlar/terminal_theme.py`, colors in `~/.config/foot/foot.ini`, start-up in `/usr/local/bin/foot`. Open agy and Claude windows keep their colors until reopened, as those apps can't switch while running
   - Aurora Wallpaper: `/usr/share/ashlar/aurora.png`
@@ -68,7 +68,7 @@ You have **full root (`sudo`, passwordless) and live Wayland session access** on
 
 ## Critical Surface Go 2 Hardware Guardrails
 - **NO AVX / AVX2 binaries**: Surface Go 2 Pentium Gold 4425Y models lack AVX/AVX2. Never add CachyOS v3/v4 repos or compile native binaries without `-march=x86-64 -mno-avx -mno-avx2 -mno-fma -mno-bmi -mno-bmi2 -mno-lzcnt` (`/usr/src/ashlar/build-native.sh` enforces this automatically via `objdump`/`readelf`).
-- **AshlarOS is moving to Rust** (Wilson's decision; plan: https://github.com/wilsonsamiano/ashlar-os/issues/7). The three small programs are done. Next are the shell's screens, one at a time. Write new native programs in `/usr/src/ashlar/rust`, without outside crates where possible: every tablet compiles them during an update. The Wayfire plugins stay in C++ and the infrared light driver in C.
+- **AshlarOS is moving to Rust** (Wilson's decision; plan: https://github.com/wilsonsamiano/ashlar-os/issues/7). The three small programs, the shell's host and Cascade 3D are done. Next are the other screens, one at a time: Home, taskbar, side rail, switcher, Start, search, and the lock screen last. Write new native programs in `/usr/src/ashlar/rust`, without outside crates where possible: every tablet compiles them during an update. The Wayfire plugins stay in C++ and the infrared light driver in C.
 - **Idle RAM < 512 MB**: Keep background footprint lean (~288 MB idle with `wayfire` + `ashlar-shell` + native `ashlar-gestures`).
 - **Keep `airborne-mcp` active** so visual feedback (`screen_capture`) works after every UI edit.
 

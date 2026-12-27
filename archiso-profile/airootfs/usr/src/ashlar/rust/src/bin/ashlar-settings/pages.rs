@@ -425,8 +425,8 @@ pub fn power() -> Object {
         .with(&title("Battery & Energy Efficiency"))
         .with(&text(&format!("Current Battery: {level}")).class("heading"))
         .with(&note(
-            "Balanced Auto automatically switches Intel CPU EPP, PCIe ASPM, audio codec power-save, and AX200 Wi-Fi \
-             power-save whenever you unplug.",
+            "Battery Saver lowers the processor's top speed, which is what changes battery life on this tablet. \
+             Balanced and Performance allow full speed. Balanced eases Wi-Fi and PCIe power saving while plugged in.",
         ))
         .with(&profiles)
         .with(&state)

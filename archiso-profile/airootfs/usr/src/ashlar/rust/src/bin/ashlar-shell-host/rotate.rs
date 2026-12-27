@@ -1,12 +1,13 @@
 //! A button just inside the camera while auto-rotate is locked and the tablet is held another way.
 //!
 //! Tapping it turns the screen to match the hold, once, and leaves the lock on. The camera is in the
-//! middle of the top of the panel, so the button follows that spot as the picture turns.
+//! middle of the top of the panel, so the button follows that spot as the picture turns. Left alone,
+//! it goes away after 7 seconds.
 
 use crate::gtk::{self, Object, Screen, Style};
 use ashlar_native::rotation::{self, camera_edge};
 use ashlar_native::{home, runtime_dir, spawn};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fs;
 use std::rc::{Rc, Weak};
 
@@ -19,6 +20,8 @@ struct Offer {
     window: Object,
     /// The rotation a tap applies: normal, 90, 180 or 270
     target: RefCell<String>,
+    /// Bumps each time the button is shown, so an older timer cannot hide a newer one.
+    shown: Cell<u64>,
 }
 
 thread_local! {
@@ -45,6 +48,7 @@ impl Offer {
             me: me.clone(),
             window: gtk::osd_window("Rotate", "ashlar-rotate").class("rotate-offer"),
             target: RefCell::new(String::new()),
+            shown: Cell::new(0),
         });
         offer.window.set_child(&button);
         offer.window.show(false);
@@ -62,11 +66,32 @@ impl Offer {
 
     fn place(&self, target: &str) {
         let screen = fs::read_to_string(home(".local/state/autorotate/transform")).unwrap_or_default();
-        gtk::pin_to_edge(&self.window, camera_edge(screen.trim()), INSET);
+        let left = rotation::offer_left(offer_age());
         self.target.replace(target.to_string());
+        if left == 0 {
+            self.window.show(false);
+            return;
+        }
+        gtk::pin_to_edge(&self.window, camera_edge(screen.trim()), INSET);
+        let generation = self.shown.get() + 1;
+        self.shown.set(generation);
         self.window.show(true);
         self.window.present();
+        let me = self.me.clone();
+        gtk::once_after(left, move || {
+            if let Some(offer) = me.upgrade() {
+                if offer.shown.get() == generation {
+                    offer.window.show(false);
+                }
+            }
+        });
     }
+}
+
+/// How long ago autorotate wrote the offer, in milliseconds. A missing file counts as new.
+fn offer_age() -> u128 {
+    let path = home(".local/state/autorotate/offer");
+    fs::metadata(path).and_then(|meta| meta.modified()).ok().and_then(|time| time.elapsed().ok()).map(|age| age.as_millis()).unwrap_or(0)
 }
 
 fn kept() -> Option<Rc<Offer>> {

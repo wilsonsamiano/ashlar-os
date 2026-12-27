@@ -88,6 +88,17 @@ fn read(folder: &Path) -> Battery {
     Battery { percent: Some(percent), charging: status == "Charging", icon, state, health }
 }
 
+/// What the side rail says. Charging is written out, and a cord that is not filling the
+/// battery does not use the same words.
+pub fn rail_line(battery: &Battery) -> String {
+    match battery.percent {
+        Some(percent) if battery.charging => format!("Charging {percent}%"),
+        Some(percent) if matches!(battery.state.as_str(), "Plugged in" | "Fully charged") => format!("{} {percent}%", battery.state),
+        Some(percent) => format!("🔋 {percent}%"),
+        None => "On AC".into(),
+    }
+}
+
 /// The power mode that was chosen: battery, balanced or performance
 pub fn mode() -> String {
     let mode = fs::read_to_string("/var/lib/ashlar/power-profile").unwrap_or_default().trim().to_lowercase();
@@ -129,6 +140,10 @@ mod tests {
         assert_eq!((charging.state.as_str(), charging.icon.as_str()), ("45m until full", "battery-level-80-charging-symbolic"));
         let full = with("full", &[("BAT1/status", "Not charging"), ("BAT1/capacity", "100"), ("ADP1/online", "1")]);
         assert_eq!((charging.charging, using.charging, full.charging), (true, false, false));
+        assert_eq!(rail_line(&charging), "Charging 75%");
+        assert_eq!(rail_line(&using), "🔋 75%");
+        assert_eq!(rail_line(&full), "Plugged in 100%");
+        assert_eq!(rail_line(&with("none", &[("ADP1/online", "1")])), "On AC");
         assert_eq!((full.state.as_str(), full.icon.as_str()), ("Plugged in", "battery-level-100-charged-symbolic"));
         assert_eq!(with("none", &[("ADP1/online", "1")]).percent, None);
     }

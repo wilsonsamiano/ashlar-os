@@ -106,6 +106,14 @@ pub fn rotate_offer(locked: bool, game: bool, screen: &str, held: &str) -> Optio
     (screen != wanted).then_some(wanted)
 }
 
+/// How long the rotate button stays when nobody taps it.
+pub const OFFER_FOR_MS: u32 = 7000;
+
+/// Milliseconds left for that button. Zero once it has been ignored for [`OFFER_FOR_MS`].
+pub fn offer_left(elapsed_ms: u128) -> u32 {
+    OFFER_FOR_MS.saturating_sub(u32::try_from(elapsed_ms).unwrap_or(u32::MAX))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -164,5 +172,13 @@ mod tests {
         assert_eq!(rotate_offer(false, false, "normal", "left-up"), None);
         assert_eq!(rotate_offer(true, true, "normal", "left-up"), None);
         assert_eq!(rotate_offer(true, false, "90", "undefined"), None);
+    }
+
+    #[test]
+    fn an_ignored_rotate_button_leaves() {
+        assert_eq!(offer_left(0), 7000);
+        assert_eq!(offer_left(6999), 1);
+        assert_eq!(offer_left(7000), 0);
+        assert_eq!(offer_left(20_000), 0);
     }
 }

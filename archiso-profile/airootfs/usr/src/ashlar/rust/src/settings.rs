@@ -90,7 +90,13 @@ pub fn power(printed: &str) -> (&'static str, String) {
         _ => ("balanced", "Balanced"),
     };
     let plugged = if state.text("power_source") == "ac" { "plugged in" } else { "on battery" };
-    (chosen, format!("Active: {name}, {plugged}"))
+    let mut line = format!("Active: {name}, {plugged}");
+    if chosen == "battery" {
+        if let Some(mhz) = state.number("cpu_max_mhz").filter(|mhz| *mhz > 0.0) {
+            line.push_str(&format!(", CPU limited to {} MHz", mhz as i64));
+        }
+    }
+    (chosen, line)
 }
 
 /// All time zones a person may choose, in alphabetical order
@@ -161,6 +167,8 @@ mod tests {
         assert_eq!(bluetooth_devices(devices), [("00:11:22:33:44:55".to_string(), "My Headset".to_string())]);
         assert_eq!(power(r#"{"profile":"auto","power_source":"ac"}"#), ("balanced", "Active: Balanced, plugged in".into()));
         assert_eq!(power(r#"{"profile":"battery","power_source":"battery"}"#), ("battery", "Active: Battery Saver, on battery".into()));
+        let limited = r#"{"profile":"battery","power_source":"battery","cpu_max_mhz":800}"#;
+        assert_eq!(power(limited).1, "Active: Battery Saver, on battery, CPU limited to 800 MHz");
         assert_eq!(power("sudo: no").0, "balanced");
         let database = "# version\nR A 1 2\nZ Europe/Berlin 0:53 - LMT\n1 E CE%sT\nZ Etc/UTC 0 - UTC\nL Europe/Berlin Arctic/Longyearbyen\nL Etc/UTC UTC\n";
         assert_eq!(zones(database), ["Arctic/Longyearbyen", "Europe/Berlin"]);

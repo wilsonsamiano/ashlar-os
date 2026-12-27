@@ -110,11 +110,7 @@ impl Rail {
     }
 
     fn fill_card(&self) {
-        let battery = power::battery();
-        let battery = match battery.percent {
-            Some(percent) => format!("{} {percent}%", if battery.charging { "⚡" } else { "🔋" }),
-            None => "⚡ AC".into(),
-        };
+        let battery = power::rail_line(&power::battery());
         let memory = used_memory().map(|mb| format!("RAM {mb} MB")).unwrap_or_default();
         let icon = gtk::icon_or(Network::Offline.icon(), 16, "");
         let name = gtk::label("Checking Wi-Fi…").left();

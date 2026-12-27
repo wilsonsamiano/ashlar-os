@@ -48,9 +48,13 @@ pub fn start(shell: &Rc<Shell>) {
     thread::spawn(move || watch(updates, away));
 }
 
+pub fn taskbar_belongs() -> bool {
+    tablet::show_taskbar(glass_desktop(), game_mode(), keyboard_away())
+}
+
 /// Opens the taskbar when the cover is back, and closes it when the cover goes away.
 fn follow(shell: &Rc<Shell>) {
-    if !tablet::show_taskbar(glass_desktop(), game_mode(), keyboard_away()) {
+    if !taskbar_belongs() {
         if keyboard_away() {
             shell.taskbar_command("close");
         }
@@ -71,7 +75,10 @@ fn follow(shell: &Rc<Shell>) {
         });
         return;
     }
-    shell.taskbar_command("open");
+    // A taskbar that opens after Home would lie on top of it. Home opens it when it closes.
+    if shell.home.borrow().is_none() {
+        shell.taskbar_command("open");
+    }
 }
 
 fn game_mode() -> bool {
@@ -159,5 +166,7 @@ fn watch(updates: gtk::Line<bool>, mut away: bool) {
                 Ok(_) => {}
             }
         }
+        // The switch is gone, or does not answer: never ask again at once.
+        thread::sleep(Duration::from_secs(1));
     }
 }

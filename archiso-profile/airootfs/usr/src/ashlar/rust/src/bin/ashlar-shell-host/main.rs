@@ -161,11 +161,11 @@ impl Shell {
     fn home_command(self: &Rc<Self>, action: &str) -> String {
         let open = self.home.borrow().is_some();
         match action {
-            "close" => self.close_home(),
+            "close" => self.leave_home(),
             _ if screen_locked() => return "ok locked".into(),
             // A swipe up from the bottom. Home deals with it by itself; elsewhere it is for the keyboard.
             "edge-up" => return if open { "ok" } else { "err closed" }.into(),
-            "toggle" if open => self.close_home(),
+            "toggle" if open => self.leave_home(),
             "open" if open => {}
             _ => {
                 self.close_home();
@@ -175,7 +175,7 @@ impl Shell {
                 let shell = Rc::downgrade(self);
                 let home = Home::open(action == "search", move || {
                     if let Some(shell) = shell.upgrade() {
-                        shell.close_home();
+                        shell.leave_home();
                     }
                 });
                 if home.is_none() {
@@ -193,6 +193,15 @@ impl Shell {
         if self.home.take().is_some() {
             let _ = fs::remove_file(runtime_dir().join("ashlar-home.open"));
             gtk::once_after(2000, gtk::tidy_memory);
+        }
+    }
+
+    /// Closes Home for what is behind it. A keyboard that was attached meanwhile brings the taskbar now.
+    fn leave_home(&self) {
+        let open = self.home.borrow().is_some();
+        self.close_home();
+        if open && cover::taskbar_belongs() {
+            self.taskbar_command("open");
         }
     }
 
@@ -517,7 +526,7 @@ impl Shell {
                 }
                 let window = event.get("view").is_some_and(|view| view.text("type") == "toplevel");
                 if window && event.text("event") == "view-mapped" {
-                    shell.close_home();
+                    shell.leave_home();
                     shell.close(&shell.start);
                 }
             }

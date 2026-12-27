@@ -201,6 +201,14 @@ def get_ram_summary() -> str:
         return "Unknown"
 
 
+def show_text_field(page: Gtk.ScrolledWindow) -> bool:
+    """Scrolls to the text field in use, so that the on-screen keyboard doesn't leave it out of sight."""
+    field = page.get_root().get_focus() if page.get_root() else None
+    if isinstance(field, Gtk.Text) and field.is_ancestor(page):
+        page.get_child().scroll_to(field.get_parent(), None)
+    return GLib.SOURCE_REMOVE
+
+
 class AshlarSettingsApp(Adw.Application):
     def __init__(self, initial_tab: str = "look"):
         # Command lines go to the first instance, so there is only ever one Settings window
@@ -302,6 +310,7 @@ class AshlarSettingsApp(Adw.Application):
             sc = Gtk.ScrolledWindow()
             sc.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
             sc.set_child(widget)
+            sc.get_vadjustment().connect("changed", lambda _a, page=sc: GLib.idle_add(show_text_field, page))
             stack.add_titled(sc, pid, title)
 
             r = Gtk.ListBoxRow()

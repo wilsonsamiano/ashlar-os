@@ -30,6 +30,7 @@ struct Row {
 pub struct WifiPanel {
     me: Weak<WifiPanel>,
     pub widget: Object,
+    scroller: Object,
     summary: Object,
     power: Object,
     search: Object,
@@ -53,13 +54,15 @@ impl Screen for WifiPanel {
 impl WifiPanel {
     /// `on_change` is called when the tablet may be on another network now.
     pub fn new(on_change: impl Fn() + 'static) -> Rc<WifiPanel> {
+        let list = gtk::column(6);
         let panel = Rc::new_cyclic(|me| WifiPanel {
             me: me.clone(),
             widget: gtk::column(8),
+            scroller: gtk::list_scroller(&list, 290),
             summary: gtk::label("Looking for networks…").class("wifi-now").left().wrapped().hexpand(),
             power: gtk::switch(true).tooltip("Turn Wi-Fi on or off"),
             search: gtk::button("↻").valign(Align::Center).tooltip("Rescan Wi-Fi networks"),
-            list: gtk::column(6),
+            list,
             rows: RefCell::default(),
             saved: RefCell::default(),
             busy: Cell::new(false),
@@ -69,7 +72,9 @@ impl WifiPanel {
             on_change: Box::new(on_change),
         });
         let top = gtk::row(8).with(&panel.summary).with(&panel.power).with(&panel.search);
-        panel.widget.clone().with(&top).with(&panel.list);
+        panel.widget.clone().with(&top).with(&panel.scroller);
+        // The on-screen keyboard takes some of the height, and must not hide what is typed.
+        panel.scroller.on_new_height(panel.handler(|panel, _| panel.later(1, WifiPanel::show_question)));
         panel.on_click(&panel.search, |panel| panel.refresh(true));
         panel.power.on("notify::active", panel.handler(|panel, _| panel.turn(panel.power.is_switched_on())));
         panel.refresh(true);
@@ -274,6 +279,12 @@ impl WifiPanel {
         self.fold_all(Some(row));
         row.ask.unfold(true);
         row.password.focus();
+    }
+
+    fn show_question(&self) {
+        if let Some(row) = self.rows.borrow().iter().find(|row| row.ask.is_unfolded()) {
+            row.widget.scroll_into_view();
+        }
     }
 
     fn join_with_password(&self, row: &Rc<Row>) {

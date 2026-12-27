@@ -1,6 +1,6 @@
 //! The menus of the taskbar: Wi-Fi, battery, calendar, and what a long press on it opens
 
-use crate::gtk::{self, Align, Layer, Object, Screen};
+use crate::gtk::{self, Align, Object, Screen};
 use crate::taskbar::{Menu, Taskbar, app_icon, pin_title, window_title};
 use crate::wifi::WifiPanel;
 use ashlar_native::taskbar::{Config, Pinnable, app_of_window, pinnable};
@@ -50,7 +50,7 @@ impl Taskbar {
         if was_open {
             return;
         }
-        let window = gtk::screen_window(&format!("Ashlar {name}"), &format!("ashlar-flyout-{name}"), Layer::Overlay);
+        let window = gtk::menu_window(&format!("Ashlar {name}"), &format!("ashlar-flyout-{name}"));
         let keys = gtk::key_controller();
         let me = self.me.clone();
         keys.on("key-pressed", move |values| {
@@ -65,7 +65,7 @@ impl Taskbar {
         let tap = gtk::click_gesture();
         tap.on("released", self.handler(|taskbar, _| taskbar.close_menu()));
         outside.add_controller(tap);
-        let card = gtk::column(0).class("prism-flyout-card").halign(align).valign(Align::End).margins(0, sides, 44);
+        let card = gtk::column(0).class("prism-flyout-card").halign(align).valign(Align::End).margins(6, sides, 6);
         let whole = gtk::overlay(&outside);
         whole.add_overlay(&card.with(&content));
         let window = window.class("prism-flyout-win");
@@ -175,7 +175,7 @@ impl Taskbar {
         let content = gtk::column(8)
             .size(350, -1)
             .with(&gtk::row(8).with(&title("Wi-Fi")).with(&self.close_button()))
-            .with(&gtk::list_scroller(&panel.widget, 340))
+            .with(&panel.widget)
             .with(&gtk::separator())
             .with(&self.link("Network & Bluetooth Settings…", "/usr/local/bin/ashlar-settings --wifi"));
         self.show_menu("wifi", content, Align::End, 14, Some(panel));

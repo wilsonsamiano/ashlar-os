@@ -25,6 +25,7 @@
 #include <wayfire/plugin.hpp>
 #include <wayfire/core.hpp>
 #include <wayfire/output.hpp>
+#include <wayfire/output-layout.hpp>
 #include <wayfire/view.hpp>
 #include <wayfire/toplevel-view.hpp>
 #include <wayfire/view-transform.hpp>
@@ -38,6 +39,8 @@
 #include <wayfire/util.hpp>
 #include <wayfire/util/log.hpp>
 #include <wayfire/touch/touch.hpp>
+#include <wayfire/toplevel.hpp>
+#include <wayfire/txn/transaction-manager.hpp>
 #include <wayfire/workarea.hpp>
 #include <wayfire/workspace-set.hpp>
 
@@ -45,6 +48,7 @@
 extern "C" {
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_text_input_v3.h>
+#include <wlr/types/wlr_xdg_shell.h>
 }
 
 #include <algorithm>
@@ -496,6 +500,159 @@ class fit_after_turn_t {
     wf::wl_timer<false> settle;
 };
 
+/* Noted on a screen while its on-screen keyboard is open: the free area without the keyboard */
+struct area_without_keyboard_t : public wf::custom_data_t {
+    wf::geometry_t area{};
+};
+
+wf::geometry_t area_without_keyboard(wf::output_t *output) {
+    auto noted = output->get_data<area_without_keyboard_t>();
+    return noted ? noted->area : output->workarea->get_workarea();
+}
+
+/* Where a window was before it made room for the on-screen keyboard */
+struct place_before_keyboard_t : public wf::custom_data_t {
+    wf::geometry_t original{};
+    wf::geometry_t fitted{};
+};
+
+/* The on-screen keyboard covered the lower part of a window, often with the text field in it. Maximized windows
+ * and halves make room for it (ashlar-snap). This does the same for the other window that gets the text, and
+ * puts it back when the keyboard is gone. */
+class room_for_keyboard_t {
+    static constexpr double LEAST_HEIGHT = 100; /* Less than that is the taskbar, not a keyboard */
+
+    static void make_room(wayfire_toplevel_view view, const wf::geometry_t& area) {
+        auto state = view->toplevel()->pending();
+        if (!view->is_mapped() || view->minimized || state.fullscreen || state.tiled_edges) return;
+        auto fitted = state.geometry;
+        fitted.height = std::min(fitted.height, area.height);
+        fitted.y = std::clamp(fitted.y, area.y, area.y + area.height - fitted.height);
+        if (fitted == state.geometry) return;
+        auto before = view->get_data<place_before_keyboard_t>();
+        if (!before || !same_place(state.geometry, before->fitted)) {
+            view->get_data_safe<place_before_keyboard_t>()->original = state.geometry;
+        }
+        view->get_data<place_before_keyboard_t>()->fitted = fitted;
+        view->set_geometry(fitted);
+    }
+
+    /* An app may refuse to be so low, so the height says nothing. */
+    static bool same_place(const wf::geometry_t& a, const wf::geometry_t& b) {
+        return std::abs(a.x - b.x) < 2 && std::abs(a.y - b.y) < 2 && std::abs(a.width - b.width) < 2;
+    }
+
+    static bool is_open(wf::output_t *output) { return output->has_data<area_without_keyboard_t>(); }
+
+    static void put_back(wf::output_t *output) {
+        output->erase_data<area_without_keyboard_t>();
+        for (auto& view : output->wset()->get_views()) {
+            auto before = view->get_data<place_before_keyboard_t>();
+            if (!before) continue;
+            auto state = view->toplevel()->pending();
+            bool untouched = same_place(state.geometry, before->fitted) && !state.fullscreen && !state.tiled_edges;
+            auto original = before->original;
+            view->erase_data<place_before_keyboard_t>();
+            if (untouched) view->set_geometry(original);
+        }
+    }
+
+    /* How high the app itself made this window, or 0. Before the window is on the screen, get_wlr_surface() is
+     * still empty, so look through the surfaces of all apps. Wayfire writes the window in their `data`. */
+    static double height_from_app(wf::view_interface_t *view) {
+        struct search_t {
+            void *view;
+            double height;
+        } search{view, 0};
+        wl_client *client;
+        wl_client_for_each(client, wl_display_get_client_list(wf::get_core().display)) {
+            wl_client_for_each_resource(client, [] (wl_resource *resource, void *data) {
+                auto search = static_cast<search_t*>(data);
+                if (std::string(wl_resource_get_class(resource)) != "xdg_surface") return WL_ITERATOR_CONTINUE;
+                auto surface = wlr_xdg_surface_from_resource(resource);
+                if (!surface || surface->data != search->view) return WL_ITERATOR_CONTINUE;
+                search->height = surface->geometry.height;
+                return WL_ITERATOR_STOP;
+            }, &search);
+        }
+        return search.height;
+    }
+
+    void make_room_for_active() {
+        auto view = wf::toplevel_cast(wf::get_core().seat->get_active_view());
+        auto output = view ? view->get_output() : nullptr;
+        if (output && is_open(output)) make_room(view, output->workarea->get_workarea());
+    }
+
+    wf::signal::connection_t<wf::workarea_changed_signal> on_workarea = [this] (wf::workarea_changed_signal *ev) {
+        auto now = ev->new_workarea;
+        bool was_open = is_open(ev->output);
+        auto without = was_open ? area_without_keyboard(ev->output) : ev->old_workarea;
+        if (now.width == without.width && without.height - now.height >= LEAST_HEIGHT) {
+            ev->output->get_data_safe<area_without_keyboard_t>()->area = without;
+            make_room_for_active();
+        } else if (was_open) {
+            put_back(ev->output);
+        }
+    };
+    wf::signal::connection_t<wf::keyboard_focus_changed_signal> on_focus =
+        [this] (wf::keyboard_focus_changed_signal*) {
+        /* The keyboard mostly closes now, and a new window has no place yet. */
+        settle.set_timeout(300, [this] () { make_room_for_active(); });
+    };
+    /* Wayfire makes new windows no higher than the free area. Note before that how high this one wants to be, */
+    wf::signal::connection_t<wf::txn::new_transaction_signal> on_new_tx = [] (wf::txn::new_transaction_signal *ev) {
+        for (const auto& object : ev->tx->get_objects()) {
+            auto toplevel = std::dynamic_pointer_cast<wf::toplevel_t>(object);
+            if (!toplevel || toplevel->current().mapped || !toplevel->pending().mapped) continue;
+            auto view = wf::find_view_for_toplevel(toplevel);
+            if (!view || !view->get_output() || !is_open(view->get_output())) continue;
+            if (double height = height_from_app(view.get())) {
+                view->get_data_safe<place_before_keyboard_t>()->original.height = height;
+            }
+        }
+    };
+    /* and once it has a place, where it would be without the keyboard. */
+    wf::signal::connection_t<wf::view_mapped_signal> on_mapped = [] (wf::view_mapped_signal *ev) {
+        auto view = wf::toplevel_cast(ev->view);
+        auto before = view ? view->get_data<place_before_keyboard_t>() : nullptr;
+        if (!before) return;
+        auto state = view->toplevel()->pending();
+        double height = before->original.height + state.margins.top + state.margins.bottom;
+        if (!view->get_output() || height <= state.geometry.height) {
+            view->erase_data<place_before_keyboard_t>();
+            return;
+        }
+        auto area = area_without_keyboard(view->get_output());
+        before->original = before->fitted = state.geometry;
+        before->original.height = std::min(height, area.height);
+        before->original.y = area.y + (area.height - before->original.height) / 2;
+    };
+    wf::wl_timer<false> settle;
+    wf::signal::connection_t<wf::output_added_signal> on_output =
+        [this] (wf::output_added_signal *ev) { ev->output->connect(&on_workarea); };
+
+  public:
+    void start() {
+        auto& layout = wf::get_core().output_layout;
+        for (auto output : layout->get_outputs()) output->connect(&on_workarea);
+        layout->connect(&on_output);
+        wf::get_core().connect(&on_focus);
+        wf::get_core().connect(&on_mapped);
+        wf::get_core().tx_manager->connect(&on_new_tx);
+    }
+
+    void stop() {
+        on_workarea.disconnect();
+        on_focus.disconnect();
+        on_mapped.disconnect();
+        on_new_tx.disconnect();
+        on_output.disconnect();
+        settle.disconnect();
+        for (auto output : wf::get_core().output_layout->get_outputs()) put_back(output);
+    }
+};
+
 /* Some apps, LocalSend for one, take their real size only after the window has been placed, and then reach past
  * the edge of the screen, where nobody can tap their close button. Look again shortly after a window opens. */
 class fit_new_windows_t {
@@ -512,8 +669,9 @@ class fit_new_windows_t {
         auto output = view->get_output();
         auto state = view->toplevel()->pending();
         if (!output || !view->is_mapped() || view->minimized || state.fullscreen || state.tiled_edges ||
-            state.geometry != view->toplevel()->current().geometry) return;
-        auto area = output->workarea->get_workarea();
+            state.geometry != view->toplevel()->current().geometry ||
+            view->has_data<place_before_keyboard_t>()) return;
+        auto area = area_without_keyboard(output);
         auto fitted = state.geometry;
         fitted.width = std::min(fitted.width, area.width);
         fitted.height = std::min(fitted.height, area.height);
@@ -577,6 +735,7 @@ class ashlar_glass_anim_plugin_t : public wf::plugin_interface_t {
     wf::shared_data::ref_ptr_t<wf::ipc::method_repository_t> ipc;
     pulled_window_t pulled;
     fit_after_turn_t fit_after_turn;
+    room_for_keyboard_t room_for_keyboard;
     fit_new_windows_t fit_new_windows;
     text_focus_t text_focus;
 
@@ -593,6 +752,7 @@ class ashlar_glass_anim_plugin_t : public wf::plugin_interface_t {
     void init() override {
         wf::get_core().connect(&on_touch_motion);
         fit_after_turn.start();
+        room_for_keyboard.start();
         fit_new_windows.start();
         text_focus.start();
         registry->register_effect("glass-pop", wf::animate::effect_description_t{
@@ -638,6 +798,7 @@ class ashlar_glass_anim_plugin_t : public wf::plugin_interface_t {
         pulled.drop();
         fit_after_turn.stop();
         fit_new_windows.stop();
+        room_for_keyboard.stop();
         text_focus.stop();
         ipc->unregister_method("ashlar/window-picture");
         ipc->unregister_method("ashlar/pull-window");

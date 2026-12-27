@@ -28,17 +28,22 @@ bring_back_screens() {
     fi
 }
 
-for _ in 1 2 3 4 5; do
+quick_crashes=0
+while ((quick_crashes < 5)); do
     started=$SECONDS
     "$shell" && exit 0
+    # When the desktop ends, the shell may notice before the desktop has let go of its lock.
+    sleep 0.5
     desktop_is_running || exit 0
     echo "The shell ended by itself. Starting it again." >&2
     bring_back_screens
     # Only crashes that follow each other at once count.
     if ((SECONDS - started > 60)); then
-        exec "$0"
+        quick_crashes=0
+    else
+        ((++quick_crashes))
+        sleep 1
     fi
-    sleep 1
 done
 echo "$shell keeps crashing. Starting the shell in Python." >&2
 exec /usr/local/bin/ashlar-shell

@@ -152,6 +152,9 @@ unsafe extern "C" {
     fn gtk_scrolled_window_set_policy(scroller: Ptr, across: c_int, down: c_int);
     fn gtk_scrolled_window_set_child(scroller: Ptr, child: Ptr);
     fn gtk_scrolled_window_get_vadjustment(scroller: Ptr) -> Ptr;
+    fn gtk_viewport_get_type() -> usize;
+    fn gtk_viewport_scroll_to(viewport: Ptr, child: Ptr, how: Ptr);
+    fn gtk_widget_get_ancestor(widget: Ptr, kind: usize) -> Ptr;
     fn gtk_adjustment_get_value(adjustment: Ptr) -> f64;
     fn gtk_adjustment_set_value(adjustment: Ptr, value: f64);
     fn gtk_adjustment_get_upper(adjustment: Ptr) -> f64;
@@ -567,6 +570,19 @@ impl Object {
     pub fn scroll_to_top(&self) {
         unsafe { gtk_adjustment_set_value(gtk_scrolled_window_get_vadjustment(self.0), 0.0) }
     }
+    /// Tells when the height of a `scroller` or of what is in it changes.
+    pub fn on_new_height(&self, call: impl Fn(&[Value]) -> bool + 'static) {
+        Object::new(unsafe { gtk_scrolled_window_get_vadjustment(self.0) }).on("changed", call);
+    }
+    /// Scrolls the `scroller` around this so far that all of this is in sight.
+    pub fn scroll_into_view(&self) {
+        unsafe {
+            let viewport = gtk_widget_get_ancestor(self.0, gtk_viewport_get_type());
+            if !viewport.is_null() {
+                gtk_viewport_scroll_to(viewport, self.0, null_mut());
+            }
+        }
+    }
     /// Goes to a page of `pages`.
     pub fn go_to_page(&self, page: u32, animate: bool) {
         unsafe { adw_carousel_scroll_to(self.0, adw_carousel_get_nth_page(self.0, page), c_int::from(animate)) }
@@ -748,6 +764,13 @@ pub fn screen_window(title: &str, namespace: &str, layer: Layer) -> Object {
         gtk_layer_set_keyboard_mode(window.0, 1); // exclusive
         window
     }
+}
+
+/// The same, but without the taskbar and the on-screen keyboard, so that these never hide a part of it
+pub fn menu_window(title: &str, namespace: &str) -> Object {
+    let window = screen_window(title, namespace, Layer::Overlay);
+    unsafe { gtk_layer_set_exclusive_zone(window.0, 0) };
+    window
 }
 
 pub fn row(spacing: i32) -> Object {

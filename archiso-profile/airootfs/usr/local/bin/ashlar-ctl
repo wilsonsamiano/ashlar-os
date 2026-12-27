@@ -460,7 +460,7 @@ def main() -> int:
     if cmd == "rebuild":
         rc = subprocess.run(["sudo", "/usr/src/ashlar/build-native.sh", "/usr/src/ashlar", "/usr/local/bin", "/usr/lib/wayfire"], check=False).returncode
         if rc == 0:
-            for name in ("ashlar-gestures", "ashlar-autobrightness"):
+            for name in ("ashlar-gestures", "ashlar-autobrightness", "ashlar-autorotate"):
                 subprocess.run(["pkill", "-x", name[:15]], check=False)  # Linux keeps only 15 letters of the name
                 subprocess.Popen([f"/usr/local/bin/{name}"], env=env, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             print("Rebuilt the Rust programs & Wayfire plugins (baseline x86-64)!")

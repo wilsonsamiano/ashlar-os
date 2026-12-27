@@ -8,6 +8,7 @@ import ast
 import fcntl
 import functools
 import importlib.util
+import json
 import math
 import os
 import re
@@ -49,7 +50,7 @@ def rust_programs() -> Path:
     """The folder with AshlarOS's Rust programs, compiled from this repository."""
     target = Path(tempfile.gettempdir(), f"ashlar-rust-tests-{os.getuid()}")
     # The shell needs GTK's libraries, which a computer that only runs the tests does not have.
-    small = ("ashlar-gestures", "ashlar-toplevel", "ashlar-autobrightness")
+    small = ("ashlar-gestures", "ashlar-toplevel", "ashlar-autobrightness", "airborne-mcp", "airborne-web")
     cargo(target, "build", *(f"--bin={name}" for name in small))
     return target / "release"
 
@@ -70,7 +71,48 @@ class RustPrograms(unittest.TestCase):
 
     def test_the_shell_and_the_lock_screen_compile(self):
         # Without the libraries it can be checked, but not linked.
-        cargo(rust_programs().parent, "check", "--bin=ashlar-shell-host", "--bin=ashlar-lock-screen")
+        cargo(rust_programs().parent, "check", "--bin=ashlar-shell-host", "--bin=ashlar-lock-screen", "--bin=ashlar-autorotate")
+
+    def test_the_ais_get_an_answer_to_every_request(self):
+        requests = [{"id": 1, "method": "initialize"}, {"method": "notifications/initialized"},
+                    {"id": "two", "method": "tools/list"}, {"id": 3, "method": "no/such"},
+                    {"id": 4, "method": "tools/call", "params": {"name": "run_shell", "arguments": {"command": "echo hé; exit 2"}}},
+                    {"id": 5, "method": "tools/call", "params": {"name": "mouse_click", "arguments": {"x": 1}}}]
+        lines = "not json\n" + "".join(json.dumps({"jsonrpc": "2.0", **request}) + "\n" for request in requests)
+        printed = subprocess.run([rust_program("airborne-mcp")], input=lines, capture_output=True, text=True, check=True, timeout=30)
+        answers = {answer["id"]: answer for answer in map(json.loads, printed.stdout.splitlines())}
+        self.assertEqual(list(answers), [1, "two", 3, 4, 5])
+        self.assertIn("run_shell", {tool["name"] for tool in answers["two"]["result"]["tools"]})
+        self.assertEqual(answers[3]["error"]["code"], -32601)
+        self.assertEqual(answers[4]["result"], {"isError": True, "content": [{"type": "text", "text": "exit=2\nhé\n"}]})
+        self.assertTrue(answers[5]["result"]["isError"])
+
+    def test_the_phone_page_needs_its_token(self):
+        with tempfile.TemporaryDirectory() as home:
+            with socket.socket() as free:
+                free.bind(("127.0.0.1", 0))
+                port = free.getsockname()[1]
+            page = subprocess.Popen([rust_program("airborne-web")], env={**os.environ, "HOME": home, "AIRBORNE_PORT": str(port)})
+            try:
+                def status(query: str) -> str:
+                    for _ in range(100):
+                        try:
+                            with socket.create_connection(("127.0.0.1", port), timeout=5) as line:
+                                line.sendall(f"GET /{query} HTTP/1.1\r\nHost: x\r\n\r\n".encode())
+                                return line.makefile().readline().split()[1]
+                        except ConnectionRefusedError:
+                            time.sleep(0.05)
+                    self.fail("it does not answer")
+
+                self.assertEqual(status(""), "403")
+                token_file = Path(home, ".config/airborne/token")
+                token = token_file.read_text().strip()
+                self.assertEqual(token_file.stat().st_mode & 0o777, 0o600)
+                self.assertGreaterEqual(len(token), 24)
+                self.assertEqual([status(f"?token={token[:-1]}"), status(f"?token={token}")], ["403", "200"])
+            finally:
+                page.kill()
+                page.wait()
 
     def crash_the_shell(self, tmp: str, *files: str, desktop_runs: bool = True) -> list[str] | None:
         """What is in the runtime folder when the shell runs again after a crash. None when it does not."""
@@ -402,7 +444,7 @@ class WindowPictures(unittest.TestCase):
 
 class Rotation(unittest.TestCase):
     def test_rotation_is_stored_where_reloads_keep_it(self):
-        script = (BIN / "ashlar-autorotate").read_text()
+        script = (AIROOTFS / "usr/src/ashlar/rust/src/bin/ashlar-autorotate.rs").read_text()
         self.assertNotIn("--transform", script)
         rule = (AIROOTFS / "etc/udev/rules.d/71-ashlar-touchscreen.rules").read_text()
         self.assertIn('ENV{WL_OUTPUT}="eDP-1"', rule)

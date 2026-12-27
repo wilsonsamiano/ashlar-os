@@ -32,7 +32,7 @@ verify_baseline_isa() {
 mkdir -p "$OUT_DIR"
 
 # The Rust programs, in rust/src/bin. They use nothing but Rust's own library, so this needs no internet.
-RUST_PROGRAMS=(ashlar-gestures ashlar-toplevel ashlar-autobrightness ashlar-shell-host ashlar-lock-screen)
+RUST_PROGRAMS=(ashlar-gestures ashlar-toplevel ashlar-autobrightness ashlar-autorotate ashlar-shell-host ashlar-lock-screen airborne-mcp airborne-web)
 
 build_rust() {
     local target name bin
@@ -80,15 +80,37 @@ else
 fi
 
 # Compile the Wayfire plugins (window animations, glass blur, title bars and touch guard) when Wayfire's C++ headers are installed
+
+# What a plugin was made from: its source, how it is compiled, and what it is compiled with
+plugin_inputs() {
+    cat "$@" "$SRC_DIR/build-native.sh" | sha256sum
+    pacman -Q wayfire wlroots0.20 gcc pango glm 2>&1 || true
+}
+
+# build_plugin <name> <file or folder with its source> [more options]. On the tablet, one that did not change is left as it is.
 build_plugin() {
-    local name="$1" dst="$PLUGIN_DIR/lib$1.so"
-    shift
+    local name="$1" src="$2" dst="$PLUGIN_DIR/lib$1.so" stamp="" made=""
+    local files=("$src") sources=("$src")
+    shift 2
+    if [[ -d "$src" ]]; then
+        files=("$src"/*)
+        sources=("$src"/*.cpp)
+    fi
+    if [[ "$SRC_DIR" == /usr/src/ashlar && "$PLUGIN_DIR" == /usr/lib/wayfire ]] && mkdir -p /var/cache/ashlar/plugins 2>/dev/null; then
+        stamp="/var/cache/ashlar/plugins/$name"
+        made="$(plugin_inputs "${files[@]}")"
+        if [[ -f "$dst" && -f "$stamp" && "$(<"$stamp")" == "$made"$'\n'"$(sha256sum <"$dst")" ]]; then
+            return 0
+        fi
+    fi
     echo "==> Compiling lib$name.so (Wayfire plugin, baseline x86-64)..."
     g++ -std=c++20 -shared -fPIC "${BASE_FLAGS[@]}" -Wno-unused-parameter \
-        "${WF_CFLAGS[@]}" -o "$dst.tmp" "$@"
-    verify_baseline_isa "$dst.tmp"
-    chmod 755 "$dst.tmp"
-    mv -f "$dst.tmp" "$dst"
+        "${WF_CFLAGS[@]}" -o "$dst.tmp" "${sources[@]}" "$@" || return 1
+    verify_baseline_isa "$dst.tmp" || return 1
+    chmod 755 "$dst.tmp" && mv -f "$dst.tmp" "$dst" || return 1
+    if [[ -n "$stamp" ]]; then
+        printf '%s\n%s\n' "$made" "$(sha256sum <"$dst")" >"$stamp" || true
+    fi
 }
 
 if [[ -f /usr/include/wayfire/plugin.hpp && -d /usr/include/glm ]]; then
@@ -99,12 +121,15 @@ if [[ -f /usr/include/wayfire/plugin.hpp && -d /usr/include/glm ]]; then
     else
         WF_CFLAGS=(-I/usr/include -I/usr/include/pixman-1 -I/usr/include/wlroots-0.20)
     fi
-    build_plugin ashlar-glass-anim "$SRC_DIR/ashlar-glass-anim.cpp"
-    build_plugin ashlar-touch-guard "$SRC_DIR/ashlar-touch-guard.cpp"
-    build_plugin ashlar-blur "$SRC_DIR"/ashlar-blur/*.cpp
-    build_plugin ashlar-snap "$SRC_DIR"/ashlar-snap/*.cpp
     read -ra PANGO <<< "$(pkg-config --cflags --libs pangocairo)"
-    build_plugin ashlar-decoration "$SRC_DIR"/ashlar-decoration/*.cpp "${PANGO[@]}"
+    # Two at a time: each needs about half a GB of memory, and some of these tablets have 4 GB.
+    { build_plugin ashlar-glass-anim "$SRC_DIR/ashlar-glass-anim.cpp" && build_plugin ashlar-touch-guard "$SRC_DIR/ashlar-touch-guard.cpp" \
+        && build_plugin ashlar-blur "$SRC_DIR/ashlar-blur"; } &
+    first=$!
+    failed=0
+    { build_plugin ashlar-snap "$SRC_DIR/ashlar-snap" && build_plugin ashlar-decoration "$SRC_DIR/ashlar-decoration" "${PANGO[@]}"; } || failed=1
+    wait "$first" || failed=1
+    [[ "$failed" == 0 ]] || exit 1
 fi
 
 echo "==> Baseline x86-64 native utilities ready in $OUT_DIR!"

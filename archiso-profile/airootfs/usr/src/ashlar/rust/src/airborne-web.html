@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Airborne — Ashlar OS Remote</title>
+<style>
+:root{color-scheme:dark}body{margin:0;background:#0b0e14;color:#f3f4f6;font-family:system-ui,sans-serif}
+.wrap{max-width:780px;margin:0 auto;padding:12px;display:flex;flex-direction:column;gap:10px}
+#screen{width:100%;border-radius:12px;border:1px solid #27272a;cursor:crosshair}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+button,select,input{background:#18181b;color:#fff;border:1px solid #27272a;border-radius:10px;padding:10px;font-size:13px}
+button.primary{background:#4f46e5;border-color:#6366f1}.row{display:flex;gap:6px}input{flex:1}
+pre{background:#11131a;border:1px solid #27272a;border-radius:10px;padding:10px;white-space:pre-wrap;max-height:220px;overflow:auto}
+</style></head><body><div class="wrap">
+<h2>🎙 Airborne — Ashlar OS (Surface Go 2)</h2>
+<img id="screen" alt="Live screen">
+<div class="grid">
+  <button onclick="ctl('home toggle')">⊞ Home</button>
+  <button onclick="ctl('rail toggle')">☰ Side Rail</button>
+  <button onclick="ctl('games launch brightguard --portrait')">⚔ Brightguard</button>
+  <button onclick="ctl('blackout toggle')">🌙 Screen Off</button>
+  <button onclick="ctl('rotate rotate')">↻ Rotate</button>
+  <button onclick="ctl('keyboard toggle')">⌨ Keyboard</button>
+  <button onclick="ctl('volume mute')">🔇 Mute</button>
+  <button onclick="ctl('lock')">🔒 Lock</button>
+</div>
+<div class="row">
+  <select id="agent"><option value="claude">Claude</option><option value="agy">Antigravity</option><option value="grok">Grok</option><option value="gemini">Gemini</option><option value="codex">Codex</option><option value="opencode">OpenCode</option></select>
+  <input id="prompt" placeholder="Speak or type command for your Surface Go 2…">
+  <button class="primary" onclick="ask()">Send</button>
+</div>
+<pre id="out" style="display:none"></pre>
+</div><script>
+const key=location.search; // what lets this page in, for its requests too
+const img=document.getElementById('screen');
+function refresh(){img.src='/frame.jpg'+key+'&t='+Date.now();}
+setInterval(refresh,1500);refresh();
+img.onclick=async e=>{
+  const r=img.getBoundingClientRect();
+  await fetch('/api/tap'+key,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({nx:(e.clientX-r.left)/r.width,ny:(e.clientY-r.top)/r.height})});
+  setTimeout(refresh,300);
+};
+async function ctl(c){await fetch('/api/ctl'+key,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cmd:c})});setTimeout(refresh,400);}
+async function ask(){
+  const out=document.getElementById('out');out.style.display='block';out.textContent='Thinking…';
+  const r=await fetch('/api/ask'+key,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({agent:document.getElementById('agent').value,prompt:document.getElementById('prompt').value})});
+  out.textContent=(await r.json()).reply||'Done';
+}
+</script></body></html>

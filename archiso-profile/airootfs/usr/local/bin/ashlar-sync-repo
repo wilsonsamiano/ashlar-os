@@ -163,15 +163,19 @@ def sync_changes(changes: list[dict]) -> int:
 
 
 def run_tests() -> bool:
+    """Both at the same time, as neither needs the other. What they print is shown one after the other."""
+    running = []
     for script in ("tests/test_core_regressions.py", "tests/test_tablet_changes.py"):
-        path = REPO_DIR / script
-        if not path.is_file():
-            continue
-        print(f"==> Running {script}…")
-        res = subprocess.run(["python3", str(path)], cwd=str(REPO_DIR))
-        if res.returncode != 0:
-            return False
-    return True
+        if (REPO_DIR / script).is_file():
+            print(f"==> Running {script}…", flush=True)
+            running.append((script, subprocess.Popen(["python3", script], cwd=str(REPO_DIR), text=True,
+                                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT)))
+    passed = True
+    for script, test in running:
+        printed = test.communicate()[0]
+        print(f"--- {script}\n{printed}", flush=True)
+        passed = passed and test.returncode == 0
+    return passed
 
 
 def main(argv: list[str]) -> int:

@@ -1,0 +1,119 @@
+//! Where the rotation of the screen is kept: in wayfire.ini, which Wayfire applies as soon as it is saved.
+//! Setting it with wlr-randr did not last: any later reload, such as picking a theme, silently undid it.
+
+/// Wayfire already turns touch with the screen. Another 180° on 90° and 270° lands the tap on the opposite
+/// corner, so this stays as it is in every position. Writing it also clears what an older version stored.
+pub const CALIBRATION: &str = "1 0 0 0 1 0";
+
+/// How the screen is turned when the sensor reports this
+pub fn transform_for(orientation: &str) -> Option<&'static str> {
+    match orientation {
+        "normal" => Some("normal"),
+        "left-up" => Some("90"),
+        "bottom-up" => Some("180"),
+        "right-up" => Some("270"),
+        _ => None,
+    }
+}
+
+/// A quarter turn further
+pub fn next(transform: &str) -> &'static str {
+    match transform {
+        "90" => "180",
+        "180" => "270",
+        "270" => "normal",
+        _ => "90",
+    }
+}
+
+/// The built-in screen, from what `wlr-randr` prints
+pub fn built_in(printed: &str) -> Option<&str> {
+    let ours = |name: &&str| ["eDP-", "LVDS-", "DSI-", "Virtual-", "HEADLESS-"].iter().any(|start| name.starts_with(start));
+    printed.lines().filter(|line| !line.starts_with(' ')).filter_map(|line| line.split_whitespace().next()).find(ours)
+}
+
+pub fn is_touchscreen(name: &str) -> bool {
+    let name = name.to_lowercase();
+    ["elan9038", "ipts", "touchscreen"].iter().any(|part| name.contains(part))
+}
+
+/// The lines of this section, without its heading
+fn section(lines: &[String], heading: &str) -> Option<std::ops::Range<usize>> {
+    let start = lines.iter().position(|line| line == heading)? + 1;
+    let end = lines[start..].iter().position(|line| line.starts_with('[')).map_or(lines.len(), |length| start + length);
+    Some(start..end)
+}
+
+/// wayfire.ini with this output turned like this
+pub fn rotated(ini: &str, output: &str, transform: &str, touchscreens: &[String]) -> String {
+    let mut lines: Vec<String> = ini.lines().map(Into::into).collect();
+    let heading = format!("[output:{output}]");
+    if section(&lines, &heading).is_none() {
+        let scale = if ["eDP", "LVDS", "DSI"].iter().any(|start| output.starts_with(start)) { "1.5" } else { "1.0" };
+        lines.extend(["".into(), heading.clone(), "mode = auto".into(), format!("scale = {scale}")]);
+    }
+    if let Some(range) = section(&lines, &heading) {
+        let is_transform = |line: &String| line.replace(' ', "").starts_with("transform=");
+        let mut body = vec![format!("transform = {transform}")];
+        body.extend(lines[range.clone()].iter().filter(|line| !is_transform(line)).cloned());
+        lines.splice(range, body);
+    }
+    for name in touchscreens {
+        let heading = format!("[input-device:{name}]");
+        let wanted = [("output", output), ("calibration", CALIBRATION)];
+        let Some(range) = section(&lines, &heading) else {
+            lines.extend(["".into(), heading]);
+            lines.extend(wanted.iter().map(|(key, value)| format!("{key} = {value}")));
+            continue;
+        };
+        let (mut body, mut seen) = (Vec::new(), Vec::new());
+        for line in &lines[range.clone()] {
+            let key = line.split_once('=').map_or("", |(key, _)| key.trim());
+            match wanted.iter().find(|(name, _)| *name == key) {
+                Some((key, _)) if seen.contains(key) => {}
+                Some((key, value)) => {
+                    seen.push(*key);
+                    body.push(format!("{key} = {value}"));
+                }
+                None => body.push(line.clone()),
+            }
+        }
+        body.extend(wanted.iter().filter(|(key, _)| !seen.contains(key)).map(|(key, value)| format!("{key} = {value}")));
+        lines.splice(range, body);
+    }
+    lines.join("\n") + "\n"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn turns_only_the_built_in_screen() {
+        assert_eq!(built_in("HDMI-A-1 \"TV\"\n  Modes:\neDP-1 \"Sharp\"\n  eDP-2 x\n"), Some("eDP-1"));
+        assert_eq!(built_in("HDMI-A-1 \"TV\"\n"), None);
+        let ini = "[core]\na = 1\n\n[output:eDP-1]\nmode = auto\ntransform = 90\nscale = 1.5\n\n[output:DP-1]\ntransform = 90\n";
+        let expected = "[core]\na = 1\n\n[output:eDP-1]\ntransform = 180\nmode = auto\nscale = 1.5\n\n[output:DP-1]\ntransform = 90\n";
+        assert_eq!(rotated(ini, "eDP-1", "180", &[]), expected);
+        assert_eq!(rotated("", "eDP-1", "90", &[]), "\n[output:eDP-1]\ntransform = 90\nmode = auto\nscale = 1.5\n");
+    }
+
+    #[test]
+    fn touch_follows_the_screen() {
+        let ini = "[output:eDP-1]\n[input-device:Pen]\ncalibration = -1 0 1 0 -1 1\nother = 2\ncalibration = 3\n[z]\n";
+        let expected = "[output:eDP-1]\ntransform = 270\n[input-device:Pen]\ncalibration = 1 0 0 0 1 0\nother = 2\noutput = eDP-1\n[z]\n";
+        assert_eq!(rotated(ini, "eDP-1", "270", &["Pen".into()]), expected);
+        assert!(rotated("", "eDP-1", "90", &["T".into()]).ends_with("\n[input-device:T]\noutput = eDP-1\ncalibration = 1 0 0 0 1 0\n"));
+        assert!(is_touchscreen("ELAN9038:00 04F3:2A1C") && !is_touchscreen("Touchpad"));
+    }
+
+    #[test]
+    fn four_quarter_turns_are_a_whole_one() {
+        let mut transform = "normal";
+        for expected in ["90", "180", "270", "normal"] {
+            transform = next(transform);
+            assert_eq!(transform, expected);
+        }
+        assert_eq!((transform_for("right-up"), transform_for("undefined")), (Some("270"), None));
+    }
+}

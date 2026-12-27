@@ -11,7 +11,7 @@ You have **full root (`sudo`, passwordless) and live Wayland session access** on
    - **Themes & Live CSS (instant)**: edit `~/.config/ashlar/shell.css`, `~/.config/gtk-3.0/gtk.css`, `~/.config/gtk-4.0/gtk.css`, or run `ashlar-theme apply <crystal|obsidian|emerald|amethyst|ruby|slate> <day|night>`.
    - **Wayfire compositor & Glass DWM animations (auto-reloads on save via inotify)**: edit `~/.config/wayfire.ini` (or talk live over `$WAYFIRE_SOCKET`).
    - **Shell surfaces**: Home, the taskbar, Start, search, the side rail, the switcher and Cascade 3D are Rust now: edit `/usr/src/ashlar/rust/src/bin/ashlar-shell-host/{home,taskbar,start,search,rail,switcher,cascade}.{rs,css}`, then `ashlar-ctl rebuild` and `ashlar-ctl reload shell`.
-   - **Native baseline `x86-64` Rust programs & C++ Wayfire plugins (a few seconds to rebuild)**: edit `/usr/src/ashlar/rust/src/bin/{ashlar-gestures,ashlar-toplevel,ashlar-autobrightness}.rs` or `/usr/src/ashlar/ashlar-glass-anim.cpp`, then run `ashlar-ctl rebuild`.
+   - **Native baseline `x86-64` Rust programs & C++ Wayfire plugins (a few seconds to rebuild)**: edit `/usr/src/ashlar/rust/src/bin/{ashlar-gestures,ashlar-toplevel,ashlar-autobrightness,ashlar-autorotate,airborne-mcp,airborne-web}.rs` or `/usr/src/ashlar/ashlar-glass-anim.cpp`, then run `ashlar-ctl rebuild`.
 3. **Apply live immediately without logging out**:
    ```bash
    ashlar-ctl reload css      # live-reload ~/.config/ashlar/shell.css (< 5 ms)
@@ -65,10 +65,10 @@ You have **full root (`sudo`, passwordless) and live Wayland session access** on
   - Automatic AC/Battery Power Tuning (0 MB RAM): `/usr/local/sbin/ashlar-power`, `/etc/udev/rules.d/99-ashlar-power.rules`, `/etc/modprobe.d/99-ashlar-power.conf`
   - Policy-Stripped Brave (ads/Rewards/Leo/Wallet/News disabled; Sync & Passwords intact): `/etc/brave/policies/managed/ashlar-clean.json`, `/etc/brave/ashlar-flags.conf`, `/usr/local/bin/ashlar-browser`. Its colors come from `~/.config/gtk-3.0/gtk.css` (Brave's "Use GTK", set in `app_frames.py`; `--gtk-version=3` is needed for the glossy tab strip); its new tab page shows the theme's wallpaper (`_new_tab_wallpaper` there)
   - KeyboardPOP (sole Wayland IME): `/usr/local/bin/keyboardpop`, `~/.config/keyboardpop/keyboardpop.conf`
-  - Airborne On-Device Voice AI + Computer-Use MCP + Phone Web: `/usr/local/bin/airborne-voice`, `/usr/local/bin/airborne-mcp`, `/usr/local/bin/airborne-web`, `/usr/local/bin/ashlar-agents`
+  - Airborne On-Device Voice AI + Computer-Use MCP + Phone Web: `/usr/local/bin/airborne-voice`, `/usr/local/bin/ashlar-agents`; Rust: `/usr/src/ashlar/rust/src/bin/{airborne-mcp,airborne-web}.rs`, with what they share in `/usr/src/ashlar/rust/src/remote.rs`
     - Its screen: `airborne.rs`, `airborne.css` and `voice.rs` (microphone, voice, AIs) in `/usr/src/ashlar/rust/src/bin/ashlar-shell-host/`; what it knows (when somebody speaks, requests that need no AI, the prompt): `/usr/src/ashlar/rust/src/airborne.rs`. `/usr/local/bin/airborne-voice` opens it, and is the old version for tablets without the Rust shell. It must never listen while the tablet is locked.
     - Speech recognition needs the Whisper model `ggml-tiny.en-q8_0.bin`: q5_1 takes 13 s and more per sentence without AVX. The microphone must not be above about 30 % (`wpctl`), or a quiet room is as loud as speech. It listens only after a tap unless Hands-free is on. Test it with a pretend `pw-record`, never by recording the room.
-  - Brightguard & Ember OS Portrait Game Mode: `/usr/local/bin/ashlar-games`, `/usr/local/bin/ashlar-autorotate`, `/etc/udev/rules.d/60-ashlar-controllers.rules`
+  - Brightguard & Ember OS Portrait Game Mode: `/usr/local/bin/ashlar-games`, `/usr/src/ashlar/rust/src/bin/ashlar-autorotate.rs` (Rust; how `wayfire.ini` is changed: `rotation.rs`), `/etc/udev/rules.d/60-ashlar-controllers.rules`
 
 ## Critical Surface Go 2 Hardware Guardrails
 - **NO AVX / AVX2 binaries**: Surface Go 2 Pentium Gold 4425Y models lack AVX/AVX2. Never add CachyOS v3/v4 repos or compile native binaries without `-march=x86-64 -mno-avx -mno-avx2 -mno-fma -mno-bmi -mno-bmi2 -mno-lzcnt` (`/usr/src/ashlar/build-native.sh` enforces this automatically via `objdump`/`readelf`).

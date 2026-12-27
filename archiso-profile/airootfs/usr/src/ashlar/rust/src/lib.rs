@@ -10,6 +10,8 @@ pub mod json;
 pub mod lock;
 pub mod network;
 pub mod power;
+pub mod remote;
+pub mod rotation;
 pub mod search;
 pub mod taskbar;
 pub mod tiles;

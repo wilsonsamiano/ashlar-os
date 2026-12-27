@@ -63,6 +63,10 @@ struct Shell {
     /// The finger has picked the window up (Glass Desktop Mode)
     carrying: Cell<bool>,
     pull_y: Cell<f64>,
+    /// A cover-off bottom swipe is sliding the windows in the compositor
+    sliding: Cell<bool>,
+    /// Where that swipe began, as a fraction of the screen width
+    slide_from: Cell<f64>,
 }
 
 fn glass_desktop() -> bool {
@@ -373,15 +377,18 @@ impl Shell {
 
     // ---- Swipes
 
-    /// Reads what ashlar-gestures sends: 'rail <begin|move|end> <distance> <speed>', or for the
-    /// window pulled down from the top edge 'window <begin|move|cancel> <y> <x>'.
+    /// Reads what ashlar-gestures sends: 'rail <begin|move|end> <distance> <speed>',
+    /// 'window <begin|move|cancel> <y> <x>' for a pull from the top, or
+    /// 'slide <begin|move|end|cancel> <x> <speed>' for the cover-off bottom window change.
     fn read_drag_line(self: &Rc<Self>) {
         let mut messages: Vec<String> = Vec::new();
         let mut message = [0; 256];
         while let Ok(size) = self.drag_line.recv(&mut message) {
             messages.push(String::from_utf8_lossy(&message[..size]).into_owned());
         }
-        let moves = |message: &String| ["window move ", "rail move "].into_iter().find(|start| message.starts_with(start));
+        let moves = |message: &String| {
+            ["window move ", "rail move ", "slide move "].into_iter().find(|start| message.starts_with(start))
+        };
         for (i, message) in messages.iter().enumerate() {
             if moves(message).is_some_and(|what| messages.get(i + 1).and_then(moves) == Some(what)) {
                 continue; // Only the newest position matters.
@@ -393,6 +400,11 @@ impl Shell {
                         self.pull_window(phase, x, y);
                     }
                 }
+                ["slide", phase, x, speed] => {
+                    if let (Ok(x), Ok(speed)) = (x.parse(), speed.parse()) {
+                        self.slide_windows(phase, x, speed);
+                    }
+                }
                 [screen, phase, distance, speed] => {
                     if let (Ok(distance), Ok(speed)) = (distance.parse(), speed.parse()) {
                         if screen == "rail" {
@@ -402,6 +414,34 @@ impl Shell {
                 }
                 _ => {}
             }
+        }
+    }
+
+    /// The windows slide in the compositor. If that picture is not available, a finished swipe still changes the window.
+    fn slide_windows(&self, phase: &str, x: f64, speed: f64) {
+        let mut wayfire = self.wayfire.borrow_mut();
+        let tell = |wayfire: &mut Wayfire, phase: &str| {
+            let data = object([("phase", phase.into()), ("x", x.into()), ("velocity", speed.into())]);
+            wayfire.call("ashlar/slide", data)
+        };
+        if phase == "begin" {
+            self.slide_from.set(x);
+            let ok = !self.over_windows() && tell(&mut wayfire, "begin").is_some();
+            self.sliding.set(ok);
+            return;
+        }
+        if self.sliding.get() {
+            tell(&mut wayfire, phase);
+            if phase != "move" {
+                self.sliding.set(false);
+            }
+            return;
+        }
+        // The picture could not move (the compositor has no slide, or Home or Cascade is open).
+        // A finished sideways swipe still changes the window, the same as before the animation.
+        if phase == "end" && !self.over_windows() && (x - self.slide_from.get()).abs() >= 0.12 {
+            let which = if x < self.slide_from.get() { "next" } else { "prev" };
+            spawn_shell(&format!("/usr/local/bin/ashlar-toplevel cycle {which}"));
         }
     }
 
@@ -573,6 +613,8 @@ fn main() -> std::io::Result<()> {
         pulling: Cell::new(false),
         carrying: Cell::new(false),
         pull_y: Cell::new(0.0),
+        sliding: Cell::new(false),
+        slide_from: Cell::new(0.0),
     });
     let on_drag = shell.clone();
     gtk::on_readable(shell.drag_line.as_raw_fd(), move || {

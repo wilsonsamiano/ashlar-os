@@ -448,6 +448,58 @@ class FingerFollowingSwipe(unittest.TestCase):
             proc.wait(5)
             drag.close()
 
+    def test_bottom_swipe_slides_the_windows_while_the_finger_is_down(self):
+        """Cover off: a sideways swipe along the bottom streams a slide, and does not wait for the lift."""
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = rust_program("ashlar-gestures")
+            drag = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+            drag.bind(f"{tmp}/ashlar-drag.sock")
+            drag.settimeout(2)
+            env = {**os.environ, "XDG_RUNTIME_DIR": tmp, "HOME": tmp, "ASHLAR_GESTURE_AWAY": "1"}
+            proc = subprocess.Popen([exe, "--replay"], stdin=subprocess.PIPE, env=env)
+
+            def frame(*events):
+                proc.stdin.write(b"".join(struct.pack("llHHi", 0, 0, *e) for e in (*events, (0, 0, 0))))
+                proc.stdin.flush()
+                time.sleep(0.02)
+
+            frame((3, 0x2F, 0), (3, 0x39, 1), (3, 0x35, 7000), (3, 0x36, 9000))
+            for x in (6400, 5000, 4000):
+                frame((3, 0x35, x))
+            frame((3, 0x39, -1))
+            heard = [drag.recv(128).decode().split() for _ in range(5)]
+            self.assertEqual([m[0] for m in heard], ["slide"] * 5)
+            self.assertEqual([m[1] for m in heard], ["begin", "move", "move", "move", "end"])
+            self.assertAlmostEqual(float(heard[0][2]), 0.70, places=2)  # where the finger landed
+            self.assertAlmostEqual(float(heard[-2][2]), 0.40, places=2)
+            proc.stdin.close()
+            proc.wait(5)
+            drag.close()
+
+    def test_bottom_swipe_does_not_slide_while_the_cover_is_on(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = rust_program("ashlar-gestures")
+            drag = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+            drag.bind(f"{tmp}/ashlar-drag.sock")
+            drag.settimeout(0.4)
+            env = {**os.environ, "XDG_RUNTIME_DIR": tmp, "HOME": tmp, "ASHLAR_GESTURE_AWAY": "0"}
+            proc = subprocess.Popen([exe, "--replay"], stdin=subprocess.PIPE, env=env)
+
+            def frame(*events):
+                proc.stdin.write(b"".join(struct.pack("llHHi", 0, 0, *e) for e in (*events, (0, 0, 0))))
+                proc.stdin.flush()
+                time.sleep(0.02)
+
+            frame((3, 0x2F, 0), (3, 0x39, 1), (3, 0x35, 7000), (3, 0x36, 9000))
+            for x in (6400, 4000):
+                frame((3, 0x35, x))
+            frame((3, 0x39, -1))
+            with self.assertRaises(TimeoutError):
+                drag.recv(128)
+            proc.stdin.close()
+            proc.wait(5)
+            drag.close()
+
 
 class Rotation(unittest.TestCase):
     def test_rotation_is_stored_where_reloads_keep_it(self):

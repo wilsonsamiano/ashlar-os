@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<wayfire>
+  <plugin name="ashlar-slide">
+    <_short>Ashlar Slide</_short>
+    <_long>The cover-off bottom swipe. The current window and the next one slide with the finger, then spring to finish or back.</_long>
+    <category>Window Management</category>
+  </plugin>
+</wayfire>

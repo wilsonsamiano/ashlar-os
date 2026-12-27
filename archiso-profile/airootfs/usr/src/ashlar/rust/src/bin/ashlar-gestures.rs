@@ -3,14 +3,14 @@
 //!   - Right edge swipe in                        side rail
 //!   - Top edge drag straight down (>38%)         close the active window
 //!   - Top edge drag down, veer left/right        snap the active window to that side
-//!   - Bottom fifth, cover off, left or right     previous and next window
+//!   - Bottom fifth, cover off, left or right     the windows slide with the finger, then the next or previous one
 //!   - Bottom edge, cover off, swipe up           Cascade 3D
 //!   - Bottom edge, cover on, quick swipe up      KeyboardPOP
 //!   - Bottom edge, cover on, swipe up and hold   Tile Home
 //!   - 3 or more fingers left or right            previous and next window
 //!
-//! Side panels, and the window pulled down from the top edge, follow the finger: positions stream
-//! to ashlar-shell while the swipe is in progress.
+//! Side panels, the window pulled down from the top edge, and the cover-off bottom window slide
+//! follow the finger: positions stream to ashlar-shell while the swipe is in progress.
 //!
 //! In Portrait Game Mode ($XDG_RUNTIME_DIR/ashlar-gamemode exists) one-finger edge swipes do
 //! nothing, so that thumbs on a telescoping controller never set them off. Two fingers in from the
@@ -44,6 +44,8 @@ const BOTTOM_SWITCH: f64 = 0.20;
 const TOP_CLOSE_TRAVEL: f64 = 0.38;
 const MULTI_TRAVEL: f64 = 0.14;
 const DRAG_START: f64 = 0.012;
+/// How far a bottom swipe must travel before the windows start following the finger.
+const SLIDE_START: f64 = 0.02;
 /// Sooner than an app starts moving its own window by the title bar
 const PULL_START: f64 = 0.006;
 
@@ -73,6 +75,14 @@ fn game_mode() -> bool {
 /// Edge swipes must not reach the shell from the lock screen or while the screen is off.
 fn gestures_blocked() -> bool {
     screen_locked() || running("ashlar-blackout.pid").is_some()
+}
+
+/// The cover switch, unless a test set `ASHLAR_GESTURE_AWAY` to 0 or 1.
+fn cover_away() -> bool {
+    match std::env::var("ASHLAR_GESTURE_AWAY") {
+        Ok(value) => value == "1",
+        Err(_) => ashlar_native::tablet::keyboard_away(),
+    }
 }
 
 fn screen_rotation() -> i32 {
@@ -239,6 +249,8 @@ impl DragLine {
 enum Drag {
     Rail,
     Window,
+    /// The current window and its neighbour, sliding with a bottom swipe.
+    Slide,
 }
 
 impl Drag {
@@ -246,6 +258,7 @@ impl Drag {
         match self {
             Self::Rail => "rail",
             Self::Window => "window",
+            Self::Slide => "slide",
         }
     }
 }
@@ -269,6 +282,10 @@ struct Screen {
     most_fingers: usize,
     fingers: [Option<Finger>; SLOTS],
     drag: Option<Drag>,
+    /// Cover off when this touch began. The bottom slide is only for that.
+    away: bool,
+    /// This touch has gone up rather than sideways, so it is Cascade, the keyboard or Home.
+    slide_no: bool,
     // The last sample, for the speed at which the finger lets go
     drag_x: f64,
     drag_ms: f64,
@@ -297,6 +314,8 @@ impl Screen {
             most_fingers: 0,
             fingers: [None; SLOTS],
             drag: None,
+            away: false,
+            slide_no: false,
             drag_x: 0.0,
             drag_ms: 0.0,
             drag_speed: 0.0,
@@ -321,6 +340,8 @@ impl Screen {
             (EV_ABS, ABS_MT_TRACKING_ID) => {
                 if self.down() == 0 {
                     self.rotation = screen_rotation();
+                    self.away = cover_away();
+                    self.slide_no = false;
                 }
                 self.fingers[self.slot] = Some(Finger { raw_x: None, raw_y: None, path: None, since_ms: now_ms() });
                 self.most_fingers = self.most_fingers.max(self.down());
@@ -376,8 +397,13 @@ impl Screen {
             return;
         }
 
+        if self.follow_slide(from, at, gestures) {
+            return;
+        }
+
         // Only the side rail follows a finger in from the edge. The left edge is not a gesture.
-        let from_right = from.0 >= 1.0 - EDGE;
+        // With the cover off, the bottom band slides between windows, so it must not open the rail.
+        let from_right = from.0 >= 1.0 - EDGE && !(self.away && from.1 >= 1.0 - BOTTOM_SWITCH);
         if self.drag != Some(Drag::Rail) && !from_right {
             return;
         }
@@ -401,15 +427,71 @@ impl Screen {
         self.drag_ms = now;
     }
 
+    /// The cover-off bottom swipe. The shell (and the compositor) slide the windows while the finger is down.
+    /// True when this touch belongs to that slide, so nothing else should follow it.
+    fn follow_slide(&mut self, from: (f64, f64), at: (f64, f64), gestures: &Gestures) -> bool {
+        if self.drag == Some(Drag::Slide) {
+            if self.down() != 1 || self.most_fingers != 1 {
+                gestures.line.send(Drag::Slide, "cancel", self.drag_x, 0.0);
+                self.drag = None;
+                return true;
+            }
+            self.note_speed(at.0);
+            gestures.line.send(Drag::Slide, "move", at.0, self.drag_speed);
+            return true;
+        }
+        if self.drag.is_some() || self.slide_no || !self.away {
+            return false;
+        }
+        if self.down() != 1 || self.most_fingers != 1 || game_mode() || gestures_blocked() || from.1 < 1.0 - BOTTOM_SWITCH {
+            return false;
+        }
+        let (dx, dy) = (at.0 - from.0, at.1 - from.1);
+        if dy.abs() >= SLIDE_START && dy.abs() > dx.abs() {
+            self.slide_no = true;
+            return false;
+        }
+        if dx.abs() < SLIDE_START || dx.abs() <= dy.abs() {
+            return false;
+        }
+        // `begin` carries where the finger landed, so the first move includes the whole travel.
+        if !gestures.line.send(Drag::Slide, "begin", from.0, 0.0) {
+            return false;
+        }
+        self.drag = Some(Drag::Slide);
+        self.drag_x = from.0;
+        self.drag_ms = now_ms();
+        self.drag_speed = 0.0;
+        self.note_speed(at.0);
+        gestures.line.send(Drag::Slide, "move", at.0, self.drag_speed);
+        true
+    }
+
+    fn note_speed(&mut self, x: f64) {
+        let now = now_ms();
+        let dt = now - self.drag_ms;
+        // The sample taken in the same breath as the last one is not a flick.
+        if dt >= 8.0 {
+            let speed = ((x - self.drag_x) / dt * 1000.0).clamp(-8.0, 8.0);
+            self.drag_speed = 0.6 * self.drag_speed + 0.4 * speed;
+        }
+        self.drag_x = x;
+        self.drag_ms = now;
+    }
+
     fn lifted(&mut self, finger: Option<Finger>, gestures: &mut Gestures) {
         let now = now_ms();
         let swipe = finger.and_then(|finger| {
             let (from, to) = finger.path?;
             Some(Swipe { from, to, ms: now - finger.since_ms, fingers: self.most_fingers })
         });
-        let away = ashlar_native::tablet::keyboard_away();
+        let away = self.away;
         let action = || swipe.as_ref().and_then(|swipe| classify(swipe, game_mode(), away)).filter(|_| !gestures_blocked());
         match self.drag.take() {
+            Some(Drag::Slide) if self.down() > 0 => {
+                gestures.line.send(Drag::Slide, "cancel", self.drag_x, 0.0);
+                gestures.last_fired = now;
+            }
             Some(Drag::Window) => {
                 gestures.last_fired = now;
                 if let Some(action) = action() {

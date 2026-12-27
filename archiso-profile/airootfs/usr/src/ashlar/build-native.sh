@@ -132,7 +132,8 @@ if [[ -f /usr/include/wayfire/plugin.hpp && -d /usr/include/glm ]]; then
         && build_plugin ashlar-blur "$SRC_DIR/ashlar-blur"; } &
     first=$!
     failed=0
-    { build_plugin ashlar-snap "$SRC_DIR/ashlar-snap" && build_plugin ashlar-decoration "$SRC_DIR/ashlar-decoration" "${PANGO[@]}"; } || failed=1
+    { build_plugin ashlar-snap "$SRC_DIR/ashlar-snap" && build_plugin ashlar-slide "$SRC_DIR/ashlar-slide.cpp" \
+        && build_plugin ashlar-decoration "$SRC_DIR/ashlar-decoration" "${PANGO[@]}"; } || failed=1
     wait "$first" || failed=1
     [[ "$failed" == 0 ]] || exit 1
 fi

@@ -428,13 +428,20 @@ def main() -> int:
             if wf_cfg.exists():
                 wf_cfg.touch()  # Wayfire auto-reloads wayfire.ini via inotify immediately!
         if target in ("all", "shell"):
+            home_was_open = (Path(env["XDG_RUNTIME_DIR"]) / "ashlar-home.open").exists()
             subprocess.run(["pkill", "-f", "/usr/local/bin/ashlar-shell"], check=False)
+            for _ in range(30):  # The old one removes its files at the end, and must not remove those of the new one.
+                if subprocess.run(["pgrep", "-f", "/usr/local/bin/ashlar-shell"], stdout=subprocess.DEVNULL, check=False).returncode:
+                    break
+                time.sleep(0.1)
             subprocess.Popen(["/usr/local/bin/ashlar-shell-run"], env=env, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             shell_sock = Path(env["XDG_RUNTIME_DIR"]) / "ashlar-shell.sock"
             for _ in range(50):  # wait, or the Prism Bar below starts as a stray standalone process
                 time.sleep(0.1)
                 if shell_sock.exists():
                     break
+            if home_was_open:
+                subprocess.Popen(["/usr/local/bin/ashlar-home", "open"], env=env, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if target in ("all", "gestures"):
             subprocess.run(["pkill", "-x", "ashlar-gestures"], check=False)
             subprocess.Popen(["/usr/local/bin/ashlar-gestures"], env=env, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -443,7 +450,7 @@ def main() -> int:
             # An old monitor-sensor inherited the rotation lock and blocked the next start.
             subprocess.run(["pkill", "-f", "monitor-sensor --accel"], check=False)
             subprocess.Popen(["/usr/local/bin/ashlar-autorotate"], env=env, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        if target in ("all", "prism-bar"):
+        if target in ("all", "shell", "prism-bar"):  # The new shell does not know that the taskbar was there.
             if (Path(env["XDG_RUNTIME_DIR"]) / "ashlar-desktop-mode").exists():
                 subprocess.run(["/usr/local/bin/ashlar-prism-bar", "close"], env=env, check=False)
                 subprocess.Popen(["/usr/local/bin/ashlar-prism-bar", "open"], env=env, start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

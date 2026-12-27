@@ -1,0 +1,16 @@
+[package]
+name = "ashlar-native"
+version = "0.1.0"
+edition = "2024"
+description = "AshlarOS's small native programs"
+publish = false
+
+# No outside crates: this is compiled on every tablet during an update, also without internet.
+[dependencies]
+
+[profile.release]
+opt-level = "s"
+lto = false
+codegen-units = 1
+panic = "abort"
+strip = true

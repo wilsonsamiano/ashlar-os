@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import functools
 import importlib.util
 import os
 import re
@@ -30,6 +31,55 @@ def load_shell_ipc():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod
+
+
+@functools.cache
+def rust_programs() -> Path:
+    """The folder with AshlarOS's Rust programs, compiled from this repository."""
+    target = Path(tempfile.gettempdir(), f"ashlar-rust-tests-{os.getuid()}")
+    subprocess.run(["cargo", "build", "--release", "--offline", "--locked", "--quiet", "--manifest-path",
+                    AIROOTFS / "usr/src/ashlar/rust/Cargo.toml"], check=True,
+                   env={**os.environ, "CARGO_TARGET_DIR": str(target), "RUSTFLAGS": "-C target-cpu=x86-64 -D warnings"})
+    return target / "release"
+
+
+def rust_program(name: str) -> str:
+    return str(rust_programs() / name)
+
+
+class RustPrograms(unittest.TestCase):
+    def test_every_program_is_built_and_kept_out_of_the_repository(self):
+        script = (AIROOTFS / "usr/src/ashlar/build-native.sh").read_text()
+        listed = set(re.search(r"RUST_PROGRAMS=\((.*?)\)", script)[1].split())
+        self.assertEqual(listed, {p.stem for p in (AIROOTFS / "usr/src/ashlar/rust/src/bin").glob("*.rs")})
+        ignored = (ROOT / ".gitignore").read_text()
+        for name in listed:
+            self.assertIn(f"usr/local/bin/{name}\n", ignored)
+        self.assertIn("rust", (PROFILE / "packages.x86_64").read_text().split())
+
+    def test_gestures_do_what_the_swipe_means(self):
+        for swipe, wanted in {
+            "0.98 0.5 0.7 0.5 100 1 0": "rail",
+            "0.01 0.5 0.3 0.5 100 1 0": "switcher",
+            "0.5 0.02 0.5 0.6 300 1 0": "close-active",
+            "0.5 0.02 0.1 0.4 300 1 0": "snap-left",
+            "0.5 0.02 0.9 0.4 300 1 0": "snap-right",
+            "0.5 0.99 0.5 0.7 100 1 0": "keyboard",
+            "0.5 0.99 0.5 0.7 400 1 0": "home",
+            "0.7 0.5 0.3 0.5 100 3 0": "next-window",
+            "0.98 0.5 0.7 0.5 100 1 1": "none",  # a thumb on a controller
+            "0.98 0.5 0.7 0.5 100 2 1": "rail",
+            "0.5 0.02 0.5 0.3 100 1 0 90": "rail",  # the same edge with the tablet turned
+        }.items():
+            done = subprocess.run([rust_program("ashlar-gestures"), "--test-eval", *swipe.split()],
+                                  capture_output=True, text=True)
+            self.assertEqual(done.stdout.strip(), wanted, swipe)
+
+    def test_window_list_is_empty_without_a_desktop(self):
+        env = {k: v for k, v in os.environ.items() if k != "WAYLAND_DISPLAY"}
+        done = subprocess.run([rust_program("ashlar-toplevel"), "list"], capture_output=True, text=True,
+                              env={**env, "XDG_RUNTIME_DIR": "/nonexistent"})
+        self.assertEqual((done.returncode, done.stdout), (0, "[]\n"))
 
 
 class IsoPermissions(unittest.TestCase):
@@ -128,8 +178,7 @@ class FingerFollowingSwipe(unittest.TestCase):
 
     def test_right_edge_swipe_streams_positions(self):
         with tempfile.TemporaryDirectory() as tmp:
-            exe = f"{tmp}/gestures"
-            subprocess.check_call(["gcc", "-O1", "-o", exe, str(AIROOTFS / "usr/src/ashlar/ashlar-gestures.c"), "-lm"])
+            exe = rust_program("ashlar-gestures")
             sock = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
             sock.bind(f"{tmp}/ashlar-drag.sock")
             sock.settimeout(2)
@@ -157,8 +206,7 @@ class FingerFollowingSwipe(unittest.TestCase):
 
     def test_window_follows_a_pull_from_the_top_edge(self):
         with tempfile.TemporaryDirectory() as tmp:
-            exe = f"{tmp}/gestures"
-            subprocess.check_call(["gcc", "-O1", "-o", exe, str(AIROOTFS / "usr/src/ashlar/ashlar-gestures.c"), "-lm"])
+            exe = rust_program("ashlar-gestures")
             drag = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
             drag.bind(f"{tmp}/ashlar-drag.sock")
             drag.settimeout(2)
@@ -470,12 +518,8 @@ class SyncRepo(unittest.TestCase):
 
 class SmoothScreen(unittest.TestCase):
     def test_brightness_moves_smoothly(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            program = Path(tmp, "autobrightness")
-            subprocess.run(["gcc", "-O2", "-Wall", "-Wextra", "-Werror", "-o", program,
-                            AIROOTFS / "usr/src/ashlar/ashlar-autobrightness.c", "-lm"], check=True)
-            result = subprocess.run([program, "--self-test"], capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stderr)
+        result = subprocess.run([rust_program("ashlar-autobrightness"), "--self-test"], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_panel_self_refresh_stays_off(self):
         options = (AIROOTFS / "etc/modprobe.d/99-ashlar-power.conf").read_text()

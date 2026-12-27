@@ -11,7 +11,7 @@ You have **full root (`sudo`, passwordless) and live Wayland session access** on
    - **Themes & Live CSS (instant)**: edit `~/.config/ashlar/shell.css`, `~/.config/gtk-3.0/gtk.css`, `~/.config/gtk-4.0/gtk.css`, or run `ashlar-theme apply <crystal|obsidian|emerald|amethyst|ruby|slate> <day|night>`.
    - **Wayfire compositor & Glass DWM animations (auto-reloads on save via inotify)**: edit `~/.config/wayfire.ini` (or talk live over `$WAYFIRE_SOCKET`).
    - **Shell surfaces (auto-reloaded by `ashlar-shell` via `mtime` on next open)**: edit `/usr/local/bin/ashlar-{home,rail,switcher,cascade,prism-bar}`.
-   - **Native baseline `x86-64` C/C++ hot path & Wayfire animation plugin (< 3s live rebuild)**: edit `/usr/src/ashlar/{ashlar-gestures.c,ashlar-toplevel.c,ashlar-glass-anim.cpp}`, then run `ashlar-ctl rebuild`.
+   - **Native baseline `x86-64` Rust programs & C++ Wayfire plugins (a few seconds to rebuild)**: edit `/usr/src/ashlar/rust/src/bin/{ashlar-gestures,ashlar-toplevel,ashlar-autobrightness}.rs` or `/usr/src/ashlar/ashlar-glass-anim.cpp`, then run `ashlar-ctl rebuild`.
 3. **Apply live immediately without logging out**:
    ```bash
    ashlar-ctl reload css      # live-reload ~/.config/ashlar/shell.css (< 5 ms)
@@ -33,8 +33,8 @@ You have **full root (`sudo`, passwordless) and live Wayland session access** on
   - Tile Home: `/usr/local/bin/ashlar-home` + `~/.config/ashlar/tiles.json` + `~/.config/ashlar/settings.json`
   - Right-Edge Side Rail & Bottom-Left Clock/Battery/RAM HUD: `/usr/local/bin/ashlar-rail`
   - Left-Edge Switcher (Tap = Full Screen, Hold & Drag = Side-by-Side Split Snap): `/usr/local/bin/ashlar-switcher`
-  - Native Baseline C Wayland Window Manager (`zwlr_foreign_toplevel_manager_v1`, < 3 ms): `/usr/src/ashlar/ashlar-toplevel.c` → `/usr/local/bin/ashlar-toplevel`
-  - Native Baseline C Edge & Multi-Finger Touch Gestures (~1.5 MB RSS, 0.2 ms socket IPC): `/usr/src/ashlar/ashlar-gestures.c` → `/usr/local/bin/ashlar-gestures`
+  - Native Rust Wayland Window Manager (`zwlr_foreign_toplevel_manager_v1`, < 3 ms): `/usr/src/ashlar/rust/src/bin/ashlar-toplevel.rs` → `/usr/local/bin/ashlar-toplevel`
+  - Native Rust Edge & Multi-Finger Touch Gestures (~1.5 MB RSS, 0.2 ms socket IPC): `/usr/src/ashlar/rust/src/bin/ashlar-gestures.rs` → `/usr/local/bin/ashlar-gestures`
   - Swipe-Up Lock Curtain + Auto-Lock on Boot + Surface Go 2 IR Face Unlock: `/usr/local/bin/ashlar-lock`, `/usr/local/bin/faceunlock`
   - One-Tap LCD Blackout (audio keeps playing): `/usr/local/bin/ashlar-blackout`
 - **Glass Desktop Mode (Translucent 45° Glare Glass + Bespoke GPU Animations + Live Kawase Blur)**:
@@ -58,7 +58,7 @@ You have **full root (`sudo`, passwordless) and live Wayland session access** on
   - Wilson's own apps in the App Store (**My Apps**): recipes in `/usr/local/lib/ashlar/web_apps.py`, CLI `/usr/local/bin/ashlar-webapp <install|remove|run> <id>` / `update` / `list`, icons `/usr/share/ashlar/icons/web-*`. Store entries use `"backend":"web"`. They come from the public repos of github.com/wilsonsamiano and run in themed WebKitGTK windows. Only add the ones Wilson picks: some repos are unfinished, and private repos must not be named here, as this catalog is public.
   - Graphical Online Download Installer (`.AppImage`, `.flatpakref`, `.pkg.tar.zst`, `.tar.gz`): `/usr/local/bin/ashlar-pkg-install`
   - Built-in apps (LocalSend, Brave, Airborne, Brightguard, Ember OS, Files, Terminal, mpv, imv) can all be removed in the Store: `/usr/local/lib/ashlar/builtin_apps.py`. What was removed is listed in `/var/lib/ashlar/removed-apps`; Home, taskbar, Start and search hide it. `/usr/local/bin/foot` and `/usr/local/bin/thunar` open whatever terminal or file manager is left. Never put a removed app back unless asked.
-  - Full Touch Settings Center + Night Eye Protection + Smooth Anti-Flicker Auto-Brightness + Graphical OS/App Updater: `/usr/local/bin/ashlar-settings` (`--look|--display|--audio|--wifi|--power|--security|--apps|--updates`), `/usr/local/bin/ashlar-nightlight`, `/usr/src/ashlar/ashlar-autobrightness.c` → `/usr/local/bin/ashlar-autobrightness`
+  - Full Touch Settings Center + Night Eye Protection + Smooth Anti-Flicker Auto-Brightness + Graphical OS/App Updater: `/usr/local/bin/ashlar-settings` (`--look|--display|--audio|--wifi|--power|--security|--apps|--updates`), `/usr/local/bin/ashlar-nightlight`, `/usr/src/ashlar/rust/src/bin/ashlar-autobrightness.rs` → `/usr/local/bin/ashlar-autobrightness`
   - Surface Go 2 Studio Speaker PipeWire DSP: `/etc/pipewire/pipewire.conf.d/20-surface-go2-audio.conf`
   - Automatic AC/Battery Power Tuning (0 MB RAM): `/usr/local/sbin/ashlar-power`, `/etc/udev/rules.d/99-ashlar-power.rules`, `/etc/modprobe.d/99-ashlar-power.conf`
   - Policy-Stripped Brave (ads/Rewards/Leo/Wallet/News disabled; Sync & Passwords intact): `/etc/brave/policies/managed/ashlar-clean.json`, `/etc/brave/ashlar-flags.conf`, `/usr/local/bin/ashlar-browser`. Its colors come from `~/.config/gtk-3.0/gtk.css` (Brave's "Use GTK", set in `app_frames.py`; `--gtk-version=3` is needed for the glossy tab strip); its new tab page shows the theme's wallpaper (`_new_tab_wallpaper` there)
@@ -68,7 +68,8 @@ You have **full root (`sudo`, passwordless) and live Wayland session access** on
 
 ## Critical Surface Go 2 Hardware Guardrails
 - **NO AVX / AVX2 binaries**: Surface Go 2 Pentium Gold 4425Y models lack AVX/AVX2. Never add CachyOS v3/v4 repos or compile native binaries without `-march=x86-64 -mno-avx -mno-avx2 -mno-fma -mno-bmi -mno-bmi2 -mno-lzcnt` (`/usr/src/ashlar/build-native.sh` enforces this automatically via `objdump`/`readelf`).
-- **Idle RAM < 512 MB**: Keep background footprint lean (~288 MB idle with `wayfire` + `ashlar-shell` + native C `ashlar-gestures`).
+- **AshlarOS is moving to Rust** (Wilson's decision; plan: https://github.com/wilsonsamiano/ashlar-os/issues/7). The three small programs are done. Next are the shell's screens, one at a time. Write new native programs in `/usr/src/ashlar/rust`, without outside crates where possible: every tablet compiles them during an update. The Wayfire plugins stay in C++ and the infrared light driver in C.
+- **Idle RAM < 512 MB**: Keep background footprint lean (~288 MB idle with `wayfire` + `ashlar-shell` + native `ashlar-gestures`).
 - **Keep `airborne-mcp` active** so visual feedback (`screen_capture`) works after every UI edit.
 
 ## Quick `ashlar-ctl` Commands

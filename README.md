@@ -9,7 +9,7 @@ A lightweight (**under 512 MB RAM on idle**), multipurpose, **touch-first** Arch
 - **Taskbar-Free Tile Mode (`ashlar-home` + `ashlar-rail` + `ashlar-switcher`)**
   - **Zero top taskbar**: the top edge is 100% clear for **drag down from top edge to close** (straight down) or **split-snap** (drag down and veer left/right via native Wayfire `$WAYFIRE_SOCKET` IPC).
   - **Pure flat static 1:1 square tiles (`ashlar-home`)**: sharp corners, fluid `cubic-bezier(0.1, 0.9, 0.2, 1.0)` staggered band entrance, tactile `80ms` press depression, and bottom-left circular `↓` A–Z All Apps slide.
-  - **Left-Edge Open-Window Switcher (`ashlar-switcher` + native C `ashlar-toplevel`)**: swipe in from the left edge to view live Wayland open windows. **Tap** opens full screen; **touch-and-hold then drag** to Left or Right across the black snap divider snaps **two apps side by side**.
+  - **Left-Edge Open-Window Switcher (`ashlar-switcher` + native Rust `ashlar-toplevel`)**: swipe in from the left edge to view live Wayland open windows. **Tap** opens full screen; **touch-and-hold then drag** to Left or Right across the black snap divider snaps **two apps side by side**.
   - **Right-Edge Side Rail (`ashlar-rail`)**: sleek 108 px matte-black rail (Search, Airborne, Home, Desktop, Controls, Settings) + simultaneous bottom-left Clock / Date / Wi-Fi / Battery / live RAM HUD.
   - **Swipe-Up Lock Curtain + Auto-Lock on Boot + IR Face Unlock (`ashlar-lock` + `faceunlock`)**: hands-free IR facial recognition via OV7251 + `tps68470-irled` DKMS plus a built-in touch PIN keypad.
 - **Luminous Glass Desktop Mode (`ashlar-desktop` + `wayfire` + `libashlar-glass-anim.so`)**
@@ -28,13 +28,13 @@ A lightweight (**under 512 MB RAM on idle**), multipurpose, **touch-first** Arch
 - **Full Touch Settings Center (`ashlar-settings`)**
   - **Day Mode / Night Mode** + **6 Glass Color Themes** (Crystal Blue, Midnight Obsidian, Emerald Aurora, Royal Amethyst, Ruby Sunset, Slate Frost).
   - **About & Support**: System & Updates includes a Buy Me a Coffee button (`https://buymeacoffee.com/wilsonsamiano`) that opens in Brave, with a copy-link fallback.
-  - **Night Eye Protection (`ashlar-nightlight`) & Smooth Auto-Brightness (`ashlar-autobrightness`)**: blue-light filter via `wlsunset` (`2600K–5400K` + auto sunset) plus a native C (~1.1 MB) Surface Go 2 ambient-light-sensor daemon that follows the room in one continuous, eye-even 60 Hz movement, ignores passing shadows and remembers what the slider teaches it.
+  - **Night Eye Protection (`ashlar-nightlight`) & Smooth Auto-Brightness (`ashlar-autobrightness`)**: blue-light filter via `wlsunset` (`2600K–5400K` + auto sunset) plus a small native Rust Surface Go 2 ambient-light-sensor daemon that follows the room in one continuous, eye-even 60 Hz movement, ignores passing shadows and remembers what the slider teaches it.
   - **Graphical OS & App Updater (`ashlar-settings --updates`)**: check and apply Ashlar OS, Arch, Flatpak, Brave, and Game updates right inside Settings with a live progress bar and activity log (zero terminal).
   - **Surface Go 2 Studio Speaker DSP (`20-surface-go2-audio.conf`)**: PipeWire multiband EQ (+5.5 dB warm bass, 92 Hz rattle filter, vocal clarity & sparkle) with zero extra daemon RAM.
   - **Zero-RAM AC/Battery Power Optimizer (`ashlar-power`)**: automatic `intel_pstate` EPP, PCIe ASPM, i915 FBC (panel self-refresh stays off: it makes the Go 2 screen flicker), audio codec power-save, and AX200 Wi-Fi power-save on battery.
 - **Quiet Boot Splash (`plymouth` + Ashlar theme)**
   - Dark `#001f33` field, dressed-stone emblem, and a light three-dot pulse from initramfs through systemd until `greetd` / Wayfire takes over — so a long `quiet` boot never looks frozen. Debug boot stays verbose.
-- **Native Baseline `x86-64` C/C++ Hot Path + Instant-Wake Shell**
+- **Native Baseline `x86-64` Rust Hot Path + Instant-Wake Shell**
   - `ashlar-gestures` (~1.5 MB RSS, 0.2 ms Unix socket IPC), `ashlar-toplevel` (~3 ms), and `libashlar-glass-anim.so` compiled strictly with `-march=x86-64 -mno-avx -mno-avx2` (safe for both Pentium Gold 4425Y and Core m3-8100Y) paired with the pre-warmed `ashlar-shell` GTK4 host (~12–18 ms swipe response).
 - **Policy-Stripped Brave, Airborne Voice AI & Portrait Gaming**
   - Clean Brave (`/etc/brave/policies/managed/ashlar-clean.json` strips ads/Rewards/Wallet/VPN/Leo/News while keeping **Brave Sync & Password Manager**), on-device **Airborne Voice AI** + `airborne-mcp` for your AI subscriptions, and **Brightguard & Ember OS** in Portrait Game Mode (with `[multilib]` ready for Steam on demand).

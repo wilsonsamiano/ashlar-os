@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Compiles Ashlar OS hot-path C/C++ utilities and Wayfire Glass DWM animation plugin
+# Compiles AshlarOS's small Rust programs and its C++ Wayfire plugins
 # for strict baseline x86-64 (NO AVX/AVX2 — safe for Surface Go 2 Pentium Gold 4425Y & m3-8100Y).
 # Runs in < 3 seconds both during ISO build (inside Arch container) and live on the tablet
 # via `ashlar-ctl rebuild` when AI agents tweak native code on the fly!
@@ -31,16 +31,47 @@ verify_baseline_isa() {
 
 mkdir -p "$OUT_DIR"
 
-for name in ashlar-gestures ashlar-toplevel ashlar-autobrightness; do
-    src="$SRC_DIR/${name}.c"
-    dst="$OUT_DIR/${name}"
-    [[ -f "$src" ]] || { echo "ERROR: Missing $src" >&2; exit 1; }
-    echo "==> Compiling $name (baseline x86-64)..."
-    gcc "${BASE_FLAGS[@]}" -o "$dst.tmp" "$src" -lm
-    verify_baseline_isa "$dst.tmp"
-    chmod 755 "$dst.tmp"
-    mv -f "$dst.tmp" "$dst"
-done
+# The Rust programs, in rust/src/bin. They use nothing but Rust's own library, so this needs no internet.
+RUST_PROGRAMS=(ashlar-gestures ashlar-toplevel ashlar-autobrightness)
+
+build_rust() {
+    local target name bin
+    # Kept between builds on the tablet, so that only what was edited is compiled again
+    target=/var/cache/ashlar/rust
+    if [[ "$SRC_DIR" != /usr/src/ashlar ]] || ! mkdir -p "$target" 2>/dev/null || [[ ! -w "$target" ]]; then
+        target="$(mktemp -d)"
+        # shellcheck disable=SC2064
+        trap "rm -rf '$target'" EXIT
+    fi
+    echo "==> Compiling ${RUST_PROGRAMS[*]} (Rust, baseline x86-64)..."
+    RUSTFLAGS="-C target-cpu=x86-64 -D warnings" CARGO_TARGET_DIR="$target" \
+        cargo build --release --offline --locked --quiet --manifest-path "$SRC_DIR/rust/Cargo.toml"
+    for name in "${RUST_PROGRAMS[@]}"; do
+        bin="$target/release/$name"
+        # `tzcnt` is fine here: Rust only uses it where processors without it do the same with the older `bsf`.
+        if objdump -d "$bin" | grep -qE '\b(v(mov|add|sub|mul|pxor|pcmpeq|zeroupper|fmadd)[a-z0-9]*|andn|bzhi|pext|pdep|shlx|shrx|sarx|lzcnt)\b' \
+            || readelf -n "$bin" 2>/dev/null | grep -qE 'x86-64-v[234]'; then
+            echo "ERROR: $name has instructions that not every Surface Go 2 can run!" >&2
+            exit 1
+        fi
+        install -m 755 "$bin" "$OUT_DIR/$name.tmp"
+        mv -f "$OUT_DIR/$name.tmp" "$OUT_DIR/$name"
+    done
+}
+
+# Tablets installed before AshlarOS used Rust get it here.
+if ! command -v cargo >/dev/null 2>&1 && [[ "$EUID" == 0 ]] && command -v pacman >/dev/null 2>&1; then
+    echo "==> Installing Rust..."
+    pacman -S --needed --noconfirm rust || true
+fi
+if command -v cargo >/dev/null 2>&1; then
+    build_rust
+elif [[ -x /usr/local/bin/ashlar-gestures ]]; then
+    echo "WARNING: Rust could not be installed. Gestures, the window list and auto-brightness stay as they are." >&2
+else
+    echo "ERROR: Rust is needed to build AshlarOS (package: rust)." >&2
+    exit 1
+fi
 
 # Compile the Wayfire plugins (window animations, glass blur, title bars and touch guard) when Wayfire's C++ headers are installed
 build_plugin() {

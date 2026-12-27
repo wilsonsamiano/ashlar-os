@@ -5,6 +5,7 @@ iptsd
 dkms
 gcc
 make
+rust
 pkgconf
 glm
 mkinitcpio

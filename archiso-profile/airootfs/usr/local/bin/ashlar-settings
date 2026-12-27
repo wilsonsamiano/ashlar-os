@@ -648,7 +648,7 @@ class AshlarSettingsApp(Adw.Application):
             if enabled:
                 b_ab_on.add_css_class("suggested-action")
                 b_ab_off.remove_css_class("suggested-action")
-                spawn_bg(["/bin/bash", "-lc", "pgrep -x ashlar-autobrightness >/dev/null || /usr/local/bin/ashlar-autobrightness &"])
+                spawn_bg(["/bin/bash", "-lc", "pgrep -x ashlar-autobrig >/dev/null || /usr/local/bin/ashlar-autobrightness &"])
             else:
                 b_ab_off.add_css_class("suggested-action")
                 b_ab_on.remove_css_class("suggested-action")

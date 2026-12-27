@@ -242,7 +242,7 @@ impl Rail {
                 format!("wpctl set-mute @DEFAULT_AUDIO_SINK@ 0; wpctl set-volume @DEFAULT_AUDIO_SINK@ {percent}%")
             });
         });
-        let light = gtk::slider(5.0, 100.0, 5.0, power::brightness());
+        let light = gtk::slider(1.0, 100.0, 5.0, power::brightness());
         self.on_slide(&light, |percent| format!("brightnessctl set {percent}%"));
 
         let runs = |button: &Object, command: &'static str| self.on_click(button, move |_| spawn_shell(command));
@@ -266,6 +266,10 @@ impl Rail {
                 &self.quick("📶 Wi-Fi / BT", "/usr/local/bin/ashlar-settings --wifi"),
             ));
 
+        let bed = gtk::toggle_button("🛏 Bed Mode (extra dark)").class("quick-btn");
+        bed.turn(ashlar_native::home(".local/state/ashlar-bed").exists());
+        self.on_click(&bed, |_| spawn_shell("/usr/local/bin/ashlar-nightlight bed toggle"));
+
         let mut page = gtk::column(12)
             .size(320, -1)
             .margins(24, 18, 24)
@@ -274,6 +278,7 @@ impl Rail {
             .with(&sound)
             .with(&gtk::label("☀ Brightness").left())
             .with(&light)
+            .with(&bed)
             .with(&grid);
         if Path::new("/run/archiso").exists() {
             let install = self.quick("⬇ Install Ashlar OS to Surface Go 2", "/usr/local/bin/ashlar-installer");

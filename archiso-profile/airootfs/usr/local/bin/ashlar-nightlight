@@ -3,6 +3,8 @@
 # Usage:
 #   ashlar-nightlight on [temp_K]     Enable warm eye-protection immediately (default 3400K)
 #   ashlar-nightlight off             Disable eye-protection
+#   ashlar-nightlight bed [toggle]    As dark as the screen goes: candle light, dimmed, lowest backlight. on, auto and
+#                                     off end it, and toggle goes back to what was set before
 #   ashlar-nightlight auto [temp_K]   Automatic sunset-to-sunrise eye protection (19:00–07:00)
 #   ashlar-nightlight restore         Apply saved setting on session boot
 #   ashlar-nightlight status          Print JSON state
@@ -76,20 +78,59 @@ start_auto() {
     fi
 }
 
+# Bed Mode. The file is there while it is on, and holds the mode and the backlight from before.
+BED="$HOME/.local/state/ashlar-bed"
+
+start_bed() {
+    stop_wlsunset
+    brightnessctl -q set 1%
+    # -g dims everything between black and white, and leaves text readable.
+    command -v wlsunset >/dev/null 2>&1 && wlsunset -t 1500 -T 1501 -g 0.7 >/dev/null 2>&1 9>&- &
+}
+
+leave_bed() {
+    [[ -f "$BED" ]] || return 0
+    local mode level
+    read -r mode level < "$BED"
+    [[ "$level" =~ ^[0-9]+$ ]] && (( level > 1 )) && brightnessctl -q set "$level"
+    rm -f "$BED"
+}
+
 read -r cur_mode cur_temp < <(read_cfg)
 cmd="${1:-status}"
 temp_arg="${2:-$cur_temp}"
 
 case "$cmd" in
+    bed)
+        if [[ ! -f "$BED" ]]; then
+            [[ "$cur_mode" == "bed" ]] && cur_mode="off"
+            mkdir -p "${BED%/*}"
+            echo "$cur_mode $(brightnessctl get)" > "$BED"
+            save_cfg "bed" "$cur_temp"
+            start_bed
+        elif [[ "${2:-}" == "toggle" ]]; then
+            read -r before _ < "$BED"
+            leave_bed
+            save_cfg "$before" "$cur_temp"
+            case "$before" in
+                on) start_on "$cur_temp" ;;
+                auto) start_auto "$cur_temp" ;;
+                *) stop_wlsunset ;;
+            esac
+        fi
+        ;;
     on)
+        leave_bed
         save_cfg "on" "$temp_arg"
         start_on "$temp_arg"
         ;;
     auto)
+        leave_bed
         save_cfg "auto" "$temp_arg"
         start_auto "$temp_arg"
         ;;
     off)
+        leave_bed
         save_cfg "off" "$cur_temp"
         stop_wlsunset
         ;;
@@ -98,6 +139,8 @@ case "$cmd" in
             start_on "$cur_temp"
         elif [[ "$cur_mode" == "auto" ]]; then
             start_auto "$cur_temp"
+        elif [[ "$cur_mode" == "bed" ]]; then
+            start_bed
         fi
         ;;
     status)
@@ -106,7 +149,7 @@ case "$cmd" in
         printf '{"mode":"%s","temp":%s,"active":%s}\n' "$cur_mode" "$cur_temp" "$running"
         ;;
     *)
-        echo "Usage: ashlar-nightlight <on [temp_K]|auto [temp_K]|off|restore|status>" >&2
+        echo "Usage: ashlar-nightlight <on [temp_K]|auto [temp_K]|bed [toggle]|off|restore|status>" >&2
         exit 1
         ;;
 esac

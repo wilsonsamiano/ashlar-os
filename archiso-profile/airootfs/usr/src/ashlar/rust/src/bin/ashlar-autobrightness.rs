@@ -24,7 +24,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
-const MIN_LEVEL: f64 = 0.06;
+/// Only the slider gets it this low: for reading in the dark
+const MIN_LEVEL: f64 = 0.01;
 /// Time between two light readings
 const SENSE_S: f64 = 0.25;
 /// Readings the middle one is taken from
@@ -221,10 +222,10 @@ fn find_backlight() -> Option<(PathBuf, i64)> {
     })
 }
 
-/// "auto_brightness" in ~/.config/ashlar/settings.json; on unless it says false
+/// "auto_brightness" in ~/.config/ashlar/settings.json; on unless it says false. Bed Mode stays dark.
 fn enabled_in_settings() -> bool {
     let settings = fs::read_to_string(home(".config/ashlar/settings.json")).ok().and_then(|text| Json::parse(&text));
-    settings.is_none_or(|settings| settings.flag("auto_brightness", true))
+    settings.is_none_or(|settings| settings.flag("auto_brightness", true) && settings.text("night_light_mode") != "bed")
 }
 
 fn write_level(file: &File, level: i64) -> bool {
@@ -380,6 +381,12 @@ mod self_test {
         raw = 1300;
         let s = play(&mut c, &mut raw, steady, 30);
         check(s.last == 1300 && c.bias > 0.1, "slider must be kept", &s);
+
+        // As dark as it goes, in a dark room
+        let mut dark = 15;
+        let mut bed = Control::new(1500, level(0.0, 0.0), 0.0);
+        let s = play(&mut bed, &mut dark, |_| 0.0, 30);
+        check(s.last == 15, "the lowest level must be kept", &s);
 
         // Screen off and on again: no level set while off, nothing learned.
         let (bias, kept) = (c.bias, raw);

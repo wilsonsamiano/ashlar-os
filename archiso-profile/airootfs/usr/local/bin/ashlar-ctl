@@ -515,6 +515,8 @@ def main() -> int:
         wf_bak = snap_dir / home_rel / ".config/wayfire.ini"
         if wf_bak.exists():
             subprocess.run(["cp", "-a", str(wf_bak), f"{home_dir}/.config/wayfire.ini"], check=False)
+            # The rotation in it is that of back then.
+            subprocess.run(["/usr/local/bin/ashlar-autorotate", "reapply"], env=env, check=False)
         for sub in (".config/gtk-3.0", ".config/gtk-4.0", ".config/ashlar"):
             s = snap_dir / home_rel / sub
             if s.exists():

@@ -1,9 +1,9 @@
 //! Where the cards of Cascade 3D are, at every moment of a flip. Free of GTK, so that it can be tested.
 
-/// Room for the title above the cards, and beside and below them
+/// The front card, as a part of the screen. The stack is in the middle.
+const CARD: f64 = 0.7;
+/// Room for the title above the cards
 const TOP: f64 = 46.0;
-const SIDE: f64 = 26.0;
-const BOTTOM: f64 = 24.0;
 /// This many cards show behind the front one. The next fades out.
 const BEHIND: f64 = 3.0;
 const MAX_BACK_DEPTH: f64 = 4.0;
@@ -24,7 +24,7 @@ const GLIDE_S: f64 = 0.16;
 /// A swipe of this length always goes to another card.
 const SWIPE: f64 = 55.0;
 
-/// How big the cards are, and where the front one is. They fill almost the whole screen.
+/// How big the cards are, and where the front one is. The stack fills most of the screen.
 #[derive(Clone, Copy, Debug)]
 pub struct Layout {
     pub card_w: f64,
@@ -38,11 +38,12 @@ pub struct Layout {
 impl Layout {
     pub fn of_screen(width: f64, height: f64) -> Layout {
         let (back_dx, back_dy) = (width * DEPTH_DX, height * DEPTH_DY);
+        let (card_w, card_h) = ((width * CARD).floor(), (height * CARD).floor());
         Layout {
-            card_w: (width - 2.0 * SIDE - BEHIND * back_dx).floor(),
-            card_h: (height - TOP - BOTTOM - BEHIND * back_dy).floor(),
-            front_x: SIDE + BEHIND * back_dx,
-            front_y: TOP + BEHIND * back_dy,
+            card_w,
+            card_h,
+            front_x: ((width - card_w + BEHIND * back_dx) / 2.0).floor(),
+            front_y: ((height + TOP - card_h + BEHIND * back_dy) / 2.0).floor(),
             back_dx,
             back_dy,
         }
@@ -182,13 +183,16 @@ mod tests {
     }
 
     #[test]
-    fn fills_almost_the_whole_screen() {
+    fn is_large_and_in_the_middle() {
         for (width, height) in [(1280.0, 853.0), (853.0, 1280.0)] {
             let layout = Layout::of_screen(width, height);
-            assert!(layout.card_w > width * 0.8 && layout.card_h > height * 0.8, "{layout:?}");
+            assert!(layout.card_w > width * 0.65 && layout.card_h > height * 0.65, "{layout:?}");
+            let back = &poses(&layout, 0.0, 4, 1.0, 1.0)[3];
+            let (left, right) = (back.x, width - layout.front_x - layout.card_w);
+            assert!((left - right).abs() < width * 0.03, "{left} {right}");
             for pose in &poses(&layout, 0.0, 4, 1.0, 1.0) {
                 let (right, bottom) = (pose.x + layout.card_w * pose.scale, pose.y + layout.card_h * pose.scale);
-                assert!(pose.x >= SIDE && pose.y >= TOP - 1.0 && right <= width - SIDE + 1.0 && bottom <= height - BOTTOM + 1.0, "{pose:?}");
+                assert!(pose.x >= 40.0 && pose.y >= TOP + 20.0 && right <= width - 40.0 && bottom <= height - 40.0, "{pose:?}");
             }
         }
     }
@@ -210,10 +214,10 @@ mod tests {
         let poses = poses(&layout, 0.0, 4, 1.0, 1.0);
         let whole = (layout.card_w, layout.card_h);
         let at = |x, y| card_at(&layout, &poses, &[whole; 4], x, y);
-        assert_eq!([at(600.0, 500.0), at(150.0, 500.0), at(600.0, 110.0), at(5.0, 5.0)], [Some(0), Some(1), Some(1), None]);
+        assert_eq!([at(600.0, 500.0), at(240.0, 500.0), at(600.0, 175.0), at(5.0, 5.0)], [Some(0), Some(1), Some(1), None]);
         // The front window is wide and low: above and below it, the one behind it is what can be seen.
         let at = |x, y| card_at(&layout, &poses, &[(whole.0, 300.0), whole, whole, whole], x, y);
-        assert_eq!([at(600.0, 500.0), at(600.0, 200.0), at(600.0, 700.0)], [Some(0), Some(1), Some(1)]);
+        assert_eq!([at(600.0, 500.0), at(600.0, 250.0), at(600.0, 700.0)], [Some(0), Some(1), Some(1)]);
     }
 
     #[test]

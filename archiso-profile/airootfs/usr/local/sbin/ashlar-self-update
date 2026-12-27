@@ -141,6 +141,10 @@ install_tree() {
         runuser -u ashlar -- env HOME=/home/ashlar XDG_RUNTIME_DIR=/run/user/1000 \
             DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
             /usr/local/bin/ashlar-theme restore >/dev/null 2>&1 || true
+        # The new wayfire.ini does not know how this tablet is turned.
+        runuser -u ashlar -- env HOME=/home/ashlar XDG_RUNTIME_DIR=/run/user/1000 \
+            WAYLAND_DISPLAY="$(find /run/user/1000 -maxdepth 1 -name 'wayland-*' ! -name '*.lock' -printf '%f\n' 2>/dev/null | head -n 1)" \
+            /usr/local/bin/ashlar-autorotate reapply >/dev/null 2>&1 || true
         systemd-sysusers >/dev/null 2>&1 || true
         systemctl daemon-reload >/dev/null 2>&1 || true
         # The screen driver reads its options from the start-up image, so new options need a new image.

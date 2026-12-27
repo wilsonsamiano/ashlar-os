@@ -210,12 +210,15 @@ pub fn display() -> Object {
     let state = text(&format!("Warmth: {warmth} K  (Mode: {})", mode.to_uppercase()));
 
     let filter = window::wrapping_row(8);
-    let options = [("off", "Off"), ("on", "🌙 Enable Now"), ("auto", "🌇 Auto Night (7pm–7am)")];
+    let options = [("off", "Off"), ("on", "🌙 Enable Now"), ("auto", "🌇 Auto Night (7pm–7am)"), ("bed", "🛏 Bed Mode (extra dark)")];
     let (level, shown) = (slider.clone(), state.clone());
     Choices::new(&filter, &options, &mode, move |mode| {
         let warmth = level.slider_value().round();
-        settings::save("night_light_mode", mode);
         settings::save("night_light_temp", warmth);
+        // Bed Mode remembers the mode from before, and saves its own.
+        if mode != "bed" {
+            settings::save("night_light_mode", mode);
+        }
         spawn(&["/usr/local/bin/ashlar-nightlight", mode, &warmth.to_string()]);
         shown.set_text(&format!("Warmth: {warmth} K  (Mode: {})", mode.to_uppercase()));
     });
@@ -226,6 +229,7 @@ pub fn display() -> Object {
         shown.set_text(&match mode.as_str() {
             "on" => format!("Warmth: {warmth} K"),
             "auto" => format!("Warmth: {warmth} K  (from 7 pm to 7 am)"),
+            "bed" => format!("Warmth: {warmth} K  (Bed Mode has its own)"),
             _ => format!("Warmth: {warmth} K  (the filter is off: tap Enable Now to see it)"),
         });
         // The filter starts again for every change, and the screen blinks then, so wait until the finger rests.
@@ -248,7 +252,7 @@ pub fn display() -> Object {
             spawn_shell("pgrep -x ashlar-autobrig >/dev/null || /usr/local/bin/ashlar-autobrightness &");
         }
     });
-    let brightness = gtk::slider(5.0, 100.0, 5.0, power::brightness());
+    let brightness = gtk::slider(1.0, 100.0, 5.0, power::brightness());
     when_moved(&brightness, |percent| spawn(&["brightnessctl", "set", &format!("{percent}%")]));
     let turn = |text: &str, how: &'static str| button(text, move || spawn(&["/usr/local/bin/ashlar-autorotate", how])).hexpand();
 

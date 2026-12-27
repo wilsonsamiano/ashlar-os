@@ -13,7 +13,7 @@ use std::process::{Command, ExitCode, Stdio};
 use std::ptr::{null, null_mut};
 use std::time::Duration;
 
-const USAGE: &str = "Usage: ashlar-autorotate [lock|unlock|status|rotate|set <normal|90|180|270>|game-portrait-enter [90|270]|game-portrait-exit]";
+const USAGE: &str = "Usage: ashlar-autorotate [lock|unlock|status|rotate|reapply|set <normal|90|180|270>|game-portrait-enter [90|270]|game-portrait-exit]";
 const TASKBAR: &str = "/usr/local/bin/ashlar-prism-bar";
 
 // ---- What is remembered, in ~/.local/state/autorotate
@@ -368,6 +368,13 @@ fn main() -> ExitCode {
         ["rotate"] => {
             lock(true);
             turn(rotation::next(&current()));
+        }
+        // After wayfire.ini was replaced (an update, a rollback): it comes without the rotation of this tablet, and
+        // everything that reads touches goes by the remembered one.
+        ["reapply"] => {
+            if !turn(&current()) {
+                return ExitCode::FAILURE;
+            }
         }
         ["set"] => {
             lock(true);

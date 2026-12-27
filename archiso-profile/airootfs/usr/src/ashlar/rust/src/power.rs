@@ -98,7 +98,7 @@ pub fn mode() -> String {
 pub fn brightness() -> f64 {
     let light = supplies(Path::new("/sys/class/backlight")).into_iter().next();
     let now = light.and_then(|light| Some((number(light.join("brightness"))?, number(light.join("max_brightness"))?)));
-    now.filter(|(_, most)| *most > 0).map_or(70.0, |(now, most)| (now as f64 * 100.0 / most as f64).clamp(5.0, 100.0))
+    now.filter(|(_, most)| *most > 0).map_or(70.0, |(now, most)| (now as f64 * 100.0 / most as f64).clamp(1.0, 100.0))
 }
 
 #[cfg(test)]

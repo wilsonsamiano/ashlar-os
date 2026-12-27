@@ -196,7 +196,7 @@ impl Taskbar {
 
         let modes = [("battery", "Saver"), ("balanced", "Balanced"), ("performance", "Performance")];
         let chosen = power::mode();
-        let light = gtk::slider(5.0, 100.0, 5.0, power::brightness());
+        let light = gtk::slider(1.0, 100.0, 5.0, power::brightness());
         let parts = modes.iter().map(|(_, name)| gtk::button(name).hexpand()).chain([light.clone()]).collect();
         let parts = Parts::new(parts);
         for (i, (mode, _)) in modes.into_iter().enumerate() {

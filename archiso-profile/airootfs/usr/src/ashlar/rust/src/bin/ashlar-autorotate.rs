@@ -299,15 +299,15 @@ fn follow(orientation: &str) {
     if !locked() && !game_mode().exists() && current() != transform {
         turn(transform);
     }
-    offer();
+    offer(false);
 }
 
-/// Shows or hides the button under the camera. Sent only when the answer changes.
-fn offer() {
+/// Shows or hides the button under the camera. While following the sensor, it is only sent when the answer changes.
+fn offer(always: bool) {
     let held = remembered("orientation").unwrap_or_default();
     let next = rotation::rotate_offer(locked(), game_mode().exists(), &current(), &held);
     let text = next.unwrap_or("hide");
-    if remembered("offer").as_deref() == Some(text) {
+    if !always && remembered("offer").as_deref() == Some(text) {
         return;
     }
     remember("offer", text);
@@ -335,7 +335,7 @@ fn watch() -> std::io::Result<()> {
         turn("normal");
     }
     remember("status", if locked() { "locked" } else { "unlocked" });
-    offer();
+    offer(true);
     loop {
         if let Some(sensor) = Sensor::open() {
             loop {
@@ -406,6 +406,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     }
-    offer();
+    // The shell may have started again since, and show something else.
+    offer(true);
     ExitCode::SUCCESS
 }

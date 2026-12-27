@@ -13,8 +13,8 @@ Omarchy-style AI agent live hackability:
 - Every surface call is exception-isolated so a bad edit logs to ashlar-shell.log and
   never crashes the daemon or locks out the user.
 
-The shell is moving to Rust (GitHub issue #7). `ashlar-shell-host` is the shell now. It draws Cascade 3D itself,
-and starts this program with --screens for the screens that are still written in Python. Without --screens
+The shell is moving to Rust (GitHub issue #7). `ashlar-shell-host` is the shell now. It starts this
+program with --screens when Airborne is opened, whose screen is still written in Python. Without --screens
 this is the whole shell, for a tablet on which the Rust one could not be built.
 """
 
@@ -62,11 +62,10 @@ from window_pictures import Wayfire  # noqa: E402
 
 SOCK_PATH = Path(os.environ.get("ASHLAR_SHELL_SOCK") or str(RUNTIME / "ashlar-shell.sock"))
 DRAG_SOCK = RUNTIME / "ashlar-drag.sock"
-HOST_SOCK = DRAG_SOCK
 if SCREENS_ONLY:
     SOCK_PATH = RUNTIME / "ashlar-screens.sock"
     DRAG_SOCK = RUNTIME / "ashlar-screens-drag.sock"
-RENEW_MB = 150  # closed screens leave memory behind, so start afresh above this
+END_AFTER_S = 60  # without a screen, with --screens. ashlar-shell-host starts this again when it is needed.
 BIN_DIR = Path(os.environ.get("ASHLAR_BIN_DIR") or "/usr/local/bin")
 
 SURFACE_SCRIPTS = {
@@ -84,41 +83,13 @@ SURFACE_SCRIPTS = {
 LIBC = ctypes.CDLL(None)
 
 
-class OpenScreens(dict):
-    """The screens that are open now. Tells ashlar-shell-host about every change."""
-
-    def _tell(self):
-        if SCREENS_ONLY:
-            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as line:
-                line.setblocking(False)
-                try:
-                    line.sendto(f"screens {','.join(self)}".encode(), str(HOST_SOCK))
-                except OSError:
-                    pass
-
-    def __setitem__(self, name, screen):
-        super().__setitem__(name, screen)
-        self._tell()
-
-    def pop(self, name, *default):
-        screen = super().pop(name, *default)
-        self._tell()
-        return screen
-
-
-def memory_mb() -> float:
-    kinds = ("VmRSS:", "VmSwap:")
-    lines = Path("/proc/self/status").read_text().splitlines()
-    return sum(int(line.split()[1]) for line in lines if line.startswith(kinds)) / 1024
-
-
 class AshlarShellDaemon(Adw.Application):
     def __init__(self):
         # A new one may start while the last one is still ending.
         flags = Gio.ApplicationFlags.NON_UNIQUE if SCREENS_ONLY else Gio.ApplicationFlags.DEFAULT_FLAGS
         super().__init__(application_id="com.ashlar.Shell", flags=flags)
         self.srv_sock: socket.socket | None = None
-        self.active: dict[str, object] = OpenScreens()
+        self.active: dict[str, object] = {}
         self.mod_cache: dict[str, tuple[float, object]] = {}
         if not os.environ.get("WAYFIRE_SOCKET"):
             wf_socks = sorted(RUNTIME.glob("wayfire-wayland-*.socket"))
@@ -129,7 +100,7 @@ class AshlarShellDaemon(Adw.Application):
         self.carrying = False
         self.pull_y = 0.0
         self.tidy_tid = 0
-        self.renew_tid = 0
+        self.end_tid = 0
 
     def do_activate(self):
         # Keep the Adw.Application resident with zero open windows (0.0% idle CPU)
@@ -141,6 +112,7 @@ class AshlarShellDaemon(Adw.Application):
         if SCREENS_ONLY:
             # The host holds the other end, so this closes when it ends or crashes.
             GLib.io_add_watch(0, GLib.IO_IN | GLib.IO_HUP, lambda *_: self.shutdown_clean())
+            self._tidy_memory()
         else:
             self._watch_windows()
         for name in reopen:
@@ -159,14 +131,14 @@ class AshlarShellDaemon(Adw.Application):
 
         self.tidy_tid = GLib.timeout_add_seconds(3, tidy)
         if SCREENS_ONLY:
-            if self.renew_tid:
-                GLib.source_remove(self.renew_tid)
-            self.renew_tid = GLib.timeout_add_seconds(60, self._renew)
+            if self.end_tid:
+                GLib.source_remove(self.end_tid)
+            self.end_tid = GLib.timeout_add_seconds(END_AFTER_S, self._end_unused)
 
-    def _renew(self) -> bool:
-        """After a minute without any screen, end when this has grown too big. The host starts a new one."""
-        self.renew_tid = 0
-        if not self.active and memory_mb() > RENEW_MB:
+    def _end_unused(self) -> bool:
+        """Frees all the memory a while after the last screen has closed."""
+        self.end_tid = 0
+        if not self.active:
             self.shutdown_clean()
         return False
 

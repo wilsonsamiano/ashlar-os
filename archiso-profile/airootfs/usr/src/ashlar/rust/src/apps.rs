@@ -46,6 +46,12 @@ pub struct App {
     pub window_class: String,
 }
 
+impl App {
+    pub fn matches(&self, wanted: &str) -> bool {
+        self.title.to_lowercase().contains(wanted) || self.id.contains(wanted)
+    }
+}
+
 /// The programs and launchers of the apps AshlarOS comes with that can be removed in the App Store
 const REMOVABLE: [(&str, &str, &[&str]); 5] = [
     ("localsend", "localsend", &["localsend"]),
@@ -149,6 +155,13 @@ pub fn installed_apps() -> Vec<App> {
     apps
 }
 
+/// The apps with this in their name, in small letters. Those that begin with it come first.
+pub fn matching<'a>(apps: &'a [App], wanted: &str) -> Vec<&'a App> {
+    let mut found: Vec<_> = apps.iter().filter(|app| app.matches(wanted)).collect();
+    found.sort_by_key(|app| !app.title.to_lowercase().starts_with(wanted));
+    found
+}
+
 /// The icons of installed apps, by every name their windows may go by
 pub struct Icons(HashMap<String, String>);
 
@@ -171,6 +184,10 @@ impl Icons {
             }
         }
         Icons(icons)
+    }
+
+    pub fn of_app(&self, app: &App) -> String {
+        if app.icon.is_empty() { self.of_command(&app.id, &app.title, &app.command) } else { app.icon.clone() }
     }
 
     /// The icon of an app that is started with this command

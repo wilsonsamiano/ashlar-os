@@ -4,8 +4,8 @@
 //!   - commands, one line of JSON each, on ashlar-shell.sock: {"surface":"cascade","action":"open"}
 //!   - where the finger is during a swipe, from ashlar-gestures, on ashlar-drag.sock
 //!
-//! The shell is being moved from Python to Rust, screen by screen (GitHub issue #7). Home,
-//! the taskbar, the side rail, the switcher and Cascade 3D are part of this program. The other screens are not yet: see screens.rs.
+//! The shell is being moved from Python to Rust, screen by screen (GitHub issue #7). Only
+//! Airborne's screen (see screens.rs) and the lock screen are not part of this program yet.
 
 mod camera;
 mod cascade;
@@ -15,17 +15,21 @@ mod menus;
 mod panel;
 mod rail;
 mod screens;
+mod search;
+mod start;
 mod switcher;
 mod taskbar;
 mod wifi;
 
 use ashlar_native::json::{Json, object};
 use ashlar_native::wayfire::{self, Wayfire};
-use ashlar_native::{runtime_dir, screen_locked, spawn_shell};
+use ashlar_native::{running, runtime_dir, screen_locked, spawn_shell};
 use cascade::Cascade;
 use home::Home;
 use rail::Rail;
 use screens::Screens;
+use search::SearchScreen;
+use start::Start;
 use switcher::Switcher;
 use taskbar::Taskbar;
 use std::cell::{Cell, RefCell};
@@ -45,6 +49,8 @@ struct Shell {
     taskbar: RefCell<Option<Rc<Taskbar>>>,
     rail: RefCell<Option<Rc<Rail>>>,
     switcher: RefCell<Option<Rc<Switcher>>>,
+    start: RefCell<Option<Rc<Start>>>,
+    search: RefCell<Option<Rc<SearchScreen>>>,
     wayfire: RefCell<Wayfire>,
     /// The style sheet of the theme and the user's changes, and when these were made
     style: RefCell<Option<(gtk::Style, Option<SystemTime>)>>,
@@ -66,7 +72,7 @@ fn command(surface: &str, action: &str) -> String {
 impl Shell {
     // ---- Commands
 
-    /// The answer, or None for a command that the Python screens have to answer
+    /// The answer, or None for a command that Airborne has to answer
     fn run(self: &Rc<Self>, line: &str) -> Option<String> {
         let Some(message) = Json::parse(line) else { return Some("err json".into()) };
         let surface = message.text("surface").trim();
@@ -78,16 +84,18 @@ impl Shell {
                 if self.home.borrow().is_some() {
                     home::load_style();
                 }
-                self.screens.send(line.into());
+                self.screens.tell(line.into());
                 "ok css".into()
             }
             ("all", "close") => {
                 self.close_cascade();
                 self.close_home();
-                self.close_taskbar();
-                self.close_rail();
-                self.close_switcher();
-                self.screens.send(line.into());
+                self.close(&self.taskbar);
+                self.close(&self.rail);
+                self.close(&self.switcher);
+                self.close(&self.start);
+                self.close(&self.search);
+                self.screens.tell(line.into());
                 "ok closed".into()
             }
             ("window", "close" | "left" | "right") => self.finish_window(action),
@@ -97,9 +105,50 @@ impl Shell {
             ("rail", _) => self.rail_command(action),
             ("switcher", _) => self.switcher_command(action),
             ("prism-bar", _) => self.taskbar_command(action),
-            _ => return None,
+            ("start", _) => self.simple_command(|shell| &shell.start, action, |on_closed| Start::open(on_closed)),
+            ("search", _) => self.simple_command(|shell| &shell.search, action, |on_closed| SearchScreen::open(on_closed)),
+            ("airborne", "close") if !self.screens.is_running() => "ok".into(),
+            ("airborne", _) if action != "close" && screen_locked() => "ok locked".into(),
+            ("airborne", _) => return None,
+            _ => format!("err unknown-surface:{surface}"),
         };
         Some(answer)
+    }
+
+    /// Opens or closes a screen that needs nothing special.
+    fn simple_command<T: 'static>(
+        self: &Rc<Self>,
+        place: fn(&Shell) -> &RefCell<Option<Rc<T>>>,
+        action: &str,
+        open: impl FnOnce(Box<dyn Fn()>) -> Rc<T>,
+    ) -> String {
+        let is_open = place(self).borrow().is_some();
+        match action {
+            "close" => self.close(place(self)),
+            _ if screen_locked() => return "ok locked".into(),
+            "toggle" if is_open => self.close(place(self)),
+            _ if is_open => {}
+            _ => {
+                if !gtk::start() {
+                    return "err no-screen".into();
+                }
+                self.load_style(false);
+                let shell = Rc::downgrade(self);
+                let screen = open(Box::new(move || {
+                    if let Some(shell) = shell.upgrade() {
+                        shell.close(place(&shell));
+                    }
+                }));
+                place(self).replace(Some(screen));
+            }
+        }
+        "ok".into()
+    }
+
+    fn close<T>(&self, place: &RefCell<Option<Rc<T>>>) {
+        if place.take().is_some() {
+            gtk::once_after(2000, gtk::tidy_memory);
+        }
     }
 
     fn home_command(self: &Rc<Self>, action: &str) -> String {
@@ -143,9 +192,9 @@ impl Shell {
     fn taskbar_command(&self, action: &str) -> String {
         let open = self.taskbar.borrow().is_some();
         match action {
-            "close" => self.close_taskbar(),
+            "close" => self.close(&self.taskbar),
             _ if screen_locked() => return "ok locked".into(),
-            "toggle" if open => self.close_taskbar(),
+            "toggle" if open => self.close(&self.taskbar),
             _ if open => {}
             _ => {
                 if gtk::start() {
@@ -161,22 +210,16 @@ impl Shell {
         "ok".into()
     }
 
-    fn close_taskbar(&self) {
-        if self.taskbar.take().is_some() {
-            gtk::once_after(2000, gtk::tidy_memory);
-        }
-    }
-
     /// `drag` opens it for a finger that has just begun to pull it in.
     fn rail_command(self: &Rc<Self>, action: &str) -> String {
         let open = self.rail.borrow().as_ref().is_some_and(|rail| !rail.is_closing());
         match action {
-            "close" => self.close_rail(),
+            "close" => self.close(&self.rail),
             _ if screen_locked() => return "ok locked".into(),
-            "toggle" if open => self.close_rail(),
+            "toggle" if open => self.close(&self.rail),
             "open" | "drag" if open => {}
             _ => {
-                self.close_rail();
+                self.close(&self.rail);
                 if !gtk::start() {
                     return "err no-screen".into();
                 }
@@ -189,19 +232,13 @@ impl Shell {
                 let shell = Rc::downgrade(self);
                 let rail = Rail::open(start, self.home.borrow().is_some(), move || {
                     if let Some(shell) = shell.upgrade() {
-                        shell.close_rail();
+                        shell.close(&shell.rail);
                     }
                 });
                 self.rail.replace(Some(rail));
             }
         }
         "ok".into()
-    }
-
-    fn close_rail(&self) {
-        if self.rail.take().is_some() {
-            gtk::once_after(2000, gtk::tidy_memory);
-        }
     }
 
     fn drag_rail(self: &Rc<Self>, phase: &str, distance: f64, speed: f64) {
@@ -218,12 +255,12 @@ impl Shell {
     fn switcher_command(self: &Rc<Self>, action: &str) -> String {
         let open = self.switcher.borrow().as_ref().is_some_and(|switcher| !switcher.is_closing());
         match action {
-            "close" => self.close_switcher(),
+            "close" => self.close(&self.switcher),
             _ if screen_locked() => return "ok locked".into(),
-            "toggle" if open => self.close_switcher(),
+            "toggle" if open => self.close(&self.switcher),
             _ if open => {}
             _ => {
-                self.close_switcher();
+                self.close(&self.switcher);
                 if !gtk::start() {
                     return "err no-screen".into();
                 }
@@ -231,19 +268,13 @@ impl Shell {
                 let shell = Rc::downgrade(self);
                 let switcher = Switcher::open(action == "drag", move || {
                     if let Some(shell) = shell.upgrade() {
-                        shell.close_switcher();
+                        shell.close(&shell.switcher);
                     }
                 });
                 self.switcher.replace(Some(switcher));
             }
         }
         "ok".into()
-    }
-
-    fn close_switcher(&self) {
-        if self.switcher.take().is_some() {
-            gtk::once_after(2000, gtk::tidy_memory);
-        }
     }
 
     fn drag_switcher(self: &Rc<Self>, phase: &str, distance: f64, speed: f64) {
@@ -363,8 +394,7 @@ impl Shell {
     // ---- Swipes
 
     /// Reads what ashlar-gestures sends: '<rail|switcher> <begin|move|end> <distance> <speed>', or for the
-    /// window pulled down from the top edge 'window <begin|move|cancel> <y> <x>'. The Python screens send
-    /// 'screens <names>' when one of them opened or closed.
+    /// window pulled down from the top edge 'window <begin|move|cancel> <y> <x>'.
     fn read_drag_line(self: &Rc<Self>) {
         let mut messages: Vec<String> = Vec::new();
         let mut message = [0; 256];
@@ -378,8 +408,6 @@ impl Shell {
             }
             let words: Vec<_> = message.split_whitespace().collect();
             match words[..] {
-                ["screens"] => self.screens.set_open(""),
-                ["screens", names] => self.screens.set_open(names),
                 ["window", phase, y, x] => {
                     if let (Ok(x), Ok(y)) = (x.parse(), y.parse()) {
                         self.pull_window(phase, x, y);
@@ -479,14 +507,24 @@ impl Shell {
                 let window = event.get("view").is_some_and(|view| view.text("type") == "toplevel");
                 if window && event.text("event") == "view-mapped" {
                     shell.close_home();
-                    if shell.screens.is_open("start") {
-                        shell.screens.send(command("start", "close"));
-                    }
+                    shell.close(&shell.start);
                 }
             }
             true
         });
         Ok(())
+    }
+
+    /// A screen that was opened while there was no shell runs on its own. This ends it and opens its own instead,
+    /// so that there is never a second taskbar or Home.
+    fn replace_strays(self: &Rc<Self>) {
+        for (surface, program) in [("home", "ashlar-home"), ("prism-bar", "ashlar-prism-bar"), ("start", "ashlar-start"), ("search", "ashlar-search")] {
+            let Some(pid) = running(&format!("{program}.pid")) else { continue };
+            let is_it = fs::read_to_string(format!("/proc/{pid}/cmdline")).is_ok_and(|command| command.contains(program));
+            if is_it && std::process::Command::new("kill").arg(pid.to_string()).status().is_ok_and(|done| done.success()) {
+                self.run(&command(surface, "open"));
+            }
+        }
     }
 
     // ---- Sockets
@@ -543,13 +581,15 @@ fn main() -> std::io::Result<()> {
     drag_line.set_nonblocking(true)?;
 
     let shell = Rc::new(Shell {
-        screens: Screens::start(),
+        screens: Screens::default(),
         drag_line,
         cascade: RefCell::new(None),
         home: RefCell::new(None),
         taskbar: RefCell::new(None),
         rail: RefCell::new(None),
         switcher: RefCell::new(None),
+        start: RefCell::new(None),
+        search: RefCell::new(None),
         wayfire: RefCell::default(),
         style: RefCell::new(None),
         pulling: Cell::new(false),
@@ -575,13 +615,16 @@ fn main() -> std::io::Result<()> {
         true
     });
 
+    shell.replace_strays();
     gtk::run_main_loop();
 
     shell.screens.stop();
     shell.close_home();
-    shell.close_taskbar();
-    shell.close_rail();
-    shell.close_switcher();
+    shell.close(&shell.taskbar);
+    shell.close(&shell.rail);
+    shell.close(&shell.switcher);
+    shell.close(&shell.start);
+    shell.close(&shell.search);
     for name in ["ashlar-shell.sock", "ashlar-drag.sock"] {
         let _ = fs::remove_file(runtime.join(name));
     }

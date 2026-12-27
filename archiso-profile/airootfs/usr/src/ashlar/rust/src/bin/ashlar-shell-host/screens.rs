@@ -1,13 +1,17 @@
-//! The screens that are still written in Python (Start, search and Airborne). They run in one
-//! program of their own, `ashlar-shell --screens`, which this starts, keeps running and passes commands to.
+//! The screen that is still written in Python, Airborne's. It runs in a program of its own, `ashlar-shell --screens`.
+//! This starts it when it is needed. It ends by itself when it has not been used for a minute.
 
 use ashlar_native::runtime_dir;
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{ChildStdin, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
+
+const LONGEST_START: Duration = Duration::from_secs(20);
+/// A program that crashes at once is not started all the time.
+const BETWEEN_STARTS: Duration = Duration::from_secs(2);
 
 /// Another one can be given for tests.
 fn program() -> String {
@@ -16,8 +20,8 @@ fn program() -> String {
 
 #[derive(Default)]
 struct State {
-    /// Which of them are on the screen now, as they told the last time
-    open: Vec<String>,
+    running: bool,
+    started: Option<Instant>,
     /// The program ends when this is closed, also when the shell crashes.
     lifeline: Option<ChildStdin>,
     stopping: bool,
@@ -27,43 +31,34 @@ struct State {
 pub struct Screens(Arc<Mutex<State>>);
 
 impl Screens {
-    pub fn start() -> Screens {
-        let screens = Screens::default();
-        let keep_running = screens.clone();
-        thread::spawn(move || {
-            while let Some(mut child) = keep_running.launch() {
-                let started = Instant::now();
-                let _ = child.wait();
-                keep_running.lock().open.clear();
-                if started.elapsed() < Duration::from_secs(5) {
-                    thread::sleep(Duration::from_secs(2)); // broken, so do not try all the time
-                }
-            }
-        });
-        screens
-    }
-
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
         self.0.lock().unwrap_or_else(|broken| broken.into_inner())
     }
 
-    /// None when the shell is ending.
-    fn launch(&self) -> Option<Child> {
-        loop {
-            let mut state = self.lock();
-            if state.stopping {
-                return None;
+    pub fn is_running(&self) -> bool {
+        self.lock().running
+    }
+
+    fn start(&self) {
+        let mut state = self.lock();
+        if state.running || state.stopping || state.started.is_some_and(|started| started.elapsed() < BETWEEN_STARTS) {
+            return;
+        }
+        state.started = Some(Instant::now());
+        let _ = std::fs::remove_file(runtime_dir().join("ashlar-screens.sock"));
+        match Command::new(program()).arg("--screens").stdin(Stdio::piped()).spawn() {
+            Ok(mut child) => {
+                state.running = true;
+                state.lifeline = child.stdin.take();
+                let screens = self.clone();
+                thread::spawn(move || {
+                    let _ = child.wait();
+                    let mut state = screens.lock();
+                    state.running = false;
+                    state.lifeline = None;
+                });
             }
-            let _ = std::fs::remove_file(runtime_dir().join("ashlar-screens.sock"));
-            match Command::new(program()).arg("--screens").stdin(Stdio::piped()).spawn() {
-                Ok(mut child) => {
-                    state.lifeline = child.stdin.take();
-                    return Some(child);
-                }
-                Err(error) => eprintln!("{}: {error}", program()),
-            }
-            drop(state);
-            thread::sleep(Duration::from_secs(5));
+            Err(error) => eprintln!("{}: {error}", program()),
         }
     }
 
@@ -73,36 +68,30 @@ impl Screens {
         state.lifeline = None;
     }
 
-    pub fn is_open(&self, name: &str) -> bool {
-        self.lock().open.iter().any(|open| open == name)
-    }
-
-    pub fn set_open(&self, names: &str) {
-        self.lock().open = names.split(',').filter(|name| !name.is_empty()).map(String::from).collect();
-    }
-
-    /// Waits while the program starts, and passes on one command. Its answer, or None without one.
-    pub fn command(&self, line: &str) -> Option<String> {
-        let path = runtime_dir().join("ashlar-screens.sock");
+    /// Passes on one command. Its answer, or None without one.
+    fn command(&self, line: &str) -> Option<String> {
         let started = Instant::now();
-        let mut socket = loop {
-            match UnixStream::connect(&path) {
-                Ok(socket) => break socket,
-                Err(_) if started.elapsed() < Duration::from_secs(20) => thread::sleep(Duration::from_millis(50)),
-                Err(_) => return None,
+        let mut unanswered = 0;
+        while started.elapsed() < LONGEST_START && unanswered < 2 {
+            self.start();
+            match UnixStream::connect(runtime_dir().join("ashlar-screens.sock")) {
+                // It may be ending just now. Then the next one gets the command.
+                Ok(socket) => match ask(socket, line) {
+                    Some(answer) => return Some(answer),
+                    None => unanswered += 1,
+                },
+                Err(_) => thread::sleep(Duration::from_millis(50)),
             }
-        };
-        socket.set_read_timeout(Some(Duration::from_secs(20))).ok()?;
-        socket.write_all(format!("{line}\n").as_bytes()).ok()?;
-        let mut answer = String::new();
-        socket.take(4096).read_to_string(&mut answer).ok()?;
-        Some(answer)
+        }
+        None
     }
 
-    /// Passes on a command, without waiting for it.
-    pub fn send(&self, line: String) {
-        let screens = self.clone();
-        thread::spawn(move || screens.command(&line));
+    /// Passes on a command without waiting for it, if the program is running.
+    pub fn tell(&self, line: String) {
+        if self.is_running() {
+            let screens = self.clone();
+            thread::spawn(move || screens.command(&line));
+        }
     }
 
     /// Passes on a command, and its answer to whoever sent it.
@@ -113,4 +102,12 @@ impl Screens {
             let _ = to.write_all(answer.as_bytes());
         });
     }
+}
+
+fn ask(mut socket: UnixStream, line: &str) -> Option<String> {
+    socket.set_read_timeout(Some(LONGEST_START)).ok()?;
+    socket.write_all(format!("{line}\n").as_bytes()).ok()?;
+    let mut answer = String::new();
+    socket.take(4096).read_to_string(&mut answer).ok()?;
+    Some(answer).filter(|answer| !answer.is_empty())
 }

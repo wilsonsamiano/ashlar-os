@@ -2,11 +2,13 @@
 //! function for are declared here, so that nothing has to be downloaded to build them.
 
 pub mod apps;
+pub mod calculator;
 pub mod cascade_anim;
 pub mod clock;
 pub mod json;
 pub mod network;
 pub mod power;
+pub mod search;
 pub mod taskbar;
 pub mod tiles;
 pub mod wayfire;

@@ -450,7 +450,7 @@ impl Home {
     }
 
     fn app_icon(&self, app: &App) -> String {
-        if app.icon.is_empty() { self.list.icons.of_command(&app.id, &app.title, &app.command) } else { app.icon.clone() }
+        self.list.icons.of_app(app)
     }
 
     fn app_row(&self, i: usize) -> Row {
@@ -477,8 +477,7 @@ impl Home {
     fn filter_apps(&self) {
         let wanted = self.search.typed().trim().to_lowercase();
         for row in self.list.rows.get().into_iter().flatten() {
-            let app = &self.list.apps[row.app];
-            row.widget.show(app.title.to_lowercase().contains(&wanted) || app.id.contains(&wanted));
+            row.widget.show(self.list.apps[row.app].matches(&wanted));
         }
     }
 

@@ -1,0 +1,24 @@
+.start-window { background: transparent; }
+.start-menu {
+    border-radius: 9px 9px 0 0;
+    border: 1px solid rgba(200, 232, 255, 0.75);
+    background-image: linear-gradient(180deg, rgba(120,176,220,0.80) 0%, rgba(26,58,92,0.92) 14%, rgba(8,22,38,0.95) 100%);
+    box-shadow: 0 0 22px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.6);
+    padding: 8px;
+}
+.start-left { background: #ffffff; border-radius: 5px; border: 1px solid #6c8aa6; color: #1b1b1b; }
+.start-row { background: transparent; border-radius: 3px; border: 1px solid transparent; box-shadow: none;
+    color: #1b1b1b; font-weight: 400; min-height: 42px; padding: 0 8px; }
+.start-row:hover, .start-row:active, .start-row:focus-visible {
+    background-image: linear-gradient(180deg, #f2faff 0%, #cfe9fb 100%); border-color: #9ccbe9; }
+.start-all { font-weight: 700; }
+.start-search { border-radius: 3px; min-height: 38px; background: #ffffff; color: #1b1b1b; }
+.start-place { background: transparent; box-shadow: none; border: 1px solid transparent; border-radius: 3px;
+    color: #ffffff; font-weight: 400; min-height: 40px; padding: 0 12px; }
+.start-place:hover, .start-place:active {
+    background-image: linear-gradient(180deg, rgba(255,255,255,0.32) 0%, rgba(90,160,220,0.30) 100%);
+    border-color: rgba(200,232,255,0.55); }
+.start-power { min-height: 38px; min-width: 44px; padding: 0 10px; border-radius: 4px; color: #ffffff;
+    background-image: linear-gradient(180deg, #5b86ab 0%, #1c4466 50%, #0d2c47 51%, #235a86 100%);
+    border: 1px solid rgba(180,220,250,0.6); }
+.start-power-off { background-image: linear-gradient(180deg, #ea8a7d 0%, #b92c1e 50%, #8d140b 51%, #cf4131 100%); }

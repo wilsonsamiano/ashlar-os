@@ -27,9 +27,6 @@ import time
 import urllib.request
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib/ashlar"))
-import builtin_apps  # noqa: E402
-
 HOME = Path.home()
 USER_GAMES_DIR = HOME / ".local/share/ashlar-games"
 USER_BG_BIN = USER_GAMES_DIR / "brightguard"
@@ -37,6 +34,7 @@ SYS_BG_BIN = Path("/usr/local/bin/brightguard")
 USER_EMBER_DIR = USER_GAMES_DIR / "emberos"
 SYS_EMBER_DIR = Path("/opt/emberos")
 SETTINGS_FILE = HOME / ".config/ashlar/settings.json"
+REMOVED_APPS = Path("/var/lib/ashlar/removed-apps")  # the games removed in the App Store are in it
 
 
 def gh_json(url: str):
@@ -230,7 +228,8 @@ def main() -> int:
         }, indent=2))
         return 0
     if cmd == "update":
-        wanted = sys.argv[2:3] if sys.argv[2:] else [g for g in GAMES if g not in builtin_apps.removed()]
+        removed = REMOVED_APPS.read_text().split() if REMOVED_APPS.is_file() else []
+        wanted = sys.argv[2:3] if sys.argv[2:] else [g for g in GAMES if g not in removed]
         failed = [g for g in wanted if g not in GAMES or try_update(GAMES[g][2]) is None]
         return 1 if failed else 0
     if cmd == "launch" and len(sys.argv) >= 3:

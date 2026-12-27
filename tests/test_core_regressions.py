@@ -46,7 +46,8 @@ def rust_programs() -> Path:
     """The folder with AshlarOS's Rust programs, compiled from this repository."""
     target = Path(tempfile.gettempdir(), f"ashlar-rust-tests-{os.getuid()}")
     # The shell needs GTK's libraries, which a computer that only runs the tests does not have.
-    small = ("ashlar-gestures", "ashlar-toplevel", "ashlar-autobrightness", "ashlar-theme", "ashlar-wallpaper", "ashlar-open", "airborne-mcp", "airborne-web")
+    small = ("ashlar-gestures", "ashlar-toplevel", "ashlar-autobrightness", "ashlar-theme", "ashlar-wallpaper", "ashlar-open", "ashlar-ai", "airborne-mcp",
+             "airborne-web")
     cargo(target, "build", *(f"--bin={name}" for name in small))
     return target / "release"
 
@@ -68,7 +69,7 @@ class RustPrograms(unittest.TestCase):
     def test_the_shell_and_the_lock_screen_compile(self):
         # Without the libraries it can be checked, but not linked.
         cargo(rust_programs().parent, "check", "--bin=ashlar-shell-host", "--bin=ashlar-lock-screen", "--bin=ashlar-autorotate",
-              "--bin=ashlar-settings")
+              "--bin=ashlar-settings", "--bin=ashlar-store", "--bin=ashlar-webapp")
 
     def test_the_ais_get_an_answer_to_every_request(self):
         requests = [{"id": 1, "method": "initialize"}, {"method": "notifications/initialized"},
@@ -209,18 +210,6 @@ esac
     def test_shared_code(self):
         """The tests inside of the Rust code: JSON, icons, pairing of windows, the movement of Cascade 3D."""
         cargo(rust_programs().parent, "test", "--lib")
-
-    def test_home_knows_the_same_removable_apps_as_the_store(self):
-        """The shell and the store each have the list, until the store is in Rust too."""
-        sys.path.insert(0, str(AIROOTFS / "usr/local/lib/ashlar"))
-        import builtin_apps
-
-        source = (AIROOTFS / "usr/src/ashlar/rust/src/apps.rs").read_text()
-        entries = re.search(r"const REMOVABLE.*?= \[\n(.*?)\n\];", source, re.S)[1]
-        in_rust = {app: (launcher, " ".join(re.findall(r'"(.*?)"', words)))
-                   for app, launcher, words in re.findall(r'\("(.*?)", "(.*?)", &\[(.*?)\]\)', entries)}
-        in_python = {app: (*about["launchers"], *about["programs"]) for app, about in builtin_apps.APPS.items()}
-        self.assertEqual(in_rust, in_python)
 
     def test_the_shell_starts_again_after_a_crash(self):
         script = (AIROOTFS / "usr/local/bin/ashlar-shell-run").read_text()
@@ -512,21 +501,6 @@ class WayfireConfig(unittest.TestCase):
 
 
 class StoreAiApps(unittest.TestCase):
-    def test_every_ai_entry_has_a_recipe_and_starts_it(self):
-        import json
-        spec = importlib.util.spec_from_file_location("ai_apps", AIROOTFS / "usr/local/lib/ashlar/ai_apps.py")
-        ai = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(ai)
-        catalog = json.loads((AIROOTFS / "home/ashlar/.config/ashlar/store-catalog.json").read_text())
-        self.assertEqual(len({a["id"] for a in catalog}), len(catalog))
-        entries = {a["pkg"]: a["cmd"] for a in catalog if a["backend"] == "ai"}
-        self.assertEqual(set(entries), {*ai.SCRIPTS, *ai.NPM, *ai.DESKTOP, *ai.BUNDLES})
-        for app_id, cmd in entries.items():
-            if app_id in ai.BUNDLES:
-                self.assertEqual(cmd, ai.command_of(app_id))
-            else:
-                self.assertEqual(cmd, app_id if app_id in ai.DESKTOP else f"foot -e ashlar-ai run {app_id}")
-
     def test_artcraft_launcher_gets_the_themed_title_bar(self):
         ini = (AIROOTFS / "home/ashlar/.config/wayfire.ini").read_text()
         forced = next(line for line in ini.splitlines() if line.startswith("forced_views"))
@@ -612,65 +586,16 @@ class SmoothScreen(unittest.TestCase):
         self.assertRegex(options, r"(?m)^options i915 .*enable_psr=0")
 
 
-class StoreLaunchers(unittest.TestCase):
-    def test_flathub_apps_with_extra_options_start_the_same_everywhere(self):
-        import json
-        import tempfile
-        source = (AIROOTFS / "usr/local/bin/ashlar-store").read_text()
-        body = source[source.index("def sync_launchers("):source.index("def ensure_flathub(")]
-        space = {"Path": Path, "HOME": Path("/nonexistent"), "re": re}
-        exec(body, space)
-        catalog = json.loads((AIROOTFS / "home/ashlar/.config/ashlar/store-catalog.json").read_text())
-        vpn = next(a for a in catalog if a["id"] == "vpn-unlimited")
-        plain = {"backend": "flatpak", "pkg": "org.x.Plain", "cmd": "flatpak run org.x.Plain"}
-        own = {"backend": "flatpak", "pkg": "org.x.Own", "cmd": "flatpak run org.x.Own --flag"}
-        with tempfile.TemporaryDirectory() as tmp:
-            exports, launchers = Path(tmp, "exports"), Path(tmp, "launchers")
-            exports.mkdir()
-            launchers.mkdir()
-            for app in (vpn, plain, own):
-                (exports / f"{app['pkg']}.desktop").write_text(
-                    "[Desktop Entry]\nName=X\nExec=shipped @@u %U @@\n[Desktop Action new]\nExec=shipped --new\n")
-            (launchers / "org.x.Own.desktop").write_text("[Desktop Entry]\nExec=mine\n")
-            sync = lambda: space["sync_launchers"]([vpn, plain, own], exports, launchers)
-            sync()
-            sync()
-            made = launchers / f"{vpn['pkg']}.desktop"
-            self.assertIn("Exec=flatpak run com.keepsolid.VpnUnlimited -platform wayland @@u %U @@\n", made.read_text())
-            self.assertIn("Exec=shipped --new\n", made.read_text())
-            self.assertFalse((launchers / "org.x.Plain.desktop").exists())
-            (exports / made.name).unlink()  # the app was removed
-            sync()
-            self.assertFalse(made.exists())
-            self.assertEqual((launchers / "org.x.Own.desktop").read_text(), "[Desktop Entry]\nExec=mine\n")
-
-
 class BuiltinApps(unittest.TestCase):
-    def setUp(self):
-        spec = importlib.util.spec_from_file_location("builtin_apps", AIROOTFS / "usr/local/lib/ashlar/builtin_apps.py")
-        self.builtin = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(self.builtin)
-
     def test_every_one_can_be_removed_and_its_launcher_exists(self):
         updater = (AIROOTFS / "usr/local/sbin/ashlar-updater").read_text()
-        ids = {i["pkg"] for i in self.builtin.STORE_ITEMS if i["backend"] == "builtin"}
-        self.assertEqual(ids, set(self.builtin.APPS))
-        for app_id, app in self.builtin.APPS.items():
-            self.assertRegex(updater, rf"(?m)^ +{app_id}\) rm -r?f /")
-            for launcher in app["launchers"]:
-                self.assertTrue((AIROOTFS / f"usr/share/applications/{launcher}.desktop").is_file())
-        store = (AIROOTFS / "usr/local/bin/ashlar-store").read_text()
-        self.assertNotIn('app_id != "localsend"', store)
-
-    def test_tiles_of_removed_apps_are_left_out(self):
-        self.builtin.removed = lambda: {"brave", "ember"}
-        opens = self.builtin.launchable
-        self.assertFalse(opens("/usr/local/bin/ashlar-desktop tile /usr/local/bin/ashlar-browser"))
-        self.assertFalse(opens("/usr/local/bin/ashlar-games launch ember --portrait"))
-        self.assertTrue(opens("/usr/local/bin/ashlar-games launch brightguard --portrait"))
-        self.assertTrue(opens("/usr/local/bin/ashlar-desktop enter"))
-        self.assertTrue(opens("/usr/local/bin/ashlar-browser --app=https://www.youtube.com"))
-        self.assertEqual(self.builtin.hidden_launchers(), {"ashlar-brave", "ashlar-emberos"})
+        source = (AIROOTFS / "usr/src/ashlar/rust/src/apps.rs").read_text()
+        entries = re.search(r"const REMOVABLE.*?= \[\n(.*?)\n\];", source, re.S)[1]
+        apps = re.findall(r'\("(.*?)", "(.*?)", &\[', entries)
+        self.assertEqual(len(apps), 5)
+        for app, launcher in apps:
+            self.assertRegex(updater, rf"(?m)^ +{app}\) rm -r?f /")
+            self.assertTrue((AIROOTFS / f"usr/share/applications/{launcher}.desktop").is_file())
 
 
 class DarkMode(unittest.TestCase):
@@ -691,36 +616,13 @@ class DarkMode(unittest.TestCase):
 
 
 class StoreWebApps(unittest.TestCase):
-    def setUp(self):
-        spec = importlib.util.spec_from_file_location("web_apps", AIROOTFS / "usr/local/lib/ashlar/web_apps.py")
-        self.web = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(self.web)
-
-    def test_every_entry_has_a_recipe_and_an_icon(self):
-        import json
+    def test_every_entry_has_an_icon(self):
+        # That each has a recipe, and the other way round, is tested in store.rs.
         catalog = json.loads((AIROOTFS / "home/ashlar/.config/ashlar/store-catalog.json").read_text())
-        entries = {a["pkg"]: a for a in catalog if a["backend"] == "web"}
-        self.assertEqual(set(entries), set(self.web.APPS))
-        for app_id, entry in entries.items():
-            self.assertEqual(entry["cmd"], f"ashlar-webapp run {app_id}")
-            self.assertEqual(entry["icon_name"], str(self.web.ICONS / self.web.APPS[app_id]["icon"]))
+        entries = [app for app in catalog if app["backend"] == "web"]
+        self.assertTrue(entries)
+        for entry in entries:
             self.assertTrue((AIROOTFS / entry["icon_name"].lstrip("/")).is_file())
-
-    def test_pages_are_served_from_the_app_folder_only(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            www = Path(tmp, "www")
-            (www / "js").mkdir(parents=True)
-            (www / "index.html").write_text("page")
-            (www / "js/a.js").write_text("code")
-            Path(tmp, "private.txt").write_text("private")
-            (www / "link.txt").symlink_to(Path(tmp, "private.txt"))
-            find = lambda path: self.web.file_for(www, "index.html", path)
-            self.assertEqual(find("/"), www / "index.html")
-            self.assertEqual(find("/js/a.js"), www / "js/a.js")
-            self.assertEqual(find("/settings"), www / "index.html")
-            for path in ("/../private.txt", "/%2e%2e/private.txt", "/link.txt", "/missing.png"):
-                self.assertIsNone(find(path), path)
-        self.assertEqual(self.web.content_type(Path("x.wasm")), "application/wasm")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,4 @@
-//! The installed apps and their icons. The same rules as apps.py and builtin_apps.py, which the Python
-//! screens use.
+//! The installed apps and their icons
 
 use crate::{home, quote_word, split_words};
 use std::collections::HashMap;
@@ -52,8 +51,9 @@ impl App {
     }
 }
 
-/// The programs and launchers of the apps AshlarOS comes with that can be removed in the App Store
-const REMOVABLE: [(&str, &str, &[&str]); 5] = [
+/// The apps AshlarOS comes with that are not packages, and can be removed in the App Store: their name there, their
+/// launcher, and how a tile or a taskbar button starts them
+pub const REMOVABLE: [(&str, &str, &[&str]); 5] = [
     ("localsend", "localsend", &["localsend"]),
     ("brave", "ashlar-brave", &["ashlar-browser"]),
     ("airborne", "ashlar-airborne", &["airborne-voice"]),

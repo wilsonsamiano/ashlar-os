@@ -1315,6 +1315,10 @@ pub mod session {
 
 /// Only for Settings and the App Store
 #[allow(dead_code)]
+#[path = "web.rs"]
+pub mod web;
+
+#[allow(dead_code)]
 pub mod app {
     use super::*;
 
@@ -1343,6 +1347,17 @@ pub mod app {
         fn adw_wrap_box_set_justify(parent: Ptr, how: c_int);
         fn adw_wrap_box_set_justify_last_line(parent: Ptr, justify: c_int);
         fn adw_wrap_box_set_wrap_policy(parent: Ptr, policy: c_int);
+        fn adw_toolbar_view_new() -> Ptr;
+        fn adw_toolbar_view_add_top_bar(view: Ptr, bar: Ptr);
+        fn adw_toolbar_view_set_content(view: Ptr, content: Ptr);
+        fn adw_toolbar_view_set_reveal_top_bars(view: Ptr, show: c_int);
+        fn adw_toast_overlay_new() -> Ptr;
+        fn adw_toast_overlay_set_child(overlay: Ptr, child: Ptr);
+        fn adw_toast_overlay_add_toast(overlay: Ptr, toast: Ptr);
+        fn adw_toast_new(text: *const c_char) -> Ptr;
+        fn adw_toast_set_use_markup(toast: Ptr, markup: c_int);
+        fn adw_toast_set_timeout(toast: Ptr, seconds: c_uint);
+        fn adw_header_bar_pack_end(bar: Ptr, child: Ptr);
         fn adw_style_manager_get_default() -> Ptr;
         fn adw_style_manager_set_color_scheme(manager: Ptr, scheme: c_int);
     }
@@ -1354,6 +1369,17 @@ pub mod app {
         fn gtk_window_maximize(window: Ptr);
         fn gtk_window_unmaximize(window: Ptr);
         fn gtk_window_is_maximized(window: Ptr) -> c_int;
+        fn gtk_window_fullscreen(window: Ptr);
+        fn gtk_window_unfullscreen(window: Ptr);
+        fn gtk_window_is_fullscreen(window: Ptr) -> c_int;
+        fn gtk_widget_pick(widget: Ptr, x: f64, y: f64, flags: c_int) -> Ptr;
+        fn gtk_button_get_type() -> usize;
+        fn gtk_stack_remove(stack: Ptr, page: Ptr);
+        fn gtk_stack_set_interpolate_size(stack: Ptr, smooth: c_int);
+        fn gtk_file_dialog_new() -> Ptr;
+        fn gtk_file_dialog_set_title(dialog: Ptr, title: *const c_char);
+        fn gtk_file_dialog_open(dialog: Ptr, window: Ptr, stop: Ptr, done: unsafe extern "C" fn(Ptr, Ptr, Ptr), data: Ptr);
+        fn gtk_file_dialog_open_finish(dialog: Ptr, result: Ptr, error: *mut Ptr) -> Ptr;
         fn gtk_native_get_surface(window: Ptr) -> Ptr;
         fn gdk_toplevel_get_state(surface: Ptr) -> c_uint;
         fn gtk_widget_get_root(widget: Ptr) -> Ptr;
@@ -1414,12 +1440,15 @@ pub mod app {
     #[link(name = "gio-2.0")]
     unsafe extern "C" {
         fn g_file_new_for_path(path: *const c_char) -> Ptr;
+        fn g_file_get_path(file: Ptr) -> *mut c_char;
+        fn g_app_info_launch_default_for_uri(address: *const c_char, context: Ptr, error: *mut Ptr) -> c_int;
         fn g_file_monitor_file(file: Ptr, flags: c_int, stop: Ptr, error: *mut Ptr) -> Ptr;
     }
 
     #[link(name = "glib-2.0")]
     unsafe extern "C" {
         fn g_set_prgname(name: *const c_char);
+        fn g_free(memory: *mut c_char);
     }
 
     #[repr(C)]
@@ -1530,6 +1559,65 @@ pub mod app {
         unsafe { adw_style_manager_set_color_scheme(adw_style_manager_get_default(), if dark { 4 } else { 1 }) }
     }
 
+    /// Its first child is the bar, which can be hidden, and the other is below it.
+    pub fn below_bar(bar: &Object, content: &Object) -> Object {
+        let view = Object::new(unsafe { adw_toolbar_view_new() });
+        unsafe {
+            adw_toolbar_view_add_top_bar(view.0, bar.0);
+            adw_toolbar_view_set_content(view.0, content.0);
+        }
+        view
+    }
+
+    /// Room for messages on top of something
+    pub fn toasts(child: &Object) -> Object {
+        let overlay = Object::new(unsafe { adw_toast_overlay_new() });
+        unsafe { adw_toast_overlay_set_child(overlay.0, child.0) };
+        overlay
+    }
+
+    /// Opens an address in the program that is for it.
+    pub fn open_address(address: &str) {
+        let mut error = null_mut();
+        unsafe {
+            g_app_info_launch_default_for_uri(c(address).as_ptr(), null_mut(), &mut error);
+            if !error.is_null() {
+                g_error_free(error);
+            }
+        }
+    }
+
+    type Picked = Box<dyn FnOnce(std::path::PathBuf)>;
+
+    /// Lets the user pick a file.
+    pub fn pick_file(window: &Object, title: &str, call: impl FnOnce(std::path::PathBuf) + 'static) {
+        unsafe extern "C" fn picked(dialog: Ptr, result: Ptr, data: Ptr) {
+            // SAFETY: GTK calls this once, with the box from below.
+            let call = unsafe { Box::from_raw(data.cast::<Picked>()) };
+            let mut error = null_mut();
+            let path = unsafe {
+                let file = gtk_file_dialog_open_finish(dialog, result, &mut error);
+                if !error.is_null() {
+                    g_error_free(error); // nothing was picked
+                }
+                (!file.is_null()).then(|| g_file_get_path(Object::owned(file).0)).filter(|path| !path.is_null())
+            };
+            if let Some(path) = path {
+                use std::os::unix::ffi::OsStrExt;
+                let text = unsafe { std::ffi::CStr::from_ptr(path) };
+                let file = std::ffi::OsStr::from_bytes(text.to_bytes()).into();
+                unsafe { g_free(path) };
+                guarded((), || call(file));
+            }
+        }
+        let call: Picked = Box::new(call);
+        unsafe {
+            let dialog = Object::owned(gtk_file_dialog_new());
+            gtk_file_dialog_set_title(dialog.0, c(title).as_ptr());
+            gtk_file_dialog_open(dialog.0, window.0, null_mut(), picked, Box::into_raw(Box::new(call)).cast());
+        }
+    }
+
     pub fn copy(text: &str) {
         unsafe { gdk_clipboard_set_text(gdk_display_get_clipboard(gdk_display_get_default()), c(text).as_ptr()) }
     }
@@ -1566,6 +1654,66 @@ pub mod app {
         /// For a `header_bar`
         pub fn at_start(&self, child: &Object) {
             unsafe { adw_header_bar_pack_start(self.0, child.0) }
+        }
+        /// For a `header_bar`
+        pub fn at_end(&self, child: &Object) {
+            unsafe { adw_header_bar_pack_end(self.0, child.0) }
+        }
+        /// Shows or hides the bar of a `below_bar`.
+        pub fn show_bar(&self, show: bool) {
+            unsafe { adw_toolbar_view_set_reveal_top_bars(self.0, c_int::from(show)) }
+        }
+        /// Shows a message in `toasts` for a while.
+        pub fn add_toast(&self, text: &str) {
+            unsafe {
+                let toast = adw_toast_new(c(text).as_ptr());
+                adw_toast_set_use_markup(toast, 0);
+                adw_toast_set_timeout(toast, 4);
+                adw_toast_overlay_add_toast(self.0, toast); // which takes it over
+            }
+        }
+        pub fn is_fullscreen(&self) -> bool {
+            unsafe { gtk_window_is_fullscreen(self.0) != 0 }
+        }
+        pub fn set_fullscreen(&self, on: bool) {
+            unsafe { if on { gtk_window_fullscreen(self.0) } else { gtk_window_unfullscreen(self.0) } }
+        }
+        /// Whether there is a button at this place in it
+        pub fn has_button_at(&self, x: f64, y: f64) -> bool {
+            unsafe {
+                let hit = gtk_widget_pick(self.0, x, y, 0);
+                !hit.is_null() && !gtk_widget_get_ancestor(hit, gtk_button_get_type()).is_null()
+            }
+        }
+        /// Tells when a `scroller` is scrolled.
+        pub fn on_scroll(&self, call: impl Fn(&[Value]) -> bool + 'static) {
+            Object::new(unsafe { gtk_scrolled_window_get_vadjustment(self.0) }).on("value-changed", call);
+        }
+        pub fn right_margin(self, pixels: i32) -> Self {
+            unsafe { gtk_widget_set_margin_end(self.0, pixels) };
+            self
+        }
+        /// For a gesture: the finger is not for this one.
+        pub fn leave(&self) {
+            unsafe { gtk_gesture_set_state(self.0, 2) };
+        }
+        pub fn remove_page(&self, page: &Object) {
+            unsafe { gtk_stack_remove(self.0, page.0) }
+        }
+        /// A `stack` that changes its size smoothly
+        pub fn grows_smoothly(self) -> Self {
+            unsafe { gtk_stack_set_interpolate_size(self.0, 1) };
+            self
+        }
+        /// Shorter texts for these buttons while the window is like this
+        pub fn short_texts_while(&self, condition: &str, texts: &[(&Object, &str)]) {
+            unsafe {
+                let breakpoint = adw_breakpoint_new(adw_breakpoint_condition_parse(c(condition).as_ptr()));
+                for (button, text) in texts {
+                    adw_breakpoint_add_setters(breakpoint, button.0, c"label".as_ptr(), c(text).as_ptr(), null_mut::<c_void>());
+                }
+                adw_window_add_breakpoint(self.0, breakpoint);
+            }
         }
         /// Sets a yes-or-no property of a part of this window while the window is like this: "max-width: 740sp".
         pub fn while_window(&self, condition: &str, part: &Object, property: &str, on: bool) {

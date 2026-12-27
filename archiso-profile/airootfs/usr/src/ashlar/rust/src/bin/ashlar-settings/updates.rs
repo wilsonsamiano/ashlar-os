@@ -2,10 +2,9 @@
 
 use crate::app::{self, button, main_button, note, text, title};
 use crate::gtk::{self, Line, Object, app as window};
-use ashlar_native::{output, spawn};
+use ashlar_native::recipes::there_is;
+use ashlar_native::{each_line, output, spawn};
 use std::cell::{Cell, RefCell};
-use std::io::{BufRead, BufReader};
-use std::process::{Command, Stdio};
 use std::rc::Rc;
 use std::thread;
 
@@ -28,10 +27,6 @@ struct Updater {
     /// What to do after "Confirm"
     only_os: Cell<bool>,
     news: RefCell<Option<Line<News>>>,
-}
-
-fn there_is(program: &str) -> bool {
-    std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|folder| folder.join(program).is_file()))
 }
 
 /// Looks for updates.
@@ -76,25 +71,7 @@ fn install(only_os: bool, ask: bool, tell: &Line<News>) -> News {
     let mut all_worked = true;
     for (name, words) in steps {
         tell.send(News::Line(format!("==> Updating {name}…")));
-        // One pipe for everything it prints, in the order in which it does
-        let child = Command::new("/bin/bash")
-            .args(["-c", "exec \"$@\" 2>&1", "bash"])
-            .args(&words)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .spawn();
-        let code = child.and_then(|mut child| {
-            let printed = child.stdout.take().map(BufReader::new);
-            for line in printed.into_iter().flat_map(|printed| printed.split(b'\n')).map_while(Result::ok) {
-                let line = String::from_utf8_lossy(&line);
-                // A progress meter writes over its own line.
-                let line = line.trim_end().rsplit('\r').next().unwrap_or_default();
-                if !line.trim().is_empty() {
-                    tell.send(News::Line(line.to_string()));
-                }
-            }
-            Ok(child.wait()?.code())
-        });
+        let code = each_line(&words, |line| tell.send(News::Line(line.to_string())));
         match code {
             Ok(Some(4)) if name == "AshlarOS" => return News::Asks { only_os },
             Ok(code) => all_worked &= code == Some(0),

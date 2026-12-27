@@ -1,6 +1,7 @@
 //! What the small AshlarOS programs share. The few system calls the standard library has no
 //! function for are declared here, so that nothing has to be downloaded to build them.
 
+pub mod ai_apps;
 pub mod airborne;
 pub mod app_look;
 pub mod apps;
@@ -13,16 +14,19 @@ pub mod lock;
 pub mod network;
 pub mod png;
 pub mod power;
+pub mod recipes;
 pub mod remote;
 pub mod rotation;
 pub mod search;
 pub mod settings;
 pub mod settings_text;
+pub mod store;
 pub mod taskbar;
 pub mod theme;
 pub mod tiles;
 pub mod wayfire;
 pub mod wayland;
+pub mod web_apps;
 
 use std::ffi::{c_int, c_ulong};
 use std::os::fd::RawFd;
@@ -142,6 +146,31 @@ pub fn output(seconds: u32, words: &[&str]) -> (bool, String) {
         Ok(done) => (done.status.success(), String::from_utf8_lossy(&done.stdout).trim().to_string()),
         Err(error) => (false, error.to_string()),
     }
+}
+
+/// Runs a program to its end, and gives every line it prints to `line` as it comes. The answer is its exit code. Not for
+/// the thread that draws.
+pub fn each_line(words: &[&str], mut line: impl FnMut(&str)) -> std::io::Result<Option<i32>> {
+    use std::io::BufRead;
+    use std::process::{Command, Stdio};
+    // One pipe for everything it prints, in the order in which it does
+    let program = Command::new("/bin/bash")
+        .args(["-c", "exec \"$@\" 2>&1", "bash"])
+        .args(words)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn();
+    let mut program = program?;
+    let printed = program.stdout.take().map(std::io::BufReader::new);
+    for text in printed.into_iter().flat_map(|printed| printed.split(b'\n')).map_while(Result::ok) {
+        let text = String::from_utf8_lossy(&text);
+        // A progress meter writes over its own line.
+        let text = text.trim_end().rsplit('\r').next().unwrap_or_default();
+        if !text.trim().is_empty() {
+            line(text);
+        }
+    }
+    Ok(program.wait()?.code())
 }
 
 /// Asks a program that this one started to end. It must not have been waited for yet, or its id may be another's.

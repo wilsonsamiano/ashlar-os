@@ -10,7 +10,8 @@ use std::ffi::{CStr, c_int, c_ulong};
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
 use std::os::fd::{AsRawFd, RawFd};
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -182,23 +183,84 @@ fn grab(file: &File) -> std::io::Result<()> {
     if unsafe { ioctl(file.as_raw_fd(), ask, 1u64) } < 0 { Err(std::io::Error::last_os_error()) } else { Ok(()) }
 }
 
-fn axis_ends(file: &File) -> Option<(i32, i32)> {
+fn axis_info(file: &File, axis: u16) -> Option<(i32, i32, i32)> {
     let mut info = [0i32; 6];
-    let ask = request(2, b'E', 0x40 + 0x01, 24); // EVIOCGABS(ABS_Y)
+    let ask = request(2, b'E', 0x40 + u64::from(axis), 24); // EVIOCGABS(axis)
     // SAFETY: the kernel writes one struct input_absinfo into `info`.
     let done = unsafe { ioctl(file.as_raw_fd(), ask, info.as_mut_ptr()) };
-    (done == 0 && info[2] > info[1]).then_some((info[1], info[2]))
+    let resolution = if info[5] > 0 { info[5] } else { 32 };
+    (done == 0 && info[2] > info[1]).then_some((info[1], info[2], resolution))
+}
+
+fn axis_ends(file: &File) -> Option<(i32, i32)> {
+    axis_info(file, 0x01).map(|(min, max, _)| (min, max))
+}
+
+fn event_bytes(event: &Ev) -> [u8; EVENT_SIZE] {
+    let mut bytes = [0u8; EVENT_SIZE];
+    bytes[16..18].copy_from_slice(&event.kind.to_ne_bytes());
+    bytes[18..20].copy_from_slice(&event.code.to_ne_bytes());
+    bytes[20..24].copy_from_slice(&event.value.to_ne_bytes());
+    bytes
 }
 
 fn write_events(pad: &mut ClonePad, events: &[Ev]) -> std::io::Result<()> {
     for event in events {
-        let mut bytes = [0u8; EVENT_SIZE];
-        bytes[16..18].copy_from_slice(&event.kind.to_ne_bytes());
-        bytes[18..20].copy_from_slice(&event.code.to_ne_bytes());
-        bytes[20..24].copy_from_slice(&event.value.to_ne_bytes());
-        pad.file.write_all(&bytes)?;
+        pad.file.write_all(&event_bytes(event))?;
     }
     Ok(())
+}
+
+/// Streams palm-filtered touchpad events to ashlar-gestures without stealing slide fingers.
+struct PadFeed {
+    path: PathBuf,
+    listener: UnixListener,
+    header: [u8; 24],
+    clients: Vec<UnixStream>,
+}
+
+impl PadFeed {
+    fn open(touch: &File) -> std::io::Result<Self> {
+        let (x_min, x_max, x_res) =
+            axis_info(touch, palm::ABS_MT_POSITION_X).ok_or_else(|| std::io::Error::other("touchpad has no MT X axis"))?;
+        let (y_min, y_max, y_res) =
+            axis_info(touch, palm::ABS_MT_POSITION_Y).ok_or_else(|| std::io::Error::other("touchpad has no MT Y axis"))?;
+        let mut header = [0u8; 24];
+        for (index, value) in [x_min, x_max, x_res, y_min, y_max, y_res].into_iter().enumerate() {
+            header[index * 4..index * 4 + 4].copy_from_slice(&value.to_ne_bytes());
+        }
+        let path = runtime_dir().join(ashlar_native::PAD_FEED_SOCK);
+        let _ = fs::remove_file(&path);
+        let listener = UnixListener::bind(&path)?;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
+        listener.set_nonblocking(true)?;
+        Ok(Self { path, listener, header, clients: Vec::new() })
+    }
+
+    fn accept(&mut self) {
+        while let Ok((mut client, _)) = self.listener.accept() {
+            if client.set_nonblocking(true).is_ok() && client.write(&self.header).is_ok_and(|n| n == self.header.len()) {
+                self.clients.push(client);
+            }
+        }
+    }
+
+    fn send(&mut self, events: &[Ev]) {
+        if events.is_empty() || self.clients.is_empty() {
+            return;
+        }
+        let mut buf = Vec::with_capacity(events.len() * EVENT_SIZE);
+        for event in events {
+            buf.extend_from_slice(&event_bytes(event));
+        }
+        self.clients.retain_mut(|client| client.write(&buf).is_ok_and(|n| n == buf.len()));
+    }
+}
+
+impl Drop for PadFeed {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
 }
 
 fn read_events(file: &mut File) -> std::io::Result<Vec<Ev>> {
@@ -266,16 +328,19 @@ fn serve() -> std::io::Result<()> {
     let mut touch = OpenOptions::new().read(true).custom_flags(O_NONBLOCK).open(&touch_path)?;
     let (min_y, max_y) = axis_ends(&touch).ok_or_else(|| std::io::Error::other("touchpad has no Y axis"))?;
     let mut gate = Gate::new(palm::top_end(min_y, max_y));
+    let mut gesture_gate = Gate::new(palm::top_end(min_y, max_y));
     let mut clone = ClonePad::open(&touch)?;
     grab(&touch)?;
+    let mut feed = PadFeed::open(&touch)?;
     let mut keyboards: Vec<File> = events_of(KEYBOARD_NAME)
         .iter()
         .filter_map(|path| OpenOptions::new().read(true).custom_flags(O_NONBLOCK).open(path).ok())
         .filter(|file| bit_is_set(file, 1, KEY_A))
         .collect();
     eprintln!("ashlar-palm: ignoring the top of the touchpad while typing");
-    let mut waiting = Vec::with_capacity(1 + keyboards.len());
+    let mut waiting = Vec::with_capacity(2 + keyboards.len());
     waiting.push(PollFd::readable(touch.as_raw_fd()));
+    waiting.push(PollFd::readable(feed.listener.as_raw_fd()));
     waiting.extend(keyboards.iter().map(|file| PollFd::readable(file.as_raw_fd())));
     let mut batch = Vec::new();
     while !stopping() {
@@ -285,13 +350,18 @@ fn serve() -> std::io::Result<()> {
         if waiting[0].revents & POLL_GONE != 0 {
             return Ok(()); // The cover was detached. Ask again once it is back.
         }
+        if waiting[1].revents & POLLIN != 0 {
+            feed.accept();
+        }
         if waiting[0].revents & POLLIN != 0 {
             for event in read_events(&mut touch)? {
                 if event.kind == palm::EV_SYN && event.code == palm::SYN_REPORT {
+                    let now = now_ms();
                     if gate.has_sent() && stolen() {
                         write_events(&mut clone, &gate.steal())?;
                     }
-                    write_events(&mut clone, &gate.frame(&batch, now_ms()))?;
+                    write_events(&mut clone, &gate.frame(&batch, now))?;
+                    feed.send(&gesture_gate.frame(&batch, now));
                     batch.clear();
                 } else {
                     batch.push(event);
@@ -299,12 +369,14 @@ fn serve() -> std::io::Result<()> {
             }
         }
         for index in 0..keyboards.len() {
-            if waiting[index + 1].revents & POLLIN == 0 {
+            if waiting[index + 2].revents & POLLIN == 0 {
                 continue;
             }
             for event in read_events(&mut keyboards[index])? {
                 if event.kind == palm::EV_KEY {
-                    write_events(&mut clone, &gate.key(event.code, event.value, now_ms()))?;
+                    let now = now_ms();
+                    write_events(&mut clone, &gate.key(event.code, event.value, now))?;
+                    feed.send(&gesture_gate.key(event.code, event.value, now));
                 }
             }
         }

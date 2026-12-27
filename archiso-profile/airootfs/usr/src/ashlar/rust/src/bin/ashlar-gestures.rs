@@ -647,11 +647,38 @@ struct Contact {
     y: Option<f64>,
 }
 
-/// The Type Cover. Palm rejection keeps the real pad, so this reads its copy when that exists,
-/// and it never grabs: the pointer still moves.
+enum PadInput {
+    File(File),
+    Socket(UnixStream),
+}
+
+impl PadInput {
+    fn as_raw_fd(&self) -> RawFd {
+        match self {
+            Self::File(file) => file.as_raw_fd(),
+            Self::Socket(stream) => stream.as_raw_fd(),
+        }
+    }
+
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        match self {
+            Self::File(file) => file.read(buf),
+            Self::Socket(stream) => stream.read(buf),
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+enum PadSource {
+    Feed(PathBuf),
+    Device(PathBuf),
+}
+
+/// The Type Cover. Palm rejection keeps the real pad and streams un-stolen events over its socket
+/// so stealing slide fingers from the pointer never cuts off the gesture. It never grabs.
 struct Pad {
-    input: File,
-    path: PathBuf,
+    input: PadInput,
+    source: Option<PadSource>,
     x_min: i32,
     y_min: i32,
     x_res: f64,
@@ -673,26 +700,59 @@ struct Pad {
     slide_x: f64,
     slide_ms: f64,
     slide_speed: f64,
+    carry: [u8; EVENT_SIZE],
+    carried: usize,
 }
 
 impl Pad {
-    fn open(path: &Path) -> Option<Self> {
-        let input = OpenOptions::new().read(true).custom_flags(O_NONBLOCK).open(path).ok()?;
-        let (x_min, x_max, x_res) = axis_info(input.as_raw_fd(), ABS_MT_POSITION_X)?;
-        let (y_min, _, y_res) = axis_info(input.as_raw_fd(), ABS_MT_POSITION_Y)?;
-        let width_mm = f64::from(x_max - x_min) / f64::from(x_res);
-        Some(Self::new(input, path.to_path_buf(), (x_min, y_min), (f64::from(x_res), f64::from(y_res)), width_mm))
+    fn open(source: &PadSource) -> Option<Self> {
+        match source {
+            PadSource::Device(path) => {
+                let input = OpenOptions::new().read(true).custom_flags(O_NONBLOCK).open(path).ok()?;
+                let (x_min, x_max, x_res) = axis_info(input.as_raw_fd(), ABS_MT_POSITION_X)?;
+                let (y_min, _, y_res) = axis_info(input.as_raw_fd(), ABS_MT_POSITION_Y)?;
+                let width_mm = f64::from(x_max - x_min) / f64::from(x_res);
+                Some(Self::new(
+                    PadInput::File(input),
+                    Some(source.clone()),
+                    (x_min, y_min),
+                    (f64::from(x_res), f64::from(y_res)),
+                    width_mm,
+                ))
+            }
+            PadSource::Feed(path) => {
+                let mut stream = UnixStream::connect(path).ok()?;
+                stream.set_read_timeout(Some(Duration::from_millis(250))).ok()?;
+                let mut header = [0u8; 24];
+                stream.read_exact(&mut header).ok()?;
+                let int = |i: usize| i32::from_ne_bytes([header[i], header[i + 1], header[i + 2], header[i + 3]]);
+                let (x_min, x_max, x_res, y_min, _y_max, y_res) =
+                    (int(0), int(4), int(8), int(12), int(16), int(20));
+                if x_max <= x_min || x_res <= 0 || y_res <= 0 {
+                    return None;
+                }
+                stream.set_nonblocking(true).ok()?;
+                let width_mm = f64::from(x_max - x_min) / f64::from(x_res);
+                Some(Self::new(
+                    PadInput::Socket(stream),
+                    Some(source.clone()),
+                    (x_min, y_min),
+                    (f64::from(x_res), f64::from(y_res)),
+                    width_mm,
+                ))
+            }
+        }
     }
 
     /// The Type Cover's axes, so a replay is in the same millimetres as the tablet.
     fn replay(input: File) -> Self {
-        Self::new(input, PathBuf::new(), (0, 0), (32.0, 32.0), 100.0)
+        Self::new(PadInput::File(input), None, (0, 0), (32.0, 32.0), 100.0)
     }
 
-    fn new(input: File, path: PathBuf, (x_min, y_min): (i32, i32), (x_res, y_res): (f64, f64), width_mm: f64) -> Self {
+    fn new(input: PadInput, source: Option<PadSource>, (x_min, y_min): (i32, i32), (x_res, y_res): (f64, f64), width_mm: f64) -> Self {
         Self {
             input,
-            path,
+            source,
             x_min,
             y_min,
             x_res,
@@ -708,6 +768,8 @@ impl Pad {
             slide_x: 0.0,
             slide_ms: 0.0,
             slide_speed: 0.0,
+            carry: [0; EVENT_SIZE],
+            carried: 0,
         }
     }
 
@@ -834,7 +896,7 @@ impl Pad {
             return;
         }
         self.gesture = 5;
-        self.slide_x = 0.5;
+        self.slide_x = self.slide_at(at);
         self.slide_ms = now_ms();
         self.slide_speed = 0.0;
         self.slide(at, gestures);
@@ -928,13 +990,16 @@ impl Pad {
     }
 
     fn read(&mut self, gestures: &mut Gestures) -> bool {
-        let mut events = [0; EVENT_SIZE * 64];
-        let size = match self.input.read(&mut events) {
+        let mut buf = [0u8; EVENT_SIZE * 65];
+        buf[..self.carried].copy_from_slice(&self.carry[..self.carried]);
+        let size = match self.input.read(&mut buf[self.carried..]) {
             Ok(0) => return false,
             Ok(size) => size,
             Err(error) => return matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted),
         };
-        for event in events[..size].chunks_exact(EVENT_SIZE) {
+        let total = self.carried + size;
+        let (chunks, rem) = buf[..total].as_chunks::<EVENT_SIZE>();
+        for event in chunks {
             let kind = u16::from_ne_bytes([event[16], event[17]]);
             let code = u16::from_ne_bytes([event[18], event[19]]);
             let value = i32::from_ne_bytes([event[20], event[21], event[22], event[23]]);
@@ -943,12 +1008,14 @@ impl Pad {
                 self.report(gestures);
             }
         }
+        self.carry[..rem.len()].copy_from_slice(rem);
+        self.carried = rem.len();
         true
     }
 }
 
-/// The copy palm rejection shows the pointer, or the real pad when that program is not running.
-fn pad_path() -> Option<PathBuf> {
+/// The un-stolen palm-rejection feed socket, or the copy/real device when that is not running.
+fn pad_source() -> Option<PadSource> {
     let mut real = None;
     let mut clone = None;
     let nodes = fs::read_dir("/dev/input").into_iter().flatten().flatten().map(|entry| entry.path());
@@ -963,7 +1030,11 @@ fn pad_path() -> Option<PathBuf> {
             _ => {}
         }
     }
-    clone.or(real)
+    let feed = runtime_dir().join(ashlar_native::PAD_FEED_SOCK);
+    if clone.is_some() && feed.exists() {
+        return Some(PadSource::Feed(feed));
+    }
+    clone.or(real).map(PadSource::Device)
 }
 
 fn cascade_open() -> bool {
@@ -992,7 +1063,7 @@ fn listen(screens: &mut [Screen], pad: &mut Option<Pad>, gestures: &mut Gestures
     while !stopping() {
         if watch && now_ms() - looked >= 2000.0 {
             looked = now_ms();
-            if pad.as_ref().map(|pad| pad.path.as_path()) != pad_path().as_deref() {
+            if pad.as_ref().and_then(|pad| pad.source.as_ref()) != pad_source().as_ref() {
                 return;
             }
         }
@@ -1069,7 +1140,7 @@ fn main() {
     stop_on_signals();
     while !stopping() {
         let mut screens = touchscreens();
-        let mut pad = pad_path().and_then(|path| Pad::open(&path));
+        let mut pad = pad_source().and_then(|source| Pad::open(&source));
         if screens.is_empty() && pad.is_none() {
             sleep(Duration::from_secs(3));
             continue;

@@ -92,6 +92,9 @@ pub const CASCADE_MARK: &str = "ashlar-cascade";
 /// from the pointer until they lift, so a two-finger slide does not also scroll the app sideways.
 pub const PAD_STEAL_MARK: &str = "ashlar-pad-steal";
 
+/// Streams palm-filtered touchpad events to ashlar-gestures, without stealing slide fingers.
+pub const PAD_FEED_SOCK: &str = "ashlar-pad.sock";
+
 /// $XDG_RUNTIME_DIR
 pub fn runtime_dir() -> PathBuf {
     match std::env::var_os("XDG_RUNTIME_DIR") {

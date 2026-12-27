@@ -309,6 +309,29 @@ mod tests {
     }
 
     #[test]
+    fn gesture_gate_keeps_streaming_after_pointer_gate_steals() {
+        let mut pointer_gate = Gate::new(top_end(0, 1000));
+        let mut gesture_gate = Gate::new(top_end(0, 1000));
+        let start = down(800);
+        assert!(!pointer_gate.frame(&start, 0.0).is_empty());
+        assert!(!gesture_gate.frame(&start, 0.0).is_empty());
+
+        let stolen = pointer_gate.steal();
+        assert!(stolen.iter().any(|e| e.code == ABS_MT_TRACKING_ID && e.value == -1));
+        assert!(stolen.iter().any(|e| e.code == BTN_TOUCH && e.value == 0));
+
+        let moved = [ev(EV_ABS, ABS_MT_POSITION_X, 300), ev(EV_ABS, ABS_X, 300)];
+        assert!(pointer_gate.frame(&moved, 10.0).is_empty());
+        let g_moved = gesture_gate.frame(&moved, 10.0);
+        assert!(g_moved.iter().any(|e| e.code == ABS_MT_POSITION_X && e.value == 300));
+
+        let lift = [ev(EV_ABS, ABS_MT_TRACKING_ID, -1), ev(EV_KEY, BTN_TOUCH, 0), ev(EV_KEY, BTN_LEFT, 0)];
+        assert!(pointer_gate.frame(&lift, 20.0).iter().all(|e| e.code != ABS_MT_TRACKING_ID));
+        let g_lift = gesture_gate.frame(&lift, 20.0);
+        assert!(g_lift.iter().any(|e| e.code == ABS_MT_TRACKING_ID && e.value == -1));
+    }
+
+    #[test]
     fn the_strip_is_the_top_third() {
         assert_eq!(top_end(0, 1677), (1677.0 * TOP_FRACTION) as i32);
         assert!(top_end(0, 1000) < 1000);

@@ -30,9 +30,10 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk  # noqa: E402
+from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk, Pango  # noqa: E402
 
 import wifi_panel  # noqa: E402
+from upright import fill_when_upright, wrapping_row  # noqa: E402
 
 HOME = Path.home()
 SETTINGS_FILE = HOME / ".config/ashlar/settings.json"
@@ -185,6 +186,18 @@ def get_battery_summary() -> str:
         except OSError:
             continue
     return "AC Power"
+
+
+def power_state() -> tuple[str, str]:
+    """The chosen profile, and what to say about it"""
+    try:
+        state = json.loads(run_out(["/usr/local/sbin/ashlar-power", "status"]))
+        chosen = state["profile"] if state["profile"] in ("battery", "performance") else "balanced"
+        plugged = "plugged in" if state["power_source"] == "ac" else "on battery"
+    except (ValueError, KeyError, TypeError):
+        return "balanced", "The power profile is not known."
+    name = {"battery": "Battery Saver", "balanced": "Balanced", "performance": "Performance"}[chosen]
+    return chosen, f"Active: {name}, {plugged}"
 
 
 def get_ram_summary() -> str:
@@ -354,6 +367,7 @@ class AshlarSettingsApp(Adw.Application):
         stack.set_visible_child_name(init_row._page_id)
 
         win.set_content(root)
+        fill_when_upright(win)
         win.present()
 
     def _box(self) -> Gtk.Box:
@@ -372,10 +386,10 @@ class AshlarSettingsApp(Adw.Application):
         cur_mode = self.cfg.get("color_mode", "day")
         cur_custom = self.cfg.get("custom_hex", "#0d9488")
 
-        box.append(Gtk.Label(label="Day Mode & Night Mode", xalign=0, css_classes=["title-2"]))
+        box.append(Gtk.Label(label="Day Mode & Night Mode", xalign=0, wrap=True, css_classes=["title-2"]))
         box.append(Gtk.Label(label="Switch between bright daytime surfaces and dark nighttime glass across the whole OS.", xalign=0, wrap=True, css_classes=["dim-label"]))
 
-        mode_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        mode_row = wrapping_row(8)
         b_day = Gtk.Button(label="☀ Day Mode")
         b_night = Gtk.Button(label="🌙 Night Mode")
         if cur_mode == "day":
@@ -456,7 +470,7 @@ class AshlarSettingsApp(Adw.Application):
         mode_row.append(b_night)
         box.append(mode_row)
 
-        box.append(Gtk.Label(label="Color Themes (Glass Trim & Tile Home)", xalign=0, css_classes=["title-2"]))
+        box.append(Gtk.Label(label="Color Themes (Glass Trim & Tile Home)", xalign=0, wrap=True, css_classes=["title-2"]))
         flow = Gtk.FlowBox()
         flow.set_selection_mode(Gtk.SelectionMode.NONE)
         flow.set_homogeneous(True)
@@ -490,7 +504,7 @@ class AshlarSettingsApp(Adw.Application):
         custom_card = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         custom_card.add_css_class("card")
         custom_card.set_margin_top(2)
-        c_inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        c_inner = wrapping_row(10)
         c_inner.set_margin_top(10)
         c_inner.set_margin_bottom(10)
         c_inner.set_margin_start(12)
@@ -548,8 +562,8 @@ class AshlarSettingsApp(Adw.Application):
         box.append(lbl_status)
 
         box.append(Gtk.Separator())
-        box.append(Gtk.Label(label="Workspace Mode", xalign=0, css_classes=["title-2"]))
-        w_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        box.append(Gtk.Label(label="Workspace Mode", xalign=0, wrap=True, css_classes=["title-2"]))
+        w_row = wrapping_row(8)
         is_desktop = (Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / "ashlar-desktop-mode").exists()
         b_desk = Gtk.Button(label="◫ Glass Desktop")
         b_tile = Gtk.Button(label="⊞ Tile Mode")
@@ -567,8 +581,8 @@ class AshlarSettingsApp(Adw.Application):
         w_row.append(b_tile)
         box.append(w_row)
 
-        box.append(Gtk.Label(label="Portrait Game Orientation (Controller)", xalign=0, css_classes=["title-3"]))
-        p_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        box.append(Gtk.Label(label="Portrait Game Orientation (Controller)", xalign=0, wrap=True, css_classes=["title-3"]))
+        p_row = wrapping_row(8)
         cur_deg = str(self.cfg.get("portrait_game_transform", "90"))
         p_btns: dict[str, Gtk.Button] = {}
 
@@ -595,17 +609,17 @@ class AshlarSettingsApp(Adw.Application):
     # 2) Display & Night Eye Protection (wlsunset)
     def _page_display(self) -> Gtk.Widget:
         box = self._box()
-        box.append(Gtk.Label(label="Night Eye Protection (Blue-Light Filter)", xalign=0, css_classes=["title-2"]))
+        box.append(Gtk.Label(label="Night Eye Protection (Blue-Light Filter)", xalign=0, wrap=True, css_classes=["title-2"]))
         box.append(Gtk.Label(label="Filters harsh blue light in the evening for comfortable reading and gaming in bed.", xalign=0, wrap=True, css_classes=["dim-label"]))
 
         cur_temp = int(self.cfg.get("night_light_temp", 3400))
-        lbl_nl = Gtk.Label(label=f"Warmth: {cur_temp} K  (Mode: {self.cfg.get('night_light_mode', 'off').upper()})", xalign=0)
+        lbl_nl = Gtk.Label(label=f"Warmth: {cur_temp} K  (Mode: {self.cfg.get('night_light_mode', 'off').upper()})", xalign=0, wrap=True)
 
         scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 2600, 5400, 100)
         scale.set_value(cur_temp)
         scale.set_hexpand(True)
 
-        nl_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        nl_row = wrapping_row(8)
         nl_btns: dict[str, Gtk.Button] = {}
 
         def select_nl(m: str):
@@ -636,13 +650,13 @@ class AshlarSettingsApp(Adw.Application):
         ))
 
         box.append(Gtk.Separator())
-        box.append(Gtk.Label(label="Screen Brightness & Smooth Auto-Brightness", xalign=0, css_classes=["title-2"]))
+        box.append(Gtk.Label(label="Screen Brightness & Smooth Auto-Brightness", xalign=0, wrap=True, css_classes=["title-2"]))
         box.append(Gtk.Label(
             label="Uses the Surface Go 2 ambient light sensor and follows the room in one slow, continuous movement. Passing shadows are ignored; moving the slider teaches it what you like.",
             xalign=0, wrap=True, css_classes=["dim-label"],
         ))
         ab_on = bool(self.cfg.get("auto_brightness", True))
-        ab_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        ab_row = wrapping_row(8)
         b_ab_on = Gtk.Button(label="☀ Smooth Auto-Brightness: ON")
         b_ab_off = Gtk.Button(label="Manual Only")
         b_ab_on.set_hexpand(True)
@@ -673,7 +687,7 @@ class AshlarSettingsApp(Adw.Application):
         b_scale.connect("value-changed", lambda sc: spawn_bg(["brightnessctl", "set", f"{int(sc.get_value())}%"]))
         box.append(b_scale)
 
-        r_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        r_row = wrapping_row(10)
         b_rot = Gtk.Button(label="↻ Rotate 90°")
         b_rot.set_hexpand(True)
         b_rot.connect("clicked", lambda *_: spawn_bg(["/usr/local/bin/ashlar-autorotate", "rotate"]))
@@ -688,15 +702,15 @@ class AshlarSettingsApp(Adw.Application):
     # 3) Sound & Surface Go 2 Studio Speaker DSP
     def _page_audio(self) -> Gtk.Widget:
         box = self._box()
-        box.append(Gtk.Label(label="Surface Go 2 Studio Speaker Tuning", xalign=0, css_classes=["title-2"]))
+        box.append(Gtk.Label(label="Surface Go 2 Studio Speaker Tuning", xalign=0, wrap=True, css_classes=["title-2"]))
         box.append(Gtk.Label(
             label="PipeWire multiband DSP (+5.5 dB warm bass, 92 Hz rattle filter, vocal clarity & high-end sparkle) tuned specifically for Surface Go 2 front-firing speakers.",
             xalign=0, wrap=True, css_classes=["dim-label"],
         ))
 
         dsp_on = bool(self.cfg.get("speaker_dsp", True))
-        lbl_dsp = Gtk.Label(label=f"Speaker Enhancement: {'ON (Studio DSP active)' if dsp_on else 'OFF (Raw hardware output)'}", xalign=0)
-        dsp_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        lbl_dsp = Gtk.Label(label=f"Speaker Enhancement: {'ON (Studio DSP active)' if dsp_on else 'OFF (Raw hardware output)'}", xalign=0, wrap=True)
+        dsp_row = wrapping_row(10)
         b_on = Gtk.Button(label="✨ Enhanced Studio Speakers (Recommended)")
         b_on.set_hexpand(True)
         b_off = Gtk.Button(label="Raw Flat Output")
@@ -741,7 +755,7 @@ class AshlarSettingsApp(Adw.Application):
         box.append(lbl_dsp)
 
         box.append(Gtk.Separator())
-        box.append(Gtk.Label(label="Master Volume", xalign=0, css_classes=["title-2"]))
+        box.append(Gtk.Label(label="Master Volume", xalign=0, wrap=True, css_classes=["title-2"]))
         v_scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 5)
         v_scale.set_value(volume_pct())
         v_scale.connect("value-changed", lambda sc: spawn_bg(["/bin/bash", "-lc", f"wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 && wpctl set-volume @DEFAULT_AUDIO_SINK@ {int(sc.get_value())}%"]))
@@ -754,12 +768,12 @@ class AshlarSettingsApp(Adw.Application):
     # 4) Wi-Fi, Bluetooth & LocalSend
     def _page_wifi(self) -> Gtk.Widget:
         box = self._box()
-        box.append(Gtk.Label(label="Wi-Fi Networks", xalign=0, css_classes=["title-2"]))
+        box.append(Gtk.Label(label="Wi-Fi Networks", xalign=0, wrap=True, css_classes=["title-2"]))
         box.append(wifi_panel.WifiPanel())
 
         box.append(Gtk.Separator())
-        box.append(Gtk.Label(label="LocalSend & Bluetooth", xalign=0, css_classes=["title-2"]))
-        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        box.append(Gtk.Label(label="LocalSend & Bluetooth", xalign=0, wrap=True, css_classes=["title-2"]))
+        row = wrapping_row(10)
         b_ls = Gtk.Button(label="📡 Open LocalSend (Share Files)")
         b_ls.add_css_class("suggested-action")
         b_ls.set_hexpand(True)
@@ -816,21 +830,15 @@ class AshlarSettingsApp(Adw.Application):
     # 5) Battery & AC/Battery Power Optimizer
     def _page_power(self) -> Gtk.Widget:
         box = self._box()
-        box.append(Gtk.Label(label="Battery & Energy Efficiency", xalign=0, css_classes=["title-2"]))
-        box.append(Gtk.Label(label=f"Current Battery: {get_battery_summary()}", xalign=0, css_classes=["heading"]))
+        box.append(Gtk.Label(label="Battery & Energy Efficiency", xalign=0, wrap=True, css_classes=["title-2"]))
+        box.append(Gtk.Label(label=f"Current Battery: {get_battery_summary()}", xalign=0, wrap=True, css_classes=["heading"]))
         box.append(Gtk.Label(
             label="Balanced Auto automatically switches Intel CPU EPP, PCIe ASPM, audio codec power-save, and AX200 Wi-Fi power-save whenever you unplug.",
             xalign=0, wrap=True, css_classes=["dim-label"],
         ))
-        pwr_st = run_out(["/usr/local/sbin/ashlar-power", "status"])
-        lbl = Gtk.Label(label=pwr_st, xalign=0)
-        cur_prof = "balanced"
-        st_low = pwr_st.lower()
-        if "performance" in st_low:
-            cur_prof = "performance"
-        elif "power" in st_low or "battery" in st_low:
-            cur_prof = "battery"
-        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        cur_prof, pwr_st = power_state()
+        lbl = Gtk.Label(label=pwr_st, xalign=0, wrap=True)
+        row = wrapping_row(8)
         pwr_btns: dict[str, Gtk.Button] = {}
 
         def select_pwr(p: str):
@@ -840,7 +848,7 @@ class AshlarSettingsApp(Adw.Application):
                 else:
                     btn.remove_css_class("suggested-action")
             subprocess.run(["sudo", "/usr/local/sbin/ashlar-power", p], check=False)
-            lbl.set_text(run_out(["/usr/local/sbin/ashlar-power", "status"]))
+            lbl.set_text(power_state()[1])
 
         for prof, title in (("battery", "🌿 Battery Saver"), ("balanced", "⚡ Balanced (Auto)"), ("performance", "🚀 Performance")):
             b = Gtk.Button(label=title)
@@ -857,13 +865,13 @@ class AshlarSettingsApp(Adw.Application):
     # 6) Security, IR Face Unlock & Auto-Lock on Boot
     def _page_security(self) -> Gtk.Widget:
         box = self._box()
-        box.append(Gtk.Label(label="Surface Go 2 IR Face Unlock", xalign=0, css_classes=["title-2"]))
+        box.append(Gtk.Label(label="Surface Go 2 IR Face Unlock", xalign=0, wrap=True, css_classes=["title-2"]))
         box.append(Gtk.Label(
             label="Uses the Surface Go 2 infrared camera (OV7251 + TPS68470 IR LED). Once enrolled, Ashlar OS automatically locks on boot and unlocks hands-free when you look at the screen!",
             xalign=0, wrap=True, css_classes=["dim-label"],
         ))
-        f_status = Gtk.Label(label="Status: Enrolled ✓" if FACE_FILE.exists() else "Status: Not enrolled yet", xalign=0)
-        f_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        f_status = Gtk.Label(label="Status: Enrolled ✓" if FACE_FILE.exists() else "Status: Not enrolled yet", xalign=0, wrap=True)
+        f_row = wrapping_row(8)
         b_enr = Gtk.Button(label="👁 Enroll My Face")
         b_enr.add_css_class("suggested-action")
         b_enr.connect("clicked", lambda *_: spawn_term("sudo /usr/local/bin/faceunlock enroll ashlar"))
@@ -878,10 +886,10 @@ class AshlarSettingsApp(Adw.Application):
         box.append(f_row)
 
         box.append(Gtk.Separator())
-        box.append(Gtk.Label(label="Touch Lock Screen PIN", xalign=0, css_classes=["title-2"]))
+        box.append(Gtk.Label(label="Touch Lock Screen PIN", xalign=0, wrap=True, css_classes=["title-2"]))
         pin_entry = Gtk.PasswordEntry(placeholder_text="Enter 4–12 digit PIN")
-        pin_status = Gtk.Label(label="PIN set ✓" if PIN_FILE.exists() else "No PIN set (unlocks on swipe)", xalign=0)
-        p_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        pin_status = Gtk.Label(label="PIN set ✓" if PIN_FILE.exists() else "No PIN set (unlocks on swipe)", xalign=0, wrap=True)
+        p_row = wrapping_row(8)
         b_save = Gtk.Button(label="Save PIN")
         b_save.add_css_class("suggested-action")
 
@@ -906,8 +914,8 @@ class AshlarSettingsApp(Adw.Application):
     # 7) Apps, Airborne AI & Gaming
     def _page_apps(self) -> Gtk.Widget:
         box = self._box()
-        box.append(Gtk.Label(label="Apps & Graphical Store", xalign=0, css_classes=["title-2"]))
-        a_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        box.append(Gtk.Label(label="Apps & Graphical Store", xalign=0, wrap=True, css_classes=["title-2"]))
+        a_row = wrapping_row(10)
         b_store = Gtk.Button(label="🛒 Open Ashlar App Store")
         b_store.add_css_class("suggested-action")
         b_store.set_hexpand(True)
@@ -920,8 +928,8 @@ class AshlarSettingsApp(Adw.Application):
         box.append(a_row)
 
         box.append(Gtk.Separator())
-        box.append(Gtk.Label(label="Brightguard & Ember OS", xalign=0, css_classes=["title-2"]))
-        g_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        box.append(Gtk.Label(label="Brightguard & Ember OS", xalign=0, wrap=True, css_classes=["title-2"]))
+        g_row = wrapping_row(8)
         for lbl, cmd in (
             ("⚔ Brightguard (Portrait)", ["/usr/local/bin/ashlar-games", "launch", "brightguard", "--portrait"]),
             ("🎮 Ember OS (Portrait)", ["/usr/local/bin/ashlar-games", "launch", "ember", "--portrait"]),
@@ -933,8 +941,8 @@ class AshlarSettingsApp(Adw.Application):
         box.append(g_row)
 
         box.append(Gtk.Separator())
-        box.append(Gtk.Label(label="Airborne Voice AI & Subscriptions", xalign=0, css_classes=["title-2"]))
-        v_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        box.append(Gtk.Label(label="Airborne Voice AI & Subscriptions", xalign=0, wrap=True, css_classes=["title-2"]))
+        v_row = wrapping_row(8)
         for lbl, cmd in (
             ("🎙 Open Airborne", ["/usr/local/bin/airborne-voice", "open"]),
         ):
@@ -943,7 +951,7 @@ class AshlarSettingsApp(Adw.Application):
             b.connect("clicked", lambda _w, c=cmd: spawn_bg(c))
             v_row.append(b)
         box.append(v_row)
-        box.append(Gtk.Label(label="Install & sign in to an AI agent:", xalign=0, css_classes=["dim-label"]))
+        box.append(Gtk.Label(label="Install & sign in to an AI agent:", xalign=0, wrap=True, css_classes=["dim-label"]))
         agents = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True, column_spacing=8, row_spacing=8)
         agents.set_max_children_per_line(3)
         for aid, name in (("claude", "Claude Code"), ("agy", "Antigravity"), ("grok", "Grok"), ("gemini", "Gemini CLI"), ("codex", "Codex"), ("opencode", "OpenCode")):
@@ -956,11 +964,11 @@ class AshlarSettingsApp(Adw.Application):
     def _own_changes(self) -> Gtk.Widget:
         """Shows which AshlarOS files were edited on this tablet, and saves the chosen ones as one file to send."""
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        box.append(Gtk.Label(label="Changes Made on This Tablet", xalign=0, css_classes=["title-2"]))
+        box.append(Gtk.Label(label="Changes Made on This Tablet", xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, css_classes=["title-2"]))
         box.append(Gtk.Label(
             label="If you or an AI changed AshlarOS here, save those changes as one file and attach it in the Claude chat. "
                   "You see everything first. Passwords, Wi-Fi details, sign-ins and personal files are left out.",
-            xalign=0, wrap=True, css_classes=["dim-label"],
+            xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, css_classes=["dim-label"],
         ))
         b_show = Gtk.Button(label="Show my changes")
         rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
@@ -970,7 +978,7 @@ class AshlarSettingsApp(Adw.Application):
         b_folder = Gtk.Button(label="Open Downloads")
         b_folder.set_visible(False)
         b_folder.connect("clicked", lambda *_: spawn_bg(["thunar", str(Path.home() / "Downloads")]))
-        status = Gtk.Label(label="", xalign=0, wrap=True)
+        status = Gtk.Label(label="", xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR)
         ticks: dict[str, Gtk.CheckButton] = {}
         tool = "/usr/local/bin/ashlar-changes"
 
@@ -994,13 +1002,14 @@ class AshlarSettingsApp(Adw.Application):
             uploaded = [c for c in found["changes"] if c["uploaded"]]
             sendable = [c for c in found["changes"] if not c["skipped"] and not c["uploaded"]]
             for change in uploaded:
-                rows.append(Gtk.Label(label=f"✓ /{change['path']} is on GitHub", xalign=0, wrap=True, css_classes=["update-done"]))
+                rows.append(Gtk.Label(label=f"✓ /{change['path']} is on GitHub", xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, css_classes=["update-done"]))
             for change in sendable:
                 row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
                 tick = Gtk.CheckButton(active=True, valign=Gtk.Align.START)
                 tick.connect("toggled", update_save)
                 ticks[change["path"]] = tick
-                name = Gtk.Expander(label=f"/{change['path']} ({change['kind']})", hexpand=True)
+                title = Gtk.Label(label=f"/{change['path']} ({change['kind']})", xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR)
+                name = Gtk.Expander(label_widget=title, hexpand=True)
                 text_view = Gtk.TextView(editable=False, monospace=True, wrap_mode=Gtk.WrapMode.WORD_CHAR)
                 text_view.get_buffer().set_text(change["diff"])
                 scroll = Gtk.ScrolledWindow(min_content_height=220, child=text_view)
@@ -1012,12 +1021,12 @@ class AshlarSettingsApp(Adw.Application):
                 if change["skipped"] and not change["uploaded"]:
                     rows.append(Gtk.Label(
                         label=f"Left out: /{change['path']}, because {change['skipped']}.",
-                        xalign=0, wrap=True, css_classes=["dim-label"],
+                        xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, css_classes=["dim-label"],
                     ))
             if found["packages"] and sendable:
                 rows.append(Gtk.Label(
                     label="The names of these added packages are included: " + ", ".join(found["packages"]),
-                    xalign=0, wrap=True, css_classes=["dim-label"],
+                    xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, css_classes=["dim-label"],
                 ))
             b_save.set_visible(bool(sendable))
             update_save()
@@ -1056,11 +1065,11 @@ class AshlarSettingsApp(Adw.Application):
     def _page_system(self) -> Gtk.Widget:
         box = self._box()
         ver = Path("/etc/ashlar-version").read_text().strip() if Path("/etc/ashlar-version").exists() else "dev"
-        box.append(Gtk.Label(label=f"Ashlar OS {ver} — Surface Go 2", xalign=0, css_classes=["title-2"]))
-        box.append(Gtk.Label(label=f"Live Memory: {get_ram_summary()}", xalign=0, css_classes=["heading"]))
+        box.append(Gtk.Label(label=f"Ashlar OS {ver} — Surface Go 2", xalign=0, wrap=True, css_classes=["title-2"]))
+        box.append(Gtk.Label(label=f"Live Memory: {get_ram_summary()}", xalign=0, wrap=True, css_classes=["heading"]))
 
         box.append(Gtk.Separator())
-        box.append(Gtk.Label(label="Time Zone", xalign=0, css_classes=["title-2"]))
+        box.append(Gtk.Label(label="Time Zone", xalign=0, wrap=True, css_classes=["title-2"]))
         zones = sorted(z for z in zoneinfo.available_timezones() if "/" in z and not z.startswith(("Etc/", "posix", "right")))
         current = run_out(["timedatectl", "show", "-p", "Timezone", "--value"], timeout=3)
         if current not in zones:
@@ -1088,7 +1097,7 @@ class AshlarSettingsApp(Adw.Application):
         box.append(tz_status)
 
         box.append(Gtk.Separator())
-        box.append(Gtk.Label(label="Graphical System & App Updates", xalign=0, css_classes=["title-2"]))
+        box.append(Gtk.Label(label="Graphical System & App Updates", xalign=0, wrap=True, css_classes=["title-2"]))
         box.append(Gtk.Label(
             label="Update AshlarOS brings in the newest fixes. It is a small download. "
                   "Your files, and changes you made to AshlarOS on this tablet, are kept. "
@@ -1228,7 +1237,7 @@ class AshlarSettingsApp(Adw.Application):
 
             threading.Thread(target=worker, daemon=True).start()
 
-        u_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        u_row = wrapping_row(8)
         b_chk = Gtk.Button(label="🔍 Check Updates")
         b_chk.set_hexpand(True)
         b_chk.connect("clicked", check_updates)
@@ -1264,12 +1273,12 @@ class AshlarSettingsApp(Adw.Application):
         box.append(self._own_changes())
 
         box.append(Gtk.Separator())
-        box.append(Gtk.Label(label="About & Support", xalign=0, css_classes=["title-2"]))
+        box.append(Gtk.Label(label="About & Support", xalign=0, wrap=True, css_classes=["title-2"]))
         box.append(Gtk.Label(
             label="Ashlar OS is crafted by Wilson Samiano for the Surface Go 2. If it helps you, you can support the work with a coffee.",
             xalign=0, wrap=True, css_classes=["dim-label"],
         ))
-        box.append(Gtk.Label(label=BMC_URL, xalign=0, wrap=True, css_classes=["support-url"]))
+        box.append(Gtk.Label(label=BMC_URL, xalign=0, wrap=True, wrap_mode=Pango.WrapMode.WORD_CHAR, css_classes=["support-url"]))
         support_status = Gtk.Label(label="", xalign=0, wrap=True, css_classes=["dim-label"])
 
         def on_bmc(*_):
@@ -1286,7 +1295,7 @@ class AshlarSettingsApp(Adw.Application):
             else:
                 support_status.set_text(f"Copy this link: {BMC_URL}")
 
-        s_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        s_row = wrapping_row(8)
         b_bmc = Gtk.Button(label="☕ Buy Me a Coffee")
         b_bmc.add_css_class("suggested-action")
         b_bmc.set_hexpand(True)
@@ -1300,7 +1309,7 @@ class AshlarSettingsApp(Adw.Application):
         box.append(support_status)
 
         box.append(Gtk.Separator())
-        p_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        p_row = wrapping_row(8)
         for lbl, cmd, danger in (("🔒 Lock", ["/usr/local/bin/ashlar-lock"], False), ("↻ Reboot", ["systemctl", "reboot"], False), ("⏻ Power Off", ["systemctl", "poweroff"], True)):
             b = Gtk.Button(label=lbl)
             b.set_hexpand(True)

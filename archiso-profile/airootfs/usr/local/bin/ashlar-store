@@ -327,7 +327,9 @@ import gi  # noqa: E402
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
+
+from upright import fill_when_upright, wrapping_row  # noqa: E402
 
 
 def press_effect(widget: Gtk.Widget, on_tap=None) -> None:
@@ -501,8 +503,18 @@ class AshlarStoreApp(Adw.Application):
         body.append(self.view_stack)
         root.append(body)
 
+        # Beside another window on the upright tablet there is only room for the most important words.
+        win.set_size_request(360, 420)
+        narrow = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 640sp"))
+        for button, short in ((btn_file, "📦"), (btn_reload, "↻"), (self.tab_buttons["browse"], "Store"),
+                              (self.tab_buttons["installed"], "Installed"), (self.tab_buttons["updates"], "Updates"),
+                              (self.search_button, "🔍")):
+            narrow.add_setter(button, "label", short)
+        win.add_breakpoint(narrow)
+
         win.set_content(root)
         self._switch_tab(self.initial_tab)
+        fill_when_upright(win)
         win.present()
 
         threading.Thread(target=ensure_flathub, daemon=True).start()
@@ -523,7 +535,7 @@ class AshlarStoreApp(Adw.Application):
         self.search_entry.connect("search-changed", lambda *_: self._render_catalog())
         self.search_entry.connect("activate", lambda *_: self._search_online())
 
-        b_search = Gtk.Button(label="🔍 Search Online")
+        b_search = self.search_button = Gtk.Button(label="🔍 Search Online")
         b_search.add_css_class("suggested-action")
         b_search.add_css_class("touch-act")
         b_search.connect("clicked", lambda *_: self._search_online())
@@ -563,10 +575,11 @@ class AshlarStoreApp(Adw.Application):
         page.set_margin_start(18)
         page.set_margin_end(18)
 
-        hdr_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        hdr_row = wrapping_row(10)
         title_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         title_col.set_hexpand(True)
-        title_col.append(Gtk.Label(label="Graphical App & System Updates", xalign=0, css_classes=["title-2"]))
+        title_col.set_size_request(300, -1)
+        title_col.append(Gtk.Label(label="Graphical App & System Updates", xalign=0, wrap=True, css_classes=["title-2"]))
         title_col.append(Gtk.Label(label="Checks Arch packages, Flatpak apps, Brave, LocalSend, Brightguard & Ember OS — zero terminal required.", xalign=0, wrap=True, css_classes=["dim-label"]))
         hdr_row.append(title_col)
 
@@ -708,8 +721,10 @@ class AshlarStoreApp(Adw.Application):
         glyph = item.get("glyph", "📦")
         icon_name = item.get("icon_name", "")
 
-        row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
+        row = wrapping_row(4)  # the buttons go below when there is no room beside the words
         row.add_css_class("card")
+        about = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14, hexpand=True)
+        row.append(about)
 
         disp = Gdk.Display.get_default()
         theme = Gtk.IconTheme.get_for_display(disp) if disp else None
@@ -725,23 +740,24 @@ class AshlarStoreApp(Adw.Application):
         ic.set_margin_start(14)
         ic.set_margin_top(10)
         ic.set_margin_bottom(10)
-        row.append(ic)
+        about.append(ic)
 
         info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
         info.set_hexpand(True)
+        info.set_size_request(230, -1)
         info.set_valign(Gtk.Align.CENTER)
         info.set_margin_top(10)
         info.set_margin_bottom(10)
 
         head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        head.append(Gtk.Label(label=name, xalign=0, css_classes=["heading"]))
+        head.append(Gtk.Label(label=name, xalign=0, ellipsize=Pango.EllipsizeMode.END, css_classes=["heading"]))
         badge = Gtk.Label(label=f"{cat} · { {'flatpak': 'Flathub', 'ai': 'Official', 'web': 'By Wilson', 'builtin': 'AshlarOS'}.get(backend, 'Arch') }")
         badge.add_css_class("store-badge")
         head.append(badge)
         info.append(head)
         desc_lbl = Gtk.Label(label=desc, xalign=0, wrap=True, css_classes=["dim-label"])
         info.append(desc_lbl)
-        row.append(info)
+        about.append(info)
 
         # Buttons, progress and results take turns in the same place.
         acts = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=180,
@@ -1055,8 +1071,8 @@ class AshlarStoreApp(Adw.Application):
                         col.set_margin_top(10)
                         col.set_margin_bottom(10)
                         col.set_margin_start(14)
-                        col.append(Gtk.Label(label=f"{name}  ({src})", xalign=0, css_classes=["heading"]))
-                        col.append(Gtk.Label(label=detail, xalign=0, css_classes=["dim-label"]))
+                        col.append(Gtk.Label(label=f"{name}  ({src})", xalign=0, wrap=True, css_classes=["heading"]))
+                        col.append(Gtk.Label(label=detail, xalign=0, wrap=True, css_classes=["dim-label"]))
                         row.append(col)
                         self.updates_box.append(row)
                     self._append_update_log(f"Found {len(pending)} available updates. Tap 'Update All' to install.")

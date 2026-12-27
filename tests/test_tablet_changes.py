@@ -78,6 +78,14 @@ class TabletChanges(unittest.TestCase):
         self.merge()
         self.assertFalse((self.new / RAIL).exists())
 
+    def test_what_a_test_run_compiled_is_no_edit(self):
+        rust = "usr/src/ashlar/rust"
+        self.write(self.root, f"{rust}/Cargo.toml", "[package]\n")
+        self.write(self.root, f"{rust}/target/debug/leftover.d", "compiled\n")
+        self.write(self.root, f"{rust}/src/target/mine.rs", "written\n")
+        found = [change.path for change in os_changes.added_files(self.root, self.base)]
+        self.assertEqual(sorted(p for p in found if p.startswith(rust)), [f"{rust}/Cargo.toml", f"{rust}/src/target/mine.rs"])
+
     def test_theme_color_and_rotation_are_not_edits(self):
         self.write(self.root, WAYFIRE, "[output:eDP-1]\ntransform = 90\nscale = 1.5\n\n[glass]\nactive_color = 0 1 0 1\n"
                    "\n[output:DP-1]\ntransform = normal\nmode = auto\nscale = 1.0\n"

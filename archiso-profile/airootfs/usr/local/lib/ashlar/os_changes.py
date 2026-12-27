@@ -82,7 +82,8 @@ def _read(path: Path) -> bytes:
 def _files(top: Path) -> list[str]:
     found = []
     for folder, dirs, names in os.walk(top):
-        dirs[:] = [d for d in dirs if d != "__pycache__"]
+        # What Python and Rust compile is no edit.
+        dirs[:] = [d for d in dirs if d != "__pycache__" and not (d == "target" and "Cargo.toml" in names)]
         for name in names + [d for d in dirs if os.path.islink(os.path.join(folder, d))]:
             if not name.endswith(".pyc"):
                 found.append(os.path.relpath(os.path.join(folder, name), top))

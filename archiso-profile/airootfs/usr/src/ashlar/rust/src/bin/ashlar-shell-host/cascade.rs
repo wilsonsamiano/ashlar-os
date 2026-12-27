@@ -47,6 +47,8 @@ struct Card {
     widget: Object,
     /// Not on a card that shows the app's icon
     picture: Option<Object>,
+    /// Width and height of what can be seen of it
+    size: (f64, f64),
     /// Whether it is shown, and whether it looks like the front card
     look: Cell<(bool, bool)>,
 }
@@ -142,23 +144,23 @@ impl Cascade {
             .map(|(window, view)| {
                 let texture = view.and_then(|view| camera.small_picture(view, SMALL));
                 let picture = texture.as_ref().map(|texture| gtk::picture(texture, Fit::Fill));
-                let widget = match (&texture, &picture) {
+                let (widget, size) = match (&texture, &picture) {
                     (Some(texture), Some(picture)) => {
                         let (w, h) = texture.texture_size();
                         let (w, h) = (f64::from(w), f64::from(h));
                         let fit = (card_w / w).min(card_h / h);
-                        picture_card(&layout, picture, (w * fit) as i32, (h * fit) as i32)
+                        (picture_card(&layout, picture, (w * fit) as i32, (h * fit) as i32), (w * fit, h * fit))
                     }
-                    _ => icon_card(&layout, &window.app_id, &window.title, icons.get_or_insert_with(Icons::load)),
+                    _ => (icon_card(&layout, &window.app_id, &window.title, icons.get_or_insert_with(Icons::load)), (card_w, card_h)),
                 };
-                Card { window: Some(window), view, widget, picture, look: Cell::new((true, false)) }
+                Card { window: Some(window), view, widget, picture, size, look: Cell::new((true, false)) }
             })
             .collect();
         let desktop = match &wallpaper {
             Some(wallpaper) => picture_card(&layout, &gtk::picture(wallpaper, Fit::Cover), card_w as i32, card_h as i32),
             None => icon_card(&layout, "Desktop", "Ashlar Glass Desktop", icons.get_or_insert_with(Icons::load)),
         };
-        cards.push(Card { window: None, view: None, widget: desktop, picture: None, look: Cell::new((true, false)) });
+        cards.push(Card { window: None, view: None, widget: desktop, picture: None, size: (card_w, card_h), look: Cell::new((true, false)) });
 
         let stage = gtk::fixed().unclipped().halign(Align::Start).valign(Align::Start);
         for card in &cards {
@@ -310,7 +312,8 @@ impl Cascade {
         if swipe.furthest < TAP {
             self.swipe.set(None);
             let poses = anim::poses(&self.layout, self.position.get(), self.cards.len(), 1.0, 1.0);
-            match anim::card_at(&self.layout, &poses, swipe.x, swipe.y) {
+            let sizes: Vec<_> = self.cards.iter().map(|card| card.size).collect();
+            match anim::card_at(&self.layout, &poses, &sizes, swipe.x, swipe.y) {
                 None => self.close(),
                 Some(card) => match anim::flips_to(card, self.target.get(), self.cards.len()) {
                     0 => self.open_front(),

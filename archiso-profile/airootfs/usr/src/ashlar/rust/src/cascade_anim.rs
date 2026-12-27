@@ -144,13 +144,17 @@ pub fn poses(layout: &Layout, position: f64, cards: usize, open: f64, shown: f64
     (0..cards).map(|card| pose(layout, depth(card, position, cards), open, shown)).collect()
 }
 
-/// The card at this point, the one furthest in front
-pub fn card_at(layout: &Layout, poses: &[Pose], x: f64, y: f64) -> Option<usize> {
-    let hit = |pose: &Pose| {
-        let (right, bottom) = (pose.x + layout.card_w * pose.scale, pose.y + layout.card_h * pose.scale);
-        pose.visible && (pose.x..right).contains(&x) && (pose.y..bottom).contains(&y)
+/// The card at this point, the one furthest in front. `sizes` are those of the windows' pictures, which are in the middle
+/// of their cards: what is around them cannot be seen, and what is behind that can.
+pub fn card_at(layout: &Layout, poses: &[Pose], sizes: &[(f64, f64)], x: f64, y: f64) -> Option<usize> {
+    let hit = |card: usize| {
+        let (pose, (width, height)) = (&poses[card], sizes[card]);
+        let from_middle = |at: f64, start: f64, whole: f64| (at - start - whole * pose.scale / 2.0).abs();
+        pose.visible
+            && from_middle(x, pose.x, layout.card_w) <= width * pose.scale / 2.0
+            && from_middle(y, pose.y, layout.card_h) <= height * pose.scale / 2.0
     };
-    paint_order(poses).into_iter().rev().find(|card| hit(&poses[*card]))
+    paint_order(poses).into_iter().rev().find(|card| hit(*card))
 }
 
 /// The cards from back to front, in which order they have to be drawn
@@ -204,8 +208,12 @@ mod tests {
     fn finds_the_card_under_the_finger() {
         let layout = wide();
         let poses = poses(&layout, 0.0, 4, 1.0, 1.0);
-        let at = |x, y| card_at(&layout, &poses, x, y);
+        let whole = (layout.card_w, layout.card_h);
+        let at = |x, y| card_at(&layout, &poses, &[whole; 4], x, y);
         assert_eq!([at(600.0, 500.0), at(1130.0, 500.0), at(600.0, 110.0), at(5.0, 5.0)], [Some(0), Some(1), Some(1), None]);
+        // The front window is wide and low: above and below it, the one behind it is what can be seen.
+        let at = |x, y| card_at(&layout, &poses, &[(whole.0, 300.0), whole, whole, whole], x, y);
+        assert_eq!([at(600.0, 500.0), at(600.0, 200.0), at(600.0, 700.0)], [Some(0), Some(1), Some(1)]);
     }
 
     #[test]

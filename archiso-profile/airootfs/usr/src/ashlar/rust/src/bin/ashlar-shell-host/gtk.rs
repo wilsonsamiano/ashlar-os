@@ -1249,6 +1249,63 @@ pub fn modifiers() -> u32 {
     }
 }
 
+// ---- The lock screen --------------------------------------------------------
+
+/// Only for `ashlar-lock-screen`
+#[allow(dead_code)]
+pub mod session {
+    use super::*;
+
+    #[link(name = "gtk4-layer-shell")]
+    unsafe extern "C" {
+        fn gtk_session_lock_is_supported() -> c_int;
+        fn gtk_session_lock_instance_new() -> Ptr;
+        fn gtk_session_lock_instance_lock(lock: Ptr) -> c_int;
+        fn gtk_session_lock_instance_unlock(lock: Ptr);
+        fn gtk_session_lock_instance_assign_window_to_monitor(lock: Ptr, window: Ptr, monitor: Ptr);
+    }
+
+    unsafe extern "C" {
+        fn gdk_display_sync(display: Ptr);
+    }
+
+    /// Keeps everything else off the screen, whatever happens to this program. Its signals: `monitor` for every
+    /// monitor there is and for one that comes later, `failed`, `unlocked`.
+    pub struct SessionLock(pub Object);
+
+    impl SessionLock {
+        /// None when the compositor cannot do it
+        pub fn new() -> Option<Self> {
+            unsafe { (gtk_session_lock_is_supported() != 0).then(|| Self(Object::owned(gtk_session_lock_instance_new()))) }
+        }
+        /// False when it failed at once
+        pub fn lock(&self) -> bool {
+            unsafe { gtk_session_lock_instance_lock(self.0.0) != 0 }
+        }
+        /// Returns when the compositor has unlocked the screen. Ending before that would leave it locked.
+        pub fn unlock(&self) {
+            unsafe {
+                gtk_session_lock_instance_unlock(self.0.0);
+                gdk_display_sync(gdk_display_get_default());
+            }
+        }
+    }
+
+    /// Shows a new window on a monitor while the screen is locked. `lock` is what sent the signal `monitor`.
+    pub fn cover(lock: &Object, monitor: &Object, window: &Object) {
+        unsafe { gtk_session_lock_instance_assign_window_to_monitor(lock.0, window.0, monitor.0) }
+    }
+
+    pub fn window() -> Object {
+        Object::new(unsafe { gtk_window_new() })
+    }
+
+    /// For a `stack`: the next page comes from below.
+    pub fn slide_up(stack: &Object) {
+        unsafe { gtk_stack_set_transition_type(stack.0, 4) }
+    }
+}
+
 // ---- Style ------------------------------------------------------------------
 
 /// A style sheet for the whole shell

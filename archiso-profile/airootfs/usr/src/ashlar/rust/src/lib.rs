@@ -7,6 +7,7 @@ pub mod calculator;
 pub mod cascade_anim;
 pub mod clock;
 pub mod json;
+pub mod lock;
 pub mod network;
 pub mod power;
 pub mod search;
@@ -139,6 +140,12 @@ pub fn screen_locked() -> bool {
 pub fn home(path: &str) -> PathBuf {
     let home = std::env::var_os("HOME").filter(|home| !home.is_empty());
     PathBuf::from(home.unwrap_or("/home/ashlar".into())).join(path)
+}
+
+/// The style sheet of the theme, and then the user's own
+pub fn style_files() -> [PathBuf; 2] {
+    let own = std::env::var_os("ASHLAR_USER_CSS").map_or(home(".config/ashlar/shell.css"), Into::into);
+    [home(".config/ashlar/theme.css"), own]
 }
 
 /// The words of a command, split as a shell does it. None when a quote is not closed.

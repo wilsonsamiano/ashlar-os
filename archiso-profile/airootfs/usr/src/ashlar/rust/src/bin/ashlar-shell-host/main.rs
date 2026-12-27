@@ -4,8 +4,8 @@
 //!   - commands, one line of JSON each, on ashlar-shell.sock: {"surface":"cascade","action":"open"}
 //!   - where the finger is during a swipe, from ashlar-gestures, on ashlar-drag.sock
 //!
-//! The shell was moved here from Python, screen by screen (GitHub issue #7). Only the lock screen is not part
-//! of this program yet.
+//! The shell was moved here from Python, screen by screen (GitHub issue #7). The lock screen is a
+//! program of its own, ashlar-lock-screen, so that a crash of one does not touch the other.
 
 mod airborne;
 mod camera;
@@ -342,8 +342,7 @@ impl Shell {
         if again && style.is_none() {
             return; // Nothing has been shown yet, and it will be read then.
         }
-        let own = std::env::var_os("ASHLAR_USER_CSS").map_or(ashlar_native::home(".config/ashlar/shell.css"), Into::into);
-        let files = [ashlar_native::home(".config/ashlar/theme.css"), own];
+        let files = ashlar_native::style_files();
         let changed = files.iter().filter_map(|file| fs::metadata(file).ok()?.modified().ok()).max();
         let (sheet, loaded) = style.get_or_insert_with(|| (gtk::Style::new(800), None));
         if again || *loaded != changed {

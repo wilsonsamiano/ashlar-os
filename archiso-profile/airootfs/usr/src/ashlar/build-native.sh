@@ -32,7 +32,7 @@ verify_baseline_isa() {
 mkdir -p "$OUT_DIR"
 
 # The Rust programs, in rust/src/bin. They use nothing but Rust's own library, so this needs no internet.
-RUST_PROGRAMS=(ashlar-gestures ashlar-toplevel ashlar-autobrightness ashlar-shell-host)
+RUST_PROGRAMS=(ashlar-gestures ashlar-toplevel ashlar-autobrightness ashlar-shell-host ashlar-lock-screen)
 
 build_rust() {
     local target name bin

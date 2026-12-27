@@ -68,9 +68,9 @@ class RustPrograms(unittest.TestCase):
             self.assertIn(f"usr/local/bin/{name}\n", ignored)
         self.assertIn("rust", (PROFILE / "packages.x86_64").read_text().split())
 
-    def test_the_shell_compiles(self):
+    def test_the_shell_and_the_lock_screen_compile(self):
         # Without the libraries it can be checked, but not linked.
-        cargo(rust_programs().parent, "check", "--bin=ashlar-shell-host")
+        cargo(rust_programs().parent, "check", "--bin=ashlar-shell-host", "--bin=ashlar-lock-screen")
 
     def crash_the_shell(self, tmp: str, *files: str, desktop_runs: bool = True) -> list[str] | None:
         """What is in the runtime folder when the shell runs again after a crash. None when it does not."""
@@ -234,8 +234,56 @@ class Games(unittest.TestCase):
 class FaceUnlock(unittest.TestCase):
     def test_lock_looks_for_the_file_enroll_writes(self):
         self.assertIn('f"{user}.npy"', (BIN / "faceunlock").read_text())
-        for name in ("ashlar-lock", "ashlar-settings", "ashlar-autostart"):
-            self.assertIn("/etc/keyboardpop/face/ashlar.npy", (BIN / name).read_text(), name)
+        lock_screen = AIROOTFS / "usr/src/ashlar/rust/src/bin/ashlar-lock-screen/main.rs"
+        for file in (lock_screen, *(BIN / name for name in ("ashlar-lock-old", "ashlar-settings", "ashlar-autostart"))):
+            self.assertIn("/etc/keyboardpop/face/ashlar.npy", file.read_text(), file.name)
+
+
+class LockScreen(unittest.TestCase):
+    """`ashlar-lock` must bring the lock screen back until it was unlocked, or nobody can get in anymore."""
+
+    def lock(self, new: str | None, old: str, desktop_runs: bool = True) -> tuple[int, list[str], bool]:
+        """How it ended, which lock screens ran, and whether the tablet still counts as locked"""
+        with (tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX) as desktop,
+              open(f"{tmp}/wayland-1.lock", "w") as held):
+            desktop.bind(f"{tmp}/wayland-1")
+            if desktop_runs:
+                fcntl.flock(held, fcntl.LOCK_EX)  # as a running desktop does
+            for name, ends in (("ashlar-lock-screen", new), ("ashlar-lock-old", old)):
+                if ends is not None:
+                    Path(tmp, name).write_text(f'#!/bin/bash\n[[ -s "{tmp}/ashlar-lock.pid" ]] || exit 0\n'
+                                               f'echo {name} >> "{tmp}/ran"\nn=$(wc -l < "{tmp}/ran")\n{ends}\n')
+                    Path(tmp, name).chmod(0o755)
+            script = (BIN / "ashlar-lock").read_text().replace("/usr/local/bin", tmp)
+            Path(tmp, "lock").write_text(re.sub(r"\n    sleep .*", "", script))
+            done = subprocess.run(["bash", f"{tmp}/lock"], timeout=20, stderr=subprocess.DEVNULL, check=False,
+                                  env={**os.environ, "XDG_RUNTIME_DIR": tmp, "WAYLAND_DISPLAY": "wayland-1"})
+            return done.returncode, Path(tmp, "ran").read_text().split(), Path(tmp, "ashlar-lock.pid").exists()
+
+    def test_it_comes_back_until_it_was_unlocked(self):
+        new, old = "ashlar-lock-screen", "ashlar-lock-old"
+        self.assertEqual(self.lock("exit 0", "exit 0"), (0, [new], False))
+        self.assertEqual(self.lock("exit 1", "exit 0"), (0, [new, old], False))
+        self.assertEqual(self.lock("kill -9 $$", "exit 0"), (0, [new, old], False))
+        self.assertEqual(self.lock(None, "((n == 3))"), (0, [old] * 3, False))
+        self.assertEqual(self.lock("((n == 21))", "exit 1"), (0, [new, old] * 10 + [new], False))
+
+    def test_it_ends_with_its_desktop(self):
+        self.assertEqual(self.lock("exit 1", "exit 0", desktop_runs=False), (1, ["ashlar-lock-screen"], False))
+
+    def test_only_one_runs(self):
+        with tempfile.TemporaryDirectory() as tmp, open(f"{tmp}/ashlar-lock.lock", "w") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            subprocess.run(["bash", BIN / "ashlar-lock"], check=True, timeout=20,
+                           env={**os.environ, "XDG_RUNTIME_DIR": tmp})
+            self.assertFalse(Path(tmp, "ashlar-lock.pid").exists())
+
+    def test_settings_saves_no_pin_that_cannot_be_entered(self):
+        source = (BIN / "ashlar-settings").read_text()
+        rule = re.search(r"if not (\(4 <= .*?\)):\n", source)[1]
+        for pin, good in {"2580": True, "123456789012": True, "258": False, "1234567890123": False, "abcd": False,
+                          "12 34": False, "\u0661\u0662\u0663\u0664": False}.items():
+            self.assertEqual(eval(rule, {"val": pin, "len": len}), good, pin)
 
 
 class ShellIpc(unittest.TestCase):

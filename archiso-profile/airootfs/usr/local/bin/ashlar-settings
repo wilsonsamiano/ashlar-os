@@ -895,7 +895,10 @@ class AshlarSettingsApp(Adw.Application):
 
         def save_pin(*_):
             val = pin_entry.get_text().strip()
-            if len(val) >= 4:
+            # The lock screen has only digits, and takes 12 at most: anything else would lock the user out.
+            if not (4 <= len(val) <= 12 and val.isascii() and val.isdigit()):
+                pin_status.set_text("Not saved: a PIN has 4 to 12 digits, and nothing else.")
+            else:
                 PIN_FILE.parent.mkdir(parents=True, exist_ok=True)
                 PIN_FILE.write_text(hashlib.sha256(val.encode()).hexdigest() + "\n")
                 pin_entry.set_text("")

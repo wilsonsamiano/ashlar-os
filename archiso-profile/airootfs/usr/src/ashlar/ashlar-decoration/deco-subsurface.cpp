@@ -473,11 +473,16 @@ static const own_buttons_t apps_with_own_buttons[] = {
 /** Websites installed as apps in Brave or Chromium. Their bar has window buttons also with the system's title bar. */
 static const own_buttons_t web_app_buttons = {"", 86, 28};
 
-/** Each has a name of its own: brave-<site>-Default, or with "Profile 1" at the end. The browser is "brave-browser". */
+/**
+ * Each has a name of its own: brave-<32 letters from a to p>-Default, or with "Profile 1" at the end. A website that is
+ * only opened in its own window, as the YouTube tile does, is brave-www.youtube.com__-Default. It has no such buttons,
+ * and the cover would hide a corner of the page.
+ */
 static bool is_web_app(const std::string& app_id)
 {
+    const auto start = app_id.find('-') + 1;
     const bool browser = app_id.starts_with("brave-") || app_id.starts_with("chrome-");
-    return browser && (app_id.ends_with("-Default") || (app_id.find("-Profile ") != std::string::npos));
+    return browser && (app_id.find_first_not_of("abcdefghijklmnop", start) == start + 32) && (app_id[start + 32] == '-');
 }
 
 static const own_buttons_t *find_own_buttons(const std::string& app_id)

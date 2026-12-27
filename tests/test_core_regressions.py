@@ -597,7 +597,8 @@ class StoreAiApps(unittest.TestCase):
         """Brave shows its own in every installed website, also with the system's title bar."""
         frame = (AIROOTFS / "usr/src/ashlar/ashlar-decoration/deco-subsurface.cpp").read_text()
         code = frame[frame.index("static bool is_web_app"):frame.index("static const own_buttons_t *find_own_buttons")]
-        names = {"brave-kmginadceoohphchbhblodgccgebnbci-Default": 1, "brave-example.com__-Profile 1": 1,
+        names = {"brave-kmginadceoohphchbhblodgccgebnbci-Default": 1, "brave-kmginadceoohphchbhblodgccgebnbci-Profile 1": 1,
+                 "brave-www.youtube.com__-Default": 0, "chrome-localhost__page.html-Default": 0,
                  "chrome-kmginadceoohphchbhblodgccgebnbci-Default": 1, "brave-browser": 0, "chromium": 0, "x-Default": 0}
         checks = "".join(f'if (is_web_app("{name}") != {wanted}) return 1;' for name, wanted in names.items())
         with tempfile.TemporaryDirectory() as tmp:

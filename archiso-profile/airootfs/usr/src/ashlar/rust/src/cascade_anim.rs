@@ -11,7 +11,7 @@ const MAX_BACK_DEPTH: f64 = 4.0;
 const DEPTH_DX: f64 = 0.038;
 const DEPTH_DY: f64 = 0.031;
 const DEPTH_SHRINK: f64 = 0.055;
-// The front card leaving to the left, towards the viewer, as a part of its size
+// The front card leaving to the right, towards the viewer, as a part of its size
 const EXIT_DX: f64 = 0.46;
 const EXIT_DY: f64 = 0.02;
 const EXIT_GROW: f64 = 0.06;
@@ -41,7 +41,7 @@ impl Layout {
         Layout {
             card_w: (width - 2.0 * SIDE - BEHIND * back_dx).floor(),
             card_h: (height - TOP - BOTTOM - BEHIND * back_dy).floor(),
-            front_x: SIDE,
+            front_x: SIDE + BEHIND * back_dx,
             front_y: TOP + BEHIND * back_dy,
             back_dx,
             back_dy,
@@ -50,7 +50,7 @@ impl Layout {
 
     /// How many cards a finger flips that moves this far. The front card stays under it.
     pub fn flips(&self, distance: f64) -> f64 {
-        -distance / (self.card_w * EXIT_DX)
+        distance / (self.card_w * EXIT_DX)
     }
 
     /// The card at rest after a swipe that began at `start` and has come to `position`. `distance` and `speed` are those
@@ -59,7 +59,7 @@ impl Layout {
         let target = (position + self.flips(speed * GLIDE_S)).round();
         // Not when the finger went back at the end
         if target == start.round() && distance.abs() > SWIPE && speed * distance >= 0.0 {
-            return target - distance.signum();
+            return target + distance.signum();
         }
         target
     }
@@ -110,16 +110,16 @@ fn pose(layout: &Layout, depth: f64, open: f64, shown: f64) -> Pose {
     let life = open * shown;
     let (scale, x, y, opacity, in_reach);
     if depth >= 0.0 {
-        // The right edge sticks out by the same amount for every card.
+        // The left edge sticks out by the same amount for every card.
         let size = 1.0 - depth * DEPTH_SHRINK;
-        x = layout.front_x + layout.card_w * (1.0 - size) + depth * layout.back_dx;
+        x = layout.front_x - depth * layout.back_dx;
         y = layout.front_y - depth * layout.back_dy;
         scale = size;
         opacity = ((MAX_BACK_DEPTH - depth) / MAX_BACK_DEPTH).clamp(0.0, 1.0) * life;
         in_reach = depth < MAX_BACK_DEPTH;
     } else {
         let exit = -depth;
-        x = layout.front_x - exit * EXIT_DX * layout.card_w;
+        x = layout.front_x + exit * EXIT_DX * layout.card_w;
         y = layout.front_y + exit * EXIT_DY * layout.card_h;
         scale = 1.0 + exit * EXIT_GROW;
         opacity = (1.0 - exit * 1.08).clamp(0.0, 1.0) * life;
@@ -177,7 +177,7 @@ mod tests {
         let layout = wide();
         let poses = poses(&layout, 0.0, 5, 1.0, 1.0);
         assert_eq!((poses[0].x, poses[0].y, poses[0].scale, poses[0].opacity), (layout.front_x, layout.front_y, 1.0, 1.0));
-        assert!(poses[0].front && !poses[1].front && poses[1].x > poses[0].x && poses[1].y < poses[0].y);
+        assert!(poses[0].front && !poses[1].front && poses[1].x < poses[0].x && poses[1].y < poses[0].y);
         assert_eq!(paint_order(&poses), [4, 3, 2, 1, 0]);
     }
 
@@ -197,11 +197,11 @@ mod tests {
     fn a_swipe_follows_the_finger_and_goes_on() {
         let layout = wide();
         // The front card moves exactly as far as the finger.
-        let moved = poses(&layout, layout.flips(-200.0), 4, 1.0, 1.0);
-        assert!((moved[0].x - (layout.front_x - 200.0)).abs() < 0.01);
+        let moved = poses(&layout, layout.flips(200.0), 4, 1.0, 1.0);
+        assert!((moved[0].x - (layout.front_x + 200.0)).abs() < 0.01);
         let settle = |distance: f64, speed| layout.settle(0.0, layout.flips(distance), distance, speed);
-        assert_eq!([settle(-60.0, -10.0), settle(60.0, 10.0), settle(-20.0, 0.0), settle(-30.0, -2500.0)], [1.0, -1.0, 0.0, 1.0]);
-        assert_eq!([settle(-150.0, 400.0), settle(-900.0, -100.0)], [0.0, 2.0]); // taken back; two cards on
+        assert_eq!([settle(60.0, 10.0), settle(-60.0, -10.0), settle(20.0, 0.0), settle(30.0, 2500.0)], [1.0, -1.0, 0.0, 1.0]);
+        assert_eq!([settle(150.0, -400.0), settle(900.0, 100.0)], [0.0, 2.0]); // taken back; two cards on
     }
 
     #[test]
@@ -210,7 +210,7 @@ mod tests {
         let poses = poses(&layout, 0.0, 4, 1.0, 1.0);
         let whole = (layout.card_w, layout.card_h);
         let at = |x, y| card_at(&layout, &poses, &[whole; 4], x, y);
-        assert_eq!([at(600.0, 500.0), at(1130.0, 500.0), at(600.0, 110.0), at(5.0, 5.0)], [Some(0), Some(1), Some(1), None]);
+        assert_eq!([at(600.0, 500.0), at(150.0, 500.0), at(600.0, 110.0), at(5.0, 5.0)], [Some(0), Some(1), Some(1), None]);
         // The front window is wide and low: above and below it, the one behind it is what can be seen.
         let at = |x, y| card_at(&layout, &poses, &[(whole.0, 300.0), whole, whole, whole], x, y);
         assert_eq!([at(600.0, 500.0), at(600.0, 200.0), at(600.0, 700.0)], [Some(0), Some(1), Some(1)]);

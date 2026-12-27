@@ -510,6 +510,7 @@ class button_cover_node_t : public wf::scene::node_t, public wf::pointer_interac
     std::weak_ptr<wf::toplevel_view_interface_t> _view;
     std::weak_ptr<simple_decoration_node_t> deco;
     const own_buttons_t buttons;
+    static constexpr double OVERHANG = 60;
 
     wlr_surface *get_surface()
     {
@@ -631,8 +632,11 @@ class button_cover_node_t : public wf::scene::node_t, public wf::pointer_interac
         void schedule_instructions(std::vector<wf::scene::render_instruction_t>& instructions,
             const wf::render_target_t& target, wf::regionf_t& damage) override
         {
-            wf::regionf_t our_damage = damage & self->get_bounding_box();
-            self->leave_out(our_damage, damage);
+            auto corner = self->get_bounding_box();
+            wf::regionf_t our_damage = damage & corner;
+            // In a narrow window, Brave's bar is wider than the window and sticks out past the frame.
+            corner.width += corner.width > 0 ? OVERHANG : 0;
+            self->leave_out(damage & corner, damage);
             if (!our_damage.empty())
             {
                 instructions.push_back(wf::scene::render_instruction_t{

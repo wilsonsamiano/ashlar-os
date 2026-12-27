@@ -132,17 +132,14 @@ pub fn spawn(words: &[&str]) {
     spawn_shell(&words.iter().map(|word| quote_word(word)).collect::<Vec<_>>().join(" "));
 }
 
-/// Runs a program to its end, for this many seconds at most: whether it worked, and everything it printed. Not for the
-/// thread that draws.
+/// Runs a program to its end, for this many seconds at most: whether it worked, and what it printed. Its warnings and
+/// messages about progress are not part of that. Not for the thread that draws.
 pub fn output(seconds: u32, words: &[&str]) -> (bool, String) {
     use std::process::{Command, Stdio};
     let limit = seconds.to_string();
     // Timeout ends what the program started, too.
-    match Command::new("timeout").args(["-k", "2", &limit]).args(words).stdin(Stdio::null()).output() {
-        Ok(done) => {
-            let printed = [done.stdout, done.stderr].concat();
-            (done.status.success(), String::from_utf8_lossy(&printed).trim().to_string())
-        }
+    match Command::new("timeout").args(["-k", "2", &limit]).args(words).stdin(Stdio::null()).stderr(Stdio::null()).output() {
+        Ok(done) => (done.status.success(), String::from_utf8_lossy(&done.stdout).trim().to_string()),
         Err(error) => (false, error.to_string()),
     }
 }
@@ -271,6 +268,15 @@ mod tests {
         let split = |command| split_words(command).map(|words| words.join("|"));
         assert_eq!(split(r#" a  "b c" d\ e 'f"g' "" h"i\"j\k" "#), Some(r#"a|b c|d e|f"g||hi"j\k"#.into()));
         assert_eq!((split("a 'b"), split("a \\"), split("")), (None, None, Some("".into())));
+    }
+
+    #[test]
+    fn warnings_are_no_output() {
+        let run = |script| output(5, &["sh", "-c", script]);
+        assert_eq!(run("echo busy >&2; echo 'a 1 -> 2'; echo b"), (true, "a 1 -> 2\nb".into()));
+        assert_eq!(run("echo busy >&2"), (true, String::new()));
+        assert_eq!(run("echo half; exit 3"), (false, "half".into()));
+        assert!(!output(1, &["sleep", "5"]).0);
     }
 
     #[test]

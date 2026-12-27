@@ -1646,7 +1646,7 @@ pub mod app {
                 gtk_drop_down_set_expression(self.0, text);
                 gtk_expression_unref(text);
                 gtk_drop_down_set_enable_search(self.0, 1);
-                gtk_drop_down_set_search_match_mode(self.0, 2);
+                gtk_drop_down_set_search_match_mode(self.0, 1); // Anywhere in the text
             }
             self
         }

@@ -67,6 +67,7 @@ pub struct Taskbar {
     battery_text: Object,
     clock: Object,
     pub show_desktop: Object,
+    keyboard: Object,
     pub config: RefCell<Config>,
     pub installed: RefCell<Installed>,
     pins: RefCell<Vec<Object>>,
@@ -112,6 +113,7 @@ impl Taskbar {
             battery_text: gtk::label("--%").class("prism-bat-pct"),
             clock: gtk::label("--:--").class("prism-clock").lines_centered(),
             show_desktop: gtk::button("").class("prism-show-desktop"),
+            keyboard: gtk::button("").class("prism-ql").valign(Align::Center).tooltip("KeyboardPOP"),
             config: RefCell::new(config),
             installed: RefCell::new(Installed::read()),
             pins: RefCell::default(),
@@ -150,14 +152,13 @@ impl Taskbar {
         self.update.show(false);
         self.starts(&self.update, "/usr/local/bin/ashlar-settings --system");
         tray = tray.with(&self.update);
-        for (file, otherwise, name, command) in [
-            ("app-keyboard.svg", "⌨", "KeyboardPOP", "/usr/local/bin/keyboardpop toggle"),
-            ("app-blackout.svg", "🌙", "Screen Off", "/usr/local/bin/ashlar-blackout"),
-        ] {
-            let button = gtk::button_with(&icon(file, 18, otherwise)).class("prism-ql").valign(Align::Center);
-            self.starts(&button, command);
-            tray = tray.with(&button.tooltip(name));
-        }
+        self.keyboard.set_button_child(&icon("app-keyboard.svg", 18, "⌨"));
+        self.keyboard.show(self.config.borrow().keyboard);
+        self.starts(&self.keyboard, "/usr/local/bin/keyboardpop toggle");
+        self.on_button_hold(&self.keyboard, Taskbar::customize_menu);
+        let dark = gtk::button_with(&icon("app-blackout.svg", 18, "🌙")).class("prism-ql").valign(Align::Center);
+        self.starts(&dark, "/usr/local/bin/ashlar-blackout");
+        tray = tray.with(&self.keyboard).with(&dark.tooltip("Screen Off"));
         self.on_click(&self.network, Taskbar::wifi_menu);
         self.battery.set_button_child(&gtk::row(4).with(&self.battery_icon).with(&self.battery_text));
         self.on_click(&self.battery, Taskbar::battery_menu);
@@ -348,6 +349,7 @@ impl Taskbar {
             eprintln!("taskbar.json: {error}");
         }
         self.show_desktop.show(self.config.borrow().show_desktop);
+        self.keyboard.show(self.config.borrow().keyboard);
         self.show_pins();
     }
 }

@@ -4,22 +4,27 @@
 //!     use is in front.
 //!   - Every card is a live picture of its window, also of a minimized one. A window without a
 //!     picture gets a small title bar with the app's icon and name.
-//!   - Swipe left or right, scroll, or press Tab or the arrows to flip through the stack. Tap the
-//!     front window to open it, or a card behind it to bring that forward.
+//!   - The cards fill almost the whole screen. The front one follows the finger: swipe left or right,
+//!     scroll, or press Tab or the arrows to flip through the stack. Tap the front window to open it,
+//!     or a card behind it to bring that forward. A tap beside the cards, or Escape, closes Cascade.
 //!   - Opened with Super+Tab, it opens the front window as soon as Super is let go.
 
 use crate::camera::Camera;
 use crate::gtk::{self, Align, Fit, Layer, Object, Style};
 use ashlar_native::apps::Icons;
-use ashlar_native::cascade_anim::{self as anim, CARD_H, CARD_W};
+use ashlar_native::cascade_anim::{self as anim, Layout};
 use ashlar_native::wayfire::{self, Window};
-use ashlar_native::{home, spawn_shell};
+use ashlar_native::{home, now_s, spawn_shell};
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
 /// Sharp on the Surface's 150 % screen
 const PICTURE_SCALE: f64 = 1.5;
 const PICTURE_REFRESH_MS: u32 = 110;
+/// The cards behind the front one, and all of them at first, have pictures of this part of the size.
+const SMALL: f64 = 0.5;
+/// A finger that moves less than this taps.
+const TAP: f64 = 12.0;
 
 // From gdkkeysyms.h and gdkenums.h
 const TAB: u32 = 0xff09;
@@ -55,12 +60,30 @@ impl Card {
     }
 }
 
+/// A finger on the cards
+#[derive(Clone, Copy)]
+struct Swipe {
+    x: f64,
+    y: f64,
+    /// Where the stack was
+    start: f64,
+    distance: f64,
+    /// The furthest it was from where it began
+    furthest: f64,
+    /// In points a second, and when that was
+    speed: f64,
+    time: f64,
+}
+
 pub struct Cascade {
     /// For the functions that GTK keeps, which must not keep Cascade itself
     me: Weak<Cascade>,
     window: Object,
     title: Object,
     stage: Object,
+    layout: Layout,
+    /// The screen, and the function that hears when it is turned
+    screen: (Object, Cell<usize>),
     cards: Vec<Card>,
     camera: RefCell<Camera>,
     /// Opened with Super+Tab
@@ -71,6 +94,7 @@ pub struct Cascade {
     position: Cell<f64>,
     from: Cell<f64>,
     target: Cell<f64>,
+    swipe: Cell<Option<Swipe>>,
     // When each movement began, in frame time
     opening: Cell<Option<f64>>,
     open: Cell<f64>,
@@ -100,7 +124,11 @@ impl Cascade {
         // The window in use first, so that Super+Tab goes to another one.
         let mut windows = wayfire::windows();
         windows.sort_by_key(|window| !window.activated);
-        let mut camera = Camera::new("cascade", CARD_W * PICTURE_SCALE, CARD_H * PICTURE_SCALE);
+        let screen = gtk::monitor()?;
+        let (width, height) = gtk::size(&screen);
+        let layout = Layout::of_screen(width.into(), height.into());
+        let (card_w, card_h) = (layout.card_w, layout.card_h);
+        let mut camera = Camera::new("cascade", card_w * PICTURE_SCALE, card_h * PICTURE_SCALE);
         let views = camera.views(&windows);
 
         let own = home(".config/ashlar/wallpaper.png");
@@ -112,23 +140,23 @@ impl Cascade {
             .into_iter()
             .zip(views)
             .map(|(window, view)| {
-                let texture = view.and_then(|view| camera.picture(view));
+                let texture = view.and_then(|view| camera.small_picture(view, SMALL));
                 let picture = texture.as_ref().map(|texture| gtk::picture(texture, Fit::Fill));
                 let widget = match (&texture, &picture) {
                     (Some(texture), Some(picture)) => {
                         let (w, h) = texture.texture_size();
                         let (w, h) = (f64::from(w), f64::from(h));
-                        let fit = (CARD_W / w).min(CARD_H / h);
-                        picture_card(picture, (w * fit) as i32, (h * fit) as i32)
+                        let fit = (card_w / w).min(card_h / h);
+                        picture_card(&layout, picture, (w * fit) as i32, (h * fit) as i32)
                     }
-                    _ => icon_card(&window.app_id, &window.title, icons.get_or_insert_with(Icons::load)),
+                    _ => icon_card(&layout, &window.app_id, &window.title, icons.get_or_insert_with(Icons::load)),
                 };
                 Card { window: Some(window), view, widget, picture, look: Cell::new((true, false)) }
             })
             .collect();
         let desktop = match &wallpaper {
-            Some(wallpaper) => picture_card(&gtk::picture(wallpaper, Fit::Cover), CARD_W as i32, CARD_H as i32),
-            None => icon_card("Desktop", "Ashlar Glass Desktop", icons.get_or_insert_with(Icons::load)),
+            Some(wallpaper) => picture_card(&layout, &gtk::picture(wallpaper, Fit::Cover), card_w as i32, card_h as i32),
+            None => icon_card(&layout, "Desktop", "Ashlar Glass Desktop", icons.get_or_insert_with(Icons::load)),
         };
         cards.push(Card { window: None, view: None, widget: desktop, picture: None, look: Cell::new((true, false)) });
 
@@ -141,6 +169,9 @@ impl Cascade {
             window: gtk::screen_window("Cascade 3D", "ashlar-cascade", Layer::Overlay).class("cascade-window"),
             title: gtk::label("").class("flip-header"),
             stage,
+            layout,
+            screen: (screen, Cell::new(0)),
+            swipe: Cell::new(None),
             target: Cell::new(if cards.len() > 1 { step.unwrap_or(0) as f64 } else { 0.0 }),
             cards,
             camera: RefCell::new(camera),
@@ -177,33 +208,6 @@ impl Cascade {
     }
 
     fn build(&self, wallpaper: Option<&Object>) {
-        let help = if self.hold_super {
-            "Cascade 3D  •  Keep holding Super + Tab / Arrows to flip  •  Release Super to open"
-        } else {
-            "Cascade 3D  •  Swipe left/right or press Tab to flip  •  Tap front window to open"
-        };
-        // The stage lies over an empty box of its size: a card that leaves reaches out of it, and must
-        // not make it bigger, which would move all the others.
-        let stage = gtk::overlay(&gtk::column(0).size(anim::STAGE_W as i32, anim::STAGE_H as i32));
-        stage.add_overlay(&self.stage);
-        let buttons = gtk::row(12).halign(Align::Center);
-        let actions: [(&str, fn(&Cascade)); 4] = [
-            ("◀ Prev", |cascade| cascade.step(-1)),
-            ("✓ Open Front Window", Cascade::open_front),
-            ("Next ▶", |cascade| cascade.step(1)),
-            ("✕ Cancel", Cascade::close),
-        ];
-        let buttons = actions.into_iter().fold(buttons, |buttons, (text, action)| {
-            let button = gtk::button(text).class("flip-nav-btn");
-            button.on("clicked", self.handler(move |cascade, _| action(cascade)));
-            buttons.with(&button)
-        });
-        let content = gtk::column(10)
-            .margins(26, 28, 24)
-            .with(&self.title)
-            .with(&gtk::label(help).class("flip-sub"))
-            .with(&stage.centered().hexpand().vexpand())
-            .with(&buttons);
         let backdrop = gtk::column(0).class("cascade-backdrop");
         let whole = match wallpaper {
             // Its own size is that of the image, which must not become that of the window.
@@ -215,7 +219,9 @@ impl Cascade {
             }
             None => gtk::overlay(&backdrop),
         };
-        whole.add_overlay(&content);
+        // The stage lies over the whole screen. A card that leaves reaches out of it, and must not make it bigger.
+        whole.add_overlay(&self.stage);
+        whole.add_overlay(&self.title.clone().cut_off().halign(Align::Center).valign(Align::Start).margins(10, 28, 0));
         self.window.set_child(&whole);
     }
 
@@ -259,21 +265,73 @@ impl Cascade {
         self.window.add_controller(scroll);
 
         let swipe = gtk::drag_gesture();
-        swipe.on("drag-end", self.handler(|cascade, values| match values[1].double() {
-            ..-55.0 => cascade.step(1),
-            distance if distance > 55.0 => cascade.step(-1),
-            _ => {}
-        }));
+        swipe.on("drag-begin", self.handler(|cascade, values| cascade.finger_down(values[1].double(), values[2].double())));
+        swipe.on("drag-update", self.handler(|cascade, values| cascade.finger_moves(values[1].double(), values[2].double())));
+        swipe.on("drag-end", self.handler(|cascade, _| cascade.finger_up()));
+        swipe.on("cancel", self.handler(|cascade, _| cascade.settle(cascade.position.get().round())));
         self.window.add_controller(swipe);
 
-        for (i, card) in self.cards.iter().enumerate() {
-            let tap = gtk::click_gesture();
-            tap.on("released", self.handler(move |cascade, _| match anim::flips_to(i, cascade.target.get(), cascade.cards.len()) {
-                0 => cascade.open_front(),
-                flips => cascade.step(flips),
-            }));
-            card.widget.add_controller(tap);
+        // The cards have the size of the screen as it was.
+        let (screen, handler) = &self.screen;
+        handler.set(screen.on("notify::geometry", self.handler(|cascade, _| cascade.close())));
+    }
+
+    // ---- The finger
+
+    fn finger_down(&self, x: f64, y: f64) {
+        if !self.closing.get() {
+            let start = self.position.get();
+            self.swipe.set(Some(Swipe { x, y, start, distance: 0.0, furthest: 0.0, speed: 0.0, time: now_s() }));
         }
+    }
+
+    fn finger_moves(&self, distance: f64, down: f64) {
+        let Some(mut swipe) = self.swipe.get().filter(|_| !self.closing.get()) else { return };
+        let (now, before) = (now_s(), swipe.distance);
+        let passed = (now - swipe.time).max(0.001);
+        // The last hundredths of a second count, not one event alone.
+        let weight = (passed / 0.04).min(1.0);
+        swipe.speed += ((distance - before) / passed - swipe.speed) * weight;
+        (swipe.distance, swipe.time) = (distance, now);
+        swipe.furthest = swipe.furthest.max(distance.hypot(down));
+        self.swipe.set(Some(swipe));
+        if swipe.furthest >= TAP && self.cards.len() > 1 {
+            let position = swipe.start + self.layout.flips(distance);
+            self.position.set(position);
+            if self.target.replace(position.round()) != position.round() {
+                self.show_title();
+            }
+            self.arrange(1.0);
+        }
+    }
+
+    fn finger_up(&self) {
+        let Some(swipe) = self.swipe.get().filter(|_| !self.closing.get()) else { return };
+        if swipe.furthest < TAP {
+            self.swipe.set(None);
+            let poses = anim::poses(&self.layout, self.position.get(), self.cards.len(), 1.0, 1.0);
+            match anim::card_at(&self.layout, &poses, swipe.x, swipe.y) {
+                None => self.close(),
+                Some(card) => match anim::flips_to(card, self.target.get(), self.cards.len()) {
+                    0 => self.open_front(),
+                    flips => self.step(flips),
+                },
+            }
+            return;
+        }
+        // A finger that rested before it let go has no speed left.
+        let speed = if now_s() - swipe.time > 0.08 { 0.0 } else { swipe.speed };
+        self.settle(self.layout.settle(swipe.start, self.position.get(), swipe.distance, speed));
+    }
+
+    /// Lets the stack come to rest at this card.
+    fn settle(&self, target: f64) {
+        self.swipe.set(None);
+        self.from.set(self.position.get());
+        self.target.set(if self.cards.len() > 1 { target } else { 0.0 });
+        self.flipping.set(None);
+        self.show_title();
+        self.move_cards();
     }
 
     fn key(&self, key: u32, modifiers: u32) -> bool {
@@ -319,11 +377,7 @@ impl Cascade {
         if self.closing.get() || flips == 0 {
             return;
         }
-        self.from.set(self.position.get());
-        self.target.set(self.target.get() + flips as f64);
-        self.flipping.set(None);
-        self.show_title();
-        self.move_cards();
+        self.settle(self.target.get() + flips as f64);
     }
 
     /// Fades out, and is gone after that.
@@ -355,13 +409,14 @@ impl Cascade {
     /// Keeps the pictures live, one window at a time and the front one most often. Never during a
     /// flip, which has to be smooth.
     fn refresh_picture(&self, turn: usize) {
-        if self.moving.get() {
+        if self.moving.get() || self.swipe.get().is_some() {
             return;
         }
         let live = || self.cards.iter().filter(|card| card.picture.is_some());
         let card = if turn % 2 == 1 { Some(self.front()) } else { live().nth(turn / 2 % live().count().max(1)) };
-        if let Some(Card { picture: Some(picture), view: Some(view), .. }) = card
-            && let Some(texture) = self.camera.borrow_mut().picture(*view)
+        let part = |card: &Card| if std::ptr::eq(card, self.front()) { 1.0 } else { SMALL };
+        if let Some(card @ Card { picture: Some(picture), view: Some(view), .. }) = card
+            && let Some(texture) = self.camera.borrow_mut().small_picture(*view, part(card))
         {
             picture.set_picture(&texture);
         }
@@ -400,20 +455,21 @@ impl Cascade {
             self.open.set(anim::ease_out_cubic(open));
             self.opened.set(open >= 1.0);
         }
-        if self.position.get() != self.target.get() {
+        let held = self.swipe.get().is_some_and(|swipe| swipe.furthest >= TAP);
+        if !held && self.position.get() != self.target.get() {
             let flip = progress(&self.flipping, now, anim::FLIP_MS);
             let (from, target) = (self.from.get(), self.target.get());
             self.position.set(if flip < 1.0 { from + (target - from) * anim::ease_out_cubic(flip) } else { target });
         }
         self.arrange(1.0);
-        let moving = !self.opened.get() || self.position.get() != self.target.get();
+        let moving = !self.opened.get() || (!held && self.position.get() != self.target.get());
         self.moving.set(moving);
         moving
     }
 
     /// Puts every card where it belongs right now. `shown` goes from 1 to 0 while closing.
     fn arrange(&self, shown: f64) {
-        let poses = anim::poses(self.position.get(), self.cards.len(), self.open.get(), shown);
+        let poses = anim::poses(&self.layout, self.position.get(), self.cards.len(), self.open.get(), shown);
         let order = anim::paint_order(&poses);
         if order != *self.order.borrow() {
             for card in &order {
@@ -431,7 +487,7 @@ impl Cascade {
             }
             if pose.visible {
                 card.widget.set_opacity(pose.opacity);
-                self.stage.place(&card.widget, pose.x, pose.y, pose.scale_x, pose.scale_y);
+                self.stage.place(&card.widget, pose.x, pose.y, pose.scale, pose.scale);
             }
         }
     }
@@ -439,25 +495,26 @@ impl Cascade {
 
 impl Drop for Cascade {
     fn drop(&mut self) {
+        self.screen.0.off(self.screen.1.get());
         self.window.destroy();
     }
 }
 
 /// An empty card
-fn card() -> Object {
-    gtk::column(0).class("flip-card").size(CARD_W as i32, CARD_H as i32)
+fn card(layout: &Layout) -> Object {
+    gtk::column(0).class("flip-card").size(layout.card_w as i32, layout.card_h as i32)
 }
 
 /// A card with a picture of exactly this size in it
-fn picture_card(picture: &Object, width: i32, height: i32) -> Object {
+fn picture_card(layout: &Layout, picture: &Object, width: i32, height: i32) -> Object {
     // On its own, a picture asks for the size of its image.
     let frame = gtk::overlay(&gtk::column(0).size(width, height));
     frame.add_overlay(picture);
-    card().class("flip-card-picture").with(&frame.clipped().centered().vexpand().class("flip-picture"))
+    card(layout).class("flip-card-picture").with(&frame.clipped().centered().vexpand().class("flip-picture"))
 }
 
 /// A card with a small title bar, and the icon and name of the app
-fn icon_card(app_id: &str, title: &str, icons: &Icons) -> Object {
+fn icon_card(layout: &Layout, app_id: &str, title: &str, icons: &Icons) -> Object {
     let name = icons.of(app_id, title);
     let icon = |size| {
         let icon = gtk::icon(&name, size).or_else(|| gtk::icon("application-x-executable", size));
@@ -474,7 +531,7 @@ fn icon_card(app_id: &str, title: &str, icons: &Icons) -> Object {
     let body = gtk::column(8)
         .vexpand()
         .valign(Align::Center)
-        .with(&icon(64))
+        .with(&icon(96))
         .with(&gtk::label(if app_id.is_empty() { "Desktop" } else { app_id }).class("flip-body-meta"));
-    card().clipped().with(&bar).with(&body)
+    card(layout).clipped().with(&bar).with(&body)
 }

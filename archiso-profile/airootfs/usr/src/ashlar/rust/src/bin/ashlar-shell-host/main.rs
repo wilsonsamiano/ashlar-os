@@ -8,6 +8,7 @@
 //! program of its own, ashlar-lock-screen, so that a crash of one does not touch the other.
 
 mod airborne;
+mod blackout;
 mod camera;
 mod cascade;
 mod gtk;
@@ -24,8 +25,9 @@ mod wifi;
 
 use ashlar_native::json::{Json, object};
 use ashlar_native::wayfire::{self, Wayfire};
-use ashlar_native::{running, runtime_dir, screen_locked, spawn_shell};
+use ashlar_native::{backlight, running, runtime_dir, screen_locked, spawn_shell};
 use airborne::Airborne;
+use blackout::Blackout;
 use cascade::Cascade;
 use home::Home;
 use rail::Rail;
@@ -52,6 +54,7 @@ struct Shell {
     start: RefCell<Option<Rc<Start>>>,
     search: RefCell<Option<Rc<SearchScreen>>>,
     airborne: RefCell<Option<Rc<Airborne>>>,
+    blackout: RefCell<Option<Rc<Blackout>>>,
     wayfire: RefCell<Wayfire>,
     /// The style sheet of the theme and the user's changes, and when these were made
     style: RefCell<Option<(gtk::Style, Option<SystemTime>)>>,
@@ -107,6 +110,7 @@ impl Shell {
             ("start", _) => self.simple_command(|shell| &shell.start, action, |on_closed| Some(Start::open(on_closed))),
             ("search", _) => self.simple_command(|shell| &shell.search, action, |on_closed| Some(SearchScreen::open(on_closed))),
             ("airborne", _) => self.simple_command(|shell| &shell.airborne, action, |on_closed| Airborne::open(on_closed)),
+            ("blackout", _) => self.simple_command(|shell| &shell.blackout, action, |on_closed| Some(Blackout::open(on_closed))),
             _ => format!("err unknown-surface:{surface}"),
         }
     }
@@ -460,7 +464,7 @@ impl Shell {
             return "ok".into();
         }
         // A window that was carried is where it was let go. Only one dropped on the taskbar closes.
-        if self.carrying.replace(false) && (action != "close" || self.pull_y.get() < 0.92) {
+        if wayfire::stays_where_dropped(self.carrying.replace(false), action, self.pull_y.get()) {
             return "ok".into();
         }
         // A snap needs the window back at its real size at once; a closing one stays where it is.
@@ -571,6 +575,9 @@ fn main() -> std::io::Result<()> {
     };
     let private = |name: &str| fs::set_permissions(runtime.join(name), fs::Permissions::from_mode(0o600));
     let _ = fs::remove_file(runtime.join("ashlar-home.open")); // left behind by a crash
+    if fs::remove_file(runtime.join(backlight::PID_FILE)).is_ok() {
+        backlight::turn_on(); // it crashed while the screen was off
+    }
     let drag_line = UnixDatagram::bind(own_socket("ashlar-drag.sock"))?;
     private("ashlar-drag.sock")?;
     drag_line.set_nonblocking(true)?;
@@ -585,6 +592,7 @@ fn main() -> std::io::Result<()> {
         start: RefCell::new(None),
         search: RefCell::new(None),
         airborne: RefCell::new(None),
+        blackout: RefCell::new(None),
         wayfire: RefCell::default(),
         style: RefCell::new(None),
         pulling: Cell::new(false),
@@ -620,6 +628,7 @@ fn main() -> std::io::Result<()> {
     shell.close(&shell.start);
     shell.close(&shell.search);
     shell.close(&shell.airborne);
+    shell.close(&shell.blackout);
     for name in ["ashlar-shell.sock", "ashlar-drag.sock"] {
         let _ = fs::remove_file(runtime.join(name));
     }

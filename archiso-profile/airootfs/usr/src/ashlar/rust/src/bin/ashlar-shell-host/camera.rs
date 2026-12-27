@@ -28,11 +28,16 @@ impl Camera {
 
     /// How the window looks right now, also when it is minimized
     pub fn picture(&mut self, view: u64) -> Option<Object> {
+        self.small_picture(view, 1.0)
+    }
+
+    /// The same in a part of the size, which is quicker
+    pub fn small_picture(&mut self, view: u64, part: f64) -> Option<Object> {
         let request = object([
             ("id", (view as f64).into()),
             ("path", self.file.to_string_lossy().as_ref().into()),
-            ("width", self.width.into()),
-            ("height", self.height.into()),
+            ("width", (self.width * part).floor().into()),
+            ("height", (self.height * part).floor().into()),
         ]);
         let answer = self.wayfire.call("ashlar/window-picture", request)?;
         let pixels = std::fs::read(&self.file).ok()?;

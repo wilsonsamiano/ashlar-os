@@ -4,6 +4,7 @@
 pub mod airborne;
 pub mod app_look;
 pub mod apps;
+pub mod backlight;
 pub mod calculator;
 pub mod cascade_anim;
 pub mod clock;
@@ -146,7 +147,14 @@ pub fn tell_shell(surface: &str, action: &str) -> bool {
     let _ = shell.set_read_timeout(Some(Duration::from_secs(2)));
     let command = json::object([("surface", surface.into()), ("action", action.into())]);
     let mut answer = String::new();
-    writeln!(shell, "{command}").is_ok() && shell.read_to_string(&mut answer).is_ok() && answer.starts_with("ok")
+    if writeln!(shell, "{command}").is_err() {
+        return false;
+    }
+    match shell.read_to_string(&mut answer) {
+        Ok(_) => answer.starts_with("ok"),
+        // It has the command, and is only slow.
+        Err(error) => matches!(error.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut),
+    }
 }
 
 pub fn screen_locked() -> bool {

@@ -96,9 +96,21 @@ pub fn match_views(windows: &[Window], views: &Json) -> Vec<Option<u64>> {
     windows.iter().map(&mut take).collect()
 }
 
+/// Whether a window that a finger has let go stays there. `y` is the height, from 0 to 1. One that was carried closes only
+/// on the taskbar; one that hangs from the top edge (Tile Mode) always closes or snaps.
+pub fn stays_where_dropped(carried: bool, action: &str, y: f64) -> bool {
+    carried && (action != "close" || y < 0.92)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_carried_window_closes_only_on_the_taskbar() {
+        let stays = stays_where_dropped;
+        assert_eq!([stays(true, "close", 0.5), stays(true, "close", 0.95), stays(true, "left", 0.5), stays(false, "close", 0.5)], [true, false, true, false]);
+    }
 
     #[test]
     fn pairs_windows_by_app_title_and_age() {

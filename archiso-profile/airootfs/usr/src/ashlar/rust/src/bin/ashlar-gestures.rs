@@ -8,13 +8,17 @@
 //!   - Bottom edge, cover on, quick swipe up      KeyboardPOP
 //!   - Bottom edge, cover on, swipe up and hold   Tile Home
 //!   - 3 or more fingers left or right            previous and next window
+//!   - Touchpad, 2 fingers left or right          the windows slide with the fingers, as along the bottom of the screen
 //!   - Touchpad, 3 fingers left or right          previous and next window
 //!   - Touchpad, 3 fingers up                     Cascade 3D
 //!   - Touchpad, 2 fingers while Cascade is open  the cards follow, as a finger on the screen does
 //!
 //! Side panels, the window pulled down from the top edge, and the cover-off bottom window slide
 //! follow the finger: positions stream to ashlar-shell while the swipe is in progress. The same
-//! line carries a two-finger touchpad swipe to Cascade (`cascade begin|move|end|cancel`).
+//! line carries a two-finger touchpad swipe to Cascade (`cascade begin|move|end|cancel`), or, while
+//! Cascade is closed, a sideways one to the same window slide (`slide begin|move|end|cancel`). The
+//! whole width of the pad is the width of the screen. Once the windows slide, the shell asks palm
+//! rejection to take those fingers from the pointer, so the app below does not also scroll sideways.
 //!
 //! In Portrait Game Mode ($XDG_RUNTIME_DIR/ashlar-gamemode exists) one-finger edge swipes do
 //! nothing, so that thumbs on a telescoping controller never set them off. Two fingers in from the
@@ -62,6 +66,8 @@ const SIDEWAYS_RATIO: f64 = 1.4;
 const PAD_SWIPE_MM: f64 = 16.0;
 /// Two fingers must move this far before Cascade follows them, so a tap still clicks.
 const PAD_FOLLOW_MM: f64 = 2.0;
+/// Two fingers must move this far sideways before the windows slide. Up or down first is a scroll.
+const PAD_SLIDE_MM: f64 = 4.0;
 const PAD_CLONE: &str = "Ashlar Palm Touchpad";
 const PAD_REAL: &str = "Microsoft Surface Keyboard Touchpad";
 
@@ -650,9 +656,12 @@ struct Pad {
     y_min: i32,
     x_res: f64,
     y_res: f64,
+    /// How wide the pad is. Two fingers across all of it slide the windows a whole screen.
+    width_mm: f64,
     slot: usize,
     fingers: [Option<Contact>; SLOTS],
     /// 2 while Cascade follows. 3 while a swipe may switch windows or open Cascade.
+    /// 4 while two fingers have not yet shown whether they scroll or slide, 5 while the windows slide.
     gesture: u8,
     origin: Option<(f64, f64)>,
     last: (f64, f64),
@@ -660,22 +669,27 @@ struct Pad {
     begun: bool,
     /// These fingers went down while Cascade was closed, so they keep scrolling.
     scrolling: bool,
+    // The last slide sample, in parts of the screen, for the speed at which the fingers let go
+    slide_x: f64,
+    slide_ms: f64,
+    slide_speed: f64,
 }
 
 impl Pad {
     fn open(path: &Path) -> Option<Self> {
         let input = OpenOptions::new().read(true).custom_flags(O_NONBLOCK).open(path).ok()?;
-        let (x_min, _, x_res) = axis_info(input.as_raw_fd(), ABS_MT_POSITION_X)?;
+        let (x_min, x_max, x_res) = axis_info(input.as_raw_fd(), ABS_MT_POSITION_X)?;
         let (y_min, _, y_res) = axis_info(input.as_raw_fd(), ABS_MT_POSITION_Y)?;
-        Some(Self::new(input, path.to_path_buf(), x_min, y_min, f64::from(x_res), f64::from(y_res)))
+        let width_mm = f64::from(x_max - x_min) / f64::from(x_res);
+        Some(Self::new(input, path.to_path_buf(), (x_min, y_min), (f64::from(x_res), f64::from(y_res)), width_mm))
     }
 
     /// The Type Cover's axes, so a replay is in the same millimetres as the tablet.
     fn replay(input: File) -> Self {
-        Self::new(input, PathBuf::new(), 0, 0, 32.0, 32.0)
+        Self::new(input, PathBuf::new(), (0, 0), (32.0, 32.0), 100.0)
     }
 
-    fn new(input: File, path: PathBuf, x_min: i32, y_min: i32, x_res: f64, y_res: f64) -> Self {
+    fn new(input: File, path: PathBuf, (x_min, y_min): (i32, i32), (x_res, y_res): (f64, f64), width_mm: f64) -> Self {
         Self {
             input,
             path,
@@ -683,6 +697,7 @@ impl Pad {
             y_min,
             x_res,
             y_res,
+            width_mm: width_mm.max(20.0),
             slot: 0,
             fingers: [None; SLOTS],
             gesture: 0,
@@ -690,6 +705,9 @@ impl Pad {
             last: (0.0, 0.0),
             begun: false,
             scrolling: false,
+            slide_x: 0.0,
+            slide_ms: 0.0,
+            slide_speed: 0.0,
         }
     }
 
@@ -791,6 +809,65 @@ impl Pad {
         gestures.line.send_xy("cascade", "move", dx, dy);
     }
 
+    /// Where the fingers are, as a part of the screen's width. The slide only uses how far that moved.
+    fn slide_at(&self, at: (f64, f64)) -> f64 {
+        let origin = self.origin.map_or(at.0, |origin| origin.0);
+        0.5 + (at.0 - origin) / self.width_mm
+    }
+
+    /// Two fingers that have not yet shown whether they scroll or slide.
+    fn decide_slide(&mut self, at: (f64, f64), gestures: &Gestures) {
+        let Some(origin) = self.origin else { return };
+        let (across, along) = ((at.0 - origin.0).abs(), (at.1 - origin.1).abs());
+        if along >= PAD_SLIDE_MM && along >= across {
+            self.clear();
+            self.scrolling = true;
+            return;
+        }
+        if across < PAD_SLIDE_MM || across < along * SIDEWAYS_RATIO {
+            return;
+        }
+        // `begin` carries where the fingers landed, so the first move includes the whole travel.
+        if game_mode() || gestures_blocked() || !gestures.line.send(Drag::Slide, "begin", 0.5, 0.0) {
+            self.clear();
+            self.scrolling = true;
+            return;
+        }
+        self.gesture = 5;
+        self.slide_x = 0.5;
+        self.slide_ms = now_ms();
+        self.slide_speed = 0.0;
+        self.slide(at, gestures);
+    }
+
+    fn slide(&mut self, at: (f64, f64), gestures: &Gestures) {
+        let x = self.slide_at(at);
+        let now = now_ms();
+        let dt = now - self.slide_ms;
+        // The sample taken in the same breath as the last one is not a flick.
+        if dt >= 8.0 {
+            let speed = ((x - self.slide_x) / dt * 1000.0).clamp(-8.0, 8.0);
+            self.slide_speed = 0.6 * self.slide_speed + 0.4 * speed;
+            self.slide_x = x;
+            self.slide_ms = now;
+        }
+        gestures.line.send(Drag::Slide, "move", x, self.slide_speed);
+    }
+
+    /// `finish` when the fingers lifted. A third finger cancels instead.
+    fn finish_slide(&mut self, gestures: &mut Gestures, finish: bool) {
+        let x = self.slide_at(self.last);
+        if finish {
+            // Fingers that rested before lifting have no fling left in them.
+            let speed = if now_ms() - self.slide_ms > 80.0 { 0.0 } else { self.slide_speed };
+            gestures.line.send(Drag::Slide, "end", x, speed);
+        } else {
+            gestures.line.send(Drag::Slide, "cancel", x, 0.0);
+        }
+        gestures.last_fired = now_ms();
+        self.clear();
+    }
+
     fn report(&mut self, gestures: &mut Gestures) {
         let (count, at) = self.placed();
         if self.gesture == 3 && count < 3 {
@@ -801,6 +878,14 @@ impl Pad {
             }
         } else if self.gesture == 2 && count < 2 {
             self.finish_follow(gestures);
+        } else if self.gesture == 5 && count != 2 {
+            self.finish_slide(gestures, count < 2);
+            // The finger still down belongs to the slide that just finished.
+            if count == 1 {
+                self.scrolling = true;
+            }
+        } else if self.gesture == 4 && count != 2 {
+            self.clear();
         }
         if count == 0 {
             self.scrolling = false;
@@ -818,16 +903,27 @@ impl Pad {
             self.last = at;
             return;
         }
-        if count == 2 && self.gesture == 0 && !self.scrolling && cascade_open() && !gestures_blocked() {
-            self.gesture = 2;
+        if count == 2 && self.gesture == 0 && !self.scrolling && !gestures_blocked() {
+            // With Cascade open the cards follow. Otherwise the fingers may still slide the windows.
+            self.gesture = if cascade_open() { 2 } else { 4 };
             self.origin = Some(at);
             self.begun = false;
         }
-        if self.gesture == 2 {
-            self.last = at;
-            self.follow(at, gestures);
-        } else if count == 2 {
-            self.scrolling = true;
+        match self.gesture {
+            2 => {
+                self.last = at;
+                self.follow(at, gestures);
+            }
+            4 => {
+                self.last = at;
+                self.decide_slide(at, gestures);
+            }
+            5 => {
+                self.last = at;
+                self.slide(at, gestures);
+            }
+            _ if count == 2 => self.scrolling = true,
+            _ => {}
         }
     }
 

@@ -507,23 +507,24 @@ class FingerFollowingSwipe(unittest.TestCase):
             "20 1 3": "prev-window",
             "1 -20 3": "cascade",
             "1 20 3": "none",
-            "-20 0 2": "none",
+            "-20 0 2": "none",  # two fingers slide while they move, not when they lift
             "8 0 3": "none",
         }.items():
             done = subprocess.run([rust_program("ashlar-gestures"), "--test-pad", *swipe.split()],
                                   capture_output=True, text=True)
             self.assertEqual(done.stdout.strip(), wanted, swipe)
 
-    def test_two_fingers_follow_only_while_cascade_is_open(self):
-        """The touchpad reports 32 units per millimetre. Two fingers stream that distance to Cascade."""
+    def test_two_fingers_follow_cascade_or_slide_the_windows(self):
+        """The touchpad reports 32 units per millimetre. Two fingers stream that distance to Cascade while
+        it is open, and otherwise slide the windows as a finger along the bottom of the screen does."""
         exe = rust_program("ashlar-gestures")
 
-        def swipe(tmp, mark):
+        def swipe(tmp, mark, down=False):
             if mark:
                 Path(tmp, "ashlar-cascade").write_text("")
             drag = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
             drag.bind(f"{tmp}/ashlar-drag.sock")
-            drag.settimeout(0.4 if not mark else 2)
+            drag.settimeout(0.4 if down else 2)
             env = {**os.environ, "XDG_RUNTIME_DIR": tmp, "HOME": tmp}
             proc = subprocess.Popen([exe, "--replay-pad"], stdin=subprocess.PIPE, env=env)
 
@@ -534,15 +535,32 @@ class FingerFollowingSwipe(unittest.TestCase):
 
             frame((3, 0x2F, 0), (3, 0x39, 1), (3, 0x35, 1500), (3, 0x36, 800),
                   (3, 0x2F, 1), (3, 0x39, 2), (3, 0x35, 1800), (3, 0x36, 800))
-            for dx in (-320, -640):
-                frame((3, 0x2F, 0), (3, 0x35, 1500 + dx), (3, 0x2F, 1), (3, 0x35, 1800 + dx))
+            axis = 0x36 if down else 0x35
+            start = 800 if down else 1500
+            for d in (-320, -640):
+                if down:
+                    frame((3, 0x2F, 0), (3, axis, start - d), (3, 0x2F, 1), (3, axis, start - d))
+                else:
+                    frame((3, 0x2F, 0), (3, axis, 1500 + d), (3, 0x2F, 1), (3, axis, 1800 + d))
             frame((3, 0x2F, 0), (3, 0x39, -1), (3, 0x2F, 1), (3, 0x39, -1))
             return drag, proc
 
+        # Two fingers up or down scroll the app, as before.
         with tempfile.TemporaryDirectory() as tmp:
-            drag, proc = swipe(tmp, False)
+            drag, proc = swipe(tmp, False, down=True)
             with self.assertRaises(TimeoutError):
                 drag.recv(128)
+            proc.stdin.close()
+            proc.wait(5)
+            drag.close()
+
+        # Sideways with Cascade closed: the windows slide. A replay's pad is 100 mm wide, the whole screen.
+        with tempfile.TemporaryDirectory() as tmp:
+            drag, proc = swipe(tmp, False)
+            heard = [drag.recv(128).decode().split() for _ in range(4)]
+            self.assertEqual([m[:2] for m in heard], [["slide", p] for p in ("begin", "move", "move", "end")])
+            self.assertAlmostEqual(float(heard[0][2]), 0.5, places=2)
+            self.assertAlmostEqual(float(heard[-1][2]), 0.3, places=2)
             proc.stdin.close()
             proc.wait(5)
             drag.close()

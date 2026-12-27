@@ -88,6 +88,10 @@ pub fn now_s() -> f64 {
 /// Touched while Cascade is on screen. The touchpad follows two fingers only then.
 pub const CASCADE_MARK: &str = "ashlar-cascade";
 
+/// Touched when the windows start to slide. Palm rejection then takes the fingers on the touchpad
+/// from the pointer until they lift, so a two-finger slide does not also scroll the app sideways.
+pub const PAD_STEAL_MARK: &str = "ashlar-pad-steal";
+
 /// $XDG_RUNTIME_DIR
 pub fn runtime_dir() -> PathBuf {
     match std::env::var_os("XDG_RUNTIME_DIR") {

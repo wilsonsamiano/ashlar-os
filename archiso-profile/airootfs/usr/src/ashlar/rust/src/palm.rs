@@ -102,6 +102,34 @@ impl Gate {
         out
     }
 
+    /// Whether the pointer has been told about a finger that is still down.
+    pub fn has_sent(&self) -> bool {
+        self.fingers.iter().any(|finger| finger.sent)
+    }
+
+    /// The fingers down now belong to a gesture: the pointer hears them lift, and nothing more of
+    /// them until they really lift.
+    pub fn steal(&mut self) -> Vec<Ev> {
+        let mut out = Vec::new();
+        for i in 0..SLOTS {
+            let finger = &mut self.fingers[i];
+            if !finger.down {
+                continue;
+            }
+            finger.palm = true;
+            if finger.sent {
+                finger.sent = false;
+                out.push(ev(EV_ABS, ABS_MT_SLOT, i as i32));
+                out.push(ev(EV_ABS, ABS_MT_TRACKING_ID, -1));
+            }
+        }
+        if !out.is_empty() {
+            out.push(ev(EV_KEY, BTN_TOUCH, 0));
+            out.push(ev(EV_SYN, SYN_REPORT, 0));
+        }
+        out
+    }
+
     /// One report from the touchpad, without its closing syn. The answer includes a syn when it moved the pointer.
     pub fn frame(&mut self, events: &[Ev], now_ms: f64) -> Vec<Ev> {
         let typing = self.typing(now_ms);
@@ -263,6 +291,21 @@ mod tests {
 
     fn has_y(events: &[Ev], y: i32) -> bool {
         events.iter().any(|event| event.code == ABS_MT_POSITION_Y && event.value == y)
+    }
+
+    #[test]
+    fn stolen_fingers_lift_and_stay_quiet_until_they_really_lift() {
+        let mut gate = Gate::new(top_end(0, 1000));
+        assert!(!gate.frame(&down(800), 0.0).is_empty());
+        assert!(gate.has_sent());
+        let out = gate.steal();
+        assert!(out.iter().any(|e| e.code == ABS_MT_TRACKING_ID && e.value == -1));
+        assert!(out.iter().any(|e| e.code == BTN_TOUCH && e.value == 0));
+        assert!(!gate.has_sent());
+        assert!(gate.frame(&[ev(EV_ABS, ABS_MT_POSITION_X, 300), ev(EV_ABS, ABS_X, 300)], 10.0).is_empty());
+        let lift = [ev(EV_ABS, ABS_MT_TRACKING_ID, -1), ev(EV_KEY, BTN_TOUCH, 0), ev(EV_KEY, BTN_LEFT, 0)];
+        assert!(gate.frame(&lift, 20.0).iter().all(|e| e.code != BTN_TOUCH));
+        assert!(!gate.frame(&down(800), 30.0).is_empty());
     }
 
     #[test]

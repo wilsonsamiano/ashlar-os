@@ -2,6 +2,7 @@
 //!
 //! The touchpad is read exclusively and played again through a second one, without the contacts
 //! the palm gate refuses. When this program stops, the real touchpad is given back.
+//! While the windows slide under two fingers, those fingers are taken from the pointer too.
 
 use ashlar_native::palm::{self, Ev, Gate};
 use ashlar_native::{POLL_GONE, POLLIN, PollFd, now_s, runtime_dir, sleep, stop_on_signals, stopping, wait_for};
@@ -248,6 +249,15 @@ fn self_check() -> std::io::Result<()> {
     Ok(())
 }
 
+/// The windows began to slide a moment ago, so the fingers on the pad belong to that.
+/// An old mark, left by a shell that stopped, is ignored.
+fn stolen() -> bool {
+    let mark = runtime_dir().join(ashlar_native::PAD_STEAL_MARK);
+    fs::metadata(mark)
+        .and_then(|data| data.modified())
+        .is_ok_and(|when| when.elapsed().is_ok_and(|age| age < Duration::from_secs(2)))
+}
+
 fn serve() -> std::io::Result<()> {
     let Some(touch_path) = events_of(TOUCHPAD_NAME).into_iter().next() else {
         sleep(Duration::from_secs(2));
@@ -278,6 +288,9 @@ fn serve() -> std::io::Result<()> {
         if waiting[0].revents & POLLIN != 0 {
             for event in read_events(&mut touch)? {
                 if event.kind == palm::EV_SYN && event.code == palm::SYN_REPORT {
+                    if gate.has_sent() && stolen() {
+                        write_events(&mut clone, &gate.steal())?;
+                    }
                     write_events(&mut clone, &gate.frame(&batch, now_ms()))?;
                     batch.clear();
                 } else {

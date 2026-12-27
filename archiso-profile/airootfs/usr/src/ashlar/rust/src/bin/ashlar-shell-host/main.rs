@@ -55,6 +55,15 @@ fn mark_cascade(open: bool) {
     }
 }
 
+/// ashlar-palm reads this: while the windows slide, fingers on the touchpad do not also scroll the app.
+fn mark_sliding(sliding: bool) {
+    let path = runtime_dir().join(ashlar_native::PAD_STEAL_MARK);
+    let _ = fs::remove_file(&path);
+    if sliding {
+        let _ = fs::File::create(path);
+    }
+}
+
 struct Shell {
     drag_line: UnixDatagram,
     cascade: RefCell<Option<Rc<Cascade>>>,
@@ -391,7 +400,8 @@ impl Shell {
 
     /// Reads what ashlar-gestures sends: 'rail <begin|move|end> <distance> <speed>',
     /// 'window <begin|move|cancel> <y> <x>' for a pull from the top,
-    /// 'slide <begin|move|end|cancel> <x> <speed>' for the cover-off bottom window change, or
+    /// 'slide <begin|move|end|cancel> <x> <speed>' for the cover-off bottom window change and two fingers
+    /// sideways on the touchpad, or
     /// 'cascade <begin|move|end|cancel> <dx_mm> <dy_mm>' for two fingers on the touchpad.
     fn read_drag_line(self: &Rc<Self>) {
         let mut messages: Vec<String> = Vec::new();
@@ -448,7 +458,12 @@ impl Shell {
             self.slide_from.set(x);
             let ok = !self.over_windows() && tell(&mut wayfire, "begin").is_some();
             self.sliding.set(ok);
+            // Without the picture, a finished swipe still changes the window, so it is still a slide.
+            mark_sliding(!self.over_windows());
             return;
+        }
+        if phase != "move" {
+            mark_sliding(false);
         }
         if self.sliding.get() {
             tell(&mut wayfire, phase);
@@ -682,7 +697,7 @@ fn main() -> std::io::Result<()> {
     shell.close(&shell.search);
     shell.close(&shell.airborne);
     shell.close(&shell.blackout);
-    for name in ["ashlar-shell.sock", "ashlar-drag.sock", ashlar_native::CASCADE_MARK] {
+    for name in ["ashlar-shell.sock", "ashlar-drag.sock", ashlar_native::CASCADE_MARK, ashlar_native::PAD_STEAL_MARK] {
         let _ = fs::remove_file(runtime.join(name));
     }
     if fs::read_to_string(&pid_file).is_ok_and(|pid| pid.trim() == std::process::id().to_string()) {

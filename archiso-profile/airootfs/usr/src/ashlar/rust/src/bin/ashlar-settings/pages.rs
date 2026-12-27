@@ -408,7 +408,7 @@ pub fn power() -> Object {
     let level = battery.percent.map_or("AC Power".into(), |percent| format!("{percent}% ({})", battery.state));
     let state = text("");
     let profiles = window::wrapping_row(8);
-    let options = [("battery", "🌿 Battery Saver"), ("balanced", "⚡ Balanced (Auto)"), ("performance", "🚀 Performance")];
+    let options = [("battery", "🌿 Battery Saver"), ("balanced", "⚡ Balanced"), ("performance", "🚀 Performance")];
     let read = || settings::power(&output(8, &["/usr/local/sbin/ashlar-power", "status"]).1).1;
     let shown = state.clone();
     Choices::new(&profiles, &options, &power::mode(), move |profile| {
@@ -425,8 +425,8 @@ pub fn power() -> Object {
         .with(&title("Battery & Energy Efficiency"))
         .with(&text(&format!("Current Battery: {level}")).class("heading"))
         .with(&note(
-            "Battery Saver lowers the processor's top speed, which is what changes battery life on this tablet. \
-             Balanced and Performance allow full speed. Balanced eases Wi-Fi and PCIe power saving while plugged in.",
+            "Plugged in switches to Performance. Unplugged switches to Balanced. At 30% it switches to Battery Saver \
+             and stays there until the battery is above 35% or you plug in. Choosing one holds until the next of those.",
         ))
         .with(&profiles)
         .with(&state)

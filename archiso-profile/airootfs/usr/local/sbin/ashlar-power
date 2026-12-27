@@ -1,17 +1,25 @@
 #!/usr/bin/env bash
 # ashlar-power — Zero-RAM AC/Battery power optimizer for Surface Go 2 (Intel 4425Y / m3-8100Y)
-# Triggered automatically by udev on AC plug/unplug and selectable in Ashlar Settings.
-# Usage: ashlar-power <auto|battery|balanced|performance|status>
+# Triggered by udev when the cord or the battery changes, and at sign-in.
+# Usage: ashlar-power <auto|battery|balanced|performance|status|self-test>
 #
-# This Pentium has no turbo boost, so its top speed is 1.7 GHz in every profile.
-# Energy-performance preference alone still runs it there under ordinary use, and
-# the three profiles then draw the same power. Battery Saver lowers that ceiling.
+# Plugged in → Performance. Unplugged → Balanced. At 30% on battery → Battery Saver.
+# Battery Saver stays on until the battery is above 35% or the cord is plugged in,
+# so a reading that wobbles around 30% does not bounce the profile.
+# Choosing a profile by hand holds until the next one of those changes.
+#
+# This Pentium has no turbo boost, so its top speed is 1.7 GHz. Battery Saver
+# lowers that ceiling. The other two profiles allow the full speed.
 set -u
 
 STATE_DIR="/var/lib/ashlar"
 PROFILE_FILE="$STATE_DIR/power-profile"
+SITUATION_FILE="$STATE_DIR/power-situation"
 # About half of 1.7 GHz. Low enough to change battery life, high enough for the shell.
 SAVER_KHZ=800000
+# On battery, Saver starts at this percent and holds until the battery is back above RELEASE_AT.
+SAVER_AT=30
+RELEASE_AT=35
 mkdir -p "$STATE_DIR" 2>/dev/null || true
 
 on_ac() {
@@ -22,6 +30,39 @@ on_ac() {
         fi
     done
     return 1
+}
+
+battery_percent() {
+    local file
+    for file in /sys/class/power_supply/BAT*/capacity; do
+        [[ -r "$file" ]] || continue
+        tr -cd '0-9' < "$file"
+        return 0
+    done
+    return 0
+}
+
+# Prints "<profile> <situation>" for this cord, percent, and previous situation.
+# situation is ac, battery, or low. Percent may be empty when no battery is present.
+decide() {
+    local ac="$1" pct="$2" prev="$3"
+    if [[ "$ac" == "1" ]]; then
+        echo "performance ac"
+        return
+    fi
+    if [[ -z "$pct" ]]; then
+        echo "balanced battery"
+        return
+    fi
+    if [[ "$prev" == "low" && "$pct" -lt "$RELEASE_AT" ]]; then
+        echo "battery low"
+        return
+    fi
+    if [[ "$pct" -le "$SAVER_AT" ]]; then
+        echo "battery low"
+    else
+        echo "balanced battery"
+    fi
 }
 
 write_sys() {
@@ -65,11 +106,9 @@ apply_battery_savings() {
     write_sys /sys/module/snd_hda_intel/parameters/power_save "1"
     write_sys /sys/module/snd_hda_intel/parameters/power_save_controller "Y"
     write_sys /proc/sys/kernel/nmi_watchdog "0"
-    # Runtime PM for PCI & I2C devices (skip input/HID touchscreens for instant wake)
     for dev in /sys/bus/pci/devices/*/power/control; do
         write_sys "$dev" "auto"
     done
-    # Intel AX200 Wi-Fi power-save ON when on battery
     for iface in /sys/class/net/wl*; do
         [[ -d "$iface" ]] && iw dev "$(basename "$iface")" set power_save on 2>/dev/null || true
     done
@@ -105,6 +144,57 @@ apply_saved() {
     fi
 }
 
+# A hand-picked profile holds until the cord or the 30% line changes.
+apply_profile() {
+    local profile="$1"
+    echo "$profile" > "$PROFILE_FILE" 2>/dev/null || true
+    apply_saved "$profile"
+}
+
+follow_power() {
+    local ac=0 pct prev profile situation
+    exec 9>"$STATE_DIR/power.lock"
+    flock -w 2 9 || exit 0
+    on_ac && ac=1
+    pct="$(battery_percent)"
+    prev="$(cat "$SITUATION_FILE" 2>/dev/null || true)"
+    read -r profile situation < <(decide "$ac" "$pct" "$prev")
+    if [[ "$situation" == "$prev" && -f "$PROFILE_FILE" ]]; then
+        exit 0
+    fi
+    echo "$situation" > "$SITUATION_FILE" 2>/dev/null || true
+    apply_profile "$profile"
+    echo "ashlar-power: $profile ($situation)"
+}
+
+self_test() {
+    local fail=0 got
+    check() {
+        got="$(decide "$1" "$2" "$3")"
+        if [[ "$got" != "$4 $5" ]]; then
+            echo "fail: cord=$1 percent=$2 was=$3 → $got, want $4 $5" >&2
+            fail=1
+        fi
+    }
+    check 1 80 ac performance ac
+    check 1 10 low performance ac
+    check 1 30 battery performance ac
+    check 1 "" ac performance ac
+    check 0 46 battery balanced battery
+    check 0 31 battery balanced battery
+    check 0 30 battery battery low
+    check 0 0 battery battery low
+    check 0 30 low battery low
+    check 0 34 low battery low
+    check 0 35 low balanced battery
+    check 0 50 low balanced battery
+    check 0 29 ac battery low
+    check 0 40 ac balanced battery
+    check 0 "" "" balanced battery
+    check 0 "" low balanced battery
+    exit "$fail"
+}
+
 cmd="${1:-auto}"
 case "$cmd" in
     status)
@@ -114,26 +204,22 @@ case "$cmd" in
         epp="$(cat /sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference 2>/dev/null || echo unknown)"
         khz="$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq 2>/dev/null || echo 0)"
         mhz=$(( khz / 1000 ))
-        printf '{"profile":"%s","power_source":"%s","epp":"%s","cpu_max_mhz":%s}\n' "$cur" "$ac" "$epp" "$mhz"
+        situation="$(cat "$SITUATION_FILE" 2>/dev/null || echo "")"
+        printf '{"profile":"%s","power_source":"%s","epp":"%s","cpu_max_mhz":%s,"situation":"%s"}\n' \
+            "$cur" "$ac" "$epp" "$mhz" "$situation"
         exit 0
         ;;
-    battery)
-        echo "battery" > "$PROFILE_FILE" 2>/dev/null || true
-        apply_saved battery
-        ;;
-    balanced)
-        echo "balanced" > "$PROFILE_FILE" 2>/dev/null || true
-        apply_saved balanced
-        ;;
-    performance)
-        echo "performance" > "$PROFILE_FILE" 2>/dev/null || true
-        apply_saved performance
+    battery|balanced|performance)
+        apply_profile "$cmd"
         ;;
     auto)
-        apply_saved "$(cat "$PROFILE_FILE" 2>/dev/null || echo balanced)"
+        follow_power
+        ;;
+    self-test)
+        self_test
         ;;
     *)
-        echo "Usage: ashlar-power <auto|battery|balanced|performance|status>" >&2
+        echo "Usage: ashlar-power <auto|battery|balanced|performance|status|self-test>" >&2
         exit 1
         ;;
 esac

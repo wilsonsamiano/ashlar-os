@@ -27,17 +27,20 @@ print(d.get("night_light_mode", "off"), int(d.get("night_light_temp", 3400)))
 }
 
 save_cfg() {
+    # A new file takes the place of the old one: Settings may read it at any moment, and must never see half of it.
     python3 -c '
-import json, pathlib, sys
+import json, os, pathlib, sys
 p = pathlib.Path("'"$SETTINGS"'")
 p.parent.mkdir(parents=True, exist_ok=True)
 d = {}
 if p.exists():
     try: d = json.loads(p.read_text())
     except Exception: pass
-d["night_light_mode"] = sys.argv[1]
-d["night_light_temp"] = int(sys.argv[2])
-p.write_text(json.dumps(d, indent=2) + "\n")
+new = {**d, "night_light_mode": sys.argv[1], "night_light_temp": int(sys.argv[2])}
+if new != d:
+    part = p.with_name(p.name + ".nightlight")
+    part.write_text(json.dumps(new, indent=2) + "\n")
+    os.replace(part, p)
 ' "$1" "$2" 2>/dev/null || true
 }
 

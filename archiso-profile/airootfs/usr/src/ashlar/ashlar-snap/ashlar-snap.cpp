@@ -609,7 +609,7 @@ class ashlar_snap_t : public wf::plugin_interface_t, public wf::per_output_track
     /* Wayfire only accepts an app's move request while nothing was pressed or lifted since the touch it answers. A
      * busy app asks later than that, and its flick would do nothing. */
     struct move_listener_t : public wf::custom_data_t {
-        wf::wl_listener_wrapper on_request;
+        wf::wl_listener_wrapper on_request, on_destroy;
     };
 
     void listen(wayfire_view v) {
@@ -620,6 +620,13 @@ class ashlar_snap_t : public wf::plugin_interface_t, public wf::per_output_track
         auto data = std::make_unique<move_listener_t>();
         data->on_request.set_callback([this, view] (void*) { app_wants_move(view); });
         data->on_request.connect(&xdg->events.request_move);
+        /* wlroots stops the whole session if anything still listens when the app's window is destroyed. Wayfire
+         * reports a window as gone later than that while it is still being resized, such as when the screen turns. */
+        data->on_destroy.set_callback([d = data.get()] (void*) {
+            d->on_request.disconnect();
+            d->on_destroy.disconnect();
+        });
+        data->on_destroy.connect(&xdg->events.destroy);
         view->store_data(std::move(data));
     }
 
@@ -838,7 +845,6 @@ class ashlar_snap_t : public wf::plugin_interface_t, public wf::per_output_track
         listen(ev->view);
         update_soon();
     };
-    /* wlroots stops the whole session if anything still listens when the window's surface goes away */
     wf::signal::connection_t<wf::view_unmapped_signal> on_unmapped = [] (wf::view_unmapped_signal *ev) {
         ev->view->erase_data<move_listener_t>();
     };

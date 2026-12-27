@@ -232,6 +232,8 @@ pub fn display() -> Object {
         moves.set(moves.get() + 1);
         let (moves, this) = (moves.clone(), moves.get());
         gtk::once_after(200, move || {
+            // It may have been turned off in the meantime.
+            let mode = settings::load().text("night_light_mode").to_string();
             if moves.get() == this && (mode == "on" || mode == "auto") {
                 spawn(&["/usr/local/bin/ashlar-nightlight", &mode, &warmth.to_string()]);
             }

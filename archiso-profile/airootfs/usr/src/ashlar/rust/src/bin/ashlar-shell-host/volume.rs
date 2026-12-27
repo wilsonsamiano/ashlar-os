@@ -8,7 +8,7 @@ use ashlar_native::output;
 use std::cell::{Cell, RefCell};
 use std::io::{BufRead, BufReader};
 use std::os::unix::process::CommandExt;
-use std::process::{Command, Stdio};
+use std::process::{Child, ChildStdout, Command, Stdio};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
@@ -145,7 +145,7 @@ fn watch(updates: gtk::Line<Sound>) {
     let mut last = None;
     tell(&updates, &mut last);
     loop {
-        let Some(output) = subscribe() else {
+        let Some((mut program, output)) = subscribe() else {
             // No way to be told, so look every so often instead.
             loop {
                 std::thread::sleep(Duration::from_millis(200));
@@ -159,12 +159,15 @@ fn watch(updates: gtk::Line<Sound>) {
                 tell(&updates, &mut last);
             }
         }
+        // The sound service is not there (yet), or starts again. Ended programs stay in the list until they are asked for.
+        let _ = program.kill();
+        let _ = program.wait();
         std::thread::sleep(Duration::from_secs(1));
     }
 }
 
 /// Lines from `pactl subscribe`, as they are printed. None when that cannot be started.
-fn subscribe() -> Option<std::process::ChildStdout> {
+fn subscribe() -> Option<(Child, ChildStdout)> {
     let mut command = Command::new("stdbuf");
     // A pipe would otherwise hold the lines back until a whole block was full.
     command.args(["-oL", "pactl", "subscribe"]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
@@ -179,7 +182,9 @@ fn subscribe() -> Option<std::process::ChildStdout> {
             Ok(())
         });
     }
-    command.spawn().ok()?.stdout
+    let mut program = command.spawn().ok()?;
+    let output = program.stdout.take()?;
+    Some((program, output))
 }
 
 #[cfg(test)]

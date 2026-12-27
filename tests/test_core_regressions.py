@@ -3,13 +3,10 @@
 
 from __future__ import annotations
 
-import array
-import ast
 import fcntl
 import functools
 import importlib.util
 import json
-import math
 import os
 import re
 import shutil
@@ -20,7 +17,6 @@ import sys
 import tempfile
 import threading
 import time
-import types
 import unittest
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
@@ -50,7 +46,7 @@ def rust_programs() -> Path:
     """The folder with AshlarOS's Rust programs, compiled from this repository."""
     target = Path(tempfile.gettempdir(), f"ashlar-rust-tests-{os.getuid()}")
     # The shell needs GTK's libraries, which a computer that only runs the tests does not have.
-    small = ("ashlar-gestures", "ashlar-toplevel", "ashlar-autobrightness", "ashlar-theme", "ashlar-wallpaper", "airborne-mcp", "airborne-web")
+    small = ("ashlar-gestures", "ashlar-toplevel", "ashlar-autobrightness", "ashlar-theme", "ashlar-wallpaper", "ashlar-open", "airborne-mcp", "airborne-web")
     cargo(target, "build", *(f"--bin={name}" for name in small))
     return target / "release"
 
@@ -114,6 +110,47 @@ class RustPrograms(unittest.TestCase):
                 page.kill()
                 page.wait()
 
+    def test_the_commands_of_the_screens_reach_the_shell(self):
+        script = (AIROOTFS / "usr/src/ashlar/build-native.sh").read_text()
+        names = re.search(r"SCREENS=\((.*?)\)", script)[1].split()
+        ignored = (ROOT / ".gitignore").read_text()
+        said = {"ashlar-prism-bar": ("prism-bar", "open"), "airborne-voice": ("airborne", "toggle"), "ashlar-blackout": ("blackout", "open")}
+        with tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX) as shell:
+            env = {**os.environ, "XDG_RUNTIME_DIR": tmp, "PATH": f"{tmp}:{os.environ['PATH']}"}
+            Path(tmp, "brightnessctl").write_text(f'#!/bin/sh\necho "$@" >>{tmp}/brightness; echo 300\n')
+            Path(tmp, "brightnessctl").chmod(0o755)
+
+            def run(name: str, *words: str) -> int:
+                Path(tmp, name).unlink(missing_ok=True)
+                Path(tmp, name).symlink_to(rust_program("ashlar-open"))
+                return subprocess.run([f"{tmp}/{name}", *words], env=env, stderr=subprocess.DEVNULL, timeout=10).returncode
+
+            self.assertNotEqual(run("ashlar-home"), 0)  # there is no shell
+            self.assertEqual(run("ashlar-blackout", "wake"), 0)  # the screen must come on all the same
+            self.assertEqual(Path(tmp, "brightness").read_text().split(), ["set", "50%"])
+            # A shell that is on its way is waited for.
+            Path(tmp, "ashlar-shell.pid").write_text(str(os.getpid()))
+            heard = []
+
+            def answer():
+                time.sleep(0.4)
+                shell.bind(f"{tmp}/ashlar-shell.sock")
+                shell.listen(4)
+                for _ in names:
+                    client = shell.accept()[0]
+                    heard.append(json.loads(client.recv(1024)))
+                    client.sendall(b"ok\n")
+                    client.close()
+
+            listener = threading.Thread(target=answer)
+            listener.start()
+            for name in names:
+                self.assertIn(f"usr/local/bin/{name}\n", ignored)
+                self.assertEqual(run(name), 0, name)
+            listener.join(5)
+            wanted = [said.get(name, (name.removeprefix("ashlar-"), "toggle")) for name in names]
+            self.assertEqual([(command["surface"], command["action"]) for command in heard], wanted)
+
     def crash_the_shell(self, tmp: str, *files: str, desktop_runs: bool = True) -> list[str] | None:
         """What is in the runtime folder when the shell runs again after a crash. None when it does not."""
         run = Path(tmp)
@@ -173,7 +210,7 @@ esac
         cargo(rust_programs().parent, "test", "--lib")
 
     def test_home_knows_the_same_removable_apps_as_the_store(self):
-        """Home and the screens in Python each have the list, until the last of those is in Rust too."""
+        """The shell and the store each have the list, until the store is in Rust too."""
         sys.path.insert(0, str(AIROOTFS / "usr/local/lib/ashlar"))
         import builtin_apps
 
@@ -421,27 +458,6 @@ class FingerFollowingSwipe(unittest.TestCase):
             drag.close()
 
 
-class WindowPictures(unittest.TestCase):
-    def test_windows_are_paired_with_the_right_picture(self):
-        spec = importlib.util.spec_from_file_location("wp", AIROOTFS / "usr/local/lib/ashlar/window_pictures.py")
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        view = {"role": "toplevel", "mapped": True}
-        views = [
-            {**view, "id": 9, "app-id": "foot", "title": "same"},
-            {**view, "id": 4, "app-id": "foot", "title": "same"},
-            {**view, "id": 6, "app-id": "brave", "title": "News"},
-            {"id": 1, "role": "desktop-environment", "app-id": "foot", "title": "same"},
-        ]
-        windows = [
-            {"id": 100, "app_id": "brave", "title": "News"},
-            {"id": 101, "app_id": "foot", "title": "same"},
-            {"id": 102, "app_id": "foot", "title": "same"},
-            {"id": "__desktop__", "app_id": "Desktop", "title": "Desktop"},
-        ]
-        self.assertEqual(mod.match_views(windows, views), {100: 6, 101: 4, 102: 9})
-
-
 class Rotation(unittest.TestCase):
     def test_rotation_is_stored_where_reloads_keep_it(self):
         script = (AIROOTFS / "usr/src/ashlar/rust/src/bin/ashlar-autorotate.rs").read_text()
@@ -494,60 +510,11 @@ class WayfireConfig(unittest.TestCase):
         snap = (AIROOTFS / "usr/src/ashlar/ashlar-snap/ashlar-snap.cpp").read_text()
         self.assertRegex(snap, r"view_unmapped_signal \*ev\) \{\s+ev->view->erase_data<move_listener_t>")
 
-    def test_a_window_dragged_from_the_top_only_closes_on_the_taskbar(self):
-        source = (AIROOTFS / "usr/local/bin/ashlar-shell").read_text()
-        body = source[source.index("    def _pull_window"):source.index("    def _handle_super_nav")]
-        body += source[source.index("    def _finish_window"):source.index("    # ---- A new window must never")]
-        for desktop, y, action, closes in ((True, 0.5, "close", False), (True, 0.95, "close", True),
-                                           (True, 0.5, "left", False), (False, 0.5, "close", True)):
-            with self.subTest(desktop=desktop, y=y, action=action), tempfile.TemporaryDirectory() as tmp:
-                if desktop:
-                    (Path(tmp) / "ashlar-desktop-mode").touch()
-                started, calls = [], []
-                fake = types.SimpleNamespace(Popen=lambda cmd, **_: started.append(cmd), DEVNULL=None)
-                space = {"RUNTIME": Path(tmp), "subprocess": fake}
-                exec("class Shell:\n" + body, space)
-                shell = space["Shell"]()
-                shell.pulling = shell.carrying = False
-                shell._over_windows = lambda: False
-                shell.wayfire = types.SimpleNamespace(call=lambda method, **kw: calls.append(method) or {"result": "ok"})
-                shell._pull_window("begin", 0.5, 0.01)
-                shell._pull_window("move", 0.5, y)
-                shell._finish_window(action)
-                self.assertEqual(bool(started), closes)
-                self.assertEqual(calls[0], "ashlar/grab-window" if desktop else "ashlar/pull-window")
-
     def test_blur_knows_about_rotated_screens(self):
         """Wayfire 0.11.0's own blur draws every window squeezed in portrait."""
         ini = (AIROOTFS / "home/ashlar/.config/wayfire.ini").read_text()
         self.assertIsNone(re.search(r"(?m)^  blur\b", ini))
         self.assertNotIn('"mvp", wf::gles::render_target_aligned', (AIROOTFS / "usr/src/ashlar/ashlar-blur/blur-base.cpp").read_text())
-
-
-class AirborneEar(unittest.TestCase):
-    """Notices speech. A frame is 80 ms, and here just as loud as its number."""
-
-    def hear(self, levels: list[int]):
-        source = (BIN / "airborne-voice").read_text()
-        parts = [ast.get_source_segment(source, node) for node in ast.parse(source).body
-                 if getattr(node, "name", "") in ("Ear", "frame_rms")]
-        names = {"math": math, "array": array, "LOUD_ROOM": 900.0}
-        exec("from __future__ import annotations\n" + "\n".join(parts), names)
-        ear = names["Ear"]()
-        for level in levels:
-            ear.hear(array.array("h", [level, -level] * 640).tobytes())
-        return ear
-
-    def test_keeps_the_first_words_when_speech_starts_at_once(self):
-        speech = [1500, 1800, 1400, 1700, 1600, 1500, 1700, 1500, 700, 2500, 3000, 2600, 2400]
-        ear = self.hear(speech + [100] * 13)
-        self.assertTrue(ear.speaking)
-        self.assertEqual((len(ear.frames), ear.silent_frames), (len(speech) + 13, 13))
-
-    def test_leaves_out_the_silence_before(self):
-        ear = self.hear([100] * 40 + [2000] * 10 + [100] * 3)
-        self.assertEqual((ear.speaking, len(ear.frames), ear.silent_frames), (True, 5 + 10 + 3, 3))
-        self.assertFalse(self.hear([100, 130, 90, 110] * 20).speaking)
 
 
 class WifiPanel(unittest.TestCase):

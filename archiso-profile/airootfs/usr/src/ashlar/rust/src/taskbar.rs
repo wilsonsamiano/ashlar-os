@@ -26,6 +26,8 @@ const EXTRA: &str = r#"[
 pub struct Config {
     pub pins: Vec<Json>,
     pub show_desktop: bool,
+    /// Whether the button for the on-screen keyboard is there
+    pub keyboard: bool,
 }
 
 fn list(text: &str) -> Vec<Json> {
@@ -34,7 +36,7 @@ fn list(text: &str) -> Vec<Json> {
 
 impl Default for Config {
     fn default() -> Config {
-        Config { pins: list(DEFAULT_PINS), show_desktop: true }
+        Config { pins: list(DEFAULT_PINS), show_desktop: true, keyboard: true }
     }
 }
 
@@ -49,12 +51,13 @@ impl Config {
             Some(Json::List(pins)) => pins.iter().filter(|pin| matches!(pin, Json::Object(_))).cloned().collect(),
             _ => list(DEFAULT_PINS),
         };
-        Config { pins, show_desktop: config.flag("show_desktop", true) }
+        Config { pins, show_desktop: config.flag("show_desktop", true), keyboard: config.flag("keyboard", true) }
     }
 
     /// Writes a new file and puts it in place of the old one, so that there is never half a file.
     pub fn save(&self) -> Result<()> {
-        let config = object([("pinned", Json::List(self.pins.clone())), ("show_desktop", self.show_desktop.into())]);
+        let pins = Json::List(self.pins.clone());
+        let config = object([("pinned", pins), ("show_desktop", self.show_desktop.into()), ("keyboard", self.keyboard.into())]);
         let new = home(FILE).with_extension("json.new");
         fs::create_dir_all(home(".config/ashlar"))?;
         fs::write(&new, config.pretty())?;
@@ -145,6 +148,7 @@ mod tests {
         assert_eq!((config.find("foot", ""), config.find("x", " foot "), config.find("", "")), (Some(0), Some(0), None));
         assert_eq!(Config::read("broken").pins.len(), 5);
         assert_eq!(Config::read(r#"{"pinned":[]}"#).pins.len(), 0);
+        assert!(config.keyboard && !Config::read(r#"{"keyboard":false}"#).keyboard);
         assert!(Config::read("{}").show_desktop && list(EXTRA).len() == 3);
     }
 

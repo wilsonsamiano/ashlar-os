@@ -1224,9 +1224,14 @@ pub fn monitor() -> Option<Object> {
 
 /// The width of a `monitor`
 pub fn width(monitor: &Object) -> i32 {
+    size(monitor).0
+}
+
+/// The width and height of a `monitor`
+pub fn size(monitor: &Object) -> (i32, i32) {
     let mut area = [0; 4]; // x, y, width, height
     unsafe { gdk_monitor_get_geometry(monitor.0, &mut area) };
-    area[2]
+    (area[2], area[3])
 }
 
 /// The right mouse button

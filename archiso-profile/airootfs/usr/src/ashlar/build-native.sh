@@ -32,7 +32,9 @@ verify_baseline_isa() {
 mkdir -p "$OUT_DIR"
 
 # The Rust programs, in rust/src/bin. They use nothing but Rust's own library, so this needs no internet.
-RUST_PROGRAMS=(ashlar-gestures ashlar-toplevel ashlar-autobrightness ashlar-autorotate ashlar-shell-host ashlar-lock-screen ashlar-theme ashlar-wallpaper airborne-mcp airborne-web)
+RUST_PROGRAMS=(ashlar-gestures ashlar-toplevel ashlar-autobrightness ashlar-autorotate ashlar-shell-host ashlar-lock-screen ashlar-theme ashlar-wallpaper ashlar-open airborne-mcp airborne-web)
+# The other names of ashlar-open. Each opens the screen that it is named after.
+SCREENS=(ashlar-home ashlar-rail ashlar-switcher ashlar-cascade ashlar-prism-bar ashlar-start ashlar-search ashlar-blackout airborne-voice)
 
 build_rust() {
     local target name bin
@@ -57,6 +59,9 @@ build_rust() {
         fi
         install -m 755 "$bin" "$OUT_DIR/$name.tmp"
         mv -f "$OUT_DIR/$name.tmp" "$OUT_DIR/$name"
+    done
+    for name in "${SCREENS[@]}"; do
+        ln -sfn ashlar-open "$OUT_DIR/$name"
     done
 }
 

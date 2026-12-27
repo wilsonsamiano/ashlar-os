@@ -1,28 +1,69 @@
 //! Where the cards of Cascade 3D are, at every moment of a flip. Free of GTK, so that it can be tested.
 
-pub const CARD_W: f64 = 430.0;
-pub const CARD_H: f64 = 285.0;
-pub const STAGE_W: f64 = 760.0;
-pub const STAGE_H: f64 = 440.0;
-const FRONT_X: f64 = 255.0;
-const FRONT_Y: f64 = 128.0;
-// What changes for every card further back
-const DEPTH_DX: f64 = 56.0;
-const DEPTH_DY: f64 = 28.0;
-const DEPTH_DW: f64 = 34.0;
-const DEPTH_DH: f64 = 22.0;
+/// Room for the title above the cards, and beside and below them
+const TOP: f64 = 46.0;
+const SIDE: f64 = 26.0;
+const BOTTOM: f64 = 24.0;
+/// This many cards show behind the front one. The next fades out.
+const BEHIND: f64 = 3.0;
 const MAX_BACK_DEPTH: f64 = 4.0;
-// The front card leaving towards the viewer
-const EXIT_DX: f64 = 145.0;
-const EXIT_DY: f64 = 68.0;
-const EXIT_DW: f64 = 48.0;
-const EXIT_DH: f64 = 32.0;
+// What changes for every card further back: how far it sticks out, as a part of the screen, and how much smaller it is
+const DEPTH_DX: f64 = 0.038;
+const DEPTH_DY: f64 = 0.031;
+const DEPTH_SHRINK: f64 = 0.055;
+// The front card leaving to the left, towards the viewer, as a part of its size
+const EXIT_DX: f64 = 0.46;
+const EXIT_DY: f64 = 0.02;
+const EXIT_GROW: f64 = 0.06;
 pub const OPEN_MS: f64 = 240.0;
 pub const FLIP_MS: f64 = 380.0;
 pub const CLOSE_MS: f64 = 200.0;
 const OPEN_SCALE: f64 = 0.88;
-const OPEN_DX: f64 = 38.0;
-const OPEN_DY: f64 = 20.0;
+/// A finger that lets go moves the stack on as if it had gone on for this many seconds.
+const GLIDE_S: f64 = 0.16;
+/// A swipe of this length always goes to another card.
+const SWIPE: f64 = 55.0;
+
+/// How big the cards are, and where the front one is. They fill almost the whole screen.
+#[derive(Clone, Copy, Debug)]
+pub struct Layout {
+    pub card_w: f64,
+    pub card_h: f64,
+    front_x: f64,
+    front_y: f64,
+    back_dx: f64,
+    back_dy: f64,
+}
+
+impl Layout {
+    pub fn of_screen(width: f64, height: f64) -> Layout {
+        let (back_dx, back_dy) = (width * DEPTH_DX, height * DEPTH_DY);
+        Layout {
+            card_w: (width - 2.0 * SIDE - BEHIND * back_dx).floor(),
+            card_h: (height - TOP - BOTTOM - BEHIND * back_dy).floor(),
+            front_x: SIDE,
+            front_y: TOP + BEHIND * back_dy,
+            back_dx,
+            back_dy,
+        }
+    }
+
+    /// How many cards a finger flips that moves this far. The front card stays under it.
+    pub fn flips(&self, distance: f64) -> f64 {
+        -distance / (self.card_w * EXIT_DX)
+    }
+
+    /// The card at rest after a swipe that began at `start` and has come to `position`. `distance` and `speed` are those
+    /// of the finger, in points and points a second.
+    pub fn settle(&self, start: f64, position: f64, distance: f64, speed: f64) -> f64 {
+        let target = (position + self.flips(speed * GLIDE_S)).round();
+        // Not when the finger went back at the end
+        if target == start.round() && distance.abs() > SWIPE && speed * distance >= 0.0 {
+            return target - distance.signum();
+        }
+        target
+    }
+}
 
 pub fn ease_out_cubic(t: f64) -> f64 {
     1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
@@ -57,8 +98,7 @@ pub fn flips_to(card: usize, position: f64, cards: usize) -> i64 {
 pub struct Pose {
     pub x: f64,
     pub y: f64,
-    pub scale_x: f64,
-    pub scale_y: f64,
+    pub scale: f64,
     pub opacity: f64,
     pub visible: bool,
     pub front: bool,
@@ -66,38 +106,32 @@ pub struct Pose {
 }
 
 /// `open` goes from 0 to 1 while Cascade opens, and `shown` from 1 to 0 while it closes.
-fn pose(depth: f64, open: f64, shown: f64) -> Pose {
+fn pose(layout: &Layout, depth: f64, open: f64, shown: f64) -> Pose {
     let life = open * shown;
-    let (mut width, mut height, mut x, mut y, opacity, in_reach);
+    let (scale, x, y, opacity, in_reach);
     if depth >= 0.0 {
-        let size = OPEN_SCALE + (1.0 - OPEN_SCALE) * open;
-        width = (CARD_W - depth * DEPTH_DW) * size;
-        height = (CARD_H - depth * DEPTH_DH) * size;
-        x = FRONT_X - depth * DEPTH_DX - (1.0 - open) * OPEN_DX;
-        y = FRONT_Y - depth * DEPTH_DY - (1.0 - open) * OPEN_DY;
+        // The right edge sticks out by the same amount for every card.
+        let size = 1.0 - depth * DEPTH_SHRINK;
+        x = layout.front_x + layout.card_w * (1.0 - size) + depth * layout.back_dx;
+        y = layout.front_y - depth * layout.back_dy;
+        scale = size;
         opacity = ((MAX_BACK_DEPTH - depth) / MAX_BACK_DEPTH).clamp(0.0, 1.0) * life;
         in_reach = depth < MAX_BACK_DEPTH;
     } else {
         let exit = -depth;
-        width = CARD_W + exit * EXIT_DW;
-        height = CARD_H + exit * EXIT_DH;
-        x = FRONT_X + exit * EXIT_DX;
-        y = FRONT_Y + exit * EXIT_DY;
+        x = layout.front_x - exit * EXIT_DX * layout.card_w;
+        y = layout.front_y + exit * EXIT_DY * layout.card_h;
+        scale = 1.0 + exit * EXIT_GROW;
         opacity = (1.0 - exit * 1.08).clamp(0.0, 1.0) * life;
         in_reach = exit < 1.02;
     }
-    // Closing moves everything back a little, so that it does not just vanish.
-    x += (1.0 - shown) * 28.0;
-    y += (1.0 - shown) * 18.0;
-    width *= 0.92 + 0.08 * shown;
-    height *= 0.92 + 0.08 * shown;
-
+    // Opening and closing change the size a little around the middle, so that nothing just appears or vanishes.
+    let zoom = (OPEN_SCALE + (1.0 - OPEN_SCALE) * open) * (0.92 + 0.08 * shown);
     let visible = in_reach && opacity > 0.004;
     Pose {
-        x,
-        y,
-        scale_x: (width / CARD_W).max(0.05),
-        scale_y: (height / CARD_H).max(0.05),
+        x: x + layout.card_w * scale * (1.0 - zoom) / 2.0,
+        y: y + layout.card_h * scale * (1.0 - zoom) / 2.0,
+        scale: (scale * zoom).max(0.05),
         opacity,
         visible,
         front: visible && (-0.18..=0.42).contains(&depth),
@@ -105,8 +139,18 @@ fn pose(depth: f64, open: f64, shown: f64) -> Pose {
     }
 }
 
-pub fn poses(position: f64, cards: usize, open: f64, shown: f64) -> Vec<Pose> {
-    (0..cards).map(|card| pose(depth(card, position, cards), open.clamp(0.0, 1.0), shown.clamp(0.0, 1.0))).collect()
+pub fn poses(layout: &Layout, position: f64, cards: usize, open: f64, shown: f64) -> Vec<Pose> {
+    let (open, shown) = (open.clamp(0.0, 1.0), shown.clamp(0.0, 1.0));
+    (0..cards).map(|card| pose(layout, depth(card, position, cards), open, shown)).collect()
+}
+
+/// The card at this point, the one furthest in front
+pub fn card_at(layout: &Layout, poses: &[Pose], x: f64, y: f64) -> Option<usize> {
+    let hit = |pose: &Pose| {
+        let (right, bottom) = (pose.x + layout.card_w * pose.scale, pose.y + layout.card_h * pose.scale);
+        pose.visible && (pose.x..right).contains(&x) && (pose.y..bottom).contains(&y)
+    };
+    paint_order(poses).into_iter().rev().find(|card| hit(&poses[*card]))
 }
 
 /// The cards from back to front, in which order they have to be drawn
@@ -120,12 +164,48 @@ pub fn paint_order(poses: &[Pose]) -> Vec<usize> {
 mod tests {
     use super::*;
 
+    fn wide() -> Layout {
+        Layout::of_screen(1280.0, 853.0)
+    }
+
     #[test]
     fn at_rest() {
-        let poses = poses(0.0, 5, 1.0, 1.0);
-        assert_eq!((poses[0].x, poses[0].y, poses[0].scale_x, poses[0].opacity), (FRONT_X, FRONT_Y, 1.0, 1.0));
-        assert!(poses[0].front && !poses[1].front && poses[1].x < poses[0].x && poses[1].y < poses[0].y);
+        let layout = wide();
+        let poses = poses(&layout, 0.0, 5, 1.0, 1.0);
+        assert_eq!((poses[0].x, poses[0].y, poses[0].scale, poses[0].opacity), (layout.front_x, layout.front_y, 1.0, 1.0));
+        assert!(poses[0].front && !poses[1].front && poses[1].x > poses[0].x && poses[1].y < poses[0].y);
         assert_eq!(paint_order(&poses), [4, 3, 2, 1, 0]);
+    }
+
+    #[test]
+    fn fills_almost_the_whole_screen() {
+        for (width, height) in [(1280.0, 853.0), (853.0, 1280.0)] {
+            let layout = Layout::of_screen(width, height);
+            assert!(layout.card_w > width * 0.8 && layout.card_h > height * 0.8, "{layout:?}");
+            for pose in &poses(&layout, 0.0, 4, 1.0, 1.0) {
+                let (right, bottom) = (pose.x + layout.card_w * pose.scale, pose.y + layout.card_h * pose.scale);
+                assert!(pose.x >= SIDE && pose.y >= TOP - 1.0 && right <= width - SIDE + 1.0 && bottom <= height - BOTTOM + 1.0, "{pose:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_swipe_follows_the_finger_and_goes_on() {
+        let layout = wide();
+        // The front card moves exactly as far as the finger.
+        let moved = poses(&layout, layout.flips(-200.0), 4, 1.0, 1.0);
+        assert!((moved[0].x - (layout.front_x - 200.0)).abs() < 0.01);
+        let settle = |distance: f64, speed| layout.settle(0.0, layout.flips(distance), distance, speed);
+        assert_eq!([settle(-60.0, -10.0), settle(60.0, 10.0), settle(-20.0, 0.0), settle(-30.0, -2500.0)], [1.0, -1.0, 0.0, 1.0]);
+        assert_eq!([settle(-150.0, 400.0), settle(-900.0, -100.0)], [0.0, 2.0]); // taken back; two cards on
+    }
+
+    #[test]
+    fn finds_the_card_under_the_finger() {
+        let layout = wide();
+        let poses = poses(&layout, 0.0, 4, 1.0, 1.0);
+        let at = |x, y| card_at(&layout, &poses, x, y);
+        assert_eq!([at(600.0, 500.0), at(1130.0, 500.0), at(600.0, 110.0), at(5.0, 5.0)], [Some(0), Some(1), Some(1), None]);
     }
 
     #[test]
@@ -138,12 +218,12 @@ mod tests {
     #[test]
     fn a_flip_never_jumps() {
         for (cards, direction) in [(5, 1.0), (5, -1.0), (9, 1.0)] {
-            let mut before = poses(0.0, cards, 1.0, 1.0);
+            let mut before = poses(&wide(), 0.0, cards, 1.0, 1.0);
             for frame in 1..=24 {
-                let now = poses(ease_out_cubic(frame as f64 / 24.0) * direction, cards, 1.0, 1.0);
+                let now = poses(&wide(), ease_out_cubic(frame as f64 / 24.0) * direction, cards, 1.0, 1.0);
                 for (a, b) in before.iter().zip(&now) {
                     if a.visible && b.visible {
-                        assert!((a.x - b.x).abs() < 30.0 && (a.y - b.y).abs() < 30.0, "{a:?} {b:?}");
+                        assert!((a.x - b.x).abs() < 75.0 && (a.y - b.y).abs() < 30.0, "{a:?} {b:?}");
                     } else {
                         assert!(a.opacity.max(b.opacity) < 0.25, "{a:?} {b:?}");
                     }
@@ -161,7 +241,7 @@ mod tests {
 
     #[test]
     fn closing_fades_everything() {
-        assert!(poses(0.0, 4, 1.0, 0.0).iter().all(|pose| !pose.visible));
-        assert!(poses(0.0, 4, 0.0, 1.0).iter().all(|pose| !pose.visible));
+        assert!(poses(&wide(), 0.0, 4, 1.0, 0.0).iter().all(|pose| !pose.visible));
+        assert!(poses(&wide(), 0.0, 4, 0.0, 1.0).iter().all(|pose| !pose.visible));
     }
 }

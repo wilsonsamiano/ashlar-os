@@ -273,6 +273,7 @@ struct Customize {
     taskbar: Weak<Taskbar>,
     content: Object,
     show_desktop: Object,
+    keyboard: Object,
     pinned: Object,
     search: Object,
     /// What is in the upper list now
@@ -293,19 +294,25 @@ impl Customize {
             taskbar: taskbar.me.clone(),
             content: gtk::column(8).size(380, -1),
             show_desktop: gtk::switch(taskbar.config.borrow().show_desktop),
+            keyboard: gtk::switch(taskbar.config.borrow().keyboard),
             pinned: gtk::column(4),
             search: gtk::search_field("Search apps to pin…"),
             shown: RefCell::default(),
             offers: RefCell::default(),
         });
-        let reset = gtk::button("Reset").tooltip("Restore default pinned apps & Show Desktop");
+        let reset = gtk::button("Reset").tooltip("Restore default pinned apps & buttons");
         list.on_click(&reset, |list| {
             list.change(|config| *config = Config::default());
             list.show_desktop.switch_to(true);
+            list.keyboard.switch_to(true);
         });
         list.show_desktop.on("notify::active", list.handler(|list, _| {
             let on = list.show_desktop.is_switched_on();
             list.change(|config| config.show_desktop = on);
+        }));
+        list.keyboard.on("notify::active", list.handler(|list, _| {
+            let on = list.keyboard.is_switched_on();
+            list.change(|config| config.keyboard = on);
         }));
         list.search.on("search-changed", list.handler(|list, _| list.filter()));
 
@@ -319,11 +326,12 @@ impl Customize {
             offered.clone().with(&widget);
             list.offers.borrow_mut().push(Offer { app, widget, pin });
         }
-        let switch = gtk::label("Show Desktop corner button").left().hexpand();
+        let switch = |name: &str, switch: &Object| gtk::row(10).with(&gtk::label(name).left().hexpand()).with(switch);
         list.content
             .clone()
             .with(&gtk::row(8).with(&title("Customize Taskbar")).with(&reset).with(&taskbar.close_button()))
-            .with(&gtk::row(10).with(&switch).with(&list.show_desktop))
+            .with(&switch("Show Desktop corner button", &list.show_desktop))
+            .with(&switch("Keyboard button", &list.keyboard))
             .with(&gtk::separator())
             .with(&section("Pinned on Taskbar"))
             .with(&gtk::list_scroller(&list.pinned, 160))

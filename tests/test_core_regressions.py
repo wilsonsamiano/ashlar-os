@@ -516,7 +516,10 @@ class StoreAiApps(unittest.TestCase):
     def test_web_apps_have_one_set_of_window_buttons(self):
         """Brave shows its own in every installed website, also with the system's title bar."""
         frame = (AIROOTFS / "usr/src/ashlar/ashlar-decoration/deco-subsurface.cpp").read_text()
-        code = frame[frame.index("static bool is_web_app"):frame.index("static const own_buttons_t *find_own_buttons")]
+        start = frame.index("static bool is_web_app")
+        code = frame[start:frame.index("\n}\n", start) + 3]
+        # Their own bar takes the place of the title bar, so that there is one.
+        self.assertIn("deco->app_has_bar ? thickness : titlebar", frame)
         names = {"brave-kmginadceoohphchbhblodgccgebnbci-Default": 1, "brave-kmginadceoohphchbhblodgccgebnbci-Profile 1": 1,
                  "brave-www.youtube.com__-Default": 0, "chrome-localhost__page.html-Default": 0,
                  "chrome-kmginadceoohphchbhblodgccgebnbci-Default": 1, "brave-browser": 0, "chromium": 0, "x-Default": 0}

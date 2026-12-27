@@ -84,6 +84,28 @@ pub fn rotated(ini: &str, output: &str, transform: &str, touchscreens: &[String]
     lines.join("\n") + "\n"
 }
 
+/// The side of the picture the camera is on: left 0, right 1, top 2, bottom 3.
+/// The camera is in the middle of the top of the panel. Wayfire's map puts that point on the right for
+/// 90°, the bottom for 180°, and the left for 270°.
+pub fn camera_edge(transform: &str) -> i32 {
+    match transform {
+        "90" => 1,
+        "180" => 3,
+        "270" => 0,
+        _ => 2,
+    }
+}
+
+/// The rotation to offer while auto-rotate is locked and the tablet is held another way.
+/// None when the screen already matches, when rotation is free, or during a portrait game.
+pub fn rotate_offer(locked: bool, game: bool, screen: &str, held: &str) -> Option<&'static str> {
+    if !locked || game {
+        return None;
+    }
+    let wanted = transform_for(held)?;
+    (screen != wanted).then_some(wanted)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -115,5 +137,32 @@ mod tests {
             assert_eq!(transform, expected);
         }
         assert_eq!((transform_for("right-up"), transform_for("undefined")), (Some("270"), None));
+    }
+
+    #[test]
+    fn the_button_sits_under_the_camera() {
+        // The same map as ashlar-gestures: native (x, y) to the picture.
+        let picture = |transform, (x, y)| match transform {
+            "90" => (1.0 - y, x),
+            "180" => (1.0 - x, 1.0 - y),
+            "270" => (y, 1.0 - x),
+            _ => (x, y),
+        };
+        let camera = (0.5, 0.0);
+        let edge = |x, y| if x > 0.9 { 1 } else if y > 0.9 { 3 } else if x < 0.1 { 0 } else { 2 };
+        for transform in ["normal", "90", "180", "270"] {
+            let (x, y) = picture(transform, camera);
+            assert_eq!(camera_edge(transform), edge(x, y), "{transform}");
+        }
+    }
+
+    #[test]
+    fn a_locked_turn_can_be_accepted() {
+        assert_eq!(rotate_offer(true, false, "normal", "left-up"), Some("90"));
+        assert_eq!(rotate_offer(true, false, "90", "left-up"), None);
+        assert_eq!(rotate_offer(true, false, "90", "normal"), Some("normal"));
+        assert_eq!(rotate_offer(false, false, "normal", "left-up"), None);
+        assert_eq!(rotate_offer(true, true, "normal", "left-up"), None);
+        assert_eq!(rotate_offer(true, false, "90", "undefined"), None);
     }
 }

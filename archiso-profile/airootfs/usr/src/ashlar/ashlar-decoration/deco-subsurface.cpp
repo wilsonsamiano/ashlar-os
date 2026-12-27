@@ -29,10 +29,26 @@ extern "C"
 #include "deco-layout.hpp"
 #include "deco-theme.hpp"
 #include <wayfire/window-manager.hpp>
+#include <wayfire/txn/transaction-manager.hpp>
 
 #include <wayfire/plugins/common/cairo-util.hpp>
 
 #include <cairo.h>
+
+/**
+ * Websites installed as apps in Brave or Chromium. They always draw a bar, also with the system's title bar, and its
+ * menu is nowhere else. So it takes the place of the frame's title bar, and only the corner with the frame's buttons is
+ * seen, instead of theirs.
+ *
+ * Each has a name of its own: brave-<32 letters from a to p>-Default, or with "Profile 1" at the end. A website that is
+ * only opened in its own window, as the YouTube tile does, is brave-www.youtube.com__-Default. It has no such bar.
+ */
+static bool is_web_app(const std::string& app_id)
+{
+    const auto start = app_id.find('-') + 1;
+    const bool browser = app_id.starts_with("brave-") || app_id.starts_with("chrome-");
+    return browser && (app_id.find_first_not_of("abcdefghijklmnop", start) == start + 32) && (app_id[start + 32] == '-');
+}
 
 class simple_decoration_node_t : public wf::scene::node_t, public wf::pointer_interaction_t,
     public wf::touch_interaction_t
@@ -111,6 +127,9 @@ class simple_decoration_node_t : public wf::scene::node_t, public wf::pointer_in
 
     int current_thickness;
     int current_titlebar;
+    /** How much of it is above the app: all of it, or only the edge when the app's own bar takes its place */
+    int current_top;
+    bool app_has_bar = false;
 
     /** The corner that button_cover_node_t kept the app from drawing. What is behind the app is still drawn there. */
     wf::regionf_t left_out;
@@ -135,6 +154,7 @@ class simple_decoration_node_t : public wf::scene::node_t, public wf::pointer_in
                 wf::decor::BUTTON_TOGGLE_MAXIMIZE | wf::decor::BUTTON_CLOSE));
         }
 
+        app_has_bar = !view->parent && is_web_app(view->get_app_id());
         // make sure to hide frame if the view is fullscreen
         update_decoration_size();
     }
@@ -155,13 +175,14 @@ class simple_decoration_node_t : public wf::scene::node_t, public wf::pointer_in
 
     wf::pointf_t get_offset()
     {
-        return get_client_inset() + wf::pointf_t{(double)-current_thickness, (double)-current_titlebar};
+        return get_client_inset() + wf::pointf_t{(double)-current_thickness, (double)-current_top};
     }
 
     void render(const wf::scene::render_instruction_t& data)
     {
         auto origin = get_offset();
-        if ((current_titlebar <= 0) || (size.width <= 0))
+        // A new window is empty at first, and lower than the title bar if the bar is not above the app.
+        if ((current_titlebar <= 0) || (size.width <= 0) || (size.height <= current_titlebar))
         {
             return;
         }
@@ -182,6 +203,11 @@ class simple_decoration_node_t : public wf::scene::node_t, public wf::pointer_in
         {
             if (item->get_type() == wf::decor::DECORATION_AREA_TITLE)
             {
+                if (app_has_bar)
+                {
+                    continue;
+                }
+
                 wf::geometry_t title_geometry = item->get_geometry() + origin;
                 update_title(title_geometry.width, title_geometry.height, data.target.scale);
                 if (title_texture.tex.get_texture() != NULL)
@@ -396,10 +422,28 @@ class simple_decoration_node_t : public wf::scene::node_t, public wf::pointer_in
             layout.resize(size.width, size.height);
             if (!view->toplevel()->current().fullscreen)
             {
-                this->cached_region = layout.calculate_region();
+                update_region();
             }
 
             view->damage();
+        }
+    }
+
+    /** Where the frame takes touches. The app moves the window by its own bar. */
+    void update_region()
+    {
+        cached_region = layout.calculate_region();
+        if (app_has_bar)
+        {
+            for (auto area : layout.get_renderable_areas())
+            {
+                // A new window has no size yet, and the title less than none.
+                auto title = area->get_geometry();
+                if ((area->get_type() == wf::decor::DECORATION_AREA_TITLE) && (title.width > 0) && (title.height > 0))
+                {
+                    cached_region ^= title;
+                }
+            }
         }
     }
 
@@ -410,13 +454,15 @@ class simple_decoration_node_t : public wf::scene::node_t, public wf::pointer_in
         {
             current_thickness = 0;
             current_titlebar  = 0;
+            current_top = 0;
             this->cached_region.clear();
         } else
         {
             current_thickness = theme.get_border_size();
             current_titlebar  =
                 theme.get_title_height() + theme.get_border_size();
-            this->cached_region = layout.calculate_region();
+            current_top = app_has_bar ? current_thickness : current_titlebar;
+            update_region();
         }
     }
 };
@@ -471,21 +517,6 @@ static const own_buttons_t apps_with_own_buttons[] = {
     {"antigravity-app", 100, 41},
 };
 
-/** Websites installed as apps in Brave or Chromium. Their bar has window buttons also with the system's title bar. */
-static const own_buttons_t web_app_buttons = {"", 86, 28};
-
-/**
- * Each has a name of its own: brave-<32 letters from a to p>-Default, or with "Profile 1" at the end. A website that is
- * only opened in its own window, as the YouTube tile does, is brave-www.youtube.com__-Default. It has no such buttons,
- * and the cover would hide a corner of the page.
- */
-static bool is_web_app(const std::string& app_id)
-{
-    const auto start = app_id.find('-') + 1;
-    const bool browser = app_id.starts_with("brave-") || app_id.starts_with("chrome-");
-    return browser && (app_id.find_first_not_of("abcdefghijklmnop", start) == start + 32) && (app_id[start + 32] == '-');
-}
-
 static const own_buttons_t *find_own_buttons(const std::string& app_id)
 {
     for (auto& buttons : apps_with_own_buttons)
@@ -496,7 +527,7 @@ static const own_buttons_t *find_own_buttons(const std::string& app_id)
         }
     }
 
-    return is_web_app(app_id) ? &web_app_buttons : nullptr;
+    return nullptr;
 }
 
 /**
@@ -510,6 +541,8 @@ class button_cover_node_t : public wf::scene::node_t, public wf::pointer_interac
     std::weak_ptr<wf::toplevel_view_interface_t> _view;
     std::weak_ptr<simple_decoration_node_t> deco;
     const own_buttons_t buttons;
+    /** The frame's own buttons are behind this corner, and are to be seen there. */
+    const bool is_window;
     static constexpr double OVERHANG = 60;
 
     wlr_surface *get_surface()
@@ -528,8 +561,8 @@ class button_cover_node_t : public wf::scene::node_t, public wf::pointer_interac
 
   public:
     button_cover_node_t(wayfire_toplevel_view view, std::shared_ptr<simple_decoration_node_t> deco,
-        const own_buttons_t& buttons) :
-        node_t(false), _view(view->weak_from_this()), deco(deco), buttons(buttons)
+        const own_buttons_t& buttons, bool is_window = false) :
+        node_t(false), _view(view->weak_from_this()), deco(deco), buttons(buttons), is_window(is_window)
     {}
 
     /** This is in front of the app and the frame is right behind it, so between the two only the app is left out. */
@@ -560,7 +593,7 @@ class button_cover_node_t : public wf::scene::node_t, public wf::pointer_interac
     std::optional<wf::scene::input_node_t> find_node_at(const wf::pointf_t& at) override
     {
         auto box = get_bounding_box();
-        if ((at.x < box.x) || (at.y < box.y) || (at.x >= box.x + box.width) || (at.y >= box.y + box.height))
+        if (is_window || (at.x < box.x) || (at.y < box.y) || (at.x >= box.x + box.width) || (at.y >= box.y + box.height))
         {
             return {};
         }
@@ -637,7 +670,7 @@ class button_cover_node_t : public wf::scene::node_t, public wf::pointer_interac
             // In a narrow window, Brave's bar is wider than the window and sticks out past the frame.
             corner.width += corner.width > 0 ? OVERHANG : 0;
             self->leave_out(damage & corner, damage);
-            if (!our_damage.empty())
+            if (!our_damage.empty() && !self->is_window)
             {
                 instructions.push_back(wf::scene::render_instruction_t{
                     .instance = this,
@@ -707,6 +740,24 @@ wf::simple_decorator_t::simple_decorator_t(wayfire_toplevel_view view)
 
 void wf::simple_decorator_t::cover_own_buttons()
 {
+    if (!view->parent && !cover && is_web_app(view->get_app_id()))
+    {
+        // The frame's buttons are squares as high as the title bar, and reach over the edge on the right.
+        const double height = deco->theme.get_title_height();
+        const double edge   = deco->theme.get_border_size();
+        cover = std::make_shared<button_cover_node_t>(view, deco, own_buttons_t{"", 3 * (height + edge) - edge, height}, true);
+        wf::scene::add_front(view->get_surface_root_node(), cover);
+        if (!deco->app_has_bar)
+        {
+            // It got a whole title bar before it said who it is.
+            deco->app_has_bar = true;
+            deco->update_decoration_size();
+            wf::get_core().tx_manager->schedule_object(view->toplevel());
+        }
+
+        return;
+    }
+
     auto buttons = find_own_buttons(view->get_app_id());
     if (buttons && !cover && !view->parent)
     {
@@ -739,6 +790,6 @@ wf::decoration_margins_t wf::simple_decorator_t::get_margins(const wf::toplevel_
         .left   = (double)thickness,
         .right  = (double)thickness,
         .bottom = (double)thickness,
-        .top    = (double)titlebar,
+        .top    = (double)(deco->app_has_bar ? thickness : titlebar),
     };
 }

@@ -946,6 +946,20 @@ pub fn osd_window(title: &str, namespace: &str) -> Object {
     }
 }
 
+/// Moves a layer window against one side (left 0, right 1, top 2, bottom 3), centered on the other.
+/// It does not take the keyboard or push other windows aside.
+pub fn pin_to_edge(window: &Object, edge: i32, margin: i32) {
+    unsafe {
+        for side in 0..4 {
+            let against = c_int::from(side == edge);
+            gtk_layer_set_anchor(window.0, side, against);
+            gtk_layer_set_margin(window.0, side, if against == 1 { margin } else { 0 });
+        }
+        gtk_layer_set_exclusive_zone(window.0, 0);
+        gtk_layer_set_keyboard_mode(window.0, 0);
+    }
+}
+
 /// The same, but without the taskbar and the on-screen keyboard, so that these never hide a part of it
 pub fn menu_window(title: &str, namespace: &str) -> Object {
     let window = screen_window(title, namespace, Layer::Overlay);

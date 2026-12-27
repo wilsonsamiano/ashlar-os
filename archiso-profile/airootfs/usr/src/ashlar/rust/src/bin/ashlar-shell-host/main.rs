@@ -16,6 +16,7 @@ mod home;
 mod menus;
 mod panel;
 mod rail;
+mod rotate;
 mod search;
 mod start;
 mod switcher;
@@ -112,6 +113,7 @@ impl Shell {
             ("search", _) => self.simple_command(|shell| &shell.search, action, |on_closed| Some(SearchScreen::open(on_closed))),
             ("airborne", _) => self.simple_command(|shell| &shell.airborne, action, |on_closed| Airborne::open(on_closed)),
             ("blackout", _) => self.simple_command(|shell| &shell.blackout, action, |on_closed| Some(Blackout::open(on_closed))),
+            ("rotate", _) => rotate::command(action),
             _ => format!("err unknown-surface:{surface}"),
         }
     }
@@ -620,10 +622,11 @@ fn main() -> std::io::Result<()> {
     });
 
     shell.replace_strays();
-    if gtk::start()
-        && let Err(error) = volume::start()
-    {
-        eprintln!("volume indicator: {error}");
+    if gtk::start() {
+        if let Err(error) = volume::start() {
+            eprintln!("volume indicator: {error}");
+        }
+        rotate::start();
     }
     gtk::run_main_loop();
 

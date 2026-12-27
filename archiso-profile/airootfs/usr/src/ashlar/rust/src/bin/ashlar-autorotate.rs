@@ -4,7 +4,7 @@
 
 use ashlar_native::json::Json;
 use ashlar_native::rotation::{self, CALIBRATION, transform_for};
-use ashlar_native::{home, runtime_dir};
+use ashlar_native::{home, runtime_dir, tell_shell};
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::fs;
 use std::io::Write;
@@ -299,6 +299,19 @@ fn follow(orientation: &str) {
     if !locked() && !game_mode().exists() && current() != transform {
         turn(transform);
     }
+    offer();
+}
+
+/// Shows or hides the button under the camera. Sent only when the answer changes.
+fn offer() {
+    let held = remembered("orientation").unwrap_or_default();
+    let next = rotation::rotate_offer(locked(), game_mode().exists(), &current(), &held);
+    let text = next.unwrap_or("hide");
+    if remembered("offer").as_deref() == Some(text) {
+        return;
+    }
+    remember("offer", text);
+    let _ = tell_shell("rotate", text);
 }
 
 fn watch() -> std::io::Result<()> {
@@ -322,6 +335,7 @@ fn watch() -> std::io::Result<()> {
         turn("normal");
     }
     remember("status", if locked() { "locked" } else { "unlocked" });
+    offer();
     loop {
         if let Some(sensor) = Sensor::open() {
             loop {
@@ -392,5 +406,6 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     }
+    offer();
     ExitCode::SUCCESS
 }

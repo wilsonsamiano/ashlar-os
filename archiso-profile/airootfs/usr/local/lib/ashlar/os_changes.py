@@ -1,8 +1,8 @@
-"""Finds the AshlarOS files that were edited on this tablet, so that an update can keep them and
-the person can send them to the AshlarOS repository.
+"""Finds the AshlarOS files that were edited on this tablet, so that an update can keep them.
 
-A file counts as edited when it differs from the AshlarOS version the tablet was last updated to.
-Personal files, passwords, Wi-Fi details and sign-ins are never collected.
+A file counts as edited when it differs from the AshlarOS version the tablet was last updated to. The new version's
+copy of this runs before anything of it is compiled, so it can't be in Rust. `ashlar-changes` finds edits in the same
+way (rust/src/os_changes.rs), and it alone decides what can be sent: change both.
 """
 
 from __future__ import annotations
@@ -27,8 +27,6 @@ PER_TABLET = (
 )
 # The AshlarOS files in the home folder that an update replaces. Theme files are left out: picking a theme rewrites them.
 HOME_MERGED = (".bashrc", "AGENTS.md", "CLAUDE.md", ".config/wayfire.ini", ".config/foot/foot.ini")
-# Worth sending, but never replaced by an update.
-HOME_SENT = (".config/ashlar/shell.css", ".config/ashlar/store-catalog.json", "ashlar-changes.md")
 # Folders where a file that AshlarOS does not ship was most likely added on purpose.
 NEW_FILE_DIRS = (
     "usr/local/bin", "usr/local/sbin", "usr/local/lib/ashlar", "usr/src/ashlar", "usr/share/applications",
@@ -39,16 +37,6 @@ NEW_FILE_DIRS = (
 )
 MAX_SIZE = 1_000_000
 
-SECRETS = (
-    ("a sign-in key", re.compile(
-        r"-----BEGIN [A-Z ]*PRIVATE KEY|\bgh[pousr]_\w{20}|\bgithub_pat_\w{20}|\bsk-[\w-]{20}|\bAIza[\w-]{30}|\bxox[abprs]-[\w-]{10}"
-        r"|\bAKIA[A-Z0-9]{16}|\btskey-[\w-]{10}|\beyJ[\w-]{15,}\.[\w-]{10,}|\bBearer\s+[\w.-]{20}")),
-    ("a password", re.compile(
-        r"(?i)(?:passw(?:or)?d|passphrase|psk|secret|token|api[_-]?key)[\"']?\s*[=:]\s*[\"'][^\"'{}$\s]{6,}[\"']")),
-    ("an email address", re.compile(r"\b[\w.+-]+@(?!example\.)[\w-]+\.(?:com|net|org|edu|io|me|co|us)\b(?!:)")),
-)
-PLAIN_PASSWORD = re.compile(r"(?im)^\s*(?:export\s+)?\w*(?:passw(?:or)?d|passphrase|psk|secret|token|api_?key)\w*\s*=\s*[^\s\"'$({]{6,}\s*$")
-
 
 @dataclass
 class Change:
@@ -56,7 +44,6 @@ class Change:
     kind: str  # "changed", "new", "removed"
     old: bytes = b""
     new: bytes = b""
-    skipped: str = ""  # why it must not be sent
     replaced: bool = False  # the update brings its own newer version
     uploaded: bool = False  # the repository has had exactly this file, so it needs no combining and no sending
 
@@ -123,9 +110,8 @@ def _merged_by_update(rel: str) -> bool:
 def shipped_changes(root: Path, base: Path) -> list[Change]:
     """Files AshlarOS shipped that are no longer the same on this tablet."""
     found = []
-    sent = {f"{HOME}/{f}" for f in HOME_SENT}
     for rel in _files(base):
-        if not (_merged_by_update(rel) or rel in sent):
+        if not _merged_by_update(rel):
             continue
         old = _read(base / rel)
         if not _exists(root / rel):
@@ -153,7 +139,6 @@ def added_files(root: Path, base: Path) -> list[Change]:
     rels = []
     for folder in NEW_FILE_DIRS:
         rels += [f"{folder}/{f}" for f in _files(root / folder)]
-    rels += [f"{HOME}/{f}" for f in HOME_SENT if (root / HOME / f).is_file()]
     rels = [r for r in dict.fromkeys(rels) if r not in shipped]
     owned = _from_a_package(root, rels)
     found = []
@@ -170,95 +155,11 @@ def added_files(root: Path, base: Path) -> list[Change]:
     return found
 
 
-def wifi_secrets(root: Path) -> list[bytes]:
-    """The names and passwords of the saved networks, to make sure that none of them is sent."""
-    found = []
-    for saved in (root / "etc/NetworkManager/system-connections").glob("*"):
-        for line in saved.read_bytes().splitlines():
-            key, _, value = line.partition(b"=")
-            if key.strip() in (b"ssid", b"psk", b"password", b"identity") and len(value.strip()) >= 6:
-                found.append(value.strip())
-    return found
-
-
-def why_private(change: Change, wifi: list[bytes]) -> str:
-    before = set(change.old.splitlines())
-    added = b"\n".join(l for l in change.new.splitlines() if l not in before)
-    if any(secret in added for secret in wifi):
-        return "it contains Wi-Fi details"
-    text = added.decode(errors="replace")
-    for what, pattern in SECRETS:
-        if pattern.search(text):
-            return f"it seems to contain {what}"
-    if PLAIN_PASSWORD.search(text) and not change.path.endswith((".py", ".cpp", ".c")):
-        return "it seems to contain a password"
-    return ""
-
-
-def added_packages(root: Path, tree: Path | None) -> list[str]:
-    """Packages someone installed on the tablet, which a fix may depend on."""
-    listing = tree / "archiso-profile/packages.x86_64" if tree else None
-    if listing is None or not listing.is_file() or not shutil.which("pacman"):
-        return []
-    shipped = {l.strip() for l in listing.read_text().splitlines()}
-    done = subprocess.run(["pacman", "-Qqe", "--dbpath", str(root / "var/lib/pacman")], capture_output=True, text=True)
-    return sorted(set(done.stdout.split()) - shipped)
-
-
-def collect(root: Path, base: Path) -> list[Change]:
-    """Everything that can be sent. Files that must stay on the tablet have .skipped set."""
-    wifi = wifi_secrets(root)
-    found = shipped_changes(root, base) + added_files(root, base)
-    for change in found:
-        change.skipped = why_private(change, wifi) or ("it is not a text file" if change.binary else "")
-    return found
-
-
-def diff(changes: list[Change]) -> str:
-    """One patch that `git apply` understands, made from the text files in changes."""
-    with tempfile.TemporaryDirectory() as tmp:
-        for change in changes:
-            for side, content, missing in (("a", change.old, "new"), ("b", change.new, "removed")):
-                if change.kind != missing:
-                    target = Path(tmp, side, change.path)
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    target.write_bytes(content)
-        for side in "ab":
-            Path(tmp, side).mkdir(exist_ok=True)
-        done = subprocess.run(
-            ["git", "-c", "core.quotepath=off", "diff", "--no-index", "--no-color", "--no-ext-diff", "--no-prefix", "a", "b"],
-            cwd=tmp, capture_output=True,
-        )
-    return done.stdout.decode(errors="replace")
-
-
-def report(changes: list[Change], commit: str, packages: list[str]) -> str:
-    sent = [c for c in changes if not c.skipped]
-    kept = [c for c in changes if c.skipped]
-    lines = [
-        "AshlarOS changes made on the tablet",
-        f"Made from AshlarOS version: {commit or 'unknown'}",
-        f"Saved: {datetime.date.today().isoformat()}",
-        "", "Files in this list:", *([f"  {c.kind:8} /{c.path}" for c in sent] or ["  none"]),
-    ]
-    if kept:
-        lines += ["", "Left out:", *[f"  /{c.path}: {c.skipped}" for c in kept]]
-    if packages:
-        lines += ["", "Packages added on the tablet:", "  " + " ".join(packages)]
-    return "\n".join(lines) + "\n\n" + (diff(sent) if sent else "")
-
-
-def save_report(root: Path, text: str) -> Path:
-    downloads = root / HOME / "Downloads"
-    downloads.mkdir(exist_ok=True)
-    stem = f"ashlar-changes-{datetime.datetime.now():%Y-%m-%d-%H%M}"
-    target = downloads / f"{stem}.txt"
-    target.write_text(text)
-    if os.geteuid() == 0:
-        owner = (root / HOME).stat()
-        for path in (downloads, target):
-            os.chown(path, owner.st_uid, owner.st_gid)
-    return target
+def save_edits(root: Path) -> str:
+    """The name of the file in Downloads with everything that can be sent. The installed version of this tool makes it."""
+    done = subprocess.run([root / "usr/local/bin/ashlar-changes", "--save"], capture_output=True, text=True, timeout=300,
+                          env={**os.environ, "ASHLAR_ROOT_DIR": str(root)})
+    return done.stdout.strip() if done.returncode == 0 else ""
 
 
 def _runs(rel: str, content: bytes) -> bool:
@@ -541,12 +442,14 @@ def merge(root: Path, tree: Path, commit: str = "", ask: bool = False) -> int:
             print(f"✓ {len(uploaded)} file{'s' if len(uploaded) != 1 else ''} changed on this tablet "
                   f"{'are' if len(uploaded) != 1 else 'is'} already on GitHub. Nothing to do for {'them' if len(uploaded) != 1 else 'it'}.")
         if clashes:
-            everything = collect(root, base / OVERLAY)
-            saved = save_report(root, report(everything, recorded_commit(root), added_packages(root, base)))
+            try:
+                saved = save_edits(root)
+            except (OSError, subprocess.SubprocessError):
+                saved = ""
             print("These files were changed on this tablet and also on GitHub, in the same place:")
             for rel in clashes:
                 print(f"    /{rel}")
-            print(f"Your version of them is saved in Downloads as {saved.name}.")
+            print(f"Your version of them is saved in Downloads as {saved}." if saved else f"Copies of yours are in {folder}.")
             if ask:
                 print("Nothing was changed yet. Confirm to use the GitHub version of these files.")
                 return 4
@@ -572,19 +475,6 @@ def check(root: Path, commit: str) -> str:
             return "update" if history is None or history.differs_from(root) else "mine"
         except (OSError, subprocess.SubprocessError):
             return "update"
-
-
-def mark_uploaded(root: Path, changes: list[Change]) -> None:
-    """Find the changes that are on GitHub already."""
-    if not changes:
-        return
-    with tempfile.TemporaryDirectory(dir="/var/tmp") as tmp:
-        history = fetch_history(root, Path(tmp), update_source(root)[1])
-        for change in changes if history else []:
-            try:
-                change.uploaded = change.kind != "removed" and history.had(change.path, change.new)
-            except (OSError, subprocess.SubprocessError):
-                return
 
 
 def main(args: list[str]) -> int:

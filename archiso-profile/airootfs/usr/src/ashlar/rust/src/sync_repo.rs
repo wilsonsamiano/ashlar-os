@@ -1,7 +1,6 @@
 //! Puts the edits made on this tablet into ~/ashlar-os, tests them, and publishes them on GitHub.
 //!
-//! Which files were edited, and which of them must stay on the tablet, is what `ashlar-changes` says. That one is not
-//! in Rust, as updates use the same code before they can compile anything.
+//! Which files were edited, and which of them must stay on the tablet, is what `ashlar-changes` says.
 
 use crate::home;
 use crate::json::Json;
@@ -13,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 const OVERLAY: &str = "archiso-profile/airootfs";
+const BRANCH: &str = "claude/project-thread-x13hta";
 const AUTHOR: [(&str, &str); 2] =
     [("user.name", "wilsonsamiano"), ("user.email", "163815440+wilsonsamiano@users.noreply.github.com")];
 /// The theme and the rotation write into this one, too, and that is no edit.
@@ -44,13 +44,14 @@ pub enum End {
     LeftOut(Vec<String>),
 }
 
-fn source(settings: &str) -> (String, String) {
+/// The address and the branch of the repository that updates come from, as /etc/ashlar-update.conf says
+pub fn source_of(settings: &str, branch: &str) -> (String, String) {
     let get = |key: &str, otherwise: &str| {
         let value = settings.lines().rev().find_map(|line| line.trim().strip_prefix(key)?.strip_prefix('='));
         value.map_or(otherwise, |value| value.trim().trim_matches(['"', '\''])).to_string()
     };
     let repo = get("REPO", "wilsonsamiano/ashlar-os");
-    (format!("https://github.com/{repo}.git"), get("BRANCH", "claude/project-thread-x13hta"))
+    (format!("https://github.com/{repo}.git"), get("BRANCH", branch))
 }
 
 impl Default for Sync {
@@ -61,7 +62,7 @@ impl Default for Sync {
             base: Path::new("/var/lib/ashlar/base").join(OVERLAY),
             sent: home(".local/state/ashlar-sync"),
             changes: "/usr/local/bin/ashlar-changes".into(),
-            source: source(&fs::read_to_string("/etc/ashlar-update.conf").unwrap_or_default()),
+            source: source_of(&fs::read_to_string("/etc/ashlar-update.conf").unwrap_or_default(), BRANCH),
         }
     }
 }
@@ -478,7 +479,7 @@ mod tests {
 
     #[test]
     fn reads_where_updates_come_from() {
-        assert_eq!(source("# x\nREPO=\"a/b\"\nBRANCH=c/d\n"), ("https://github.com/a/b.git".into(), "c/d".into()));
-        assert!(source("").0.ends_with("/ashlar-os.git"));
+        assert_eq!(source_of("# x\nREPO=\"a/b\"\nBRANCH=c/d\n", BRANCH), ("https://github.com/a/b.git".into(), "c/d".into()));
+        assert!(source_of("", BRANCH).0.ends_with("/ashlar-os.git"));
     }
 }

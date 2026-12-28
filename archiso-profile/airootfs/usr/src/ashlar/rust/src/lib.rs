@@ -21,6 +21,7 @@ pub mod json;
 pub mod lock;
 pub mod network;
 pub mod neural;
+pub mod os_changes;
 pub mod palm;
 pub mod png;
 pub mod power;

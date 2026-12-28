@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""Edits made to AshlarOS on the tablet survive an update, can be sent, and never include private details."""
+"""Edits made to AshlarOS on the tablet survive an update."""
 
 from __future__ import annotations
 
+import contextlib
+import io
 import subprocess
 import sys
 import tempfile
@@ -94,40 +96,27 @@ class TabletChanges(unittest.TestCase):
         self.merge()
         self.assertIn("scale = 2", (self.new / WAYFIRE).read_text())
 
-    def collect(self):
-        return {c.path: c for c in os_changes.collect(self.root, self.base)}
-
-    def test_private_details_are_left_out(self):
-        self.write(self.root, "etc/NetworkManager/system-connections/x.nmconnection", "ssid=Blue Lantern\npsk=river-stone-44\n")
-        lines = {
-            "wifi": "nmcli dev wifi connect 'Blue Lantern'", "psk": "x river-stone-44", "key": "K=ghp_" + "a1B2" * 9,
-            "pass": "PASSWORD=hunter2hunter2", "mail": "git config user.email someone@mail.com",
-        }
-        for name, line in lines.items():
-            self.write(self.root, f"usr/local/bin/{name}", f"#!/bin/bash\n{line}\n")
-        self.write(self.root, RAIL, SCRIPT + "# fixed\n")
-        self.write(self.root, "home/ashlar/Documents/diary.txt", "dear diary\n")
-        found = self.collect()
-        for name in lines:
-            self.assertTrue(found[f"usr/local/bin/{name}"].skipped, name)
-        self.assertFalse(any("diary" in p or "NetworkManager" in p for p in found))
-        text = os_changes.report(list(found.values()), "abc", [])
-        for secret in ("Blue Lantern", "river-stone", "ghp_", "hunter2", "someone@"):
-            self.assertNotIn(secret, text)
-        self.assertIn("+# fixed", text)
-
-    def test_ordinary_password_code_can_be_sent(self):
-        self.write(self.root, "usr/local/bin/ok.py", "password = entry.get_text()\npin_token = make_token(x)\n")
-        self.assertEqual(self.collect()["usr/local/bin/ok.py"].skipped, "")
-
-    def test_report_is_a_patch_for_the_repository(self):
+    def test_a_clash_waits_for_the_user_and_saves_their_version(self):
+        tree = self.root.parent / "tree"
+        (tree / "archiso-profile").mkdir(parents=True)
+        self.new.rename(tree / os_changes.OVERLAY)
         self.write(self.root, RAIL, SCRIPT.replace("echo 5\n", "echo mine\n"))
-        self.write(self.root, "usr/local/bin/extra", "#!/bin/sh\necho extra\n")
-        text = os_changes.report(list(self.collect().values()), "abc", ["libfoo"])
-        done = subprocess.run(["patch", "-p1", "-d", str(self.base)], input=text, text=True, capture_output=True)
-        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        for rel in (RAIL, "usr/local/bin/extra"):
-            self.assertEqual((self.base / rel).read_text(), (self.root / rel).read_text())
+        self.write(tree / os_changes.OVERLAY, RAIL, SCRIPT.replace("echo 5\n", "echo theirs\n"))
+        kept = self.root / "var/lib/ashlar/base"
+        kept.mkdir(parents=True)
+        (kept / "archiso-profile").mkdir()
+        self.base.rename(kept / os_changes.OVERLAY)
+        for file in (kept / "commit", self.root / "var/lib/ashlar/commit"):
+            file.write_text("a" * 40)
+        tool = self.root / "usr/local/bin/ashlar-changes"
+        for ends, says in (("echo saved.txt", "saved in Downloads as saved.txt."), ("exit 1", "Copies of yours are in")):
+            tool.write_text(f'#!/bin/bash\n[[ "$1 $ASHLAR_ROOT_DIR" == "--save {self.root}" ]] || exit 1\n{ends}\n')
+            tool.chmod(0o755)
+            with contextlib.redirect_stdout(io.StringIO()) as printed:
+                self.assertEqual(os_changes.merge(self.root, tree, ask=True), 4)
+            self.assertIn(f"/{RAIL}", printed.getvalue())
+            self.assertIn(says, printed.getvalue())
+        self.assertIn("echo mine", next((self.root / "var/lib/ashlar/my-changes").glob(f"*/{RAIL}")).read_text())
 
     def with_history(self, *versions: str) -> os_changes.History:
         """A repository in which the script had these versions, starting with the one the tablet came from."""

@@ -872,8 +872,45 @@ pub fn tidy_cache() {
     }
 }
 
-/// Returns a local file path for a screenshot/thumbnail, downloading and caching remote HTTPS URLs.
-pub fn download_media(url_or_path: &str) -> Option<PathBuf> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LightboxSwipe {
+    Next,
+    Prev,
+    Close,
+}
+
+/// Whether a rightward drag on the app detail page clearly intends to go back
+/// (and should claim the pointer before selectable text starts highlighting).
+pub fn should_claim_detail_swipe(dx: f64, dy: f64, on_hstrip: bool) -> bool {
+    !on_hstrip && dx >= 28.0 && dx > dy.abs() * 1.6
+}
+
+/// Whether a completed drag on the app detail page should navigate back.
+pub fn detail_swipe_back(dx: f64, dy: f64, on_hstrip: bool) -> bool {
+    !on_hstrip && dx >= 75.0 && dx > dy.abs() * 1.4
+}
+
+/// Whether a drag on the screenshot lightbox clearly intends to swipe between
+/// photos or swipe down to close.
+pub fn should_claim_lightbox_swipe(dx: f64, dy: f64) -> bool {
+    (dx.abs() >= 24.0 && dx.abs() > dy.abs() * 1.3) || (dy >= 36.0 && dy > dx.abs() * 1.5)
+}
+
+/// Classifies a completed drag on the screenshot lightbox.
+pub fn lightbox_swipe(dx: f64, dy: f64, count: usize) -> Option<LightboxSwipe> {
+    if dx <= -55.0 && dx.abs() > dy.abs() * 1.3 {
+        (count > 1).then_some(LightboxSwipe::Next)
+    } else if dx >= 55.0 && dx.abs() > dy.abs() * 1.3 {
+        Some(if count > 1 { LightboxSwipe::Prev } else { LightboxSwipe::Close })
+    } else if dy >= 90.0 && dy > dx.abs() * 1.5 {
+        Some(LightboxSwipe::Close)
+    } else {
+        None
+    }
+}
+
+/// Returns an already-cached local path for a screenshot or thumbnail without hitting the network.
+pub fn cached_media(url_or_path: &str) -> Option<PathBuf> {
     if url_or_path.is_empty() {
         return None;
     }
@@ -884,12 +921,21 @@ pub fn download_media(url_or_path: &str) -> Option<PathBuf> {
     if !url_or_path.starts_with("https://") {
         return None;
     }
+    let target = cache_dir("media").join(format!("{:016x}.img", fnv1a(url_or_path)));
+    fs::metadata(&target).is_ok_and(|m| m.is_file() && m.len() > 0).then_some(target)
+}
+
+/// Returns a local file path for a screenshot/thumbnail, downloading and caching remote HTTPS URLs.
+pub fn download_media(url_or_path: &str) -> Option<PathBuf> {
+    if let Some(path) = cached_media(url_or_path) {
+        return Some(path);
+    }
+    if !url_or_path.starts_with("https://") {
+        return None;
+    }
     let dir = cache_dir("media");
     fs::create_dir_all(&dir).ok()?;
     let target = dir.join(format!("{:016x}.img", fnv1a(url_or_path)));
-    if fs::metadata(&target).is_ok_and(|m| m.is_file() && m.len() > 0) {
-        return Some(target);
-    }
     let tmp = dir.join(format!("{:016x}.{}.tmp", fnv1a(url_or_path), std::process::id()));
     let status = Command::new("curl")
         .args(["-fsSLg", "--proto", "=https", "--max-time", "10", "--max-filesize", "8388608", "-A", USER_AGENT, "-o"])
@@ -1018,5 +1064,39 @@ mod tests {
         };
         let back = details_from_json(&details_to_json(&d)).unwrap();
         assert_eq!(back, d);
+    }
+
+    #[test]
+    fn classifies_detail_swipe_back() {
+        assert!(detail_swipe_back(90.0, 10.0, false));
+        assert!(!detail_swipe_back(90.0, 10.0, true));
+        assert!(!detail_swipe_back(-90.0, 10.0, false));
+        assert!(!detail_swipe_back(80.0, 100.0, false));
+        assert!(!detail_swipe_back(40.0, 0.0, false));
+
+        assert!(should_claim_detail_swipe(30.0, 5.0, false));
+        assert!(!should_claim_detail_swipe(30.0, 5.0, true));
+        assert!(!should_claim_detail_swipe(20.0, 0.0, false));
+        assert!(!should_claim_detail_swipe(-40.0, 0.0, false));
+        assert!(!should_claim_detail_swipe(40.0, 30.0, false));
+    }
+
+    #[test]
+    fn classifies_lightbox_swipes() {
+        assert_eq!(lightbox_swipe(-70.0, 10.0, 3), Some(LightboxSwipe::Next));
+        assert_eq!(lightbox_swipe(70.0, 10.0, 3), Some(LightboxSwipe::Prev));
+        assert_eq!(lightbox_swipe(5.0, 110.0, 3), Some(LightboxSwipe::Close));
+        assert_eq!(lightbox_swipe(70.0, 10.0, 1), Some(LightboxSwipe::Close));
+        assert_eq!(lightbox_swipe(-70.0, 10.0, 1), None);
+        assert_eq!(lightbox_swipe(-30.0, 5.0, 3), None);
+        assert_eq!(lightbox_swipe(30.0, 5.0, 3), None);
+        assert_eq!(lightbox_swipe(60.0, 60.0, 3), None);
+        assert_eq!(lightbox_swipe(5.0, 50.0, 3), None);
+
+        assert!(should_claim_lightbox_swipe(-28.0, 5.0));
+        assert!(should_claim_lightbox_swipe(28.0, 5.0));
+        assert!(should_claim_lightbox_swipe(5.0, 40.0));
+        assert!(!should_claim_lightbox_swipe(15.0, 0.0));
+        assert!(!should_claim_lightbox_swipe(30.0, 30.0));
     }
 }

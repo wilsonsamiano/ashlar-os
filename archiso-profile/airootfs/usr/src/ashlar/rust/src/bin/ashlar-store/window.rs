@@ -225,14 +225,23 @@ impl Store {
         let keys = gtk::key_controller();
         let me_k = self.me.clone();
         keys.on("key-pressed", move |values| {
-            if values[1].uint() == 0xff1b
-                && let Some(store) = me_k.upgrade()
-                && store.detail.showing.get() != Page::Main
-            {
-                store.close_detail();
-                return true;
+            let Some(store) = me_k.upgrade() else { return false };
+            let showing = store.detail.showing.get();
+            match values[1].uint() {
+                0xff1b if showing != Page::Main => {
+                    store.close_detail();
+                    true
+                }
+                0xff51 if showing == Page::Lightbox => {
+                    store.step_lightbox(-1);
+                    true
+                }
+                0xff53 if showing == Page::Lightbox => {
+                    store.step_lightbox(1);
+                    true
+                }
+                _ => false,
             }
-            false
         });
         self.window.add_controller(keys);
 

@@ -7,7 +7,7 @@ use crate::window::{News, Store};
 use ashlar_native::json::Json;
 use ashlar_native::spawn;
 use ashlar_native::store::{self, Action};
-use ashlar_native::store_details::{self, AppDetails, VideoReview, WrittenReview};
+use ashlar_native::store_details::{self, AppDetails, LightboxSwipe, VideoReview, WrittenReview};
 use std::cell::{Cell, RefCell};
 use std::path::Path;
 
@@ -36,6 +36,7 @@ pub struct DetailView {
     lightbox_prev: Object,
     lightbox_next: Object,
     pub showing: Cell<Page>,
+    on_hstrip: Cell<bool>,
     pub item: RefCell<Option<Json>>,
     pub req_id: Cell<u64>,
     actions_slot: RefCell<Option<Object>>,
@@ -73,6 +74,7 @@ impl DetailView {
             lightbox_prev,
             lightbox_next,
             showing: Cell::new(Page::Main),
+            on_hstrip: Cell::new(false),
             item: RefCell::new(None),
             req_id: Cell::new(0),
             actions_slot: RefCell::new(None),
@@ -89,6 +91,66 @@ impl DetailView {
     pub fn connect(&self, store: &Store) {
         store.on_click(&self.lightbox_prev, |store| store.step_lightbox(-1));
         store.on_click(&self.lightbox_next, |store| store.step_lightbox(1));
+
+        // Single-finger swipe right anywhere outside a horizontal carousel goes back.
+        let back_swipe = gtk::first(gtk::drag_gesture());
+        back_swipe.on("drag-begin", store.handler(|store, _| store.detail.on_hstrip.set(false)));
+        back_swipe.on(
+            "drag-update",
+            store.handler(|store, values| {
+                if store_details::should_claim_detail_swipe(values[1].double(), values[2].double(), store.detail.on_hstrip.get()) {
+                    values[0].object().claim();
+                }
+            }),
+        );
+        back_swipe.on(
+            "drag-end",
+            store.handler(|store, values| {
+                let on_hstrip = store.detail.on_hstrip.replace(false);
+                if store.detail.showing.get() == Page::Detail
+                    && store_details::detail_swipe_back(values[1].double(), values[2].double(), on_hstrip)
+                {
+                    store.close_detail();
+                }
+            }),
+        );
+        back_swipe.on("cancel", store.handler(|store, _| store.detail.on_hstrip.set(false)));
+        self.page.add_controller(back_swipe);
+
+        // Single-finger swipe left/right steps through screenshots; swipe down closes.
+        let pic_swipe = gtk::first(gtk::drag_gesture());
+        pic_swipe.on(
+            "drag-begin",
+            store.handler(|store, values| {
+                if store.detail.lightbox_page.has_button_at(values[1].double(), values[2].double()) {
+                    values[0].object().leave();
+                }
+            }),
+        );
+        pic_swipe.on(
+            "drag-update",
+            store.handler(|_, values| {
+                if store_details::should_claim_lightbox_swipe(values[1].double(), values[2].double()) {
+                    values[0].object().claim();
+                }
+            }),
+        );
+        pic_swipe.on(
+            "drag-end",
+            store.handler(|store, values| {
+                if store.detail.showing.get() != Page::Lightbox {
+                    return;
+                }
+                let len = store.detail.shot_urls.borrow().len();
+                match store_details::lightbox_swipe(values[1].double(), values[2].double(), len) {
+                    Some(LightboxSwipe::Next) => store.step_lightbox(1),
+                    Some(LightboxSwipe::Prev) => store.step_lightbox(-1),
+                    Some(LightboxSwipe::Close) => store.close_detail(),
+                    None => {}
+                }
+            }),
+        );
+        self.lightbox_page.add_controller(pic_swipe);
     }
 
     fn clear_body(&self) {
@@ -127,9 +189,16 @@ fn open_url(url: &str) {
 }
 
 impl Store {
+    fn mark_hstrip(&self, scroller: &Object) {
+        let drag = gtk::first(gtk::drag_gesture());
+        drag.on("drag-begin", self.handler(|store, _| store.detail.on_hstrip.set(true)));
+        scroller.add_controller(drag);
+    }
+
     pub fn open_detail(&self, item: &Json) {
         let req_id = self.detail.req_id.get().wrapping_add(1);
         self.detail.req_id.set(req_id);
+        self.detail.on_hstrip.set(false);
         self.detail.item.replace(Some(item.clone()));
         self.detail.shot_urls.take();
         self.detail.showing.set(Page::Detail);
@@ -159,6 +228,7 @@ impl Store {
     }
 
     pub fn close_detail(&self) {
+        self.detail.on_hstrip.set(false);
         if self.detail.showing.get() == Page::Lightbox {
             self.detail.showing.set(Page::Detail);
             self.set_header_for(Page::Detail);
@@ -175,6 +245,7 @@ impl Store {
 
     /// Nothing that is still on its way is shown any more, and the pictures give their memory back.
     pub fn leave_detail(&self) {
+        self.detail.on_hstrip.set(false);
         self.set_header_for(Page::Main);
         if self.detail.showing.replace(Page::Main) == Page::Main {
             return;
@@ -253,9 +324,9 @@ impl Store {
         self.load_lightbox_index(index);
     }
 
-    fn step_lightbox(&self, delta: isize) {
+    pub fn step_lightbox(&self, delta: isize) {
         let len = self.detail.shot_urls.borrow().len();
-        if len == 0 {
+        if len <= 1 {
             return;
         }
         let cur = self.detail.lightbox_index.get() as isize;
@@ -268,6 +339,7 @@ impl Store {
         let urls = self.detail.shot_urls.borrow();
         let len = urls.len();
         let Some((thumb, full, caption)) = urls.get(index).cloned() else { return };
+        let next_full = (len > 1).then(|| urls[(index + 1) % len].1.clone());
         drop(urls);
         let label = if caption.is_empty() {
             format!("Screenshot {} of {len}", index + 1)
@@ -278,17 +350,40 @@ impl Store {
         self.detail.lightbox_prev.enable(len > 1);
         self.detail.lightbox_next.enable(len > 1);
 
-        // The small one is there already, and the sharp one follows.
-        self.detail.lightbox_pic.no_picture();
-        let req_id = self.detail.req_id.get();
-        let news = self.news.clone();
-        std::thread::spawn(move || {
-            for url in [thumb, full] {
-                if let Some(path) = store_details::download_media(&url) {
-                    news.send(News::Media { req_id, kind: MediaKind::ShotFull, index, path });
-                }
+        let full_loaded = store_details::cached_media(&full)
+            .and_then(|path| gtk::texture_from_file(&path))
+            .map(|tex| self.detail.lightbox_pic.set_picture(&tex))
+            .is_some();
+        if !full_loaded {
+            let req_id = self.detail.req_id.get();
+            let news = self.news.clone();
+            if let Some(tex) = store_details::cached_media(&thumb).and_then(|path| gtk::texture_from_file(&path)) {
+                self.detail.lightbox_pic.set_picture(&tex);
+                std::thread::spawn(move || {
+                    if let Some(path) = store_details::download_media(&full).or_else(|| store_details::download_media(&thumb)) {
+                        news.send(News::Media { req_id, kind: MediaKind::ShotFull, index, path });
+                    }
+                });
+            } else {
+                // The small one is there already, and the sharp one follows.
+                self.detail.lightbox_pic.no_picture();
+                std::thread::spawn(move || {
+                    for url in [thumb, full] {
+                        if let Some(path) = store_details::download_media(&url) {
+                            news.send(News::Media { req_id, kind: MediaKind::ShotFull, index, path });
+                        }
+                    }
+                });
             }
-        });
+        }
+
+        if let Some(next_url) = next_full
+            && store_details::cached_media(&next_url).is_none()
+        {
+            std::thread::spawn(move || {
+                let _ = store_details::download_media(&next_url);
+            });
+        }
     }
 
     /// Fills the place of the buttons: the buttons, or what is happening to the app.
@@ -438,7 +533,9 @@ impl Store {
             }
             self.detail.shot_urls.replace(urls);
             self.detail.shot_pics.replace(pics);
-            self.detail.push(&section.with(&gtk::row_scroller(&strip)));
+            let shots_scroller = gtk::row_scroller(&strip);
+            self.mark_hstrip(&shots_scroller);
+            self.detail.push(&section.with(&shots_scroller));
         }
 
         // About & facts
@@ -512,7 +609,9 @@ impl Store {
                 strip.clone().with(&card);
             }
             self.detail.yt_pics.replace(yt_pics);
-            yt_section.clone().with(&gtk::row_scroller(&strip));
+            let yt_scroller = gtk::row_scroller(&strip);
+            self.mark_hstrip(&yt_scroller);
+            yt_section.clone().with(&yt_scroller);
         }
         self.detail.push(&yt_section);
 

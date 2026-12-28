@@ -51,6 +51,10 @@ fn desktop_settings(known: impl Fn(&str) -> Option<String>, runtime: &Path) -> V
     {
         settings.push(("WAYFIRE_SOCKET", in_runtime(&socket)));
     }
+    // Without a language, as in some services, `wtype` refuses every letter like é.
+    if ["LC_ALL", "LC_CTYPE", "LANG"].iter().all(|name| known(name).is_none()) {
+        settings.push(("LC_CTYPE", "C.UTF-8".into()));
+    }
     let own = [".local/bin", ".antigravity/bin", ".grok/bin", ".opencode/bin", ".npm-global/bin"];
     let mut path: Vec<String> = own.iter().map(|folder| home(folder).to_string_lossy().into_owned()).collect();
     path.push(known("PATH").unwrap_or("/usr/local/bin:/usr/bin:/bin".into()));
@@ -306,10 +310,9 @@ fn is_desktop_mode() -> bool {
     runtime_dir().join("ashlar-desktop-mode").exists()
 }
 
-fn restart_shell() -> Done {
+fn restart_shell(home_was_open: bool) -> Done {
     // Only the shell itself, and not an editor or a search with this name in its words
     const SHELL: &str = "^([^ ]*(bash|python3) )?/usr/local/bin/ashlar-shell";
-    let home_was_open = runtime_dir().join("ashlar-home.open").exists();
     run(&["pkill", "-f", SHELL])?;
     // The old one removes its files at the end, and must not remove those of the new one.
     let pause = || std::thread::sleep(Duration::from_millis(100));
@@ -335,6 +338,7 @@ fn reload(what: &str) -> Done {
         return Err(format!("there is no {what} to reload. It can be all, {}", parts.join(", ")));
     }
     let is = |part: &str| what == part || what == "all";
+    let home_is_open = runtime_dir().join("ashlar-home.open").exists();
     if is("css") {
         tell_shell("css", "reload");
     }
@@ -342,7 +346,7 @@ fn reload(what: &str) -> Done {
         touch(&home(".config/wayfire.ini"));
     }
     if is("shell") {
-        restart_shell()?;
+        restart_shell(home_is_open)?;
     }
     if is("gestures") {
         restart("ashlar-gestures")?;
@@ -352,8 +356,8 @@ fn reload(what: &str) -> Done {
         run(&["pkill", "-f", "^monitor-sensor --accel"])?;
         restart("ashlar-autorotate")?;
     }
-    // The new shell does not know that the taskbar was there.
-    if (is("prism-bar") || is("shell")) && is_desktop_mode() {
+    // The new shell does not know that the taskbar was there. Home has none, and brings it back when it closes.
+    if (is("prism-bar") || is("shell")) && is_desktop_mode() && !home_is_open {
         run(&[&tool("ashlar-prism-bar"), "close"])?;
         start_quietly("ashlar-prism-bar", &["open"])?;
     }
@@ -515,9 +519,10 @@ mod tests {
         assert_eq!(get(&outside, "DBUS_SESSION_BUS_ADDRESS"), Some(format!("unix:path={folder}/bus")));
         assert_eq!(get(&outside, "WAYFIRE_SOCKET"), Some(format!("{folder}/wayfire-wayland-1-.socket")));
         assert!(get(&outside, "PATH").unwrap().ends_with("/.npm-global/bin:/usr/local/bin:/usr/bin:/bin"));
+        assert_eq!(get(&outside, "LC_CTYPE").as_deref(), Some("C.UTF-8"));
         // What is known stays as it is, unless it leads nowhere.
         let inside = desktop_settings(|name| Some(if name == "WAYFIRE_SOCKET" { "/gone" } else { "mine" }.into()), &place.0);
-        assert_eq!((get(&inside, "WAYLAND_DISPLAY"), get(&inside, "DBUS_SESSION_BUS_ADDRESS")), (None, None));
+        assert_eq!((get(&inside, "WAYLAND_DISPLAY"), get(&inside, "DBUS_SESSION_BUS_ADDRESS"), get(&inside, "LC_CTYPE")), (None, None, None));
         assert_eq!(get(&inside, "WAYFIRE_SOCKET"), Some(format!("{folder}/wayfire-wayland-1-.socket")));
     }
 

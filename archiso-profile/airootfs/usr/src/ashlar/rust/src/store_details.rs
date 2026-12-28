@@ -883,7 +883,8 @@ pub enum LightboxSwipe {
 pub const BACK_EDGE_ZONE: f64 = 60.0;
 pub const BACK_ACTIVATE_DX: f64 = 80.0;
 pub const BACK_ARROW_SIZE: f64 = 48.0;
-const BACK_CLAIM_DX: f64 = 16.0;
+/// GTK scrolls a row of screenshots from 8 pixels on, and would take the finger away if this were more.
+const BACK_CLAIM_DX: f64 = 8.0;
 const BACK_ARROW_MAX_X: f64 = 24.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1115,7 +1116,8 @@ mod tests {
         assert!(!back_edge_start(200.0));
 
         assert!(should_claim_back_edge(20.0, 5.0));
-        assert!(!should_claim_back_edge(10.0, 0.0));
+        assert!(should_claim_back_edge(8.0, 0.0));
+        assert!(!should_claim_back_edge(7.0, 0.0));
         assert!(!should_claim_back_edge(-30.0, 0.0));
         assert!(!should_claim_back_edge(20.0, 20.0));
 
@@ -1125,7 +1127,7 @@ mod tests {
         assert!(!back_edge_commit(-90.0, 0.0));
 
         assert_eq!(back_arrow_pose(200.0, 3.0, 0.0, 600.0), None);
-        assert_eq!(back_arrow_pose(200.0, 10.0, 20.0, 600.0), None);
+        assert_eq!(back_arrow_pose(200.0, 7.0, 20.0, 600.0), None);
 
         let mid = back_arrow_pose(200.0, 20.0, 0.0, 600.0).unwrap();
         assert!(mid.x < 0.0);

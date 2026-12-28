@@ -51,6 +51,7 @@ pub fn press_effect(button: Object) -> Object {
 fn watch_press(widget: &Object, click: Object, on_tap: Option<Box<dyn Fn()>>) {
     let widget = widget.clone().class("press");
     let down = Rc::new(Cell::new(Instant::now()));
+    let place = Rc::new(Cell::new((0.0, 0.0)));
     let up = {
         let (weak, down) = (widget.clone(), down.clone());
         move || {
@@ -64,13 +65,14 @@ fn watch_press(widget: &Object, click: Object, on_tap: Option<Box<dyn Fn()>>) {
         }
     };
     let is_card = on_tap.is_some();
-    let pressed = widget.clone();
+    let (pressed, started) = (widget.clone(), place.clone());
     click.on("pressed", move |values| {
         // A button on the card reacts by itself.
         if is_card && pressed.has_button_at(values[2].double(), values[3].double()) {
             values[0].object().leave();
         } else {
             down.set(Instant::now());
+            started.set((values[2].double(), values[3].double()));
             pressed.set_class("pressed", true);
         }
         true
@@ -82,9 +84,12 @@ fn watch_press(widget: &Object, click: Object, on_tap: Option<Box<dyn Fn()>>) {
             true
         });
     }
-    click.on("released", move |_| {
+    click.on("released", move |values| {
         up();
-        if let Some(call) = &on_tap {
+        // The list only takes swipes up and down for itself, and a swipe to the side is no tap either.
+        let (x, y) = place.get();
+        let moved = (values[2].double() - x).hypot(values[3].double() - y);
+        if moved < 16.0 && let Some(call) = &on_tap {
             call();
         }
         true

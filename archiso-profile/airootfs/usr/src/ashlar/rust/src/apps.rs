@@ -301,6 +301,8 @@ mod tests {
         for (command, wanted) in [
             ("/usr/local/bin/ashlar-desktop enter /usr/local/bin/ashlar-browser", false),
             ("/usr/local/bin/ashlar-desktop tile /usr/local/bin/ashlar-browser --app=https://www.youtube.com", true),
+            ("/usr/local/bin/ashlar-games launch ember", false),
+            ("/usr/local/bin/ashlar-games launch brightguard", true),
             ("/usr/local/bin/ashlar-games launch ember --portrait", false),
             ("/usr/local/bin/ashlar-games launch brightguard --portrait", true),
             ("/usr/local/bin/ashlar-desktop enter", true),

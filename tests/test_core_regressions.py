@@ -307,6 +307,62 @@ class Games(unittest.TestCase):
         self.assertIn("Ember OS could not be downloaded", calls[1])
         self.assertEqual(calls[2], ["/usr/local/bin/ashlar-home", "open"])
 
+    def test_launch_follows_current_orientation_by_default(self):
+        for target in ("ember", "brightguard"):
+            with mock.patch.object(self.games.sys, "argv", ["ashlar-games", "launch", target]), \
+                    mock.patch.object(self.games, "launch_game", return_value=0) as launch:
+                self.assertEqual(self.games.main(), 0)
+            launch.assert_called_once_with(target, False, None)
+
+        calls = []
+        fake_exe = Path("/bin/true")
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": tmp}), \
+                mock.patch.dict(self.games.GAMES, {"ember": ("Ember OS", lambda: fake_exe, lambda: None)}), \
+                mock.patch.object(self.games.subprocess, "run", side_effect=lambda a, **k: calls.append(a) or mock.Mock(returncode=0)), \
+                mock.patch.object(self.games.subprocess, "Popen", return_value=mock.Mock(poll=lambda: 0, wait=lambda: 0)):
+            self.assertEqual(self.games.launch_game("ember"), 0)
+        self.assertFalse(any("game-portrait-enter" in c or "game-portrait-exit" in c for c in calls))
+
+    def test_portrait_flags_still_enable_game_mode(self):
+        for argv, expected in [
+            (["ashlar-games", "launch", "ember", "--portrait"], ("ember", True, None)),
+            (["ashlar-games", "launch", "brightguard", "--transform", "270"], ("brightguard", True, "270")),
+            (["ashlar-games", "launch", "ember", "--landscape"], ("ember", False, None)),
+            (["ashlar-games", "launch", "ember", "--follow"], ("ember", False, None)),
+        ]:
+            with mock.patch.object(self.games.sys, "argv", argv), \
+                    mock.patch.object(self.games, "launch_game", return_value=0) as launch:
+                self.assertEqual(self.games.main(), 0)
+            launch.assert_called_once_with(*expected)
+
+        calls = []
+        fake_exe = Path("/bin/true")
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": tmp}), \
+                mock.patch.dict(self.games.GAMES, {"ember": ("Ember OS", lambda: fake_exe, lambda: None)}), \
+                mock.patch.object(self.games.subprocess, "run", side_effect=lambda a, **k: calls.append(a) or mock.Mock(returncode=0)), \
+                mock.patch.object(self.games.subprocess, "Popen", return_value=mock.Mock(poll=lambda: 0, wait=lambda: 0)):
+            self.assertEqual(self.games.launch_game("ember", True, "270"), 0)
+        self.assertIn(["/usr/local/bin/ashlar-autorotate", "game-portrait-enter", "270"], calls)
+        self.assertIn(["/usr/local/bin/ashlar-autorotate", "game-portrait-exit"], calls)
+
+    def test_shipped_launchers_do_not_force_portrait(self):
+        shipped = [
+            AIROOTFS / "usr/share/applications/ashlar-brightguard.desktop",
+            AIROOTFS / "usr/share/applications/ashlar-emberos.desktop",
+            AIROOTFS / "home/ashlar/.config/ashlar/tiles.json",
+            AIROOTFS / "usr/src/ashlar/rust/src/store.rs",
+            AIROOTFS / "usr/src/ashlar/rust/src/bin/ashlar-settings/pages.rs",
+            AIROOTFS / "usr/src/ashlar/rust/src/bin/airborne-mcp.rs",
+            AIROOTFS / "usr/src/ashlar/rust/src/airborne-web.html",
+        ]
+        for path in shipped:
+            self.assertNotIn("--portrait", path.read_text(), str(path))
+        tiles_rs = (AIROOTFS / "usr/src/ashlar/rust/src/tiles.rs").read_text()
+        default_tiles = tiles_rs.split("const DEFAULT_TILES", 1)[1].split("]\"##;", 1)[0]
+        self.assertNotIn("--portrait", default_tiles)
+
 
 class FaceUnlock(unittest.TestCase):
     def test_lock_looks_for_the_file_enroll_writes(self):

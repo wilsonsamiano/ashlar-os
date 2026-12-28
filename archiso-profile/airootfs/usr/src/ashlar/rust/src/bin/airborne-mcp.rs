@@ -15,7 +15,7 @@ const TOOLS: &str = r#"[
 {"name":"keyboard_type","description":"Type text via Wayland virtual keyboard.","inputSchema":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}},
 {"name":"keyboard_key","description":"Send key combo like alt+Tab, super+Left, alt+F4.","inputSchema":{"type":"object","properties":{"key":{"type":"string"}},"required":["key"]}},
 {"name":"browser_control","description":"Open a URL or search YouTube in policy-stripped Brave.","inputSchema":{"type":"object","properties":{"url":{"type":"string"},"youtube_search":{"type":"string"}}}},
-{"name":"game_mode","description":"Launch Brightguard or Ember OS in Portrait Game Mode, or exit Game Mode.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["brightguard","ember","exit"]}},"required":["action"]}},
+{"name":"game_mode","description":"Launch Brightguard or Ember OS, or exit Portrait Game Mode.","inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["brightguard","ember","exit"]}},"required":["action"]}},
 {"name":"os_control","description":"Run an ashlar-ctl command (status, home, rail, switcher, cascade, desktop, snap, rotate, volume, brightness, blackout, lock).","inputSchema":{"type":"object","properties":{"command":{"type":"string"},"value":{"type":"string"}},"required":["command"]}},
 {"name":"run_shell","description":"Execute a bash command on Ashlar OS.","inputSchema":{"type":"object","properties":{"command":{"type":"string"},"timeout":{"type":"integer"}},"required":["command"]}}
 ]"#;
@@ -91,7 +91,7 @@ fn call(name: &str, input: &Json) -> Answer {
             None => ctl(&["browser", "url", given("url").unwrap_or("https://www.google.com")]),
         },
         "game_mode" => match needed(input, "action")?.as_str() {
-            game @ ("brightguard" | "ember") => ctl(&["games", "launch", game, "--portrait"]),
+            game @ ("brightguard" | "ember") => ctl(&["games", "launch", game]),
             _ => ctl(&["gamemode", "exit"]),
         },
         "os_control" => {

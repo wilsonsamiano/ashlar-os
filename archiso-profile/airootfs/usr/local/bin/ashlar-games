@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""ashlar-games — Brightguard & Ember OS manager with Surface Go 2 Portrait Game Mode.
+"""ashlar-games — Brightguard & Ember OS manager for Surface Go 2.
 
 Handles:
-- Launching Brightguard or Ember OS Desktop in Portrait Game Mode (locks Surface Go 2
-  orientation to 90° or 270° for telescoping controllers, enables Game Mode edge-gesture
-  guard, hides Prism Bar if active, sets SDL2 Wayland + gamepad environment, and restores
-  everything cleanly on exit).
+- Launching Brightguard or Ember OS Desktop in the current screen orientation by default
+  (without locking rotation or edge gestures). Optional --portrait or --transform 90|270
+  enters Portrait Game Mode for telescoping controllers, enables the Game Mode edge-gesture
+  guard, hides Prism Bar if active, and restores everything cleanly on exit.
 - Fetching & updating native Linux x86_64 binaries directly from wilsonsamiano/emberos
   GitHub Releases (brightguard + ember-desktop).
 
 Usage:
-    ashlar-games launch brightguard [--portrait|--landscape|--transform 90|270]
-    ashlar-games launch ember       [--portrait|--landscape|--transform 90|270]
+    ashlar-games launch brightguard [--follow|--landscape|--portrait|--transform 90|270]
+    ashlar-games launch ember       [--follow|--landscape|--portrait|--transform 90|270]
     ashlar-games update [brightguard|ember]
     ashlar-games status
 """
@@ -159,7 +159,7 @@ def back_home() -> None:
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def launch_game(target: str, portrait: bool, transform: str | None) -> int:
+def launch_game(target: str, portrait: bool = False, transform: str | None = None) -> int:
     if target not in GAMES:
         print(f"Unknown game target: {target}", file=sys.stderr)
         return 1
@@ -214,7 +214,7 @@ def launch_game(target: str, portrait: bool, transform: str | None) -> int:
 
 def main() -> int:
     if len(sys.argv) < 2:
-        print("Usage: ashlar-games <launch <brightguard|ember> [--portrait|--landscape|--transform 90|270] | update | status>")
+        print("Usage: ashlar-games <launch <brightguard|ember> [--follow|--landscape|--portrait|--transform 90|270] | update | status>")
         return 1
 
     cmd = sys.argv[1]
@@ -234,17 +234,18 @@ def main() -> int:
         return 1 if failed else 0
     if cmd == "launch" and len(sys.argv) >= 3:
         target = sys.argv[2]
-        portrait = True
+        portrait = False
         transform = None
         i = 3
         while i < len(sys.argv):
             a = sys.argv[i]
             if a == "--portrait":
                 portrait = True
-            elif a == "--landscape":
+            elif a in ("--landscape", "--follow"):
                 portrait = False
             elif a == "--transform" and i + 1 < len(sys.argv):
                 transform = sys.argv[i + 1]
+                portrait = True
                 i += 1
             i += 1
         return launch_game(target, portrait, transform)

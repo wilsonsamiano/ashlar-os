@@ -15,8 +15,8 @@ const DEFAULT_TILES: &str = r##"[
 {"id":"brave","title":"Brave","glyph":"🌐","icon_name":"brave","color":"#da532c","cmd":"/usr/local/bin/ashlar-desktop enter /usr/local/bin/ashlar-browser"},
 {"id":"youtube","title":"YouTube","glyph":"▶","icon_name":"youtube","color":"#b91d47","cmd":"/usr/local/bin/ashlar-desktop enter /usr/local/bin/ashlar-browser --app=https://www.youtube.com"},
 {"id":"airborne","title":"Airborne","glyph":"🎙","icon":"/usr/share/ashlar/icons/app-airborne.svg","color":"#603cba","cmd":"/usr/local/bin/airborne-voice open"},
-{"id":"brightguard","title":"Brightguard","glyph":"⚔","icon":"/usr/share/ashlar/icons/brightguard-icon.png","color":"#008299","cmd":"/usr/local/bin/ashlar-games launch brightguard --portrait"},
-{"id":"emberos","title":"Ember OS","glyph":"🎮","icon":"/usr/share/ashlar/icons/app-ember.svg","color":"#d24726","cmd":"/usr/local/bin/ashlar-games launch ember --portrait"},
+{"id":"brightguard","title":"Brightguard","glyph":"⚔","icon":"/usr/share/ashlar/icons/brightguard-icon.png","color":"#008299","cmd":"/usr/local/bin/ashlar-games launch brightguard"},
+{"id":"emberos","title":"Ember OS","glyph":"🎮","icon":"/usr/share/ashlar/icons/app-ember.svg","color":"#d24726","cmd":"/usr/local/bin/ashlar-games launch ember"},
 {"id":"files","title":"Files","glyph":"📁","icon_name":"org.xfce.thunar","color":"#2d89ef","cmd":"/usr/local/bin/ashlar-desktop enter thunar"},
 {"id":"terminal","title":"Terminal","glyph":"❯_","icon_name":"foot","color":"#1d1d1d","cmd":"/usr/local/bin/ashlar-desktop enter foot"},
 {"id":"settings","title":"Settings","glyph":"⚙","icon":"/usr/share/ashlar/icons/app-settings.svg","color":"#5133ab","cmd":"/usr/local/bin/ashlar-settings"},
@@ -143,6 +143,10 @@ pub fn with_taskbar(command: &str) -> String {
         return format!("{DESKTOP} enter {app}");
     }
     let program = command.split_whitespace().next().and_then(|word| word.rsplit('/').next()).unwrap_or("");
+    // Old tiles saved --portrait, which locked rotation and gestures; let them follow the screen.
+    if program == "ashlar-games" {
+        return command.strip_suffix(" --portrait").unwrap_or(command).to_string();
+    }
     // These are full-screen, or not an app.
     let without = ["", "ashlar-desktop", "ashlar-games", "ashlar-blackout", "ashlar-lock", "ashlar-rail"];
     if without.contains(&program) { command.to_string() } else { format!("{DESKTOP} enter; {command}") }
@@ -190,6 +194,8 @@ mod tests {
             ("steam", "/usr/local/bin/ashlar-desktop enter; steam"),
             ("/usr/local/bin/ashlar-desktop tile foot", "/usr/local/bin/ashlar-desktop enter foot"),
             ("/usr/local/bin/ashlar-games launch ember", "/usr/local/bin/ashlar-games launch ember"),
+            ("/usr/local/bin/ashlar-games launch ember --portrait", "/usr/local/bin/ashlar-games launch ember"),
+            ("/usr/local/bin/ashlar-games launch brightguard --portrait", "/usr/local/bin/ashlar-games launch brightguard"),
             ("", ""),
         ] {
             assert_eq!(with_taskbar(command), wanted);

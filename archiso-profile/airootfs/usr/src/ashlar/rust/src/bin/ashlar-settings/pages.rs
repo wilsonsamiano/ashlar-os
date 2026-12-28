@@ -487,7 +487,7 @@ pub fn security() -> Object {
 // ---- Apps
 
 pub fn apps() -> Object {
-    let game = |text: &str, id: &'static str| button(text, move || spawn(&["/usr/local/bin/ashlar-games", "launch", id, "--portrait"])).hexpand();
+    let game = |text: &str, id: &'static str| button(text, move || spawn(&["/usr/local/bin/ashlar-games", "launch", id])).hexpand();
     let agents = window::grid(1, 3, 8);
     for (id, name) in
         [("claude", "Claude Code"), ("agy", "Antigravity"), ("grok", "Grok"), ("gemini", "Gemini CLI"), ("codex", "Codex"), ("opencode", "OpenCode")]
@@ -501,7 +501,7 @@ pub fn apps() -> Object {
         .with(&window::wrapping_row(10).wrap(&store).wrap(&steam))
         .with(&gtk::separator())
         .with(&title("Brightguard & Ember OS"))
-        .with(&window::wrapping_row(8).wrap(&game("⚔ Brightguard (Portrait)", "brightguard")).wrap(&game("🎮 Ember OS (Portrait)", "ember")))
+        .with(&window::wrapping_row(8).wrap(&game("⚔ Brightguard", "brightguard")).wrap(&game("🎮 Ember OS", "ember")))
         .with(&gtk::separator())
         .with(&title("Airborne Voice AI & Subscriptions"))
         .with(&button("🎙 Open Airborne", || spawn(&["/usr/local/bin/airborne-voice", "open"])))

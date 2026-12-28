@@ -21,7 +21,8 @@
 //! rejection to take those fingers from the pointer, so the app below does not also scroll sideways.
 //!
 //! In Portrait Game Mode ($XDG_RUNTIME_DIR/ashlar-gamemode exists) one-finger edge swipes do
-//! nothing, so that thumbs on a telescoping controller never set them off. Two fingers in from the
+//! nothing, so that thumbs on a telescoping controller never set them off, and so it is while one of Ember's games
+//! with a stick on the screen is in front. Two fingers in from the
 //! right edge open the side rail.
 //!
 //! Test hooks:
@@ -93,7 +94,15 @@ fn now_ms() -> f64 {
 }
 
 fn game_mode() -> bool {
-    runtime_dir().join("ashlar-gamemode").exists()
+    runtime_dir().join("ashlar-gamemode").exists() || stick_game()
+}
+
+/// One of Ember's games with a stick on the screen is in front (`ember_touch_preload.rs` says so): the left thumb
+/// rests where a sideways swipe changes windows. Checked by name, as another program may have its number by now.
+fn stick_game() -> bool {
+    running("ashlar-stick-game.pid")
+        .and_then(|pid| fs::read_link(format!("/proc/{pid}/exe")).ok())
+        .is_some_and(|program| program.file_name().is_some_and(|name| name.to_string_lossy().starts_with("ember-")))
 }
 
 /// Edge swipes must not reach the shell from the lock screen or while the screen is off.

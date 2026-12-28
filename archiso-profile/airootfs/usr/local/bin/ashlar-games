@@ -190,6 +190,8 @@ def launch_game(target: str, portrait: bool = False, transform: str | None = Non
 
     env = os.environ.copy()
     env["SDL_VIDEODRIVER"] = "wayland"
+    # They fill the screen, and asking GTK for a title bar can keep Brightguard from ever showing its window.
+    env["SDL_VIDEO_WAYLAND_ALLOW_LIBDECOR"] = "0"
     env["SDL_JOYSTICK_HIDAPI"] = "1"
     env["SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD"] = "1"
     env["BRIGHTGUARD_SAVES"] = str(HOME / ".local/share/brightguard")

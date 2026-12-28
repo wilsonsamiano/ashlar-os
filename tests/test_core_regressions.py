@@ -392,6 +392,7 @@ class Games(unittest.TestCase):
 
             self.assertIn(str(fake_so), seen_envs["ember"].get("LD_PRELOAD", ""))
             self.assertNotIn(str(fake_so), seen_envs["brightguard"].get("LD_PRELOAD", ""))
+            self.assertEqual({env.get("SDL_VIDEO_WAYLAND_ALLOW_LIBDECOR") for env in seen_envs.values()}, {"0"})
 
     def test_build_native_compiles_ember_touch_baseline_x86_64(self):
         script = (AIROOTFS / "usr/src/ashlar/build-native.sh").read_text()
@@ -758,6 +759,46 @@ class FingerFollowingSwipe(unittest.TestCase):
             proc.stdin.close()
             proc.wait(5)
             drag.close()
+
+    def test_stick_games_of_ember_keep_the_left_thumb(self):
+        """The thumb of a game with a stick rests where a sideways swipe changes windows; only while that game runs."""
+        exe = rust_program("ashlar-gestures")
+
+        def slides(tmp):
+            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as drag:
+                Path(tmp, "ashlar-drag.sock").unlink(missing_ok=True)
+                drag.bind(f"{tmp}/ashlar-drag.sock")
+                drag.settimeout(0.35)
+                env = {**os.environ, "XDG_RUNTIME_DIR": tmp, "HOME": tmp, "ASHLAR_GESTURE_AWAY": "1"}
+                proc = subprocess.Popen([exe, "--replay"], stdin=subprocess.PIPE, env=env)
+                for events in ([(3, 0x2F, 0), (3, 0x39, 1), (3, 0x35, 1500), (3, 0x36, 8800)],
+                               [(3, 0x35, 2500)], [(3, 0x35, 4000)], [(3, 0x39, -1)]):
+                    proc.stdin.write(b"".join(struct.pack("llHHi", 0, 0, *e) for e in (*events, (0, 0, 0))))
+                    proc.stdin.flush()
+                    time.sleep(0.02)
+                heard = []
+                try:
+                    while True:
+                        heard.append(drag.recv(128).decode().split()[0])
+                except TimeoutError:
+                    pass
+                proc.stdin.close()
+                proc.wait(5)
+                return "slide" in heard
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp, "ember-honeyace")
+            shutil.copy("/usr/bin/sleep", fake)
+            game = subprocess.Popen([str(fake), "30"])
+            try:
+                Path(tmp, "ashlar-stick-game.pid").write_text(str(game.pid))
+                self.assertFalse(slides(tmp))
+            finally:
+                game.kill()
+                game.wait()
+            self.assertTrue(slides(tmp), "a game that ended without tidying up must not switch the swipes off")
+            Path(tmp, "ashlar-stick-game.pid").write_text(str(os.getpid()))
+            self.assertTrue(slides(tmp), "another program with that number is no game")
 
     def test_touches_on_keyboardpop_do_not_trigger_os_gestures(self):
         """Typing or glide-typing on a bottom-docked KeyboardPOP must not slide windows, open the rail, or trigger bottom swipes."""

@@ -143,7 +143,11 @@ pub fn start(name: &str) -> Result {
     let file = find_program(agent.program).ok_or_else(|| format!("{} is not installed yet", agent.name))?;
     match agent.remote {
         Remote::No => Err(format!("{} cannot work for a phone", agent.name)),
-        Remote::Own(start, _) => run(Command::new(file).args(["remote-control", start])),
+        Remote::Own(start, _) => {
+            // Older versions of AshlarOS ran it in a service that would start a second one again and again.
+            end(&unit_of(agent))?;
+            run(Command::new(file).args(["remote-control", start]))
+        }
         Remote::Terminal(command) => {
             begin(&unit_of(agent), &in_unseen_terminal(agent, command))?;
             say(&format!("==> {} runs. To see it: tmux -L ashlar-{} attach", agent.name, agent.program));
@@ -376,12 +380,14 @@ mod tests {
 
     #[test]
     fn every_assistant_can_be_installed() {
+        // The one that comes with AshlarOS: a computer that only runs the tests has none in its own home.
+        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../home/ashlar/.config/ashlar/store-catalog.json");
+        let catalog = Json::parse(&fs::read_to_string(file).unwrap()).unwrap();
         for agent in &AGENTS {
             match agent.from {
                 Source::Recipe(id) => assert_eq!(ai_apps::command_of(id), agent.program),
                 Source::Arch(package) => {
-                    let catalog = crate::store::catalog();
-                    assert!(catalog.iter().any(|app| app.text("pkg") == package), "{package} is not in the App Store");
+                    assert!(catalog.list().iter().any(|app| app.text("pkg") == package), "{package} is not in the App Store");
                 }
             }
         }

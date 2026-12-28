@@ -12,7 +12,7 @@ for cand in /opt/brave-bin/brave /usr/bin/brave /usr/bin/brave-browser; do
 done
 
 if [[ -z "$BRAVE_BIN" ]]; then
-    exec python3 /usr/local/lib/ashlar/stand_in.py browser "$@"
+    exec /usr/local/bin/ashlar-stand-in browser "$@"
 fi
 
 FLAGS=()

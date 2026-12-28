@@ -118,7 +118,7 @@ pub fn read_launcher(path: &Path) -> Option<App> {
     })
 }
 
-fn launcher_folders() -> [PathBuf; 4] {
+pub fn launcher_folders() -> [PathBuf; 4] {
     [
         "/usr/share/applications".into(),
         "/var/lib/flatpak/exports/share/applications".into(),

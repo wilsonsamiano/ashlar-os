@@ -103,6 +103,7 @@ file_permissions=(
   ["/usr/local/bin/brightguard"]="0:0:0755"
   ["/usr/local/bin/keyboardpop"]="0:0:0755"
   ["/usr/local/bin/faceunlock"]="0:0:0755"
+  ["/usr/local/bin/ashlar-stand-in"]="0:0:0755"
   ["/usr/local/sbin/ashlar-install-backend"]="0:0:0755"
   ["/usr/local/sbin/ashlar-updater"]="0:0:0755"
   ["/usr/local/sbin/ashlar-self-update"]="0:0:0755"

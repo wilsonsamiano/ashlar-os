@@ -11,4 +11,4 @@ if [ -x /usr/bin/foot ]; then
         /usr/local/bin/ashlar-theme terminal $mode 2>/dev/null
     exec /usr/bin/foot -o main.initial-color-theme=$colors "$@"
 fi
-exec python3 /usr/local/lib/ashlar/stand_in.py foot "$@"
+exec /usr/local/bin/ashlar-stand-in foot "$@"

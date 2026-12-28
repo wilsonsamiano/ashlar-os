@@ -31,6 +31,7 @@ pub mod search;
 pub mod settings;
 pub mod settings_text;
 pub mod snapshots;
+pub mod stand_in;
 pub mod store;
 pub mod store_details;
 pub mod sync_repo;

@@ -25,7 +25,6 @@ jobs:
       - name: Syntax-check Ashlar shell surfaces and native sources
         run: |
           python3 -m py_compile \
-            archiso-profile/airootfs/usr/local/bin/ashlar-installer \
             archiso-profile/airootfs/usr/local/lib/ashlar/shell_ipc.py \
             tests/test_install_boot.py \
             scripts/generate-boot-splash.py

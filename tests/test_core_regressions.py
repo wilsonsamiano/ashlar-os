@@ -69,7 +69,7 @@ class RustPrograms(unittest.TestCase):
     def test_the_shell_and_the_lock_screen_compile(self):
         # Without the libraries it can be checked, but not linked.
         cargo(rust_programs().parent, "check", "--bin=ashlar-shell-host", "--bin=ashlar-lock-screen", "--bin=ashlar-autorotate",
-              "--bin=ashlar-settings", "--bin=ashlar-store", "--bin=ashlar-webapp", "--bin=ashlar-pkg-install")
+              "--bin=ashlar-settings", "--bin=ashlar-store", "--bin=ashlar-webapp", "--bin=ashlar-pkg-install", "--bin=ashlar-installer")
 
     def test_the_ais_get_an_answer_to_every_request(self):
         requests = [{"id": 1, "method": "initialize"}, {"method": "notifications/initialized"},

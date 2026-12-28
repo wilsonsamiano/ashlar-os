@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "archiso-profile/airootfs/usr/local/sbin/ashlar-install-backend"
 PACKAGES = ROOT / "archiso-profile/packages.x86_64"
-INSTALLER = ROOT / "archiso-profile/airootfs/usr/local/bin/ashlar-installer"
+INSTALLER = ROOT / "archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-installer/main.rs"
 
 
 def _run_bash(script: str, check: bool = False) -> subprocess.CompletedProcess[str]:
@@ -95,7 +95,7 @@ class InstallBootSourceTests(unittest.TestCase):
     def test_gui_reports_backend_failure(self):
         installer = INSTALLER.read_text(encoding="utf-8")
         self.assertIn("Install failed:", installer)
-        self.assertIn("rc == 0", installer)
+        self.assertIn("Ok(Some(0)) => Ok(())", installer)
 
 
 class InstallBootHelperTests(unittest.TestCase):

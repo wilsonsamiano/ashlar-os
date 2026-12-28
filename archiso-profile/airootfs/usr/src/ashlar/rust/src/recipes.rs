@@ -95,15 +95,18 @@ fn version_in_headers(printed: &str) -> Option<(String, String)> {
 /// Downloads a file, and compares it with the checksum unless that is empty.
 pub fn download(address: &str, checksum: &str, file: &Path) -> Result {
     run(program(&["curl", "-fsSL", "--proto", "=https", "--retry", "3", address, "-o"]).arg(file))?;
-    if !checksum.is_empty() {
-        let (worked, printed) = output(300, &["sha256sum", "--", &file.to_string_lossy()]);
-        // It puts a backslash before the sum when the name of the file has special characters.
-        let sum = printed.split_whitespace().next().unwrap_or_default().trim_start_matches('\\');
-        if !worked || !sum.eq_ignore_ascii_case(checksum) {
-            return Err("the download does not match the maker's checksum".into());
-        }
+    if !checksum.is_empty() && !has_checksum(file, checksum) {
+        return Err("the download does not match the maker's checksum".into());
     }
     Ok(())
+}
+
+/// Whether the file is there and has this SHA-256 checksum
+pub fn has_checksum(file: &Path, checksum: &str) -> bool {
+    let (worked, printed) = output(300, &["sha256sum", "--", &file.to_string_lossy()]);
+    // It puts a backslash before the sum when the name of the file has special characters.
+    let sum = printed.split_whitespace().next().unwrap_or_default().trim_start_matches('\\');
+    worked && sum.eq_ignore_ascii_case(checksum)
 }
 
 /// Unpacks a file. What kind it is, its address tells.

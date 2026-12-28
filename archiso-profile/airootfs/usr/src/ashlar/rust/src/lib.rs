@@ -1,6 +1,7 @@
 //! What the small AshlarOS programs share. The few system calls the standard library has no
 //! function for are declared here, so that nothing has to be downloaded to build them.
 
+pub mod agents;
 pub mod ai_apps;
 pub mod airborne;
 pub mod app_look;

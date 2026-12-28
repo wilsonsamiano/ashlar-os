@@ -46,6 +46,11 @@ bash "$PROFILE_DIR/airootfs/usr/src/ashlar/build-native.sh" \
     "$PROFILE_DIR/airootfs/usr/local/bin" \
     "$PROFILE_DIR/airootfs/usr/lib/wayfire"
 
+if [[ " $* " != *" --without-voice "* ]]; then
+    echo "==> Staging the Airborne voice engine (Whisper + Piper)..."
+    "$PROFILE_DIR/airootfs/usr/local/bin/ashlar-agents" setup-voice "$PROFILE_DIR/airootfs/usr/share/ashlar/voice"
+fi
+
 # Safety guard: the Pentium Gold 4425Y has SSE4.2 (x86-64-v2) but no AVX, so nothing in airootfs may need x86-64-v3/v4.
 for bin_dir in "$PROFILE_DIR/airootfs/usr/local/bin" "$PROFILE_DIR/airootfs/usr/local/sbin" "$PROFILE_DIR/airootfs/usr/share/ashlar/voice"; do
     [[ -d "$bin_dir" ]] || continue

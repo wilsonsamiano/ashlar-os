@@ -158,7 +158,7 @@ impl Search {
             command: match installed {
                 _ if voice => "/usr/local/bin/airborne-voice open".into(),
                 true => in_terminal(&format!("{program}; exec bash")),
-                false => format!("foot -e /usr/local/bin/ashlar-agents signin {program}"),
+                false => in_terminal(&format!("ashlar-agents signin {program} || exec bash")),
             },
         }
     }

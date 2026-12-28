@@ -5,17 +5,16 @@
 #   3. Ember OS Desktop (wilsonsamiano/emberos latest Linux x86_64 tarball)
 #   4. Surface Go 2 IR Face Unlock ONNX models (yunet.onnx, sface.onnx)
 #   5. linux-surface Arch repository PGP signing key
-#   6. Airborne voice engine: whisper.cpp tiny.en-q8_0 + Piper voice (skip with --without-voice)
+# The Airborne voice engine comes later, in build.sh: ashlar-agents has to be compiled first.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 AIROOTFS="$SCRIPT_DIR/archiso-profile/airootfs"
 CACHE_DIR="$SCRIPT_DIR/.cache"
-WITH_VOICE=1
 
 for arg in "$@"; do
     case "$arg" in
-        --without-voice) WITH_VOICE=0 ;;
+        --without-voice) ;; # for build.sh
         *) echo "Unknown argument: $arg" >&2; exit 1 ;;
     esac
 done
@@ -162,11 +161,6 @@ for a in json.load(sys.stdin).get("assets", []):
     fi
 else
     echo "    LocalSend already staged in airootfs/opt/localsend/"
-fi
-
-if [[ "$WITH_VOICE" -eq 1 ]]; then
-    echo "==> Staging the Airborne voice engine (Whisper + Piper)..."
-    python3 "$AIROOTFS/usr/local/bin/ashlar-agents" setup-voice "$AIROOTFS/usr/share/ashlar/voice"
 fi
 
 echo "==> All assets staged!"

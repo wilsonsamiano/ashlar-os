@@ -315,11 +315,18 @@ fn sensor(about: &str) -> Option<(String, String)> {
     Some((name.into(), device.into()))
 }
 
+/// What the sensor's driver calls the gain. Newer ones have another name for it.
+fn gain_control(controls: &str) -> Option<&'static str> {
+    let has = |name: &&str| controls.lines().any(|line| line.split_whitespace().next() == Some(*name));
+    ["analogue_gain", "gain"].into_iter().find(has)
+}
+
 pub struct Camera {
     media: String,
     name: String,
     sensor: String,
     video: String,
+    gain_control: Option<&'static str>,
     exposure: u32,
     gain: u32,
 }
@@ -333,7 +340,7 @@ impl Camera {
         });
         let (media, name, sensor) = found.ok_or("there is no infrared camera (ov7251)")?;
         // From here on, dropping it disconnects the sensor again.
-        let mut camera = Camera { media, name, sensor, video: String::new(), exposure: 800, gain: 200 };
+        let mut camera = Camera { media, name, sensor, video: String::new(), gain_control: None, exposure: 800, gain: 200 };
         camera.media(&["-l", &format!("\"{}\":0 -> \"{RECEIVER}\":0[1]", camera.name)])?;
         for side in [0, 1] {
             camera.media(&["-V", &format!("\"{RECEIVER}\":{side} [fmt:Y10_1X10/{WIDTH}x{HEIGHT}]")])?;
@@ -341,6 +348,8 @@ impl Camera {
         camera.video = String::from_utf8_lossy(&camera.media(&["-e", "ipu3-cio2 2"])?).trim().to_string();
         let format = format!("--set-fmt-video=width={WIDTH},height={HEIGHT},pixelformat=ip3y");
         ask(&["/usr/bin/v4l2-ctl", "-d", &camera.video, &format])?;
+        let controls = ask(&["/usr/bin/v4l2-ctl", "-d", &camera.sensor, "--list-ctrls"])?;
+        camera.gain_control = gain_control(&String::from_utf8_lossy(&controls));
         camera.apply()?;
         Ok(camera)
     }
@@ -350,7 +359,8 @@ impl Camera {
     }
 
     fn apply(&self) -> Result<()> {
-        let values = format!("exposure={},gain={}", self.exposure, self.gain);
+        let gain = self.gain_control.map(|name| format!(",{name}={}", self.gain)).unwrap_or_default();
+        let values = format!("exposure={}{gain}", self.exposure);
         ask(&["/usr/bin/v4l2-ctl", "-d", &self.sensor, "-c", &values]).map(drop)
     }
 
@@ -463,6 +473,8 @@ mod tests {
         let about = "- entity 1: ipu3-csi2 0 (2 pads)\n- entity 53: ov7251 3-0060 (1 pad, 1 link)\n             type V4L2 subdev\n             device node name /dev/v4l-subdev7\n";
         assert_eq!(sensor(about), Some(("ov7251 3-0060".into(), "/dev/v4l-subdev7".into())));
         assert_eq!(sensor("- entity 1: ov5693 (1 pad)"), None);
+        let new = "  exposure 0x00980911 (int) : min=1\n  analogue_gain 0x009e0903 (int) : min=16\n";
+        assert_eq!((gain_control(new), gain_control("  gain 0x00980913 (int)"), gain_control("")), (Some("analogue_gain"), Some("gain"), None));
         assert_eq!(next_light(100.0, 800, 200), (800, 200));
         assert_eq!((next_light(20.0, 800, 200), next_light(20.0, 1600, 200), next_light(20.0, 1600, 1023)), ((1280, 200), (1600, 320), (1600, 1023)));
         assert_eq!((next_light(200.0, 800, 200), next_light(200.0, 800, 16), next_light(200.0, 50, 16)), ((800, 125), (500, 16), (50, 16)));

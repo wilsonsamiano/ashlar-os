@@ -569,6 +569,16 @@ impl Screen {
         }
     }
 
+    /// The screen is gone, or this program ends, with a finger still on it: nothing stays halfway.
+    fn abandon(&mut self, line: &DragLine) {
+        match self.drag.take() {
+            Some(Drag::Rail) => line.send(Drag::Rail, "end", self.drag_x, 0.0),
+            Some(Drag::Window) => line.send(Drag::Window, "cancel", 0.0, 0.0),
+            Some(Drag::Slide) => line.send(Drag::Slide, "cancel", self.drag_x, 0.0),
+            None => false,
+        };
+    }
+
     /// Handles what the screen has to say. False when it is gone.
     fn read(&mut self, gestures: &mut Gestures) -> bool {
         let mut events = [0; EVENT_SIZE * 64];
@@ -1032,6 +1042,15 @@ impl Pad {
         }
     }
 
+    /// The touchpad is gone with fingers still on it.
+    fn abandon(&mut self, gestures: &mut Gestures) {
+        match self.gesture {
+            2 => self.cancel_follow(gestures),
+            5 => self.finish_slide(gestures, false),
+            _ => {}
+        }
+    }
+
     fn read(&mut self, gestures: &mut Gestures) -> bool {
         let mut buf = [0u8; EVENT_SIZE * 65];
         buf[..self.carried].copy_from_slice(&self.carry[..self.carried]);
@@ -1098,15 +1117,32 @@ fn touchscreens() -> Vec<Screen> {
         .collect()
 }
 
-/// Listens until a screen or the touchpad disappears, or this program has to stop.
-/// `watch` looks again for the touchpad. Palm rejection replaces it with a copy after this starts,
-/// and a touch on the screen must not put off that change.
+/// Listens until a screen disappears or this program has to stop, and then lets go of everything.
 fn listen(screens: &mut [Screen], pad: &mut Option<Pad>, gestures: &mut Gestures, watch: bool) {
+    attend(screens, pad, gestures, watch);
+    screens.iter_mut().for_each(|screen| screen.abandon(&gestures.line));
+    if let Some(pad) = pad {
+        pad.abandon(gestures);
+    }
+}
+
+/// `watch` looks again for the touchpad. Palm rejection replaces it with a copy after this starts,
+/// and a touch on the screen must not put off that change. The touchpad comes and goes with the
+/// cover, and does not always open: the screen never waits for it.
+fn attend(screens: &mut [Screen], pad: &mut Option<Pad>, gestures: &mut Gestures, watch: bool) {
     let mut looked = 0.0;
     while !stopping() {
         if watch && now_ms() - looked >= 2000.0 {
             looked = now_ms();
-            if pad.as_ref().and_then(|pad| pad.source.as_ref()) != pad_source().as_ref() {
+            let source = pad_source();
+            if pad.as_ref().and_then(|pad| pad.source.as_ref()) != source.as_ref() {
+                if let Some(mut old) = pad.take() {
+                    old.abandon(gestures);
+                }
+                *pad = source.and_then(|source| Pad::open(&source));
+            }
+            // The touchscreen can be later than the touchpad when the tablet starts.
+            if screens.is_empty() && (pad.is_none() || !touchscreens().is_empty()) {
                 return;
             }
         }
@@ -1138,7 +1174,12 @@ fn listen(screens: &mut [Screen], pad: &mut Option<Pad>, gestures: &mut Gestures
             }
         }
         if pad_gone {
-            return;
+            if let Some(mut old) = pad.take() {
+                old.abandon(gestures);
+            }
+            if !watch {
+                return;
+            }
         }
     }
 }

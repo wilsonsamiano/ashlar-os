@@ -688,6 +688,8 @@ fn main() -> std::io::Result<()> {
         rotate::start();
     }
     cover::start(&shell);
+    // A shell that crashed during a swipe left the windows where the finger had them.
+    shell.wayfire.borrow_mut().call("ashlar/slide", object([("phase", "cancel".into()), ("x", 0.0.into())]));
     gtk::run_main_loop();
 
     shell.close_home();

@@ -15,6 +15,8 @@ set -u
 STATE_DIR="/var/lib/ashlar"
 PROFILE_FILE="$STATE_DIR/power-profile"
 SITUATION_FILE="$STATE_DIR/power-situation"
+# Emptied by a restart, and so are the kernel's settings.
+APPLIED_FILE="/run/ashlar-power-applied"
 # About half of 1.7 GHz. Low enough to change battery life, high enough for the shell.
 SAVER_KHZ=800000
 # On battery, Saver starts at this percent and holds until the battery is back above RELEASE_AT.
@@ -149,6 +151,7 @@ apply_profile() {
     local profile="$1"
     echo "$profile" > "$PROFILE_FILE" 2>/dev/null || true
     apply_saved "$profile"
+    : > "$APPLIED_FILE" 2>/dev/null || true
 }
 
 follow_power() {
@@ -160,6 +163,8 @@ follow_power() {
     prev="$(cat "$SITUATION_FILE" 2>/dev/null || true)"
     read -r profile situation < <(decide "$ac" "$pct" "$prev")
     if [[ "$situation" == "$prev" && -f "$PROFILE_FILE" ]]; then
+        # Nothing changed, but after a restart the chosen profile has to be set again.
+        [[ -e "$APPLIED_FILE" ]] || apply_profile "$(cat "$PROFILE_FILE")"
         exit 0
     fi
     echo "$situation" > "$SITUATION_FILE" 2>/dev/null || true

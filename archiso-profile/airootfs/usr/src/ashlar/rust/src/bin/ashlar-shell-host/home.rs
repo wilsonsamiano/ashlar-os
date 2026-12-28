@@ -4,6 +4,7 @@
 //!   - Hold a tile, or tap Arrange, to move, resize or remove tiles.
 //!   - The tiles are in tiles.json, which the App Store writes too.
 
+use crate::cover;
 use crate::gtk::{self, Align, Layer, Object, Screen, Style};
 use ashlar_native::apps::{self, App, Icons};
 use ashlar_native::json::Json;
@@ -83,6 +84,15 @@ thread_local! {
 impl Screen for Home {
     fn me(&self) -> &Weak<Home> {
         &self.me
+    }
+}
+
+/// Open windows are reached from the bottom edge, or from the touchpad while the cover is on.
+fn home_hint() -> &'static str {
+    if cover::keyboard_away() {
+        "Swipe up (or tap ↑): All apps  •  From the right edge: Menu  •  From the bottom edge: Open windows"
+    } else {
+        "Swipe up (or tap ↑): All apps  •  From the right edge: Menu  •  3 fingers up on the touchpad: Open windows"
     }
 }
 
@@ -246,6 +256,13 @@ impl Home {
         scroller.add_controller(swipe);
     }
 
+    /// The keyboard cover was attached or taken off.
+    pub fn cover_changed(&self) {
+        if !self.showing_apps.get() {
+            self.hint.set_text(home_hint());
+        }
+    }
+
     // ---- The two pages
 
     fn go_to(&self, apps: bool) {
@@ -263,7 +280,7 @@ impl Home {
         self.hint.set_text(if apps {
             "Swipe down (or tap ↓): Back to Home  •  Type to search apps"
         } else {
-            "Swipe up (or tap ↑): All apps  •  From the right edge: Menu  •  From the left edge: Open windows"
+            home_hint()
         });
         self.search.show(apps);
         self.arrange.show(!apps);

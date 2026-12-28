@@ -35,6 +35,9 @@ pub fn start(shell: &Rc<Shell>) {
     let Ok(updates) = gtk::line(move |away: bool| {
         if KEYBOARD_AWAY.swap(away, Ordering::Relaxed) != away {
             follow(&shell);
+            if let Some(home) = shell.home.borrow().as_ref() {
+                home.cover_changed();
+            }
         }
         true
     }) else {

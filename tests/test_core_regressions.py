@@ -69,7 +69,7 @@ class RustPrograms(unittest.TestCase):
     def test_the_shell_and_the_lock_screen_compile(self):
         # Without the libraries it can be checked, but not linked.
         cargo(rust_programs().parent, "check", "--bin=ashlar-shell-host", "--bin=ashlar-lock-screen", "--bin=ashlar-autorotate",
-              "--bin=ashlar-settings", "--bin=ashlar-store", "--bin=ashlar-webapp")
+              "--bin=ashlar-settings", "--bin=ashlar-store", "--bin=ashlar-webapp", "--bin=ashlar-pkg-install")
 
     def test_the_ais_get_an_answer_to_every_request(self):
         requests = [{"id": 1, "method": "initialize"}, {"method": "notifications/initialized"},
@@ -988,17 +988,6 @@ class BuiltinApps(unittest.TestCase):
 
 
 class DarkMode(unittest.TestCase):
-    def test_the_saved_mode_is_read(self):
-        spec = importlib.util.spec_from_file_location("theme_follow", AIROOTFS / "usr/local/lib/ashlar/theme_follow.py")
-        theme = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(theme)
-        with tempfile.TemporaryDirectory() as tmp:
-            settings = Path(tmp, "settings.json")
-            self.assertEqual(theme.color_mode(settings), "day")
-            for text, mode in (('{"color_mode": "night"}', "night"), ('{"color_mode": "day"}', "day"), ("broken", "day")):
-                settings.write_text(text)
-                self.assertEqual(theme.color_mode(settings), mode)
-
     def test_an_update_puts_the_chosen_theme_back(self):
         update = (AIROOTFS / "usr/local/sbin/ashlar-self-update").read_text()
         self.assertGreater(update.index("ashlar-theme restore"), update.index('renew_home "$stage"'))

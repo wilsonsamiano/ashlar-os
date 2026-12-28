@@ -333,7 +333,7 @@ fn phase_of(line: &str) -> Option<&'static str> {
 }
 
 /// One line a person can act on, from what an installer printed
-fn reason(printed: &[String]) -> String {
+pub(crate) fn reason(printed: &[String]) -> String {
     let text = printed.join("\n");
     let small = text.to_lowercase();
     let has = |words: &[&str]| words.iter().any(|word| small.contains(word));

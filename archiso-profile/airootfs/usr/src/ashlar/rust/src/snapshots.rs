@@ -1,4 +1,7 @@
 //! Copies of AshlarOS's own files, to undo changes with: `ashlar-ctl snapshot` and `ashlar-ctl rollback`
+//!
+//! A memory card named "backup" with a folder `ashlar-snapshots` on it gets a copy of each. The tablet then keeps only
+//! the newest ones itself.
 
 use crate::home;
 use crate::recipes::{Result, delete, files_in, program, run, write};
@@ -10,6 +13,8 @@ use std::path::{Path, PathBuf};
 /// it would not start. `ashlar-ctl rebuild` makes them from their source.
 const SYSTEM: [&str; 4] = ["usr/local/bin", "usr/local/lib/ashlar", "usr/src/ashlar", "usr/lib/ashlar"];
 const WAYFIRE: &str = ".config/wayfire.ini";
+/// How many stay on the tablet when they are on the card, too
+const KEPT: usize = 10;
 const LOOKS: [&str; 3] = [".config/gtk-3.0", ".config/gtk-4.0", ".config/ashlar"];
 
 pub struct Snapshots {
@@ -18,11 +23,37 @@ pub struct Snapshots {
     home: PathBuf,
     /// The files of the system belong to root.
     sudo: bool,
+    /// The folder on the memory card, when it is there
+    card: Option<PathBuf>,
+}
+
+/// The folder for snapshots on a card or stick named "backup". Whoever wants it there makes the folder.
+fn card(mounts: &str) -> Option<PathBuf> {
+    let places = mounts.lines().filter_map(|line| line.split(' ').nth(1));
+    let mut cards = places.filter(|place| place.starts_with("/run/media/") && place.ends_with("/backup"));
+    cards.next().map(|place| Path::new(place).join("ashlar-snapshots"))
+}
+
+/// Nothing mounts the card after a restart, until somebody opens it in Files.
+pub fn mount_card() {
+    let device = "/dev/disk/by-label/backup";
+    if card(&fs::read_to_string("/proc/mounts").unwrap_or_default()).is_none() && Path::new(device).exists() {
+        let _ = crate::output(20, &["udisksctl", "mount", "--no-user-interaction", "-b", device]);
+    }
+}
+
+/// The names of the snapshots in this folder, oldest first
+fn names_in(folder: &Path) -> Vec<String> {
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    let mut names: Vec<_> = entries.map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
+    names.retain(|name| name.starts_with("snap-"));
+    names.sort();
+    names
 }
 
 impl Default for Snapshots {
     fn default() -> Self {
-        Snapshots { root: "/".into(), home: home(""), sudo: true }
+        Snapshots { root: "/".into(), home: home(""), sudo: true, card: card(&fs::read_to_string("/proc/mounts").unwrap_or_default()).filter(|card| card.is_dir()) }
     }
 }
 
@@ -62,6 +93,35 @@ impl Snapshots {
         // Last, so that it never leads to half a snapshot
         write(&self.all().join("latest"), &snapshot.to_string_lossy())?;
         Ok(snapshot)
+    }
+
+    /// Copies what is new to the card, and takes the old ones that are there off the tablet. False without a card.
+    pub fn copy_to_card(&self) -> Result<bool> {
+        let Some(card) = &self.card else { return Ok(false) };
+        for name in names_in(&self.all()) {
+            let place = card.join(&name);
+            if place.exists() {
+                continue;
+            }
+            // It gets its name when it is complete. A copy that was stopped goes on from where it was.
+            let part = card.join(format!("part-{name}"));
+            let mut words = program(&["rsync", "-a", "--checksum", "--delete"]);
+            // Files that did not change take no room on the card.
+            if let Some(last) = names_in(card).last() {
+                let mut same = OsString::from("--link-dest=");
+                same.push(card.join(last));
+                words.arg(same);
+            }
+            run(words.arg("--").arg(self.all().join(&name).join("")).arg(part.join("")))?;
+            // Everything has to be on the card itself before a copy counts.
+            run(program(&["sync", "-f"]).arg(card))?;
+            fs::rename(&part, &place).map_err(|error| format!("{}: {error}", place.display()))?;
+        }
+        let names = names_in(&self.all());
+        for name in &names[..names.len().saturating_sub(KEPT)] {
+            delete(&self.all().join(name))?;
+        }
+        Ok(true)
     }
 
     /// Puts the files of the newest snapshot back.
@@ -118,13 +178,49 @@ impl Snapshots {
 mod tests {
     use super::*;
     use crate::recipes::Workplace;
+    use std::os::unix::fs::MetadataExt;
     use std::process::{Command, Stdio};
+
+    #[test]
+    fn old_snapshots_move_to_the_card() {
+        let mounts = "/dev/a / ext4 rw 0 0\n/dev/b /run/media/me/other ext4 rw 0 0\n/dev/c /run/media/me/backup ext4 rw 0 0\n";
+        assert_eq!(card(mounts), Some("/run/media/me/backup/ashlar-snapshots".into()));
+        assert_eq!(card("/dev/a / ext4 rw 0 0\n/dev/c /home/backup ext4 rw 0 0"), None);
+
+        let place = Workplace::new(&std::env::temp_dir()).unwrap();
+        let (root, on_card) = (place.0.clone(), place.0.join("card"));
+        fs::create_dir(&on_card).unwrap();
+        let mut snapshots = Snapshots { root: root.clone(), home: root.join("me"), sudo: false, card: None };
+        write(&root.join("usr/src/ashlar/same.rs"), "same").unwrap();
+        for number in 10..22 {
+            write(&root.join("usr/src/ashlar/new.rs"), &number.to_string()).unwrap();
+            snapshots.take(&number.to_string(), "").unwrap();
+        }
+        assert!(!snapshots.copy_to_card().unwrap());
+        assert_eq!(names_in(&snapshots.all()).len(), 12); // without a card nothing goes away
+        write(&on_card.join("part-snap-10/left-over"), "").unwrap();
+        snapshots.card = Some(on_card.clone());
+        assert!(snapshots.copy_to_card().unwrap());
+        assert_eq!((names_in(&on_card).len(), names_in(&snapshots.all()).len()), (12, KEPT));
+        assert_eq!(names_in(&snapshots.all())[0], "snap-12");
+        assert_eq!(fs::read_dir(&on_card).unwrap().count(), 12);
+        let file = |number: u32, name: &str| on_card.join(format!("snap-{number}/usr/src/ashlar/{name}"));
+        assert!(!on_card.join("snap-10/left-over").exists());
+        assert_eq!((fs::read_to_string(file(10, "new.rs")).unwrap(), fs::read_to_string(file(21, "new.rs")).unwrap()), ("10".into(), "21".into()));
+        assert_eq!(fs::metadata(file(10, "same.rs")).unwrap().nlink(), 12);
+        snapshots.roll_back("99").unwrap(); // the newest is still on the tablet
+        // A card that is full or was pulled out: everything stays on the tablet.
+        snapshots.take("30", "").unwrap();
+        snapshots.card = Some(root.join("usr/src/ashlar/same.rs"));
+        assert!(snapshots.copy_to_card().is_err());
+        assert_eq!(names_in(&snapshots.all()).len(), KEPT + 1);
+    }
 
     #[test]
     fn a_rollback_brings_everything_back() {
         let place = Workplace::new(&std::env::temp_dir()).unwrap();
         let root = place.0.clone();
-        let snapshots = Snapshots { root: root.clone(), home: root.join("home/me"), sudo: false };
+        let snapshots = Snapshots { root: root.clone(), home: root.join("home/me"), sudo: false, card: None };
         assert!(snapshots.roll_back("0").is_err());
         let put = |name: &str, text: &str| write(&root.join(name), text).unwrap();
         let get = |name: &str| fs::read_to_string(root.join(name)).ok();

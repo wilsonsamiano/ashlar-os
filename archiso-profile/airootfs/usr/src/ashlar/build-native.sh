@@ -32,7 +32,7 @@ verify_baseline_isa() {
 mkdir -p "$OUT_DIR"
 
 # The Rust programs, in rust/src/bin. They use nothing but Rust's own library, so this needs no internet.
-RUST_PROGRAMS=(ashlar-gestures ashlar-palm ashlar-toplevel ashlar-autobrightness ashlar-autorotate ashlar-shell-host ashlar-lock-screen ashlar-theme ashlar-wallpaper ashlar-open ashlar-settings ashlar-store ashlar-ai ashlar-webapp ashlar-games ashlar-ctl airborne-mcp airborne-web)
+RUST_PROGRAMS=(ashlar-gestures ashlar-palm ashlar-toplevel ashlar-autobrightness ashlar-autorotate ashlar-shell-host ashlar-lock-screen ashlar-theme ashlar-wallpaper ashlar-open ashlar-settings ashlar-store ashlar-ai ashlar-webapp ashlar-games ashlar-ctl ashlar-pkg-install airborne-mcp airborne-web)
 # The other names of ashlar-open. Each opens the screen that it is named after.
 SCREENS=(ashlar-home ashlar-rail ashlar-switcher ashlar-cascade ashlar-prism-bar ashlar-start ashlar-search ashlar-blackout airborne-voice)
 

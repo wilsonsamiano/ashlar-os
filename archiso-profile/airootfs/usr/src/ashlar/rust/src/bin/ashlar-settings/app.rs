@@ -94,15 +94,20 @@ pub fn set_busy(busy: bool) {
     }
 }
 
+/// Closes the window, and ends the program unless it is busy.
+pub fn close(window: &Object) {
+    if !BUSY.get() {
+        std::process::exit(0);
+    }
+    CLOSED.set(true);
+    window.show(false);
+}
+
 /// Ends the program when its window is closed.
 pub fn ends_with(window: &Object) {
     let hidden = window.clone();
     window.on("close-request", move |_| {
-        if !BUSY.get() {
-            std::process::exit(0);
-        }
-        CLOSED.set(true);
-        hidden.show(false);
+        close(&hidden);
         true
     });
 }

@@ -93,7 +93,7 @@ pub fn launchable(command: &str, removed: &[String]) -> bool {
     !["foot", "thunar"].contains(&words[0]) || Path::new("/usr/bin").join(words[0]).exists()
 }
 
-fn read_launcher(path: &Path) -> Option<App> {
+pub fn read_launcher(path: &Path) -> Option<App> {
     let text = String::from_utf8_lossy(&fs::read(path).ok()?).into_owned();
     let mut values = HashMap::new();
     let entry = text.lines().map(str::trim).skip_while(|line| *line != "[Desktop Entry]").skip(1);

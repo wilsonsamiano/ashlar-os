@@ -11,6 +11,7 @@ pub mod calculator;
 pub mod cascade_anim;
 pub mod clock;
 pub mod ctl;
+pub mod downloads;
 pub mod ember_touch;
 pub mod games;
 pub mod json;

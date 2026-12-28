@@ -269,13 +269,13 @@ impl Source {
     }
 }
 
-fn is_elf(path: &Path) -> bool {
+pub(crate) fn is_elf(path: &Path) -> bool {
     let mut start = [0; 4];
     fs::File::open(path).and_then(|mut file| file.read_exact(&mut start)).is_ok() && start == *b"\x7fELF"
 }
 
 /// The app's main program: the one next to Electron's resources, or else the one with this name
-fn find_program(folder: &Path, name: &str) -> Option<PathBuf> {
+pub(crate) fn find_program(folder: &Path, name: &str) -> Option<PathBuf> {
     let file_name = |path: &Path| path.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let files = files_in(folder).into_iter().filter(|path| !path.is_symlink() && is_program(path) && is_elf(path));
     let (mut beside, mut named) = (Vec::new(), Vec::new());

@@ -40,5 +40,8 @@ jobs:
           bash -c 'declare -A file_permissions; source archiso-profile/profiledef.sh; test -n "$iso_name"'
           bash -n archiso-profile/airootfs/usr/src/ashlar/build-native.sh
 
+      - name: Install what the checks of the app installer unpack with
+        run: sudo apt-get update && sudo apt-get install -y libarchive-tools
+
       - name: Run core regression checks
         run: python3 tests/test_core_regressions.py -v

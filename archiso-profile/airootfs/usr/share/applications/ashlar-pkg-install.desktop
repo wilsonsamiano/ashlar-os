@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
 Name=Ashlar App Installer
-Comment=Install downloaded Linux apps (.AppImage, .flatpakref, .pkg.tar.zst) graphically
+Comment=Install downloaded Linux apps (.AppImage, .flatpakref, .pkg.tar.zst, .tar.gz, .zip) graphically
 Exec=/usr/local/bin/ashlar-pkg-install %f
 Icon=/usr/share/ashlar/icons/app-pkg-install.svg
-MimeType=application/vnd.appimage;application/x-iso9660-appimage;application/vnd.flatpak.ref;application/vnd.flatpak;application/zstd;
+MimeType=application/vnd.appimage;application/x-iso9660-appimage;application/vnd.flatpak.ref;application/vnd.flatpak;application/zstd;application/x-zstd-compressed-tar;application/x-compressed-tar;application/x-xz-compressed-tar;application/x-bzip-compressed-tar;application/x-bzip2-compressed-tar;application/x-tar;application/zip;
 NoDisplay=false
 Terminal=false

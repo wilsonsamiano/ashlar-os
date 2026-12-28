@@ -147,6 +147,8 @@ install_tree() {
             /usr/local/bin/ashlar-autorotate reapply >/dev/null 2>&1 || true
         systemd-sysusers >/dev/null 2>&1 || true
         systemctl daemon-reload >/dev/null 2>&1 || true
+        # Which app opens which kind of file
+        update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
         # The screen driver reads its options from the start-up image, so new options need a new image.
         if grep -qE '^>f.* /?etc/modprobe\.d/' "$STATE/last-update.log"; then
             echo "==> Updating the start-up image..."

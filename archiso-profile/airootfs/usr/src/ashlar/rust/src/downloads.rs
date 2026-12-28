@@ -2,11 +2,11 @@
 //! place in Home, Start and search
 
 use crate::ai_apps::{find_program, is_elf};
-use crate::apps::read_launcher;
+use crate::apps::{read_launcher, removed_apps};
 use crate::json::{Json, object};
 use crate::recipes::{self, Result, Workplace, delete, files_in, is_program, write};
 use crate::store::{self, reason};
-use crate::{each_line, home, output, quote_word};
+use crate::{each_line, home, output, quote_word, tiles};
 use std::fs::{self, File, Permissions};
 use std::io::{Read, Seek, SeekFrom};
 use std::os::unix::fs::PermissionsExt;
@@ -311,10 +311,25 @@ pub fn install(file: &Path, pin: bool) -> Result<Installed> {
         Kind::Package => package(file, &name),
         Kind::Foreign | Kind::Unknown => Err("This file can't be installed here.".into()),
     }?;
-    if let Some(command) = installed.command.as_deref().filter(|_| pin) {
-        store::pin(&tile(&installed.name, command));
+    if let Some(command) = &installed.command {
+        let mut tiles = tiles::load(&removed_apps());
+        if renew_tile(&mut tiles, &id_of(&installed.name), command) {
+            tiles::save(&tiles).map_err(|error| copy_error(&error))?;
+        }
+        if pin {
+            store::pin(&tile(&installed.name, command));
+        }
     }
     Ok(installed)
+}
+
+/// The tile of an older version: its program is often in a folder named after that version, and gone now.
+fn renew_tile(tiles: &mut [Json], id: &str, command: &str) -> bool {
+    let ours = |command: &str| ["/.local/share/Applications/", "/.local/share/ashlar-apps/"].iter().any(|folder| command.contains(folder));
+    let is_old = |tile: &&mut Json| tile.text("id") == id && tile.text("cmd") != command && ours(tile.text("cmd"));
+    let Some(tile) = tiles.iter_mut().find(is_old) else { return false };
+    tile.set("cmd", command.into());
+    true
 }
 
 fn tile(name: &str, command: &str) -> Json {
@@ -446,6 +461,15 @@ mod tests {
         assert!(places.archive(&pack(&work.0, "d.zip"), "Other").unwrap_err().contains("no program"));
         assert!(folder.join("other/my-app-1.0/other").exists());
         assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_tile_opens_the_new_version() {
+        let old = "/home/me/.local/share/ashlar-apps/my-app/my-app-1.0/run";
+        let mut tiles = [tile("Other", old), tile("My App", old), tile("Mine", "foot")];
+        assert!(renew_tile(&mut tiles, "my-app", "/new") && !renew_tile(&mut tiles, "my-app", "/new"));
+        assert!(!renew_tile(&mut tiles, "mine", "/new")); // the user made it for something else
+        assert_eq!(tiles.iter().map(|tile| tile.text("cmd")).collect::<Vec<_>>(), [old, "/new", "foot"]);
     }
 
     #[test]

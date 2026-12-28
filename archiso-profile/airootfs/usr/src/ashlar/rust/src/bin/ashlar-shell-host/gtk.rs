@@ -186,6 +186,7 @@ unsafe extern "C" {
     fn gtk_label_set_ellipsize(label: Ptr, mode: c_int);
     fn gtk_label_set_wrap(label: Ptr, wrap: c_int);
     fn gtk_label_set_max_width_chars(label: Ptr, chars: c_int);
+    #[allow(dead_code)]
     fn gtk_label_set_lines(label: Ptr, chars: c_int);
     fn gtk_button_new() -> Ptr;
     fn gtk_button_new_with_label(text: *const c_char) -> Ptr;
@@ -782,6 +783,7 @@ impl Object {
         self
     }
     /// Ends with … after this many lines
+    #[allow(dead_code)] // The Store uses it.
     pub fn lines_at_most(self, lines: i32) -> Self {
         unsafe {
             gtk_label_set_lines(self.0, lines);
@@ -847,6 +849,7 @@ impl Object {
     pub fn set_picture(&self, texture: &Object) {
         unsafe { gtk_picture_set_paintable(self.0, texture.0) }
     }
+    #[allow(dead_code)] // The Store uses it.
     pub fn no_picture(&self) {
         unsafe { gtk_picture_set_paintable(self.0, null_mut()) }
     }

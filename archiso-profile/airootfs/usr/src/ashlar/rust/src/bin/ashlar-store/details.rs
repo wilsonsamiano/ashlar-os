@@ -252,6 +252,8 @@ impl Store {
         }
         self.detail.req_id.set(self.detail.req_id.get().wrapping_add(1));
         self.detail.item.take();
+        // Otherwise the search takes the focus from the page, and the on-screen keyboard opens.
+        self.tabs[0].1.focus();
         self.later(300, |store| {
             if store.detail.showing.get() == Page::Main {
                 store.detail.clear_body();
@@ -540,9 +542,10 @@ impl Store {
 
         // About & facts
         let about_box = gtk::column(12).class("card").class("detail-card");
+        // Text that can be selected would keep a finger from scrolling and from swiping back.
         about_box.clone().with(&gtk::label("About").class("detail-section").left());
         if !details.description.is_empty() {
-            about_box.clone().with(&gtk::label(&details.description).class("detail-desc").left().wrapped().selectable());
+            about_box.clone().with(&gtk::label(&details.description).class("detail-desc").left().wrapped());
         }
         let mut facts = adw::wrapping_row(8);
         let add_fact = |row: Object, label: &str, val: &str| {
@@ -579,7 +582,7 @@ impl Store {
                 .class("card")
                 .class("detail-card")
                 .with(&gtk::label(&rel_title).class("detail-section").left())
-                .with(&gtk::label(&details.release_notes).class("detail-desc").left().wrapped().selectable());
+                .with(&gtk::label(&details.release_notes).class("detail-desc").left().wrapped());
             self.detail.push(&rel_card);
         }
 
@@ -680,7 +683,7 @@ fn review_card(r: &WrittenReview) -> Object {
         .with(&top)
         .with(&gtk::label(&meta.join(" · ")).class("dim-label").left());
     if !r.body.is_empty() {
-        card.clone().with(&gtk::label(&r.body).class("detail-desc").left().wrapped().selectable());
+        card.clone().with(&gtk::label(&r.body).class("detail-desc").left().wrapped());
     }
     card
 }

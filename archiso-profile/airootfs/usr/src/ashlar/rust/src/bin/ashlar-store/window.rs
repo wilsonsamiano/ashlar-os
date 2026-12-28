@@ -73,7 +73,7 @@ pub struct Store {
     pub browse_page: Object,
     file_btn: Object,
     back_btn: Object,
-    tabs: [(Tab, Object); 3],
+    pub tabs: [(Tab, Object); 3],
     categories: Vec<(&'static str, Object)>,
     pub news: Line<News>,
 }

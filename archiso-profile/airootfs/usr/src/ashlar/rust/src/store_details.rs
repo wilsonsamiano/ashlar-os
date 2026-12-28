@@ -9,6 +9,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime};
 
 const CACHE_TTL: Duration = Duration::from_secs(24 * 60 * 60);
@@ -936,7 +937,10 @@ pub fn download_media(url_or_path: &str) -> Option<PathBuf> {
     let dir = cache_dir("media");
     fs::create_dir_all(&dir).ok()?;
     let target = dir.join(format!("{:016x}.img", fnv1a(url_or_path)));
-    let tmp = dir.join(format!("{:016x}.{}.tmp", fnv1a(url_or_path), std::process::id()));
+    // The next screenshot may already be on its way when someone swipes to it, so each download has its own file.
+    static DOWNLOADS: AtomicUsize = AtomicUsize::new(0);
+    let number = DOWNLOADS.fetch_add(1, Ordering::Relaxed);
+    let tmp = dir.join(format!("{:016x}.{}.{number}.tmp", fnv1a(url_or_path), std::process::id()));
     let status = Command::new("curl")
         .args(["-fsSLg", "--proto", "=https", "--max-time", "10", "--max-filesize", "8388608", "-A", USER_AGENT, "-o"])
         .arg(&tmp)

@@ -18,7 +18,18 @@ pub fn message(method: &str, data: Json) -> Vec<u8> {
 }
 
 pub fn connect() -> Result<UnixStream> {
-    let path = std::env::var_os("WAYFIRE_SOCKET").ok_or(ErrorKind::NotFound)?;
+    if let Some(path) = std::env::var_os("WAYFIRE_SOCKET").filter(|p| !p.is_empty()) {
+        return UnixStream::connect(path);
+    }
+    let path = std::fs::read_dir(crate::runtime_dir())?
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("wayfire-") && n.ends_with(".socket"))
+        })
+        .ok_or(ErrorKind::NotFound)?;
     UnixStream::connect(path)
 }
 
@@ -102,6 +113,36 @@ pub fn stays_where_dropped(carried: bool, action: &str, y: f64) -> bool {
     carried && (action != "close" || y < 0.92)
 }
 
+/// Normalized `(left, top, right, bottom)` screen coordinates of a mapped KeyboardPOP surface.
+pub fn keyboard_rect(views: &Json, outputs: &Json) -> Option<(f64, f64, f64, f64)> {
+    let kb = views
+        .list()
+        .iter()
+        .find(|view| view.text("app-id") == "keyboardpop" && view.flag("mapped", true))?;
+    let geo = kb.get("geometry")?;
+    let (gx, gy, gw, gh) = (geo.number("x")?, geo.number("y")?, geo.number("width")?, geo.number("height")?);
+    if gw <= 0.0 || gh <= 0.0 {
+        return None;
+    }
+    let out_id = kb.number("output-id");
+    let output = outputs
+        .list()
+        .iter()
+        .find(|o| out_id.is_some() && o.number("id") == out_id)
+        .or_else(|| outputs.list().first())?;
+    let ogeo = output.get("geometry")?;
+    let (ox, oy, ow, oh) = (ogeo.number("x")?, ogeo.number("y")?, ogeo.number("width")?, ogeo.number("height")?);
+    if ow <= 0.0 || oh <= 0.0 {
+        return None;
+    }
+    Some(((gx - ox) / ow, (gy - oy) / oh, (gx - ox + gw) / ow, (gy - oy + gh) / oh))
+}
+
+/// Whether normalized point `(x, y)` lies inside `rect` expanded by `pad`.
+pub fn rect_contains(rect: (f64, f64, f64, f64), point: (f64, f64), pad: f64) -> bool {
+    point.0 >= rect.0 - pad && point.0 <= rect.2 + pad && point.1 >= rect.1 - pad && point.1 <= rect.3 + pad
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -110,6 +151,29 @@ mod tests {
     fn a_carried_window_closes_only_on_the_taskbar() {
         let stays = stays_where_dropped;
         assert_eq!([stays(true, "close", 0.5), stays(true, "close", 0.95), stays(true, "left", 0.5), stays(false, "close", 0.5)], [true, false, true, false]);
+    }
+
+    #[test]
+    fn finds_normalized_keyboardpop_rect() {
+        let portrait_views = Json::parse(r#"[{"app-id":"keyboardpop","mapped":true,"output-id":1,"geometry":{"x":0,"y":992,"width":853,"height":288}}]"#).unwrap();
+        let portrait_outs = Json::parse(r#"[{"id":1,"geometry":{"x":0,"y":0,"width":853,"height":1280}}]"#).unwrap();
+        let pr = keyboard_rect(&portrait_views, &portrait_outs).unwrap();
+        assert!((pr.0 - 0.0).abs() < 1e-6 && (pr.1 - 992.0 / 1280.0).abs() < 1e-6 && (pr.2 - 1.0).abs() < 1e-6 && (pr.3 - 1.0).abs() < 1e-6);
+        assert!(rect_contains(pr, (0.5, 0.77), 0.015));
+        assert!(!rect_contains(pr, (0.5, 0.50), 0.015));
+
+        let landscape_views = Json::parse(r#"[{"app-id":"keyboardpop","mapped":true,"output-id":2,"geometry":{"x":0,"y":609,"width":1280,"height":244}}]"#).unwrap();
+        let landscape_outs = Json::parse(r#"[{"id":2,"geometry":{"x":0,"y":0,"width":1280,"height":853}}]"#).unwrap();
+        let lr = keyboard_rect(&landscape_views, &landscape_outs).unwrap();
+        assert!((lr.1 - 609.0 / 853.0).abs() < 1e-6 && (lr.3 - 1.0).abs() < 1e-6);
+
+        let floating_views = Json::parse(r#"[{"app-id":"keyboardpop","mapped":true,"output-id":1,"geometry":{"x":200,"y":400,"width":400,"height":200}}]"#).unwrap();
+        let fr = keyboard_rect(&floating_views, &portrait_outs).unwrap();
+        assert!(rect_contains(fr, (0.5, 0.4), 0.0) && !rect_contains(fr, (0.05, 0.4), 0.0));
+
+        let hidden_views = Json::parse(r#"[{"app-id":"keyboardpop","mapped":false,"output-id":1,"geometry":{"x":0,"y":992,"width":853,"height":288}}]"#).unwrap();
+        assert_eq!(keyboard_rect(&hidden_views, &portrait_outs), None);
+        assert_eq!(keyboard_rect(&Json::List(vec![]), &portrait_outs), None);
     }
 
     #[test]

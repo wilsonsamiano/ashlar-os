@@ -363,6 +363,42 @@ class Games(unittest.TestCase):
         default_tiles = tiles_rs.split("const DEFAULT_TILES", 1)[1].split("]\"##;", 1)[0]
         self.assertNotIn("--portrait", default_tiles)
 
+    def test_ember_loads_touch_shim_only_for_ember(self):
+        fake_exe = Path("/bin/true")
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_so = Path(tmp) / "libashlar-ember-touch.so"
+            fake_so.write_bytes(b"")
+            seen_envs = {}
+
+            def record_popen(target):
+                def _popen(cmd, **kwargs):
+                    if cmd[0] == str(fake_exe):
+                        seen_envs[target] = kwargs.get("env", {})
+                    return mock.Mock(poll=lambda: 0, wait=lambda: 0)
+                return _popen
+
+            with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": tmp}, clear=False), \
+                    mock.patch.object(self.games, "EMBER_TOUCH_LIB", fake_so), \
+                    mock.patch.dict(self.games.GAMES, {
+                        "ember": ("Ember OS", lambda: fake_exe, lambda: None),
+                        "brightguard": ("Brightguard", lambda: fake_exe, lambda: None),
+                    }), \
+                    mock.patch.object(self.games.subprocess, "run", return_value=mock.Mock(returncode=0)):
+                os.environ.pop("LD_PRELOAD", None)
+                with mock.patch.object(self.games.subprocess, "Popen", side_effect=record_popen("ember")):
+                    self.assertEqual(self.games.launch_game("ember"), 0)
+                with mock.patch.object(self.games.subprocess, "Popen", side_effect=record_popen("brightguard")):
+                    self.assertEqual(self.games.launch_game("brightguard"), 0)
+
+            self.assertIn(str(fake_so), seen_envs["ember"].get("LD_PRELOAD", ""))
+            self.assertNotIn(str(fake_so), seen_envs["brightguard"].get("LD_PRELOAD", ""))
+
+    def test_build_native_compiles_ember_touch_baseline_x86_64(self):
+        script = (AIROOTFS / "usr/src/ashlar/build-native.sh").read_text()
+        self.assertIn("libashlar-ember-touch.so", script)
+        self.assertIn("ember_touch_preload.rs", script)
+        self.assertIn("-C target-cpu=x86-64", script)
+
 
 class FaceUnlock(unittest.TestCase):
     def test_lock_looks_for_the_file_enroll_writes(self):
@@ -722,6 +758,81 @@ class FingerFollowingSwipe(unittest.TestCase):
             proc.stdin.close()
             proc.wait(5)
             drag.close()
+
+    def test_touches_on_keyboardpop_do_not_trigger_os_gestures(self):
+        """Typing or glide-typing on a bottom-docked KeyboardPOP must not slide windows, open the rail, or trigger bottom swipes."""
+        exe = rust_program("ashlar-gestures")
+
+        def run_swipe(points, timeout=0.35):
+            with tempfile.TemporaryDirectory() as tmp:
+                drag = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+                drag.bind(f"{tmp}/ashlar-drag.sock")
+                drag.settimeout(timeout)
+                shell_hit = []
+                shell = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                shell.bind(f"{tmp}/ashlar-shell.sock")
+                shell.listen(2)
+                shell.settimeout(timeout)
+
+                def watch_shell():
+                    try:
+                        conn, _ = shell.accept()
+                        shell_hit.append(conn.recv(256).decode())
+                        conn.sendall(b"ok\n")
+                        conn.close()
+                    except OSError:
+                        pass
+
+                t = threading.Thread(target=watch_shell, daemon=True)
+                t.start()
+                env = {
+                    **os.environ,
+                    "XDG_RUNTIME_DIR": tmp,
+                    "HOME": tmp,
+                    "ASHLAR_GESTURE_AWAY": "1",
+                    "ASHLAR_GESTURE_KEYBOARD_RECT": "0,0.75,1,1",
+                }
+                proc = subprocess.Popen([exe, "--replay"], stdin=subprocess.PIPE, env=env)
+
+                def frame(*events):
+                    proc.stdin.write(b"".join(struct.pack("llHHi", 0, 0, *e) for e in (*events, (0, 0, 0))))
+                    proc.stdin.flush()
+                    time.sleep(0.02)
+
+                x0, y0 = points[0]
+                frame((3, 0x2F, 0), (3, 0x39, 1), (3, 0x35, x0), (3, 0x36, y0))
+                for x, y in points[1:]:
+                    frame((3, 0x35, x), (3, 0x36, y))
+                frame((3, 0x39, -1))
+                heard = []
+                try:
+                    while True:
+                        heard.append(drag.recv(128).decode().split())
+                except TimeoutError:
+                    pass
+                proc.stdin.close()
+                proc.wait(5)
+                t.join(timeout=0.5)
+                drag.close()
+                shell.close()
+                return heard, shell_hit
+
+        # Bottom sideways swipe on keyboard -> no slide
+        heard, shell_hit = run_swipe([(8500, 9000), (6000, 9000), (2000, 9000)])
+        self.assertEqual((heard, shell_hit), ([], []))
+
+        # Right-edge inward swipe on keyboard -> no rail
+        heard, shell_hit = run_swipe([(9900, 8800), (8500, 8800), (7000, 8800)])
+        self.assertEqual((heard, shell_hit), ([], []))
+
+        # Bottom-edge upward swipe on keyboard -> no Cascade/Home/Keyboard command
+        heard, shell_hit = run_swipe([(5000, 9800), (5000, 8200), (5000, 6500)])
+        self.assertEqual((heard, shell_hit), ([], []))
+
+        # Right-edge inward swipe ABOVE the keyboard -> still opens rail
+        heard, shell_hit = run_swipe([(9900, 3500), (9200, 3500), (8500, 3500)], timeout=0.5)
+        self.assertEqual([m[:2] for m in heard], [["rail", "begin"], ["rail", "move"], ["rail", "end"]])
+        self.assertEqual(shell_hit, [])
 
 
 class Rotation(unittest.TestCase):

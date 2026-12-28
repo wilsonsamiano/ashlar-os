@@ -33,6 +33,7 @@ USER_BG_BIN = USER_GAMES_DIR / "brightguard"
 SYS_BG_BIN = Path("/usr/local/bin/brightguard")
 USER_EMBER_DIR = USER_GAMES_DIR / "emberos"
 SYS_EMBER_DIR = Path("/opt/emberos")
+EMBER_TOUCH_LIB = Path("/usr/lib/ashlar/libashlar-ember-touch.so")
 SETTINGS_FILE = HOME / ".config/ashlar/settings.json"
 REMOVED_APPS = Path("/var/lib/ashlar/removed-apps")  # the games removed in the App Store are in it
 
@@ -193,6 +194,9 @@ def launch_game(target: str, portrait: bool = False, transform: str | None = Non
     env["SDL_GAMECONTROLLER_ALLOW_STEAM_VIRTUAL_GAMEPAD"] = "1"
     env["BRIGHTGUARD_SAVES"] = str(HOME / ".local/share/brightguard")
     Path(env["BRIGHTGUARD_SAVES"]).mkdir(parents=True, exist_ok=True)
+    if target == "ember" and EMBER_TOUCH_LIB.is_file():
+        preload = env.get("LD_PRELOAD", "").strip()
+        env["LD_PRELOAD"] = f"{EMBER_TOUCH_LIB}:{preload}" if preload else str(EMBER_TOUCH_LIB)
 
     try:
         # Ember ignores taps on its window unless it is the one that made it fullscreen.

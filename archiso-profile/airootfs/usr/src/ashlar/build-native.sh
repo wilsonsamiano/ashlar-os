@@ -63,6 +63,21 @@ build_rust() {
     for name in "${SCREENS[@]}"; do
         ln -sfn ashlar-open "$OUT_DIR/$name"
     done
+    # Touch controls & gesture translation shim for Ember OS Desktop
+    local ember_lib_dir ember_so
+    ember_lib_dir="$(dirname "$PLUGIN_DIR")/ashlar"
+    mkdir -p "$ember_lib_dir"
+    ember_so="$ember_lib_dir/libashlar-ember-touch.so"
+    echo "==> Compiling libashlar-ember-touch.so (Rust cdylib, baseline x86-64)..."
+    rustc --edition=2024 --crate-type=cdylib -C opt-level=s -C target-cpu=x86-64 -C strip=symbols \
+        -o "$ember_so.tmp" "$SRC_DIR/rust/src/ember_touch_preload.rs"
+    if objdump -d "$ember_so.tmp" | grep -qE '\b(v(mov|add|sub|mul|pxor|pcmpeq|zeroupper|fmadd)[a-z0-9]*|andn|bzhi|pext|pdep|shlx|shrx|sarx|lzcnt)\b' \
+        || readelf -n "$ember_so.tmp" 2>/dev/null | grep -qE 'x86-64-v[234]'; then
+        echo "ERROR: libashlar-ember-touch.so has instructions that not every Surface Go 2 can run!" >&2
+        rm -f "$ember_so.tmp"
+        exit 1
+    fi
+    chmod 755 "$ember_so.tmp" && mv -f "$ember_so.tmp" "$ember_so"
 }
 
 # Tablets installed before AshlarOS used Rust get it here, but only when that adds packages and replaces none:

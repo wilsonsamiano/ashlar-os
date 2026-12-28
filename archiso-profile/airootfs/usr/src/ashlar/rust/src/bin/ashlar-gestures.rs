@@ -53,6 +53,8 @@ const EDGE_TRAVEL: f64 = 0.12;
 const BOTTOM_SWITCH: f64 = 0.20;
 const TOP_CLOSE_TRAVEL: f64 = 0.38;
 const MULTI_TRAVEL: f64 = 0.14;
+/// Extra cushion around KeyboardPOP so edge-key typing/swiping never triggers OS gestures.
+const KB_PAD: f64 = 0.015;
 const DRAG_START: f64 = 0.012;
 /// How far a bottom swipe must travel before the windows start following the finger.
 const SLIDE_START: f64 = 0.02;
@@ -335,6 +337,12 @@ struct Screen {
     away: bool,
     /// This touch has gone up rather than sideways, so it is Cascade, the keyboard or Home.
     slide_no: bool,
+    /// Normalized bounds of KeyboardPOP when this touch started.
+    keyboard: Option<(f64, f64, f64, f64)>,
+    /// First finger landed on KeyboardPOP, so this entire touch belongs to the keyboard.
+    on_keyboard: bool,
+    /// True in `--replay` mode so tests only query Wayfire if it lives in their runtime dir.
+    replay: bool,
     // The last sample, for the speed at which the finger lets go
     drag_x: f64,
     drag_ms: f64,
@@ -345,6 +353,31 @@ struct Screen {
 struct Gestures {
     line: DragLine,
     last_fired: f64,
+    wayfire: ashlar_native::wayfire::Wayfire,
+}
+
+impl Gestures {
+    fn keyboard_rect(&mut self, replay: bool) -> Option<(f64, f64, f64, f64)> {
+        if let Ok(val) = std::env::var("ASHLAR_GESTURE_KEYBOARD_RECT") {
+            let trimmed = val.trim();
+            if trimmed.is_empty() || trimmed == "none" {
+                return None;
+            }
+            let parts: Vec<f64> = trimmed.split(',').filter_map(|p| p.trim().parse().ok()).collect();
+            return (parts.len() == 4).then(|| (parts[0], parts[1], parts[2], parts[3]));
+        }
+        if replay {
+            let rt = runtime_dir();
+            let in_rt = std::env::var_os("WAYFIRE_SOCKET")
+                .is_some_and(|sock| Path::new(&sock).starts_with(&rt));
+            if !in_rt {
+                return None;
+            }
+        }
+        let views = self.wayfire.call("window-rules/list-views", ashlar_native::json::object([]))?;
+        let outputs = self.wayfire.call("window-rules/list-outputs", ashlar_native::json::object([]))?;
+        ashlar_native::wayfire::keyboard_rect(&views, &outputs)
+    }
 }
 
 /// 0 to 1 within the range of an axis
@@ -365,6 +398,9 @@ impl Screen {
             drag: None,
             away: false,
             slide_no: false,
+            keyboard: None,
+            on_keyboard: false,
+            replay: false,
             drag_x: 0.0,
             drag_ms: 0.0,
             drag_speed: 0.0,
@@ -391,6 +427,8 @@ impl Screen {
                     self.rotation = screen_rotation();
                     self.away = cover_away();
                     self.slide_no = false;
+                    self.on_keyboard = false;
+                    self.keyboard = gestures.keyboard_rect(self.replay);
                 }
                 self.fingers[self.slot] = Some(Finger { raw_x: None, raw_y: None, path: None, since_ms: now_ms() });
                 self.most_fingers = self.most_fingers.max(self.down());
@@ -410,7 +448,14 @@ impl Screen {
                     let Some(finger) = &mut self.fingers[slot] else { continue };
                     let (Some(x), Some(y)) = (finger.raw_x, finger.raw_y) else { continue };
                     let at = rotated((x, y), self.rotation);
+                    let first = finger.path.is_none();
                     let from = finger.path.map_or(at, |(from, _)| from);
+                    if first
+                        && self.drag.is_none()
+                        && self.keyboard.is_some_and(|kb| ashlar_native::wayfire::rect_contains(kb, at, KB_PAD))
+                    {
+                        self.on_keyboard = true;
+                    }
                     finger.path = Some((from, at));
                     self.follow(from, at, gestures);
                 }
@@ -431,6 +476,9 @@ impl Screen {
 
     /// Called for every touch frame: starts or moves whatever follows the finger.
     fn follow(&mut self, from: (f64, f64), at: (f64, f64), gestures: &Gestures) {
+        if self.on_keyboard {
+            return;
+        }
         let from_top = from.1 <= EDGE && from.0 > EDGE && from.0 < 1.0 - EDGE;
         if self.drag.map_or(from_top, |drag| drag == Drag::Window) {
             // The active window hangs from the finger. Its messages carry y and x.
@@ -489,7 +537,7 @@ impl Screen {
             gestures.line.send(Drag::Slide, "move", at.0, self.drag_speed);
             return true;
         }
-        if self.drag.is_some() || self.slide_no || !self.away {
+        if self.drag.is_some() || self.slide_no || !self.away || self.on_keyboard {
             return false;
         }
         if self.down() != 1 || self.most_fingers != 1 || game_mode() || gestures_blocked() || from.1 < 1.0 - BOTTOM_SWITCH {
@@ -535,7 +583,13 @@ impl Screen {
             Some(Swipe { from, to, ms: now - finger.since_ms, fingers: self.most_fingers })
         });
         let away = self.away;
-        let action = || swipe.as_ref().and_then(|swipe| classify(swipe, game_mode(), away)).filter(|_| !gestures_blocked());
+        let on_keyboard = self.on_keyboard;
+        let action = || {
+            if on_keyboard {
+                return None;
+            }
+            swipe.as_ref().and_then(|swipe| classify(swipe, game_mode(), away)).filter(|_| !gestures_blocked())
+        };
         match self.drag.take() {
             Some(Drag::Slide) if self.down() > 0 => {
                 gestures.line.send(Drag::Slide, "cancel", self.drag_x, 0.0);
@@ -566,6 +620,7 @@ impl Screen {
         }
         if self.down() == 0 {
             self.most_fingers = 0;
+            self.on_keyboard = false;
         }
     }
 
@@ -1203,7 +1258,11 @@ fn test_pad(args: &[String]) {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let mut gestures = Gestures { line: DragLine::new(), last_fired: f64::NEG_INFINITY };
+    let mut gestures = Gestures {
+        line: DragLine::new(),
+        last_fired: f64::NEG_INFINITY,
+        wayfire: ashlar_native::wayfire::Wayfire::default(),
+    };
     match args.first().map(String::as_str) {
         Some("--test-eval") if args.len() >= 8 => return test_eval(&args[1..]),
         Some("--test-pad") if args.len() >= 4 => return test_pad(&args[1..]),
@@ -1211,7 +1270,9 @@ fn main() {
             stop_on_signals();
             // SAFETY: nothing else in this program uses standard input.
             let input = unsafe { File::from_raw_fd(0) };
-            return listen(&mut [Screen::new(input, (0, 10000), (0, 10000))], &mut None, &mut gestures, false);
+            let mut screen = Screen::new(input, (0, 10000), (0, 10000));
+            screen.replay = true;
+            return listen(&mut [screen], &mut None, &mut gestures, false);
         }
         Some("--replay-pad") => {
             stop_on_signals();

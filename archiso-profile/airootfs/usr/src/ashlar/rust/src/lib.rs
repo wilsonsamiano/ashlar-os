@@ -31,6 +31,7 @@ pub mod settings_text;
 pub mod snapshots;
 pub mod store;
 pub mod store_details;
+pub mod sync_repo;
 pub mod tablet;
 pub mod taskbar;
 pub mod theme;

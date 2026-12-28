@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import runpy
 import subprocess
 import sys
 import tempfile
@@ -129,19 +128,6 @@ class TabletChanges(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         for rel in (RAIL, "usr/local/bin/extra"):
             self.assertEqual((self.base / rel).read_text(), (self.root / rel).read_text())
-
-    def test_sending_keeps_what_the_repository_changed_meanwhile(self):
-        script = Path(__file__).resolve().parents[1] / "archiso-profile/airootfs/usr/local/bin/ashlar-sync-repo"
-        sync = runpy.run_path(str(script))
-        sync["combine"].__globals__["BASE_OVERLAY"] = self.base
-        combine = lambda text: sync["combine"](RAIL, text.encode(), self.new / RAIL)  # noqa: E731
-        mine, theirs = SCRIPT.replace("echo 2\n", "echo mine\n"), SCRIPT.replace("echo 17\n", "echo theirs\n")
-        self.assertEqual(combine(mine).decode(), mine)
-        self.write(self.new, RAIL, theirs)
-        self.assertEqual(combine(SCRIPT).decode(), theirs)
-        self.assertIn("echo theirs", combine(mine).decode())
-        self.assertIn("echo mine", combine(mine).decode())
-        self.assertIsNone(combine(SCRIPT.replace("echo 17\n", "echo other\n")))
 
     def with_history(self, *versions: str) -> os_changes.History:
         """A repository in which the script had these versions, starting with the one the tablet came from."""

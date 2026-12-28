@@ -1,0 +1,31 @@
+//! ashlar-sync-repo — tests, commits and publishes the edits made on this tablet. How is in ../sync_repo.rs.
+//!
+//!   ashlar-sync-repo [--no-push] "Short summary"
+//!
+//! It ends with 0 when everything is on GitHub, 2 when commits are only local, 3 when files were left out, and 1 when
+//! something went wrong before.
+
+use ashlar_native::sync_repo::{End, Sync};
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    let mut words: Vec<String> = std::env::args().skip(1).collect();
+    let all = words.len();
+    words.retain(|word| word != "--no-push");
+    let push = words.len() == all;
+    if words.first().is_some_and(|word| word.starts_with('-')) {
+        println!("Usage: ashlar-sync-repo [--no-push] \"Short summary\"");
+        return if ["-h", "--help"].contains(&words[0].as_str()) { ExitCode::SUCCESS } else { ExitCode::FAILURE };
+    }
+    let summary = words.join(" ");
+    let summary = if summary.trim().is_empty() { "Sync AshlarOS tablet changes" } else { summary.trim() };
+    match Sync::default().run(summary, push) {
+        Ok(End::Finished) => ExitCode::SUCCESS,
+        Ok(End::NotPushed) => ExitCode::from(2),
+        Ok(End::LeftOut(_)) => ExitCode::from(3),
+        Err(error) => {
+            eprintln!("ERROR: {error}.");
+            ExitCode::FAILURE
+        }
+    }
+}

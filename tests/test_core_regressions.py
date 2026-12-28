@@ -46,7 +46,7 @@ def rust_programs() -> Path:
     """The folder with AshlarOS's Rust programs, compiled from this repository."""
     target = Path(tempfile.gettempdir(), f"ashlar-rust-tests-{os.getuid()}")
     # The shell needs GTK's libraries, which a computer that only runs the tests does not have.
-    small = ("ashlar-gestures", "ashlar-palm", "ashlar-toplevel", "ashlar-autobrightness", "ashlar-theme", "ashlar-wallpaper", "ashlar-open", "ashlar-ai", "ashlar-games", "ashlar-ctl", "ashlar-agents", "ashlar-timesync", "airborne-mcp",
+    small = ("ashlar-gestures", "ashlar-palm", "ashlar-toplevel", "ashlar-autobrightness", "ashlar-theme", "ashlar-wallpaper", "ashlar-open", "ashlar-ai", "ashlar-games", "ashlar-ctl", "ashlar-agents", "ashlar-timesync", "ashlar-sync-repo", "airborne-mcp",
              "airborne-web")
     cargo(target, "build", *(f"--bin={name}" for name in small))
     return target / "release"
@@ -928,41 +928,6 @@ class TerminalDayMode(unittest.TestCase):
         self.assertIn("[colors-light]", ini)
         self.assertIn("[colors-dark]", ini)
         self.assertIn("initial-color-theme=$colors", (AIROOTFS / "usr/local/bin/foot").read_text())
-
-
-class SyncRepo(unittest.TestCase):
-    def test_a_file_that_was_left_out_is_an_error(self):
-        source = (AIROOTFS / "usr/local/bin/ashlar-sync-repo").read_text()
-        body = source[source.index("LEFT_OUT:"):source.index("def run_tests(")]
-        import sys
-        import tempfile
-        with tempfile.TemporaryDirectory() as tmp:
-            Path(tmp, "etc").mkdir()
-            Path(tmp, "etc/x.conf").write_text("mine")
-            space = {"ROOT": Path(tmp), "REPO_DIR": Path(tmp, "repo"), "EXCLUDED_PATHS": set(), "EXCLUDED_PREFIXES": (),
-                     "read_live_bytes": Path.read_bytes, "combine": lambda *_: None, "sys": sys, "os": None, "stat": None}
-            exec(body, space)
-            self.assertEqual(space["sync_changes"]([{"path": "etc/x.conf", "kind": "changed"}]), 0)
-            self.assertEqual(space["LEFT_OUT"], ["etc/x.conf"])
-        self.assertIn("return 3", source[source.index("if LEFT_OUT:"):])
-
-    def test_editing_the_same_lines_twice_is_no_clash(self):
-        import tempfile
-        source = (AIROOTFS / "usr/local/bin/ashlar-sync-repo").read_text()
-        body = source[source.index("def combine("):source.index("def git_identity(")]
-        with tempfile.TemporaryDirectory() as tmp:
-            space = {"BASE_OVERLAY": Path(tmp, "base"), "SENT": Path(tmp, "sent"),
-                     "Path": Path, "os_changes": type("Merge", (), {"_combine": staticmethod(lambda mine, base, theirs: None)})}
-            exec("from __future__ import annotations\n" + body, space)
-            target = Path(tmp, "repo.txt")
-            space["BASE_OVERLAY"].mkdir()
-            Path(tmp, "base/x").write_bytes(b"shipped")
-            target.write_bytes(b"first edit")
-            self.assertIsNone(space["combine"]("x", b"second edit", target))
-            space["remember_sent"]("x", b"first edit")
-            self.assertEqual(space["combine"]("x", b"second edit", target), b"second edit")
-            target.write_bytes(b"someone else's edit")
-            self.assertIsNone(space["combine"]("x", b"second edit", target))
 
 
 class SmoothScreen(unittest.TestCase):

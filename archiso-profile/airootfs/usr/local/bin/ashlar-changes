@@ -4,6 +4,7 @@
   ashlar-changes                 list the edited files
   ashlar-changes --json          the same for Settings, with the exact text of every change
   ashlar-changes --save [FILE…]  save all of them, or only these, in Downloads
+  ashlar-changes --text FILE     one edited file as it can be sent, without the theme's color and the rotation
 
 Passwords, Wi-Fi details, sign-ins and personal files are left out. Nothing is sent anywhere.
 """
@@ -22,7 +23,7 @@ import os_changes  # noqa: E402
 
 
 def main(args: list[str]) -> int:
-    if args and args[0] not in ("--json", "--save"):
+    if args and args[0] not in ("--json", "--save", "--text"):
         print(__doc__.strip())
         return 0 if args[0] in ("-h", "--help") else 2
     if os.geteuid() != 0 and ROOT == Path("/"):
@@ -47,6 +48,11 @@ def main(args: list[str]) -> int:
                 "changes": [{"path": c.path, "kind": c.kind, "skipped": c.skipped, "uploaded": c.uploaded,
                              "diff": "" if c.skipped or c.uploaded else os_changes.diff([c])} for c in changes],
             }))
+        elif args[:1] == ["--text"]:
+            found = [c.new for c in changes if not c.skipped and c.path in args[1:]]
+            if not found:
+                return 1
+            sys.stdout.buffer.write(found[0])
         elif args[:1] == ["--save"]:
             chosen = {a.lstrip("/") for a in args[1:]}
             if chosen:

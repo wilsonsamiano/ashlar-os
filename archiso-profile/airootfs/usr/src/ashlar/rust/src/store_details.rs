@@ -880,15 +880,50 @@ pub enum LightboxSwipe {
     Close,
 }
 
-/// Whether a rightward drag on the app detail page clearly intends to go back
-/// (and should claim the pointer before selectable text starts highlighting).
-pub fn should_claim_detail_swipe(dx: f64, dy: f64, on_hstrip: bool) -> bool {
-    !on_hstrip && dx >= 28.0 && dx > dy.abs() * 1.6
+pub const BACK_EDGE_ZONE: f64 = 60.0;
+pub const BACK_ACTIVATE_DX: f64 = 80.0;
+pub const BACK_ARROW_SIZE: f64 = 48.0;
+const BACK_CLAIM_DX: f64 = 16.0;
+const BACK_ARROW_MAX_X: f64 = 24.0;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BackArrowPose {
+    pub x: f64,
+    pub y: f64,
+    pub opacity: f64,
+    pub ready: bool,
 }
 
-/// Whether a completed drag on the app detail page should navigate back.
-pub fn detail_swipe_back(dx: f64, dy: f64, on_hstrip: bool) -> bool {
-    !on_hstrip && dx >= 75.0 && dx > dy.abs() * 1.4
+/// Whether a touch started inside the left-edge zone for the browser-style back arrow.
+pub fn back_edge_start(start_x: f64) -> bool {
+    (0.0..=BACK_EDGE_ZONE).contains(&start_x)
+}
+
+/// Whether a rightward drag from the left edge clearly intends to go back
+/// (and should claim the pointer before scrolling or text selection begins).
+pub fn should_claim_back_edge(dx: f64, dy: f64) -> bool {
+    dx >= BACK_CLAIM_DX && dx > dy.abs() * 1.4
+}
+
+/// Whether a released left-edge drag has travelled far enough to navigate back.
+pub fn back_edge_commit(dx: f64, dy: f64) -> bool {
+    dx >= BACK_ACTIVATE_DX && dx > dy.abs() * 1.25
+}
+
+/// Computes the floating left-edge back arrow position, opacity, and ready state.
+pub fn back_arrow_pose(start_y: f64, dx: f64, dy: f64, area_height: f64) -> Option<BackArrowPose> {
+    if dx <= 4.0 || (dx < BACK_CLAIM_DX && dy.abs() > dx * 1.2) {
+        return None;
+    }
+    let t = (dx / BACK_ACTIVATE_DX).clamp(0.0, 1.0);
+    let extra = ((dx - BACK_ACTIVATE_DX).max(0.0) * 0.12).min(12.0);
+    let x = -BACK_ARROW_SIZE + (BACK_ARROW_SIZE + BACK_ARROW_MAX_X) * t + extra;
+    let max_y = (area_height - BACK_ARROW_SIZE - 16.0).max(16.0);
+    let raw_y = start_y - BACK_ARROW_SIZE * 0.5;
+    let y = if area_height > 0.0 { raw_y.clamp(16.0, max_y) } else { raw_y.max(16.0) };
+    let opacity = (dx / 36.0).clamp(0.15, 1.0);
+    let ready = back_edge_commit(dx, dy);
+    Some(BackArrowPose { x, y, opacity, ready })
 }
 
 /// Whether a drag on the screenshot lightbox clearly intends to swipe between
@@ -1071,18 +1106,42 @@ mod tests {
     }
 
     #[test]
-    fn classifies_detail_swipe_back() {
-        assert!(detail_swipe_back(90.0, 10.0, false));
-        assert!(!detail_swipe_back(90.0, 10.0, true));
-        assert!(!detail_swipe_back(-90.0, 10.0, false));
-        assert!(!detail_swipe_back(80.0, 100.0, false));
-        assert!(!detail_swipe_back(40.0, 0.0, false));
+    fn classifies_left_edge_back_gesture() {
+        assert!(back_edge_start(0.0));
+        assert!(back_edge_start(25.0));
+        assert!(back_edge_start(60.0));
+        assert!(!back_edge_start(-1.0));
+        assert!(!back_edge_start(61.0));
+        assert!(!back_edge_start(200.0));
 
-        assert!(should_claim_detail_swipe(30.0, 5.0, false));
-        assert!(!should_claim_detail_swipe(30.0, 5.0, true));
-        assert!(!should_claim_detail_swipe(20.0, 0.0, false));
-        assert!(!should_claim_detail_swipe(-40.0, 0.0, false));
-        assert!(!should_claim_detail_swipe(40.0, 30.0, false));
+        assert!(should_claim_back_edge(20.0, 5.0));
+        assert!(!should_claim_back_edge(10.0, 0.0));
+        assert!(!should_claim_back_edge(-30.0, 0.0));
+        assert!(!should_claim_back_edge(20.0, 20.0));
+
+        assert!(back_edge_commit(85.0, 10.0));
+        assert!(!back_edge_commit(60.0, 0.0));
+        assert!(!back_edge_commit(90.0, 90.0));
+        assert!(!back_edge_commit(-90.0, 0.0));
+
+        assert_eq!(back_arrow_pose(200.0, 3.0, 0.0, 600.0), None);
+        assert_eq!(back_arrow_pose(200.0, 10.0, 20.0, 600.0), None);
+
+        let mid = back_arrow_pose(200.0, 20.0, 0.0, 600.0).unwrap();
+        assert!(mid.x < 0.0);
+        assert!(!mid.ready);
+
+        let full = back_arrow_pose(200.0, 80.0, 0.0, 600.0).unwrap();
+        assert!((full.x - 24.0).abs() < 1e-6);
+        assert!((full.opacity - 1.0).abs() < 1e-6);
+        assert!(full.ready);
+
+        let over = back_arrow_pose(200.0, 160.0, 0.0, 600.0).unwrap();
+        assert!(over.x > 24.0 && over.x <= 36.0);
+        assert!(over.ready);
+
+        assert_eq!(back_arrow_pose(0.0, 80.0, 0.0, 600.0).unwrap().y, 16.0);
+        assert_eq!(back_arrow_pose(900.0, 80.0, 0.0, 600.0).unwrap().y, 536.0);
     }
 
     #[test]

@@ -173,6 +173,8 @@ unsafe extern "C" {
     fn gtk_stack_set_transition_type(stack: Ptr, kind: c_int);
     fn gtk_stack_set_visible_child(stack: Ptr, child: Ptr);
     fn gtk_widget_get_width(widget: Ptr) -> c_int;
+    #[allow(dead_code)]
+    fn gtk_widget_get_height(widget: Ptr) -> c_int;
     fn gtk_widget_set_name(widget: Ptr, name: *const c_char);
     fn gtk_overlay_set_child(overlay: Ptr, child: Ptr);
     fn gtk_overlay_add_overlay(overlay: Ptr, child: Ptr);
@@ -558,6 +560,22 @@ impl Object {
     /// How wide it is on the screen, 0 before it is shown
     pub fn width(&self) -> i32 {
         unsafe { gtk_widget_get_width(self.0) }
+    }
+    /// How tall it is on the screen, 0 before it is shown
+    #[allow(dead_code)] // The Store uses it.
+    pub fn height(&self) -> i32 {
+        unsafe { gtk_widget_get_height(self.0) }
+    }
+    /// Touches and clicks pass straight through this widget.
+    #[allow(dead_code)] // The Store uses it.
+    pub fn pass_through(self) -> Self {
+        unsafe { gtk_widget_set_can_target(self.0, 0) };
+        self
+    }
+    /// Shows or hides the widget without changing whether touches pass through it.
+    #[allow(dead_code)] // The Store uses it.
+    pub fn set_shown(&self, visible: bool) {
+        unsafe { gtk_widget_set_visible(self.0, c_int::from(visible)) }
     }
     pub fn margins(self, top: i32, sides: i32, bottom: i32) -> Self {
         unsafe {

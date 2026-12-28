@@ -142,7 +142,7 @@ impl Store {
             busy: Cell::new(false),
             updates: UpdatesPage::new(),
             detail: DetailView::new(),
-            stack: gtk::stack(150).vexpand(),
+            stack: gtk::stack(0).vexpand(),
             browse_page: gtk::column(10).margins(8, 18, 14),
             file_btn: gtk::button("📦 Install File…").tooltip("Install a downloaded .AppImage, .flatpakref, .pkg.tar.zst, or .tar.gz graphically"),
             back_btn: gtk::button("← Back").class("touch-act"),
@@ -215,13 +215,13 @@ impl Store {
                 store.add_cards();
             }
         }));
-        adw::fade(&self.stack);
         self.stack.add_page(&self.browse_page);
         self.stack.add_page(&self.updates.page);
         self.stack.add_page(&self.detail.page);
         self.stack.add_page(&self.detail.lightbox_page);
+        let stack_host = gtk::overlay(&self.stack).vexpand();
         self.updates.connect(self);
-        self.detail.connect(self);
+        self.detail.connect(self, &stack_host);
         let keys = gtk::key_controller();
         let me_k = self.me.clone();
         keys.on("key-pressed", move |values| {
@@ -251,7 +251,7 @@ impl Store {
             "{} popular apps ready — tap Install to add one. It is pinned to Home when it's ready. AI agents can add more anytime.",
             self.catalog.borrow().len()
         ));
-        let body = gtk::column(0).class("ashlar-body").vexpand().with(&top).with(&self.stack);
+        let body = gtk::column(0).class("ashlar-body").vexpand().with(&top).with(&stack_host);
         self.window.set_content(&gtk::column(0).with(&header).with(&body));
         // Beside another window on the upright tablet there is only room for the most important words.
         let [(_, browse), (_, installed), (_, updates)] = &self.tabs;

@@ -10,6 +10,7 @@ use ashlar_native::store::{self, Action};
 use ashlar_native::store_details::{self, AppDetails, LightboxSwipe, VideoReview, WrittenReview};
 use std::cell::{Cell, RefCell};
 use std::path::Path;
+use std::time::Instant;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum MediaKind {
@@ -36,7 +37,12 @@ pub struct DetailView {
     lightbox_prev: Object,
     lightbox_next: Object,
     pub showing: Cell<Page>,
-    on_hstrip: Cell<bool>,
+    back_layer: Object,
+    back_arrow: Object,
+    back_start_y: Cell<f64>,
+    back_active: Cell<bool>,
+    back_last: Cell<(f64, f64, f64)>,
+    back_anim: Cell<u64>,
     pub item: RefCell<Option<Json>>,
     pub req_id: Cell<u64>,
     actions_slot: RefCell<Option<Object>>,
@@ -63,6 +69,12 @@ impl DetailView {
         let nav = gtk::row(12).centered().with(&lightbox_prev).with(&lightbox_caption.clone().hexpand()).with(&lightbox_next);
         let lightbox_page = gtk::column(12).margins(12, 18, 18).vexpand().with(&lightbox_pic).with(&nav);
 
+        let back_layer = gtk::fixed().hexpand().vexpand().clipped().pass_through();
+        let size = store_details::BACK_ARROW_SIZE as i32;
+        let back_arrow = gtk::label("←").class("back-edge-arrow").size(size, size).centered().pass_through();
+        back_layer.put(&back_arrow, 0, 0);
+        back_arrow.set_shown(false);
+
         DetailView {
             page,
             scroller,
@@ -74,7 +86,12 @@ impl DetailView {
             lightbox_prev,
             lightbox_next,
             showing: Cell::new(Page::Main),
-            on_hstrip: Cell::new(false),
+            back_layer,
+            back_arrow,
+            back_start_y: Cell::new(0.0),
+            back_active: Cell::new(false),
+            back_last: Cell::new((-store_details::BACK_ARROW_SIZE, 0.0, 0.0)),
+            back_anim: Cell::new(0),
             item: RefCell::new(None),
             req_id: Cell::new(0),
             actions_slot: RefCell::new(None),
@@ -88,41 +105,76 @@ impl DetailView {
         }
     }
 
-    pub fn connect(&self, store: &Store) {
+    pub fn connect(&self, store: &Store, stack_host: &Object) {
+        stack_host.add_overlay(&self.back_layer);
         store.on_click(&self.lightbox_prev, |store| store.step_lightbox(-1));
         store.on_click(&self.lightbox_next, |store| store.step_lightbox(1));
 
-        // Single-finger swipe right anywhere outside a horizontal carousel goes back.
+        // Browser-style floating ← arrow pulled out by a single-finger swipe from the left edge.
         let back_swipe = gtk::first(gtk::drag_gesture());
-        back_swipe.on("drag-begin", store.handler(|store, _| store.detail.on_hstrip.set(false)));
+        back_swipe.on(
+            "drag-begin",
+            store.handler(|store, values| {
+                let (sx, sy) = (values[1].double(), values[2].double());
+                if store.detail.showing.get() == Page::Main || !store_details::back_edge_start(sx) {
+                    values[0].object().leave();
+                    return;
+                }
+                let view = &store.detail;
+                view.back_anim.set(view.back_anim.get().wrapping_add(1));
+                view.back_start_y.set(sy);
+                view.back_active.set(true);
+                view.back_last.set((-store_details::BACK_ARROW_SIZE, sy, 0.0));
+            }),
+        );
         back_swipe.on(
             "drag-update",
             store.handler(|store, values| {
-                if store_details::should_claim_detail_swipe(values[1].double(), values[2].double(), store.detail.on_hstrip.get()) {
+                let view = &store.detail;
+                if !view.back_active.get() {
+                    return;
+                }
+                let (dx, dy) = (values[1].double(), values[2].double());
+                if store_details::should_claim_back_edge(dx, dy) {
                     values[0].object().claim();
+                }
+                let h = f64::from(view.back_layer.height());
+                if let Some(pose) = store_details::back_arrow_pose(view.back_start_y.get(), dx, dy, h) {
+                    view.back_last.set((pose.x, pose.y, pose.opacity));
+                    view.back_layer.place(&view.back_arrow, pose.x, pose.y, 1.0, 1.0);
+                    view.back_arrow.set_opacity(pose.opacity);
+                    view.back_arrow.set_class("ready", pose.ready);
+                    view.back_arrow.set_shown(true);
+                } else {
+                    view.back_arrow.set_shown(false);
                 }
             }),
         );
         back_swipe.on(
             "drag-end",
             store.handler(|store, values| {
-                let on_hstrip = store.detail.on_hstrip.replace(false);
-                if store.detail.showing.get() == Page::Detail
-                    && store_details::detail_swipe_back(values[1].double(), values[2].double(), on_hstrip)
-                {
+                if !store.detail.back_active.get() {
+                    return;
+                }
+                let (dx, dy) = (values[1].double(), values[2].double());
+                if store.detail.showing.get() != Page::Main && store_details::back_edge_commit(dx, dy) {
+                    store.detail.hide_back_arrow();
                     store.close_detail();
+                } else {
+                    store.retract_back_arrow();
                 }
             }),
         );
-        back_swipe.on("cancel", store.handler(|store, _| store.detail.on_hstrip.set(false)));
-        self.page.add_controller(back_swipe);
+        back_swipe.on("cancel", store.handler(|store, _| store.retract_back_arrow()));
+        stack_host.add_controller(back_swipe);
 
         // Single-finger swipe left/right steps through screenshots; swipe down closes.
         let pic_swipe = gtk::first(gtk::drag_gesture());
         pic_swipe.on(
             "drag-begin",
             store.handler(|store, values| {
-                if store.detail.lightbox_page.has_button_at(values[1].double(), values[2].double()) {
+                let (sx, sy) = (values[1].double(), values[2].double());
+                if store.detail.lightbox_page.has_button_at(sx, sy) || store_details::back_edge_start(sx) {
                     values[0].object().leave();
                 }
             }),
@@ -151,6 +203,13 @@ impl DetailView {
             }),
         );
         self.lightbox_page.add_controller(pic_swipe);
+    }
+
+    fn hide_back_arrow(&self) {
+        self.back_anim.set(self.back_anim.get().wrapping_add(1));
+        self.back_active.set(false);
+        self.back_arrow.set_class("ready", false);
+        self.back_arrow.set_shown(false);
     }
 
     fn clear_body(&self) {
@@ -189,16 +248,45 @@ fn open_url(url: &str) {
 }
 
 impl Store {
-    fn mark_hstrip(&self, scroller: &Object) {
-        let drag = gtk::first(gtk::drag_gesture());
-        drag.on("drag-begin", self.handler(|store, _| store.detail.on_hstrip.set(true)));
-        scroller.add_controller(drag);
+    fn retract_back_arrow(&self) {
+        let view = &self.detail;
+        if !view.back_active.replace(false) {
+            return;
+        }
+        view.back_arrow.set_class("ready", false);
+        let (start_x, y, start_op) = view.back_last.get();
+        if start_x <= -store_details::BACK_ARROW_SIZE || start_op <= 0.01 {
+            view.back_arrow.set_shown(false);
+            return;
+        }
+        let anim_id = view.back_anim.get().wrapping_add(1);
+        view.back_anim.set(anim_id);
+        let started = Instant::now();
+        let me = self.me().clone();
+        view.back_layer.on_frame(move || {
+            let Some(store) = me.upgrade() else { return false };
+            let view = &store.detail;
+            if view.back_anim.get() != anim_id {
+                return false;
+            }
+            let t = (started.elapsed().as_secs_f64() / 0.11).clamp(0.0, 1.0);
+            if t >= 1.0 {
+                view.back_arrow.set_shown(false);
+                return false;
+            }
+            let ease = 1.0 - (1.0 - t).powi(3);
+            let x = start_x + (-store_details::BACK_ARROW_SIZE - start_x) * ease;
+            let op = start_op * (1.0 - ease);
+            view.back_layer.place(&view.back_arrow, x, y, 1.0, 1.0);
+            view.back_arrow.set_opacity(op);
+            true
+        });
     }
 
     pub fn open_detail(&self, item: &Json) {
         let req_id = self.detail.req_id.get().wrapping_add(1);
         self.detail.req_id.set(req_id);
-        self.detail.on_hstrip.set(false);
+        self.detail.hide_back_arrow();
         self.detail.item.replace(Some(item.clone()));
         self.detail.shot_urls.take();
         self.detail.showing.set(Page::Detail);
@@ -228,7 +316,7 @@ impl Store {
     }
 
     pub fn close_detail(&self) {
-        self.detail.on_hstrip.set(false);
+        self.detail.hide_back_arrow();
         if self.detail.showing.get() == Page::Lightbox {
             self.detail.showing.set(Page::Detail);
             self.set_header_for(Page::Detail);
@@ -245,7 +333,7 @@ impl Store {
 
     /// Nothing that is still on its way is shown any more, and the pictures give their memory back.
     pub fn leave_detail(&self) {
-        self.detail.on_hstrip.set(false);
+        self.detail.hide_back_arrow();
         self.set_header_for(Page::Main);
         if self.detail.showing.replace(Page::Main) == Page::Main {
             return;
@@ -535,9 +623,7 @@ impl Store {
             }
             self.detail.shot_urls.replace(urls);
             self.detail.shot_pics.replace(pics);
-            let shots_scroller = gtk::row_scroller(&strip);
-            self.mark_hstrip(&shots_scroller);
-            self.detail.push(&section.with(&shots_scroller));
+            self.detail.push(&section.with(&gtk::row_scroller(&strip)));
         }
 
         // About & facts
@@ -612,9 +698,7 @@ impl Store {
                 strip.clone().with(&card);
             }
             self.detail.yt_pics.replace(yt_pics);
-            let yt_scroller = gtk::row_scroller(&strip);
-            self.mark_hstrip(&yt_scroller);
-            yt_section.clone().with(&yt_scroller);
+            yt_section.clone().with(&gtk::row_scroller(&strip));
         }
         self.detail.push(&yt_section);
 

@@ -500,6 +500,8 @@ pub enum Align {
 #[derive(Clone, Copy)]
 pub enum Fit {
     Fill = 0,
+    #[allow(dead_code)]
+    Contain = 1,
     Cover = 2,
 }
 
@@ -1155,6 +1157,13 @@ pub fn pages(pages: &[&Object]) -> Object {
 
 pub fn picture(texture: &Object, fit: Fit) -> Object {
     let picture = Object::new(unsafe { gtk_picture_new_for_paintable(texture.0) });
+    unsafe { gtk_picture_set_content_fit(picture.0, fit as c_int) };
+    picture
+}
+
+#[allow(dead_code)]
+pub fn picture_empty(fit: Fit) -> Object {
+    let picture = Object::new(unsafe { gtk_picture_new_for_paintable(null_mut()) });
     unsafe { gtk_picture_set_content_fit(picture.0, fit as c_int) };
     picture
 }

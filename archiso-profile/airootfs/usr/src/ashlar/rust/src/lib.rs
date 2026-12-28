@@ -23,6 +23,7 @@ pub mod search;
 pub mod settings;
 pub mod settings_text;
 pub mod store;
+pub mod store_details;
 pub mod tablet;
 pub mod taskbar;
 pub mod theme;

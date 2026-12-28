@@ -23,6 +23,7 @@ mod app;
 mod gtk;
 
 mod cards;
+mod details;
 mod updates;
 mod window;
 

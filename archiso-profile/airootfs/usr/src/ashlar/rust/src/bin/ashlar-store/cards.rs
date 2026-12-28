@@ -135,23 +135,15 @@ impl Card {
     }
 }
 
-fn launch(item: &Json) {
+pub(crate) fn launch(item: &Json) {
     spawn_shell(if item.text("cmd").is_empty() { item.text("id") } else { item.text("cmd") });
 }
 
 impl Store {
-    /// Opens an installed app. Otherwise it points at the button: a stray tap must not start a big download.
+    /// Opens the full-spread details page for the tapped app.
     fn card_tapped(&self, id: &str) {
         let Some(card) = self.cards.borrow().get(id).cloned() else { return };
-        if self.jobs.borrow().get(id).is_some_and(|job| job.state != State::Failed) {
-            return;
-        }
-        if card.installed.get() {
-            launch(&card.item);
-        } else if let Some(main) = card.main.borrow().clone() {
-            main.set_class("nudge", true);
-            gtk::once_after(450, move || main.set_class("nudge", false));
-        }
+        self.open_detail(&card.item);
     }
 
     fn button(&self, text: &str, style: &str, item: &Json, call: fn(&Store, &Json)) -> Object {
@@ -220,6 +212,9 @@ impl Store {
         if let Some(old) = card.now.replace(Some(turn)) {
             let turns = card.turns.clone();
             gtk::once_after(250, move || turns.remove_page(&old));
+        }
+        if self.detail.item.borrow().as_ref().is_some_and(|d| d.text("id") == id) {
+            self.refresh_detail_actions();
         }
     }
 }

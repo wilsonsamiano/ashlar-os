@@ -2,14 +2,17 @@
 
 use crate::app::{self, on_click};
 use crate::cards::{Card, Job, State, press_effect};
+use crate::details::{DetailView, MediaKind, Page};
 use crate::gtk::{self, Line, Object, Screen, app as adw};
 use crate::updates::UpdatesPage;
 use ashlar_native::json::Json;
 use ashlar_native::recipes;
 use ashlar_native::store::{self, Action, CATEGORIES, Installed, Update};
+use ashlar_native::store_details::AppDetails;
 use ashlar_native::{output, spawn};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -29,6 +32,8 @@ pub enum News {
     Updates(Vec<Update>, bool),
     Log(String),
     Updated { worked: bool, installed: Installed },
+    Details { req_id: u64, details: AppDetails },
+    Media { req_id: u64, kind: MediaKind, index: usize, path: PathBuf },
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -46,6 +51,7 @@ pub struct Store {
     category: Cell<&'static str>,
     pub tab: Cell<Tab>,
     search: Object,
+    top_bar: Object,
     status: Object,
     bar: Object,
     count: Object,
@@ -62,8 +68,11 @@ pub struct Store {
     waiting: Sender<(Json, Action)>,
     pub busy: Cell<bool>,
     pub updates: UpdatesPage,
-    stack: Object,
+    pub detail: DetailView,
+    pub stack: Object,
     browse_page: Object,
+    file_btn: Object,
+    back_btn: Object,
     tabs: [(Tab, Object); 3],
     categories: Vec<(&'static str, Object)>,
     pub news: Line<News>,
@@ -119,6 +128,7 @@ impl Store {
             category: Cell::new(CATEGORIES[0]),
             tab: Cell::new(Tab::Browse),
             search: gtk::search_field("Filter 100+ popular apps or search Arch & Flathub online…").class("touch-search").hexpand(),
+            top_bar: gtk::column(6).margins(10, 18, 4),
             status: gtk::label("").class("dim-label").left().wrapped(),
             bar: gtk::meter(),
             count: gtk::label("").class("dim-label").left(),
@@ -131,8 +141,11 @@ impl Store {
             waiting,
             busy: Cell::new(false),
             updates: UpdatesPage::new(),
+            detail: DetailView::new(),
             stack: gtk::stack(150).vexpand(),
             browse_page: gtk::column(10).margins(8, 18, 14),
+            file_btn: gtk::button("📦 Install File…").tooltip("Install a downloaded .AppImage, .flatpakref, .pkg.tar.zst, or .tar.gz graphically"),
+            back_btn: gtk::button("← Back").class("touch-act"),
             tabs: [
                 tab(Tab::Browse, &format!("🛒 Store ({})", catalog.len())),
                 tab(Tab::Installed, "✓ Installed"),
@@ -156,12 +169,14 @@ impl Store {
     }
 
     fn build(&self) {
-        let file = gtk::button("📦 Install File…").tooltip("Install a downloaded .AppImage, .flatpakref, .pkg.tar.zst, or .tar.gz graphically");
+        let file = self.file_btn.clone();
         self.on_click(&file, |store| {
             adw::pick_file(&store.window, "Select a downloaded app (.AppImage, .flatpakref, .pkg.tar.zst, .tar.gz)", |file| {
                 spawn(&["/usr/local/bin/ashlar-pkg-install", &file.to_string_lossy()]);
             });
         });
+        self.back_btn.show(false);
+        self.on_click(&self.back_btn, Store::close_detail);
         let reload = gtk::button("↻ Reload").tooltip("Reload catalog (picks up apps added by AI agents)");
         self.on_click(&reload, Store::reload);
         let mut tabs = gtk::row(4).class("linked");
@@ -171,6 +186,7 @@ impl Store {
             tabs = tabs.with(button);
         }
         let header = adw::header_bar(&tabs);
+        header.at_start(&self.back_btn);
         header.at_start(&file);
         header.at_end(&reload);
 
@@ -201,10 +217,26 @@ impl Store {
         adw::fade(&self.stack);
         self.stack.add_page(&self.browse_page);
         self.stack.add_page(&self.updates.page);
+        self.stack.add_page(&self.detail.page);
+        self.stack.add_page(&self.detail.lightbox_page);
         self.updates.connect(self);
+        self.detail.connect(self);
+        let keys = gtk::key_controller();
+        let me_k = self.me.clone();
+        keys.on("key-pressed", move |values| {
+            if values[1].uint() == 0xff1b
+                && let Some(store) = me_k.upgrade()
+                && store.detail.showing.get() != Page::Main
+            {
+                store.close_detail();
+                return true;
+            }
+            false
+        });
+        self.window.add_controller(keys);
 
         self.bar.show(false);
-        let top = gtk::column(6).margins(10, 18, 4).with(&self.bar).with(&self.status);
+        let top = self.top_bar.clone().with(&self.bar).with(&self.status);
         self.status.set_text(&format!(
             "{} popular apps ready — tap Install to add one. It is pinned to Home when it's ready. AI agents can add more anytime.",
             self.catalog.borrow().len()
@@ -234,9 +266,20 @@ impl Store {
                 }
             }
             ["--updates", ..] => self.switch_to(Tab::Updates),
+            ["--show", id, ..] => {
+                let needle = id.to_lowercase();
+                let found = self.catalog.borrow().iter().find(|item| {
+                    item.text("id").eq_ignore_ascii_case(&needle)
+                        || item.text("pkg").eq_ignore_ascii_case(&needle)
+                        || item.text("name").eq_ignore_ascii_case(&needle)
+                }).cloned();
+                if let Some(item) = found {
+                    self.open_detail(&item);
+                }
+            }
             _ => {}
         }
-        if self.shown.borrow().is_empty() && self.tab.get() != Tab::Updates {
+        if self.shown.borrow().is_empty() && self.tab.get() != Tab::Updates && self.detail.showing.get() == Page::Main {
             self.switch_to(Tab::Browse);
         }
         // GTK would choose the search, and the on-screen keyboard would hide half of the apps before anyone types.
@@ -247,7 +290,17 @@ impl Store {
         }
     }
 
+    pub fn set_header_for(&self, page: Page) {
+        let in_detail = page != Page::Main;
+        self.back_btn.show(in_detail);
+        self.file_btn.show(!in_detail);
+        self.top_bar.show(!in_detail);
+        self.back_btn.set_button_text(if page == Page::Lightbox { "← App" } else { "← Back" });
+    }
+
     pub fn switch_to(&self, tab: Tab) {
+        self.detail.showing.set(Page::Main);
+        self.set_header_for(Page::Main);
         self.tab.set(tab);
         for (other, button) in &self.tabs {
             button.set_class("suggested-action", *other == tab);
@@ -462,7 +515,10 @@ impl Store {
             News::Updated { worked, installed } => {
                 self.installed.replace(installed);
                 self.updates_done(worked);
+                self.refresh_detail_actions();
             }
+            News::Details { req_id, details } => self.receive_details(req_id, details),
+            News::Media { req_id, kind, index, path } => self.receive_media(req_id, kind, index, &path),
         }
     }
 }

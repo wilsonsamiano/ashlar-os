@@ -18,3 +18,16 @@ searchentry.touch-search { min-height: 44px; font-size: 14px; }
 .store-done { font-weight: 700; font-size: 15px; color: #2fb457; animation: storeDone 380ms ease-out; }
 .store-error { color: @error_color; font-weight: 600; }
 .store-badge { padding: 3px 10px; border-radius: 99px; font-size: 11px; font-weight: 700; background: alpha(currentColor, 0.12); }
+
+.detail-hero { padding: 18px; }
+.detail-card { padding: 16px; }
+.detail-section { font-size: 16px; font-weight: 700; }
+.detail-desc { font-size: 14px; line-height: 1.45; }
+.detail-fact { padding: 8px 12px; border-radius: 10px; background: alpha(currentColor, 0.07); min-width: 96px; }
+button.shot-card { padding: 0; border-radius: 12px; background: alpha(currentColor, 0.08); min-width: 300px; min-height: 170px; }
+button.yt-card { padding: 10px; border-radius: 12px; background: alpha(currentColor, 0.06); }
+.yt-thumb { border-radius: 8px; background: alpha(currentColor, 0.14); }
+.yt-play { font-size: 26px; color: #ffffff; background: alpha(#000000, 0.58); border-radius: 99px; padding: 6px 14px; }
+.yt-dur { font-size: 11px; font-weight: 700; color: #ffffff; background: alpha(#000000, 0.78); border-radius: 6px; padding: 2px 6px; margin: 6px; }
+.review-card { padding: 14px 16px; }
+.stars { color: #f5b301; font-weight: 700; }

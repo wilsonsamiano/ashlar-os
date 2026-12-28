@@ -2,7 +2,7 @@
 
 use crate::json::{Json, object};
 use crate::recipes::program;
-use crate::snapshots::Snapshots;
+use crate::snapshots::{Snapshots, mount_card};
 use crate::wayfire::Wayfire;
 use crate::{browser, clock, detached, home, output, quote_word, remote, runtime_dir, tell_shell, used_memory, whole_memory};
 use std::fs::{self, File};
@@ -460,7 +460,16 @@ pub fn command(name: &str, words: &[&str]) -> Done {
         ("lock", _) => return start(&mut Command::new(tool("ashlar-lock"))),
         ("reload", _) => return reload(word(0, "all")),
         ("rebuild", _) => return rebuild(),
-        ("snapshot", _) => println!("Snapshot saved: {}", Snapshots::default().take(&now(), &words.join(" "))?.display()),
+        ("snapshot", _) => {
+            mount_card();
+            let snapshots = Snapshots::default();
+            println!("Snapshot saved: {}", snapshots.take(&now(), &words.join(" "))?.display());
+            match snapshots.copy_to_card() {
+                Ok(true) => println!("It is on the memory card, too."),
+                Ok(false) => {}
+                Err(error) => eprintln!("ashlar-ctl: it could not be copied to the memory card: {error}"),
+            }
+        }
         ("rollback", _) => return roll_back(),
         ("rotate", _) => return become_program(&[&tool("ashlar-autorotate")], if words.is_empty() { &["rotate"] } else { words }),
         ("gamemode", "" | "on" | "enter" | "portrait") => {

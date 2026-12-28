@@ -788,14 +788,15 @@ class FingerFollowingSwipe(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             fake = Path(tmp, "ember-honeyace")
-            shutil.copy("/usr/bin/sleep", fake)
-            game = subprocess.Popen([str(fake), "30"])
+            # Not `sleep`: on some systems that is one program with many names, and ends at once under this one.
+            shutil.copy("/usr/bin/bash", fake)
+            game = subprocess.Popen([str(fake), "-c", "read"], stdin=subprocess.PIPE)
             try:
                 Path(tmp, "ashlar-stick-game.pid").write_text(str(game.pid))
                 self.assertFalse(slides(tmp))
             finally:
                 game.kill()
-                game.wait()
+                game.communicate()
             self.assertTrue(slides(tmp), "a game that ended without tidying up must not switch the swipes off")
             Path(tmp, "ashlar-stick-game.pid").write_text(str(os.getpid()))
             self.assertTrue(slides(tmp), "another program with that number is no game")

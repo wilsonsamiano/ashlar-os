@@ -49,8 +49,6 @@ zram-generator
 thermald
 iio-sensor-proxy
 v4l-utils
-python-opencv
-python-numpy
 greetd
 wayfire
 xorg-xwayland

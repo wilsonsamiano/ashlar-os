@@ -24,6 +24,7 @@ archiso-profile/airootfs/usr/local/bin/ashlar-webapp
 archiso-profile/airootfs/usr/local/bin/ashlar-games
 archiso-profile/airootfs/usr/local/bin/ashlar-ctl
 archiso-profile/airootfs/usr/local/bin/ashlar-sync-repo
+archiso-profile/airootfs/usr/local/bin/faceunlock
 archiso-profile/airootfs/usr/local/bin/ashlar-installer
 archiso-profile/airootfs/usr/local/sbin/ashlar-timesync
 archiso-profile/airootfs/usr/local/bin/ashlar-agents

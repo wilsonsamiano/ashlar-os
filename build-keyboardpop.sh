@@ -43,5 +43,4 @@ fi
 
 install -Dm755 "$PROGRAM" "$ROOTFS/usr/local/bin/keyboardpop"
 install -Dm644 "$TMP_DIR/src/pkgbuild/70-keyboardpop-touchscreen.rules" "$ROOTFS/etc/udev/rules.d/70-keyboardpop-touchscreen.rules"
-install -Dm755 "$TMP_DIR/src/tablet/faceunlock" "$ROOTFS/usr/local/bin/faceunlock"
-echo "==> Updated KeyboardPOP & faceunlock in $ROOTFS"
+echo "==> Updated KeyboardPOP in $ROOTFS"

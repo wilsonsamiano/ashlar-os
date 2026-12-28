@@ -46,7 +46,7 @@ def rust_programs() -> Path:
     """The folder with AshlarOS's Rust programs, compiled from this repository."""
     target = Path(tempfile.gettempdir(), f"ashlar-rust-tests-{os.getuid()}")
     # The shell needs GTK's libraries, which a computer that only runs the tests does not have.
-    small = ("ashlar-gestures", "ashlar-palm", "ashlar-toplevel", "ashlar-autobrightness", "ashlar-theme", "ashlar-wallpaper", "ashlar-open", "ashlar-ai", "ashlar-games", "ashlar-ctl", "ashlar-agents", "ashlar-timesync", "ashlar-sync-repo", "airborne-mcp",
+    small = ("ashlar-gestures", "ashlar-palm", "ashlar-toplevel", "ashlar-autobrightness", "ashlar-theme", "ashlar-wallpaper", "ashlar-open", "ashlar-ai", "ashlar-games", "ashlar-ctl", "ashlar-agents", "ashlar-timesync", "ashlar-sync-repo", "faceunlock", "airborne-mcp",
              "airborne-web")
     cargo(target, "build", *(f"--bin={name}" for name in small))
     return target / "release"
@@ -353,7 +353,9 @@ class Ctl(unittest.TestCase):
 
 class FaceUnlock(unittest.TestCase):
     def test_lock_looks_for_the_file_enroll_writes(self):
-        self.assertIn('f"{user}.npy"', (BIN / "faceunlock").read_text())
+        rust = AIROOTFS / "usr/src/ashlar/rust/src"
+        self.assertIn('"/etc/keyboardpop/face"', (rust / "face.rs").read_text())
+        self.assertIn('format!("{user}.npy")', (rust / "bin/faceunlock.rs").read_text())
         lock_screen = AIROOTFS / "usr/src/ashlar/rust/src/bin/ashlar-lock-screen/main.rs"
         settings = AIROOTFS / "usr/src/ashlar/rust/src/bin/ashlar-settings/pages.rs"
         for file in (lock_screen, settings, BIN / "ashlar-autostart"):

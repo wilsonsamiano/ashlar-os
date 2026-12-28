@@ -8,7 +8,7 @@ use crate::updates::UpdatesPage;
 use ashlar_native::json::Json;
 use ashlar_native::recipes;
 use ashlar_native::store::{self, Action, CATEGORIES, Installed, Update};
-use ashlar_native::store_details::AppDetails;
+use ashlar_native::store_details::{self, AppDetails};
 use ashlar_native::{output, spawn};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -58,7 +58,7 @@ pub struct Store {
     /// The list, and what is in it now
     list: Object,
     scroller: Object,
-    shown: RefCell<Vec<Object>>,
+    pub shown: RefCell<Vec<Object>>,
     /// The apps that belong below those, in the opposite order
     more: RefCell<Vec<Json>>,
     /// The cards in the list, by the id of the app
@@ -70,7 +70,7 @@ pub struct Store {
     pub updates: UpdatesPage,
     pub detail: DetailView,
     pub stack: Object,
-    browse_page: Object,
+    pub browse_page: Object,
     file_btn: Object,
     back_btn: Object,
     tabs: [(Tab, Object); 3],
@@ -160,6 +160,7 @@ impl Store {
         store.asked(words, false);
         std::thread::spawn(|| {
             store::sync_launchers(&store::catalog());
+            store_details::tidy_cache();
             if recipes::there_is("flatpak") {
                 let _ = output(15, &["flatpak", "remote-add", "--if-not-exists", "--user", "flathub", recipes::FLATHUB]);
                 let _ = output(20, &["/usr/local/bin/ashlar-theme", "flatpak"]);
@@ -299,8 +300,7 @@ impl Store {
     }
 
     pub fn switch_to(&self, tab: Tab) {
-        self.detail.showing.set(Page::Main);
-        self.set_header_for(Page::Main);
+        self.leave_detail();
         self.tab.set(tab);
         for (other, button) in &self.tabs {
             button.set_class("suggested-action", *other == tab);

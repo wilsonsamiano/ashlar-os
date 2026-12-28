@@ -186,6 +186,7 @@ unsafe extern "C" {
     fn gtk_label_set_ellipsize(label: Ptr, mode: c_int);
     fn gtk_label_set_wrap(label: Ptr, wrap: c_int);
     fn gtk_label_set_max_width_chars(label: Ptr, chars: c_int);
+    fn gtk_label_set_lines(label: Ptr, chars: c_int);
     fn gtk_button_new() -> Ptr;
     fn gtk_button_new_with_label(text: *const c_char) -> Ptr;
     fn gtk_button_set_child(button: Ptr, child: Ptr);
@@ -780,6 +781,14 @@ impl Object {
         unsafe { gtk_label_set_wrap(self.0, 1) };
         self
     }
+    /// Ends with … after this many lines
+    pub fn lines_at_most(self, lines: i32) -> Self {
+        unsafe {
+            gtk_label_set_lines(self.0, lines);
+            gtk_label_set_ellipsize(self.0, 3);
+        }
+        self
+    }
     pub fn at_most(self, characters: i32) -> Self {
         unsafe { gtk_label_set_max_width_chars(self.0, characters) };
         self
@@ -837,6 +846,9 @@ impl Object {
     }
     pub fn set_picture(&self, texture: &Object) {
         unsafe { gtk_picture_set_paintable(self.0, texture.0) }
+    }
+    pub fn no_picture(&self) {
+        unsafe { gtk_picture_set_paintable(self.0, null_mut()) }
     }
     pub fn texture_size(&self) -> (i32, i32) {
         unsafe { (gdk_texture_get_width(self.0), gdk_texture_get_height(self.0)) }

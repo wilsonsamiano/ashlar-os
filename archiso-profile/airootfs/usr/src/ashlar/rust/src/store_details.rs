@@ -12,6 +12,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, SystemTime};
 
 const CACHE_TTL: Duration = Duration::from_secs(24 * 60 * 60);
+const KEEP: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const USER_AGENT: &str = "AshlarOS/1.0";
 const BROWSER_UA: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36";
 
@@ -659,7 +660,7 @@ fn write_cache(details: &AppDetails) {
 
 fn curl_get(url: &str, ua: &str, max_time: &str) -> Option<String> {
     let out = Command::new("curl")
-        .args(["-fsSL", "--proto", "=https", "--max-time", max_time, "-A", ua, url])
+        .args(["-fsSLg", "--proto", "=https", "--max-filesize", "8388608", "--max-time", max_time, "-A", ua, url])
         .stdin(Stdio::null())
         .output()
         .ok()?;
@@ -668,7 +669,7 @@ fn curl_get(url: &str, ua: &str, max_time: &str) -> Option<String> {
 
 fn curl_post_json(url: &str, body: &str) -> Option<String> {
     let out = Command::new("curl")
-        .args(["-fsSL", "--proto", "=https", "--max-time", "8", "-A", USER_AGENT, "-H", "Content-Type: application/json", "-d", body, url])
+        .args(["-fsSLg", "--proto", "=https", "--max-filesize", "8388608", "--max-time", "8", "-A", USER_AGENT, "-H", "Content-Type: application/json", "-d", body, url])
         .stdin(Stdio::null())
         .output()
         .ok()?;
@@ -758,6 +759,34 @@ fn add_builtin_assets(item: &Json, details: &mut AppDetails) {
     }
 }
 
+/// What pacman knows, which changes with every update and install, so it is never cached.
+fn add_pacman_info(item: &Json, details: &mut AppDetails) {
+    if store::backend(item) != "pacman" {
+        return;
+    }
+    let Some(pkg) = item.text("pkg").split_whitespace().next() else { return };
+    let (ok, text) = output(6, &["pacman", "-Qi", pkg]);
+    let (ok, text) = if ok { (ok, text) } else { output(8, &["pacman", "-Si", pkg]) };
+    if !ok {
+        return;
+    }
+    let info = parse_pacman_info(&text);
+    for (field, known) in [
+        (&mut details.version, info.version),
+        (&mut details.homepage, info.url),
+        (&mut details.license, info.licenses),
+        (&mut details.download_size, info.download_size),
+        (&mut details.installed_size, info.installed_size),
+    ] {
+        if !known.is_empty() {
+            *field = known;
+        }
+    }
+    if details.summary.is_empty() {
+        details.summary = info.description;
+    }
+}
+
 /// Fetches full app details with 24h disk caching. Always returns a usable `AppDetails`.
 pub fn fetch_details(item: &Json) -> AppDetails {
     let id = item.text("id").to_string();
@@ -768,6 +797,7 @@ pub fn fetch_details(item: &Json) -> AppDetails {
         if cached.youtube_search_url.is_empty() {
             cached.youtube_search_url = yt_url;
         }
+        add_pacman_info(item, &mut cached);
         return cached;
     }
 
@@ -781,39 +811,14 @@ pub fn fetch_details(item: &Json) -> AppDetails {
     };
     add_builtin_assets(item, &mut details);
 
-    let item_meta = item.clone();
     let yt_name = name.clone();
     let is_web = store::backend(item) == "web";
     let yt_thread = std::thread::spawn(move || if is_web { Vec::new() } else { fetch_youtube(&yt_name) });
 
-    // Local pacman info (instant)
-    if store::backend(item) == "pacman"
-        && let Some(pkg) = item_meta.text("pkg").split_whitespace().next()
-    {
-        let (ok, txt) = output(6, &["pacman", "-Qi", pkg]);
-        let (ok, txt) = if ok { (ok, txt) } else { output(8, &["pacman", "-Si", pkg]) };
-        if ok {
-            let pinfo = parse_pacman_info(&txt);
-            if !pinfo.version.is_empty() {
-                details.version = pinfo.version;
-            }
-            if !pinfo.description.is_empty() && details.summary.is_empty() {
-                details.summary = pinfo.description.clone();
-            }
-            if !pinfo.url.is_empty() {
-                details.homepage = pinfo.url;
-            }
-            if !pinfo.licenses.is_empty() {
-                details.license = pinfo.licenses;
-            }
-            details.download_size = pinfo.download_size;
-            details.installed_size = pinfo.installed_size;
-        }
-    }
-
+    let mut complete = true;
     // Flathub metadata + stats + ODRS written reviews
     if !is_web
-        && let Some(fh_id) = fetch_flathub_id(&item_meta)
+        && let Some(fh_id) = fetch_flathub_id(item)
     {
         details.flathub_id = fh_id.clone();
         let fh_for_stats = fh_id.clone();
@@ -829,6 +834,8 @@ pub fn fetch_details(item: &Json) -> AppDetails {
             && let Some(json) = Json::parse(&txt)
         {
             parse_flathub_appstream(&json, &mut details);
+        } else {
+            complete = false;
         }
         if let Ok(Some(stats)) = stats_thread.join() {
             details.installs_total = stats.number("installs_total").map(|n| n as u64);
@@ -845,11 +852,24 @@ pub fn fetch_details(item: &Json) -> AppDetails {
         details.videos = videos;
     }
 
-    // Only cache when we gathered something beyond the bare catalog entry.
-    if !details.flathub_id.is_empty() || !details.videos.is_empty() || !details.screenshots.is_empty() || !details.version.is_empty() {
+    // Without internet the page would otherwise stay empty for a day.
+    if complete && !details.videos.is_empty() {
         write_cache(&details);
     }
+    add_pacman_info(item, &mut details);
     details
+}
+
+/// Deletes what has not been downloaded lately, because screenshots add up.
+pub fn tidy_cache() {
+    for dir in ["media", "details"] {
+        for file in fs::read_dir(cache_dir(dir)).into_iter().flatten().flatten() {
+            let age = file.metadata().and_then(|about| about.modified()).ok().and_then(|when| when.elapsed().ok());
+            if age.is_some_and(|age| age > KEEP) {
+                let _ = fs::remove_file(file.path());
+            }
+        }
+    }
 }
 
 /// Returns a local file path for a screenshot/thumbnail, downloading and caching remote HTTPS URLs.
@@ -872,7 +892,7 @@ pub fn download_media(url_or_path: &str) -> Option<PathBuf> {
     }
     let tmp = dir.join(format!("{:016x}.{}.tmp", fnv1a(url_or_path), std::process::id()));
     let status = Command::new("curl")
-        .args(["-fsSL", "--proto", "=https", "--max-time", "10", "--max-filesize", "8388608", "-A", USER_AGENT, "-o"])
+        .args(["-fsSLg", "--proto", "=https", "--max-time", "10", "--max-filesize", "8388608", "-A", USER_AGENT, "-o"])
         .arg(&tmp)
         .arg(url_or_path)
         .stdin(Stdio::null())

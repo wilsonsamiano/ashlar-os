@@ -1,7 +1,7 @@
 //! Full-spread app detail page and screenshot lightbox for the App Store.
 
 use crate::app::on_click;
-use crate::cards::{self, State, press_effect};
+use crate::cards::{self, State};
 use crate::gtk::{self, Align, Fit, Object, Screen, app as adw};
 use crate::window::{News, Store};
 use ashlar_native::json::Json;
@@ -39,6 +39,10 @@ pub struct DetailView {
     pub item: RefCell<Option<Json>>,
     pub req_id: Cell<u64>,
     actions_slot: RefCell<Option<Object>>,
+    /// What the place of the buttons shows now, and the text that changes while a job goes on
+    actions_now: RefCell<Option<Object>>,
+    actions_state: Cell<Option<State>>,
+    actions_doing: RefCell<Option<Object>>,
     shot_pics: RefCell<Vec<Object>>,
     shot_urls: RefCell<Vec<(String, String, String)>>,
     yt_pics: RefCell<Vec<Object>>,
@@ -72,6 +76,9 @@ impl DetailView {
             item: RefCell::new(None),
             req_id: Cell::new(0),
             actions_slot: RefCell::new(None),
+            actions_now: RefCell::default(),
+            actions_state: Cell::default(),
+            actions_doing: RefCell::default(),
             shot_pics: RefCell::default(),
             shot_urls: RefCell::default(),
             yt_pics: RefCell::default(),
@@ -89,6 +96,9 @@ impl DetailView {
             self.body.take_out(&old);
         }
         self.actions_slot.take();
+        self.actions_now.take();
+        self.actions_state.take();
+        self.actions_doing.take();
         self.shot_pics.take();
         self.yt_pics.take();
     }
@@ -109,8 +119,9 @@ fn backend_label(item: &Json) -> &'static str {
     }
 }
 
+/// The addresses come from the internet, and the browser would also take files and options.
 fn open_url(url: &str) {
-    if !url.is_empty() {
+    if url.starts_with("https://") || url.starts_with("http://") {
         spawn(&["/usr/local/bin/ashlar-browser", url]);
     }
 }
@@ -154,10 +165,28 @@ impl Store {
             self.stack.show_page(&self.detail.page);
             return;
         }
-        self.detail.showing.set(Page::Main);
-        self.detail.req_id.set(self.detail.req_id.get().wrapping_add(1));
+        if self.shown.borrow().is_empty() {
+            return self.switch_to(self.tab.get());
+        }
+        // The list stays where it was, with what was searched for.
+        self.leave_detail();
+        self.stack.show_page(&self.browse_page);
+    }
+
+    /// Nothing that is still on its way is shown any more, and the pictures give their memory back.
+    pub fn leave_detail(&self) {
         self.set_header_for(Page::Main);
-        self.switch_to(self.tab.get());
+        if self.detail.showing.replace(Page::Main) == Page::Main {
+            return;
+        }
+        self.detail.req_id.set(self.detail.req_id.get().wrapping_add(1));
+        self.detail.item.take();
+        self.later(300, |store| {
+            if store.detail.showing.get() == Page::Main {
+                store.detail.clear_body();
+                store.detail.lightbox_pic.no_picture();
+            }
+        });
     }
 
     pub fn receive_details(&self, req_id: u64, details: AppDetails) {
@@ -249,74 +278,66 @@ impl Store {
         self.detail.lightbox_prev.enable(len > 1);
         self.detail.lightbox_next.enable(len > 1);
 
+        // The small one is there already, and the sharp one follows.
+        self.detail.lightbox_pic.no_picture();
         let req_id = self.detail.req_id.get();
         let news = self.news.clone();
         std::thread::spawn(move || {
-            if let Some(path) = store_details::download_media(&full).or_else(|| store_details::download_media(&thumb)) {
-                news.send(News::Media { req_id, kind: MediaKind::ShotFull, index, path });
+            for url in [thumb, full] {
+                if let Some(path) = store_details::download_media(&url) {
+                    news.send(News::Media { req_id, kind: MediaKind::ShotFull, index, path });
+                }
             }
         });
     }
 
+    /// Fills the place of the buttons: the buttons, or what is happening to the app.
     pub fn refresh_detail_actions(&self) {
-        let Some(item) = self.detail.item.borrow().clone() else { return };
-        let Some(slot) = self.detail.actions_slot.borrow().clone() else { return };
-        let id = item.text("id");
-        let installed = self.installed.borrow().has(&item);
-        let job = self.jobs.borrow().get(id).cloned();
-        let state = job.as_ref().map(|j| j.state);
-        let text = job.map(|j| j.text).unwrap_or_default();
+        let view = &self.detail;
+        let Some(item) = view.item.borrow().clone() else { return };
+        let Some(slot) = view.actions_slot.borrow().clone() else { return };
+        let item = &item;
+        let job = self.jobs.borrow().get(item.text("id")).cloned();
+        let state = job.as_ref().map(|job| job.state);
+        let text = job.map(|job| job.text).unwrap_or_default();
+        if matches!(state, Some(State::Waiting | State::Running))
+            && view.actions_state.get() == state
+            && let Some(doing) = &*view.actions_doing.borrow()
+        {
+            return doing.set_text(&text); // The bar keeps moving smoothly.
+        }
+        view.actions_state.set(state);
+        view.actions_doing.take();
         let failed = state == Some(State::Failed);
+        let install: fn(&Store, &Json) = |store, item| store.start_job(item, Action::Install);
 
-        let bar = match state {
+        let turn = match state {
             Some(State::Waiting | State::Running) => {
                 let doing = gtk::label(&text).class("store-job-label");
-                let meter = gtk::row(0).class("store-bar");
-                meter.set_class("running", state == Some(State::Running));
-                gtk::column(6).class("store-job").with(&doing).with(&meter)
+                let bar = gtk::row(0).class("store-bar");
+                bar.set_class("running", state == Some(State::Running));
+                view.actions_doing.replace(Some(doing.clone()));
+                gtk::column(6).class("store-job").with(&doing).with(&bar)
             }
             Some(State::Done) => gtk::row(8).with(&gtk::label(&text).class("store-done")),
-            _ if installed => {
-                let item_l = item.clone();
-                let item_p = item.clone();
-                let item_r = item.clone();
-                let launch_btn = press_effect(on_click(gtk::button("Launch").class("suggested-action").class("touch-act"), move || {
-                    cards::launch(&item_l);
-                }));
-                let me_p = self.me().clone();
-                let pin_btn = press_effect(on_click(gtk::button("Pin to Home").class("touch-act"), move || {
-                    store::pin(&item_p);
-                    if let Some(store) = me_p.upgrade() {
-                        store.show_done(item_p.text("id"), "✓ On Home");
-                    }
-                }));
-                let me_r = self.me().clone();
-                let rm_btn = press_effect(on_click(gtk::button("Remove").class("destructive-action").class("touch-act"), move || {
-                    if let Some(store) = me_r.upgrade() {
-                        store.start_job(&item_r, Action::Remove);
-                    }
-                }));
-                adw::wrapping_row(8).wrap(&launch_btn).wrap(&pin_btn).wrap(&rm_btn)
-            }
-            _ => {
-                let item_i = item.clone();
-                let me_i = self.me().clone();
-                let label = if failed { "Try again" } else { "Install" };
-                let btn = press_effect(on_click(gtk::button(label).class("suggested-action").class("touch-act"), move || {
-                    if let Some(store) = me_i.upgrade() {
-                        store.start_job(&item_i, Action::Install);
-                    }
-                }));
-                let row = adw::wrapping_row(8).wrap(&btn);
-                if failed {
-                    row.wrap(&gtk::label(&text).class("store-error").left().wrapped())
-                } else {
-                    row
-                }
-            }
+            _ if self.installed.borrow().has(item) => adw::wrapping_row(8)
+                .wrap(&self.button("Launch", "suggested-action", item, |_, item| cards::launch(item)))
+                .wrap(&self.button("Pin to Home", "", item, |store, item| {
+                    store::pin(item);
+                    store.show_done(item.text("id"), "✓ On Home");
+                }))
+                .wrap(&self.button("Remove", "destructive-action", item, |store, item| store.start_job(item, Action::Remove))),
+            _ => adw::wrapping_row(8).wrap(&self.button(if failed { "Try again" } else { "Install" }, "suggested-action", item, install)),
         };
-        slot.add_page(&bar);
-        slot.show_page(&bar);
+        let turn = match failed {
+            true => gtk::column(6).with(&turn).with(&gtk::label(&text).class("store-error").left().wrapped()),
+            false => turn,
+        };
+        slot.add_page(&turn);
+        slot.show_page(&turn);
+        if let Some(old) = view.actions_now.replace(Some(turn)) {
+            gtk::once_after(250, move || slot.remove_page(&old));
+        }
     }
 
     fn render_detail(&self, details: &AppDetails, loading: bool) {
@@ -363,7 +384,9 @@ impl Store {
             let url = details.source_url.clone();
             links = links.wrap(&on_click(gtk::button("💻 Source ↗").class("touch-act"), move || open_url(&url)));
         }
-        if !details.youtube_search_url.is_empty() {
+        // Nobody reviews Wilson's own apps there.
+        let reviewed = store::backend(&item) != "web";
+        if reviewed && !details.youtube_search_url.is_empty() {
             let url = details.youtube_search_url.clone();
             links = links.wrap(&on_click(gtk::button("▶ YouTube Reviews ↗").class("touch-act"), move || open_url(&url)));
         }
@@ -449,7 +472,8 @@ impl Store {
         self.detail.push(&about_box);
 
         if !details.release_notes.is_empty() {
-            let rel_title = if details.version.is_empty() {
+            // The notes are Flathub's, and Arch may have another version.
+            let rel_title = if details.version.is_empty() || store::backend(&item) != "flatpak" {
                 "What's New".to_string()
             } else {
                 format!("What's New in {}", details.version)
@@ -460,6 +484,10 @@ impl Store {
                 .with(&gtk::label(&rel_title).class("detail-section").left())
                 .with(&gtk::label(&details.release_notes).class("detail-desc").left().wrapped().selectable());
             self.detail.push(&rel_card);
+        }
+
+        if !reviewed {
+            return;
         }
 
         // Top YouTube Reviews
@@ -496,7 +524,7 @@ impl Store {
         let rev_section = gtk::column(10).with(&gtk::label(&rev_heading).class("detail-section").left());
         if details.reviews.is_empty() {
             rev_section.clone().with(
-                &gtk::label("No community written reviews are available for this app yet.")
+                &gtk::label("There are no written reviews to show right now.")
                     .class("card")
                     .class("detail-card")
                     .class("dim-label")
@@ -526,9 +554,9 @@ fn youtube_card(vid: &VideoReview) -> (Object, Object) {
         (true, true) => "YouTube".to_string(),
     };
     let inner = gtk::column(6)
-        .size(240, -1)
+        .size(240, 212) // A row that scrolls sideways has no room for titles that take more lines than one by themselves.
         .with(&overlay.clipped())
-        .with(&gtk::label(&vid.title).class("heading").left().wrapped())
+        .with(&gtk::label(&vid.title).class("heading").left().wrapped().lines_at_most(2))
         .with(&gtk::label(&meta).class("dim-label").left().cut_off());
     let url = vid.watch_url.clone();
     let card = on_click(gtk::button_with(&inner).class("yt-card").tooltip("Watch review on YouTube"), move || open_url(&url));

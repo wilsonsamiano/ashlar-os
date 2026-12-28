@@ -430,6 +430,9 @@ struct size_before_turn_t : public wf::custom_data_t {
     bool portrait = false;
 };
 
+/* Noted on windows that filled the screen when it was turned */
+struct full_at_turn_t : public wf::custom_data_t {};
+
 /* Wayfire moves windows when the screen changes shape, but does not resize them, so a wide window hung off
  * the side of a portrait screen with its close button out of reach. */
 class fit_after_turn_t {
@@ -472,9 +475,39 @@ class fit_after_turn_t {
 
     wf::signal::connection_t<wf::output_layout_configuration_changed_signal> on_change =
         [this] (wf::output_layout_configuration_changed_signal*) {
+        for (auto output : wf::get_core().output_layout->get_outputs()) {
+            auto known = last_size.find(output);
+            if (known == last_size.end() || known->second == output->get_screen_size()) continue;
+            for (auto& view : output->wset()->get_views(wf::WSET_MAPPED_ONLY)) {
+                if (view->toplevel()->current().tiled_edges == wf::TILED_EDGES_ALL) {
+                    view->store_data(std::make_unique<full_at_turn_t>());
+                }
+            }
+        }
         /* Panels take their new place first */
         settle.set_timeout(250, [this] () { check(); });
+        settle_apps.set_timeout(600, [this] () { center_smaller_ones(); });
     };
+
+    /* AshlarOS apps fill an upright screen, and become windows again when it is turned back. The place Wayfire
+     * gives them then is a leftover of the other shape: at the left edge, or hanging over the bottom. */
+    void center_smaller_ones() {
+        for (auto output : wf::get_core().output_layout->get_outputs()) {
+            auto area = area_without_keyboard(output);
+            for (auto& view : output->wset()->get_views(wf::WSET_MAPPED_ONLY)) {
+                if (!view->has_data<full_at_turn_t>()) continue;
+                view->erase_data<full_at_turn_t>();
+                auto state = view->toplevel()->pending();
+                if (state.tiled_edges || state.fullscreen) continue;
+                auto place = state.geometry;
+                place.width = std::min(place.width, area.width);
+                place.height = std::min(place.height, area.height);
+                place.x = area.x + std::floor((area.width - place.width) / 2);
+                place.y = area.y + std::floor((area.height - place.height) / 2);
+                view->set_geometry(place);
+            }
+        }
+    }
 
     void check() {
         for (auto output : wf::get_core().output_layout->get_outputs()) {
@@ -505,10 +538,12 @@ class fit_after_turn_t {
     void stop() {
         on_change.disconnect();
         settle.disconnect();
+        settle_apps.disconnect();
     }
 
   private:
     wf::wl_timer<false> settle;
+    wf::wl_timer<false> settle_apps;
 };
 
 /* Where a window was before it made room for the on-screen keyboard */

@@ -146,7 +146,7 @@ impl Store {
         self.open_detail(&card.item);
     }
 
-    fn button(&self, text: &str, style: &str, item: &Json, call: fn(&Store, &Json)) -> Object {
+    pub fn button(&self, text: &str, style: &str, item: &Json, call: fn(&Store, &Json)) -> Object {
         let button = press_effect(gtk::button(text).class("touch-act"));
         if !style.is_empty() {
             button.set_class(style, true);
@@ -162,6 +162,9 @@ impl Store {
 
     /// Fills the right side of a card: its buttons, or what is happening to the app.
     pub fn show_actions(&self, id: &str) {
+        if self.detail.item.borrow().as_ref().is_some_and(|item| item.text("id") == id) {
+            self.refresh_detail_actions();
+        }
         let Some(card) = self.cards.borrow().get(id).cloned() else { return };
         let job = self.jobs.borrow().get(id).cloned();
         let state = job.as_ref().map(|job| job.state);
@@ -212,9 +215,6 @@ impl Store {
         if let Some(old) = card.now.replace(Some(turn)) {
             let turns = card.turns.clone();
             gtk::once_after(250, move || turns.remove_page(&old));
-        }
-        if self.detail.item.borrow().as_ref().is_some_and(|d| d.text("id") == id) {
-            self.refresh_detail_actions();
         }
     }
 }

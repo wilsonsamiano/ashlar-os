@@ -192,6 +192,14 @@ fn axis_info(file: &File, axis: u16) -> Option<(i32, i32, i32)> {
     (done == 0 && info[2] > info[1]).then_some((info[1], info[2], resolution))
 }
 
+fn current_slot(file: &File) -> usize {
+    let mut info = [0i32; 6];
+    let ask = request(2, b'E', 0x40 + u64::from(palm::ABS_MT_SLOT), 24); // EVIOCGABS(ABS_MT_SLOT)
+    // SAFETY: the kernel writes one struct input_absinfo into `info`.
+    let done = unsafe { ioctl(file.as_raw_fd(), ask, info.as_mut_ptr()) };
+    if done == 0 { info[0].clamp(0, 9) as usize } else { 0 }
+}
+
 fn axis_ends(file: &File) -> Option<(i32, i32)> {
     axis_info(file, 0x01).map(|(min, max, _)| (min, max))
 }
@@ -327,8 +335,9 @@ fn serve() -> std::io::Result<()> {
     };
     let mut touch = OpenOptions::new().read(true).custom_flags(O_NONBLOCK).open(&touch_path)?;
     let (min_y, max_y) = axis_ends(&touch).ok_or_else(|| std::io::Error::other("touchpad has no Y axis"))?;
-    let mut gate = Gate::new(palm::top_end(min_y, max_y));
-    let mut gesture_gate = Gate::new(palm::top_end(min_y, max_y));
+    let slot = current_slot(&touch);
+    let mut gate = Gate::with_slot(palm::top_end(min_y, max_y), slot);
+    let mut gesture_gate = Gate::with_slot(palm::top_end(min_y, max_y), slot);
     let mut clone = ClonePad::open(&touch)?;
     grab(&touch)?;
     let mut feed = PadFeed::open(&touch)?;
@@ -392,7 +401,16 @@ fn main() {
             return;
         }
     };
-    if only.try_lock().is_err() {
+    // Retry briefly so a restart right after pkill waits for the exiting process to release the lock.
+    let mut locked = false;
+    for _ in 0..20 {
+        if only.try_lock().is_ok() {
+            locked = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    if !locked {
         eprintln!("ashlar-palm: already running");
         return;
     }

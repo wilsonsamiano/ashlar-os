@@ -73,12 +73,14 @@ const PAD_REAL: &str = "Microsoft Surface Keyboard Touchpad";
 
 // From linux/input-event-codes.h
 const EV_SYN: u16 = 0;
+const EV_KEY: u16 = 1;
 const EV_ABS: u16 = 3;
 const SYN_REPORT: u16 = 0;
 const ABS_MT_SLOT: u16 = 0x2f;
 const ABS_MT_POSITION_X: u16 = 0x35;
 const ABS_MT_POSITION_Y: u16 = 0x36;
 const ABS_MT_TRACKING_ID: u16 = 0x39;
+const BTN_TOUCH: u16 = 0x14a;
 const O_NONBLOCK: i32 = 0o4000;
 const EVENT_SIZE: usize = 24;
 
@@ -687,6 +689,8 @@ struct Pad {
     width_mm: f64,
     slot: usize,
     fingers: [Option<Contact>; SLOTS],
+    last_x: [Option<f64>; SLOTS],
+    last_y: [Option<f64>; SLOTS],
     /// 2 while Cascade follows. 3 while a swipe may switch windows or open Cascade.
     /// 4 while two fingers have not yet shown whether they scroll or slide, 5 while the windows slide.
     gesture: u8,
@@ -760,6 +764,8 @@ impl Pad {
             width_mm: width_mm.max(20.0),
             slot: 0,
             fingers: [None; SLOTS],
+            last_x: [None; SLOTS],
+            last_y: [None; SLOTS],
             gesture: 0,
             origin: None,
             last: (0.0, 0.0),
@@ -782,17 +788,24 @@ impl Pad {
                 }
             }
             (EV_ABS, ABS_MT_TRACKING_ID) if value < 0 => self.fingers[self.slot] = None,
-            (EV_ABS, ABS_MT_TRACKING_ID) => self.fingers[self.slot] = Some(Contact { x: None, y: None }),
+            (EV_ABS, ABS_MT_TRACKING_ID) => {
+                self.fingers[self.slot] = Some(Contact { x: self.last_x[self.slot], y: self.last_y[self.slot] });
+            }
             (EV_ABS, ABS_MT_POSITION_X) => {
+                let x = mm(value, self.x_min, self.x_res);
+                self.last_x[self.slot] = Some(x);
                 if let Some(finger) = &mut self.fingers[self.slot] {
-                    finger.x = Some(mm(value, self.x_min, self.x_res));
+                    finger.x = Some(x);
                 }
             }
             (EV_ABS, ABS_MT_POSITION_Y) => {
+                let y = mm(value, self.y_min, self.y_res);
+                self.last_y[self.slot] = Some(y);
                 if let Some(finger) = &mut self.fingers[self.slot] {
-                    finger.y = Some(mm(value, self.y_min, self.y_res));
+                    finger.y = Some(y);
                 }
             }
+            (EV_KEY, BTN_TOUCH) if value == 0 => self.fingers = [None; SLOTS],
             _ => {}
         }
     }

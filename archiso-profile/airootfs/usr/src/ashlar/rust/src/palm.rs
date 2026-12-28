@@ -65,12 +65,26 @@ impl Finger {
 pub struct Gate {
     top_end: i32,
     typing_until: f64,
+    slot: usize,
+    last_x: [Option<i32>; SLOTS],
+    last_y: [Option<i32>; SLOTS],
     fingers: [Finger; SLOTS],
 }
 
 impl Gate {
     pub fn new(top_end: i32) -> Self {
-        Self { top_end, typing_until: f64::NEG_INFINITY, fingers: [Finger::EMPTY; SLOTS] }
+        Self::with_slot(top_end, 0)
+    }
+
+    pub fn with_slot(top_end: i32, slot: usize) -> Self {
+        Self {
+            top_end,
+            typing_until: f64::NEG_INFINITY,
+            slot: slot.min(SLOTS - 1),
+            last_x: [None; SLOTS],
+            last_y: [None; SLOTS],
+            fingers: [Finger::EMPTY; SLOTS],
+        }
     }
 
     fn typing(&self, now_ms: f64) -> bool {
@@ -111,8 +125,7 @@ impl Gate {
     /// them until they really lift.
     pub fn steal(&mut self) -> Vec<Ev> {
         let mut out = Vec::new();
-        for i in 0..SLOTS {
-            let finger = &mut self.fingers[i];
+        for (i, finger) in self.fingers.iter_mut().enumerate() {
             if !finger.down {
                 continue;
             }
@@ -133,7 +146,6 @@ impl Gate {
     /// One report from the touchpad, without its closing syn. The answer includes a syn when it moved the pointer.
     pub fn frame(&mut self, events: &[Ev], now_ms: f64) -> Vec<Ev> {
         let typing = self.typing(now_ms);
-        let mut slot = 0usize;
         let mut lifted = [false; SLOTS];
         let mut began = [false; SLOTS];
         let mut y_set = [false; SLOTS];
@@ -149,27 +161,36 @@ impl Gate {
                 continue;
             }
             match (event.kind, event.code) {
-                (EV_ABS, ABS_MT_SLOT) => slot = event.value.clamp(0, SLOTS as i32 - 1) as usize,
-                (EV_ABS, ABS_MT_TRACKING_ID) if event.value < 0 => lifted[slot] = true,
+                (EV_ABS, ABS_MT_SLOT) => self.slot = event.value.clamp(0, SLOTS as i32 - 1) as usize,
+                (EV_ABS, ABS_MT_TRACKING_ID) if event.value < 0 => lifted[self.slot] = true,
                 (EV_ABS, ABS_MT_TRACKING_ID) => {
-                    began[slot] = true;
-                    let finger = &mut self.fingers[slot];
+                    began[self.slot] = true;
+                    let finger = &mut self.fingers[self.slot];
                     finger.id = event.value;
                     finger.down = true;
-                    finger.known = false;
                     finger.palm = false;
+                    if let Some(y) = self.last_y[self.slot] {
+                        finger.y = y;
+                        finger.known = true;
+                    } else {
+                        finger.known = false;
+                    }
                 }
                 (EV_ABS, ABS_MT_POSITION_Y) => {
-                    self.fingers[slot].y = event.value;
-                    self.fingers[slot].known = true;
-                    y_set[slot] = true;
+                    self.last_y[self.slot] = Some(event.value);
+                    self.fingers[self.slot].y = event.value;
+                    self.fingers[self.slot].known = true;
+                    y_set[self.slot] = true;
                 }
-                (EV_ABS, ABS_MT_POSITION_X) => x_at[slot] = Some(event.value),
-                (EV_ABS, 0x37) => tool[slot] = Some(event.value), // ABS_MT_TOOL_TYPE
+                (EV_ABS, ABS_MT_POSITION_X) => {
+                    self.last_x[self.slot] = Some(event.value);
+                    x_at[self.slot] = Some(event.value);
+                }
+                (EV_ABS, 0x37) => tool[self.slot] = Some(event.value), // ABS_MT_TOOL_TYPE
                 (EV_ABS, ABS_X) => abs_x = Some(event.value),
                 (EV_ABS, ABS_Y) => {
                     abs_y = Some(event.value);
-                    if self.fingers[0].down || !self.fingers.iter().any(|finger| finger.down) {
+                    if !lifted[0] && !y_set[0] && (self.fingers[0].down || !self.fingers.iter().any(|finger| finger.down)) {
                         self.fingers[0].y = event.value;
                         self.fingers[0].known = true;
                         y_set[0] = true;
@@ -215,7 +236,8 @@ impl Gate {
             if !moved {
                 continue;
             }
-            if !finger.sent {
+            let newly_sent = !finger.sent;
+            if newly_sent {
                 if !finger.known {
                     continue;
                 }
@@ -225,10 +247,10 @@ impl Gate {
             } else {
                 out.push(ev(EV_ABS, ABS_MT_SLOT, i as i32));
             }
-            if let Some(x) = x_at[i] {
+            if let Some(x) = if newly_sent { x_at[i].or(self.last_x[i]) } else { x_at[i] } {
                 out.push(ev(EV_ABS, ABS_MT_POSITION_X, x));
             }
-            if y_set[i] {
+            if newly_sent || y_set[i] {
                 out.push(ev(EV_ABS, ABS_MT_POSITION_Y, finger.y));
             }
             if let Some(kind) = tool[i] {
@@ -329,6 +351,89 @@ mod tests {
         assert!(pointer_gate.frame(&lift, 20.0).iter().all(|e| e.code != ABS_MT_TRACKING_ID));
         let g_lift = gesture_gate.frame(&lift, 20.0);
         assert!(g_lift.iter().any(|e| e.code == ABS_MT_TRACKING_ID && e.value == -1));
+    }
+
+    #[test]
+    fn mt_slot_persists_across_frames_without_resending_slot() {
+        let mut gate = Gate::new(top_end(0, 1000));
+        // Finger 0 on slot 0, finger 1 on slot 1 (leaves active slot = 1).
+        let land = [
+            ev(EV_ABS, ABS_MT_SLOT, 0),
+            ev(EV_ABS, ABS_MT_TRACKING_ID, 1),
+            ev(EV_ABS, ABS_MT_POSITION_X, 400),
+            ev(EV_ABS, ABS_MT_POSITION_Y, 800),
+            ev(EV_ABS, ABS_MT_SLOT, 1),
+            ev(EV_ABS, ABS_MT_TRACKING_ID, 2),
+            ev(EV_ABS, ABS_MT_POSITION_X, 700),
+            ev(EV_ABS, ABS_MT_POSITION_Y, 800),
+            ev(EV_KEY, BTN_TOUCH, 1),
+        ];
+        assert!(!gate.frame(&land, 0.0).is_empty());
+
+        // Move slot 1 without resending ABS_MT_SLOT 1.
+        let move_slot1 = [ev(EV_ABS, ABS_MT_POSITION_X, 650)];
+        let out_move = gate.frame(&move_slot1, 10.0);
+        assert!(out_move.contains(&ev(EV_ABS, ABS_MT_SLOT, 1)));
+        assert!(!out_move.contains(&ev(EV_ABS, ABS_MT_SLOT, 0)));
+        assert!(out_move.contains(&ev(EV_ABS, ABS_MT_POSITION_X, 650)));
+
+        // Lift slot 1 without resending ABS_MT_SLOT 1; slot 0 must stay down.
+        let lift_slot1 = [ev(EV_ABS, ABS_MT_TRACKING_ID, -1)];
+        let out_lift1 = gate.frame(&lift_slot1, 20.0);
+        assert_eq!(out_lift1, vec![
+            ev(EV_ABS, ABS_MT_SLOT, 1),
+            ev(EV_ABS, ABS_MT_TRACKING_ID, -1),
+            ev(EV_SYN, SYN_REPORT, 0),
+        ]);
+        assert!(gate.has_sent());
+
+        // Lift slot 0 explicitly; nothing stays stuck.
+        let lift_slot0 = [
+            ev(EV_ABS, ABS_MT_SLOT, 0),
+            ev(EV_ABS, ABS_MT_TRACKING_ID, -1),
+            ev(EV_KEY, BTN_TOUCH, 0),
+        ];
+        let out_lift0 = gate.frame(&lift_slot0, 30.0);
+        assert!(out_lift0.contains(&ev(EV_ABS, ABS_MT_SLOT, 0)));
+        assert!(out_lift0.contains(&ev(EV_ABS, ABS_MT_TRACKING_ID, -1)));
+        assert!(!gate.has_sent());
+
+        // A fresh 2-finger touch emits cleanly for both slots.
+        let second = [
+            ev(EV_ABS, ABS_MT_TRACKING_ID, 3),
+            ev(EV_ABS, ABS_MT_POSITION_X, 500),
+            ev(EV_ABS, ABS_MT_POSITION_Y, 850),
+            ev(EV_ABS, ABS_MT_SLOT, 1),
+            ev(EV_ABS, ABS_MT_TRACKING_ID, 4),
+            ev(EV_ABS, ABS_MT_POSITION_X, 800),
+            ev(EV_ABS, ABS_MT_POSITION_Y, 850),
+            ev(EV_KEY, BTN_TOUCH, 1),
+        ];
+        let out_second = gate.frame(&second, 40.0);
+        assert!(out_second.contains(&ev(EV_ABS, ABS_MT_TRACKING_ID, 3)));
+        assert!(out_second.contains(&ev(EV_ABS, ABS_MT_TRACKING_ID, 4)));
+    }
+
+    #[test]
+    fn deduplicated_axes_still_emit_full_contact_on_new_touch() {
+        let mut gate = Gate::new(top_end(0, 1000));
+        let first = [
+            ev(EV_ABS, ABS_MT_SLOT, 0),
+            ev(EV_ABS, ABS_MT_TRACKING_ID, 1),
+            ev(EV_ABS, ABS_MT_POSITION_X, 500),
+            ev(EV_ABS, ABS_MT_POSITION_Y, 800),
+            ev(EV_KEY, BTN_TOUCH, 1),
+        ];
+        assert!(!gate.frame(&first, 0.0).is_empty());
+        let lift = [ev(EV_ABS, ABS_MT_TRACKING_ID, -1), ev(EV_KEY, BTN_TOUCH, 0)];
+        assert!(!gate.frame(&lift, 10.0).is_empty());
+
+        // Kernel deduplicates unchanged X and Y for the new contact on slot 0.
+        let again = [ev(EV_ABS, ABS_MT_TRACKING_ID, 2), ev(EV_KEY, BTN_TOUCH, 1)];
+        let out = gate.frame(&again, 20.0);
+        assert!(out.contains(&ev(EV_ABS, ABS_MT_TRACKING_ID, 2)));
+        assert!(out.contains(&ev(EV_ABS, ABS_MT_POSITION_X, 500)));
+        assert!(out.contains(&ev(EV_ABS, ABS_MT_POSITION_Y, 800)));
     }
 
     #[test]

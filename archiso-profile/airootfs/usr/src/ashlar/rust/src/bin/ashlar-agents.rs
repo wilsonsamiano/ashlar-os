@@ -14,7 +14,7 @@ fn main() -> ExitCode {
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
     let result = match words[..] {
         ["status"] => {
-            println!("{}", status().pretty());
+            print!("{}", status().pretty());
             Ok(())
         }
         ["install", agent] => install(agent),

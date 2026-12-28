@@ -34,6 +34,7 @@ pub mod tablet;
 pub mod taskbar;
 pub mod theme;
 pub mod tiles;
+pub mod timesync;
 pub mod wayfire;
 pub mod wayland;
 pub mod web_apps;

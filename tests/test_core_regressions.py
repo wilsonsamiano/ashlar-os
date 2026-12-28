@@ -46,7 +46,7 @@ def rust_programs() -> Path:
     """The folder with AshlarOS's Rust programs, compiled from this repository."""
     target = Path(tempfile.gettempdir(), f"ashlar-rust-tests-{os.getuid()}")
     # The shell needs GTK's libraries, which a computer that only runs the tests does not have.
-    small = ("ashlar-gestures", "ashlar-palm", "ashlar-toplevel", "ashlar-autobrightness", "ashlar-theme", "ashlar-wallpaper", "ashlar-open", "ashlar-ai", "ashlar-games", "ashlar-ctl", "ashlar-agents", "airborne-mcp",
+    small = ("ashlar-gestures", "ashlar-palm", "ashlar-toplevel", "ashlar-autobrightness", "ashlar-theme", "ashlar-wallpaper", "ashlar-open", "ashlar-ai", "ashlar-games", "ashlar-ctl", "ashlar-agents", "ashlar-timesync", "airborne-mcp",
              "airborne-web")
     cargo(target, "build", *(f"--bin={name}" for name in small))
     return target / "release"
@@ -63,7 +63,7 @@ class RustPrograms(unittest.TestCase):
         self.assertEqual(listed, {p.stem for p in (AIROOTFS / "usr/src/ashlar/rust/src/bin").iterdir()})
         ignored = (ROOT / ".gitignore").read_text()
         for name in listed:
-            self.assertIn(f"usr/local/bin/{name}\n", ignored)
+            self.assertRegex(ignored, rf"(?m)usr/local/s?bin/{name}$")
         self.assertIn("rust", (PROFILE / "packages.x86_64").read_text().split())
 
     def test_the_shell_and_the_lock_screen_compile(self):

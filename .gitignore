@@ -23,6 +23,7 @@ archiso-profile/airootfs/usr/local/bin/ashlar-ai
 archiso-profile/airootfs/usr/local/bin/ashlar-webapp
 archiso-profile/airootfs/usr/local/bin/ashlar-games
 archiso-profile/airootfs/usr/local/bin/ashlar-ctl
+archiso-profile/airootfs/usr/local/sbin/ashlar-timesync
 archiso-profile/airootfs/usr/local/bin/ashlar-agents
 archiso-profile/airootfs/usr/local/bin/ashlar-pkg-install
 archiso-profile/airootfs/usr/local/bin/ashlar-wallpaper

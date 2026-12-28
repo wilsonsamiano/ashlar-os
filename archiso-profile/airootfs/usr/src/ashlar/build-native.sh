@@ -32,12 +32,12 @@ verify_baseline_isa() {
 mkdir -p "$OUT_DIR"
 
 # The Rust programs, in rust/src/bin. They use nothing but Rust's own library, so this needs no internet.
-RUST_PROGRAMS=(ashlar-gestures ashlar-palm ashlar-toplevel ashlar-autobrightness ashlar-autorotate ashlar-shell-host ashlar-lock-screen ashlar-theme ashlar-wallpaper ashlar-open ashlar-settings ashlar-store ashlar-ai ashlar-webapp ashlar-games ashlar-ctl ashlar-agents ashlar-pkg-install airborne-mcp airborne-web)
+RUST_PROGRAMS=(ashlar-gestures ashlar-palm ashlar-toplevel ashlar-autobrightness ashlar-autorotate ashlar-shell-host ashlar-lock-screen ashlar-theme ashlar-wallpaper ashlar-open ashlar-settings ashlar-store ashlar-ai ashlar-webapp ashlar-games ashlar-ctl ashlar-agents ashlar-timesync ashlar-pkg-install airborne-mcp airborne-web)
 # The other names of ashlar-open. Each opens the screen that it is named after.
 SCREENS=(ashlar-home ashlar-rail ashlar-switcher ashlar-cascade ashlar-prism-bar ashlar-start ashlar-search ashlar-blackout airborne-voice)
 
 build_rust() {
-    local target name bin
+    local target name bin to
     # Kept between builds on the tablet, so that only what was edited is compiled again
     target=/var/cache/ashlar/rust
     if [[ "$SRC_DIR" != /usr/src/ashlar ]] || ! mkdir -p "$target" 2>/dev/null || [[ ! -w "$target" ]]; then
@@ -57,8 +57,10 @@ build_rust() {
             echo "ERROR: $name has instructions that not every Surface Go 2 can run!" >&2
             exit 1
         fi
-        install -m 755 "$bin" "$OUT_DIR/$name.tmp"
-        mv -f "$OUT_DIR/$name.tmp" "$OUT_DIR/$name"
+        to="$OUT_DIR"
+        [[ "$name" != ashlar-timesync ]] || to="$(dirname "$OUT_DIR")/sbin" # only for root
+        install -Dm 755 "$bin" "$to/$name.tmp"
+        mv -f "$to/$name.tmp" "$to/$name"
     done
     for name in "${SCREENS[@]}"; do
         ln -sfn ashlar-open "$OUT_DIR/$name"

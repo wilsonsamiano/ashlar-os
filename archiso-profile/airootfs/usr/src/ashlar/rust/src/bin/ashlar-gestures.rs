@@ -66,7 +66,7 @@ const SIDEWAYS_RATIO: f64 = 1.4;
 const PAD_SWIPE_MM: f64 = 16.0;
 /// Two fingers must move this far before Cascade follows them, so a tap still clicks.
 const PAD_FOLLOW_MM: f64 = 2.0;
-/// Two fingers must move this far sideways before the windows slide. Up or down first is a scroll.
+/// Two fingers must move this far before they are either a sideways slide or a vertical scroll.
 const PAD_SLIDE_MM: f64 = 4.0;
 const PAD_CLONE: &str = "Ashlar Palm Touchpad";
 const PAD_REAL: &str = "Microsoft Surface Keyboard Touchpad";
@@ -894,7 +894,9 @@ impl Pad {
     fn decide_slide(&mut self, at: (f64, f64), gestures: &Gestures) {
         let Some(origin) = self.origin else { return };
         let (across, along) = ((at.0 - origin.0).abs(), (at.1 - origin.1).abs());
-        if along >= PAD_SLIDE_MM && along >= across {
+        // Down has to win by the same margin as sideways. A left or right swipe that also
+        // drifts a little must still slide the windows, not be kept as a scroll.
+        if along >= PAD_SLIDE_MM && along >= across * SIDEWAYS_RATIO {
             self.clear();
             self.scrolling = true;
             return;

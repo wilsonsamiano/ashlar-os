@@ -565,6 +565,32 @@ class FingerFollowingSwipe(unittest.TestCase):
             proc.wait(5)
             drag.close()
 
+        # Down has to lead by the same margin. A sideways swipe that drifts down still slides.
+        with tempfile.TemporaryDirectory() as tmp:
+            drag = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+            drag.bind(f"{tmp}/ashlar-drag.sock")
+            drag.settimeout(2)
+            env = {**os.environ, "XDG_RUNTIME_DIR": tmp, "HOME": tmp}
+            proc = subprocess.Popen([exe, "--replay-pad"], stdin=subprocess.PIPE, env=env)
+
+            def frame(*events):
+                proc.stdin.write(b"".join(struct.pack("llHHi", 0, 0, *e) for e in (*events, (0, 0, 0))))
+                proc.stdin.flush()
+                time.sleep(0.02)
+
+            frame((3, 0x2F, 0), (3, 0x39, 1), (3, 0x35, 1500), (3, 0x36, 800),
+                  (3, 0x2F, 1), (3, 0x39, 2), (3, 0x35, 1800), (3, 0x36, 800))
+            frame((3, 0x2F, 0), (3, 0x35, 1500 - 128), (3, 0x36, 800 + 160),
+                  (3, 0x2F, 1), (3, 0x35, 1800 - 128), (3, 0x36, 800 + 160))
+            frame((3, 0x2F, 0), (3, 0x35, 1500 - 640), (3, 0x36, 800 + 192),
+                  (3, 0x2F, 1), (3, 0x35, 1800 - 640), (3, 0x36, 800 + 192))
+            frame((3, 0x2F, 0), (3, 0x39, -1), (3, 0x2F, 1), (3, 0x39, -1))
+            heard = [drag.recv(128).decode().split() for _ in range(3)]
+            self.assertEqual([m[:2] for m in heard], [["slide", p] for p in ("begin", "move", "end")])
+            proc.stdin.close()
+            proc.wait(5)
+            drag.close()
+
         with tempfile.TemporaryDirectory() as tmp:
             drag, proc = swipe(tmp, True)
             heard = [drag.recv(128).decode().split() for _ in range(4)]

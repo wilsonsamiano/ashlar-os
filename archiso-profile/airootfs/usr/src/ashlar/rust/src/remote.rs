@@ -146,6 +146,19 @@ pub fn base64(bytes: &[u8]) -> String {
     out
 }
 
+/// Writes text so that it can be part of an address.
+pub fn escape(text: &str) -> String {
+    let mut out = String::new();
+    for byte in text.bytes() {
+        match byte {
+            b' ' => out.push('+'),
+            byte if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) => out.push(byte.into()),
+            byte => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
+}
+
 /// Turns %20 and + of an address back into what they stand for.
 pub fn unescape(text: &str) -> String {
     let (mut out, bytes) = (Vec::new(), text.as_bytes());
@@ -186,6 +199,8 @@ mod tests {
     #[test]
     fn reads_addresses() {
         assert_eq!(unescape("a%20b+c%C3%A9%zz%4"), "a b cé%zz%4");
+        assert_eq!(escape("it's é & 1+1"), "it%27s+%C3%A9+%26+1%2B1");
+        assert_eq!(unescape(&escape("a+b %20/é")), "a+b %20/é");
     }
 
     #[test]

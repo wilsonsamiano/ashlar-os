@@ -46,7 +46,7 @@ def rust_programs() -> Path:
     """The folder with AshlarOS's Rust programs, compiled from this repository."""
     target = Path(tempfile.gettempdir(), f"ashlar-rust-tests-{os.getuid()}")
     # The shell needs GTK's libraries, which a computer that only runs the tests does not have.
-    small = ("ashlar-gestures", "ashlar-palm", "ashlar-toplevel", "ashlar-autobrightness", "ashlar-theme", "ashlar-wallpaper", "ashlar-open", "ashlar-ai", "ashlar-games", "airborne-mcp",
+    small = ("ashlar-gestures", "ashlar-palm", "ashlar-toplevel", "ashlar-autobrightness", "ashlar-theme", "ashlar-wallpaper", "ashlar-open", "ashlar-ai", "ashlar-games", "ashlar-ctl", "airborne-mcp",
              "airborne-web")
     cargo(target, "build", *(f"--bin={name}" for name in small))
     return target / "release"
@@ -316,6 +316,39 @@ class Games(unittest.TestCase):
         self.assertIn("libashlar-ember-touch.so", script)
         self.assertIn("ember_touch_preload.rs", script)
         self.assertIn("-C target-cpu=x86-64", script)
+
+
+class Ctl(unittest.TestCase):
+    """What it can do is tested in ctl.rs, snapshots.rs and browser.rs."""
+
+    def test_snap_moves_the_window_in_use(self):
+        views = [{"id": 1, "type": "toplevel", "app-id": "a"}, {"id": 2, "type": "toplevel", "app-id": "b", "activated": True}]
+        answers = {"window-rules/get-focused-output": {"info": {"id": 7}}, "window-rules/list-views": views}
+        asked = []
+        with tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX) as desktop:
+            desktop.bind(f"{tmp}/wayfire-wayland-1-.socket")
+            desktop.listen(1)
+
+            def pretend():
+                conn, _ = desktop.accept()
+                with conn:
+                    while size := conn.recv(4, socket.MSG_WAITALL):
+                        request = json.loads(conn.recv(struct.unpack("<I", size)[0], socket.MSG_WAITALL))
+                        asked.append((request["method"], request["data"]))
+                        reply = json.dumps(answers.get(request["method"], {"result": "ok"})).encode()
+                        conn.sendall(struct.pack("<I", len(reply)) + reply)
+
+            thread = threading.Thread(target=pretend)
+            thread.start()
+            # As from SSH: it has to find the desktop by itself, and one that has ended must not mislead it.
+            env = {"HOME": tmp, "PATH": os.environ["PATH"], "XDG_RUNTIME_DIR": tmp, "WAYFIRE_SOCKET": f"{tmp}/gone"}
+            self.assertEqual(subprocess.run([rust_program("ashlar-ctl"), "snap", "left"], env=env).returncode, 0)
+            thread.join(5)
+        self.assertIn(("grid/slot_l", {"output_id": 7, "view_id": 2}), asked)
+
+    def test_mistakes_are_reported(self):
+        for words in ([], ["pong"], ["click", "here"], ["power", "nap"]):
+            self.assertEqual(subprocess.run([rust_program("ashlar-ctl"), *words], capture_output=True).returncode, 1, words)
 
 
 class FaceUnlock(unittest.TestCase):

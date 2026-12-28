@@ -25,6 +25,7 @@ You have **full root (`sudo`, passwordless) and live Wayland session access** on
    ```bash
    ashlar-ctl rollback
    ```
+   It puts back the newest snapshot, removes source files that were added since, and keeps what it replaced in `~/.local/share/ashlar-snapshots/undone-*`. The Wayfire plugins in `/usr/lib/wayfire` are not in a snapshot, as old ones do not fit a newer Wayfire: if it says so, run `ashlar-ctl rebuild` and restart.
 
 ## Complete Live OS File Map
 - **Tile Mode (Taskbar-Free, Flat Static Square Tiles, `cubic-bezier(0.1, 0.9, 0.2, 1.0)`)**:
@@ -72,11 +73,12 @@ You have **full root (`sudo`, passwordless) and live Wayland session access** on
 
 ## Critical Surface Go 2 Hardware Guardrails
 - **NO AVX / AVX2 binaries**: Surface Go 2 Pentium Gold 4425Y models lack AVX/AVX2. Never add CachyOS v3/v4 repos or compile native binaries without `-march=x86-64 -mno-avx -mno-avx2 -mno-fma -mno-bmi -mno-bmi2 -mno-lzcnt` (`/usr/src/ashlar/build-native.sh` enforces this automatically via `objdump`/`readelf`).
-- **AshlarOS is moving to Rust** (Wilson's decision; plan: https://github.com/wilsonsamiano/ashlar-os/issues/7). The three small programs, the shell's host, Cascade 3D, Home, the taskbar, the side rail, Start, search, Airborne's screen, the lock screen, Settings, the App Store, the games' launcher and KeyboardPOP are done, so nothing that is always running needs Python anymore. The old screens in Python are deleted; tablets that cannot build the Rust ones keep the copies they have. **Rust comes first** (Wilson, 2026-12-27): no new Python in AshlarOS, and when an old Python tool needs more than a small fix, move it to Rust instead. Write new native programs in `/usr/src/ashlar/rust`, without outside crates where possible: every tablet compiles them during an update. The Wayfire plugins stay in C++ and the infrared light driver in C.
+- **AshlarOS is moving to Rust** (Wilson's decision; plan: https://github.com/wilsonsamiano/ashlar-os/issues/7). The three small programs, the shell's host, Cascade 3D, Home, the taskbar, the side rail, Start, search, Airborne's screen, the lock screen, Settings, the App Store, the games' launcher, `ashlar-ctl` and KeyboardPOP are done, so nothing that is always running needs Python anymore. The old screens in Python are deleted; tablets that cannot build the Rust ones keep the copies they have. **Rust comes first** (Wilson, 2026-12-27): no new Python in AshlarOS, and when an old Python tool needs more than a small fix, move it to Rust instead. Write new native programs in `/usr/src/ashlar/rust`, without outside crates where possible: every tablet compiles them during an update. The Wayfire plugins stay in C++ and the infrared light driver in C.
 - **Idle RAM < 512 MB**: Keep background footprint lean (~288 MB idle with `wayfire` + `ashlar-shell` + native `ashlar-gestures`).
 - **Keep `airborne-mcp` active** so visual feedback (`screen_capture`) works after every UI edit.
 
 ## Quick `ashlar-ctl` Commands
+Its source: `/usr/src/ashlar/rust/src/ctl.rs` (the commands), `snapshots.rs`, `browser.rs` (pages in a running Brave). To try `rollback` or `reload`, use a mount and process space of its own (`unshare -mpf --mount-proc`, an overlay on `/usr`, an empty `/dev/input`): `pkill` would also end the programs of the real desktop.
 - `ashlar-ctl status` / `ashlar-ctl ram` / `ashlar-ctl screenshot /tmp/screen.png`
 - `ashlar-ctl home|rail|switcher|cascade|desktop [open|close|toggle|enter|exit]`
 - `ashlar-ctl snap <left|right|max> [target]` (direct Wayfire `$WAYFIRE_SOCKET` IPC)

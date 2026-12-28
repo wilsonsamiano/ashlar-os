@@ -6,9 +6,11 @@ pub mod airborne;
 pub mod app_look;
 pub mod apps;
 pub mod backlight;
+pub mod browser;
 pub mod calculator;
 pub mod cascade_anim;
 pub mod clock;
+pub mod ctl;
 pub mod ember_touch;
 pub mod games;
 pub mod json;
@@ -23,6 +25,7 @@ pub mod rotation;
 pub mod search;
 pub mod settings;
 pub mod settings_text;
+pub mod snapshots;
 pub mod store;
 pub mod store_details;
 pub mod tablet;
@@ -45,6 +48,7 @@ unsafe extern "C" {
     fn poll(fds: *mut PollFd, count: c_ulong, timeout_ms: c_int) -> c_int;
     fn getuid() -> u32;
     fn kill(pid: c_int, signal: c_int) -> c_int;
+    fn setsid() -> c_int;
 }
 
 const SIGINT: c_int = 2;
@@ -127,6 +131,18 @@ impl PollFd {
 pub fn wait_for(fds: &mut [PollFd], timeout_ms: i32) -> bool {
     // SAFETY: PollFd has the layout of struct pollfd, and the count is that of the slice.
     unsafe { poll(fds.as_mut_ptr(), fds.len() as c_ulong, timeout_ms) > 0 }
+}
+
+/// Makes the program that this command starts go on by itself, also when the terminal closes.
+pub fn detached(command: &mut std::process::Command) -> &mut std::process::Command {
+    use std::os::unix::process::CommandExt;
+    // SAFETY: setsid touches no memory, and may be called between fork and exec.
+    unsafe {
+        command.pre_exec(|| {
+            setsid();
+            Ok(())
+        })
+    }
 }
 
 /// Starts a program or shell command on its own, so that it outlives this one.

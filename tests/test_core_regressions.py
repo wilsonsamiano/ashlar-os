@@ -46,7 +46,7 @@ def rust_programs() -> Path:
     """The folder with AshlarOS's Rust programs, compiled from this repository."""
     target = Path(tempfile.gettempdir(), f"ashlar-rust-tests-{os.getuid()}")
     # The shell needs GTK's libraries, which a computer that only runs the tests does not have.
-    small = ("ashlar-gestures", "ashlar-palm", "ashlar-toplevel", "ashlar-autobrightness", "ashlar-theme", "ashlar-wallpaper", "ashlar-open", "ashlar-ai", "airborne-mcp",
+    small = ("ashlar-gestures", "ashlar-palm", "ashlar-toplevel", "ashlar-autobrightness", "ashlar-theme", "ashlar-wallpaper", "ashlar-open", "ashlar-ai", "ashlar-games", "airborne-mcp",
              "airborne-web")
     cargo(target, "build", *(f"--bin={name}" for name in small))
     return target / "release"
@@ -280,72 +280,20 @@ class IsoPermissions(unittest.TestCase):
 
 
 class Games(unittest.TestCase):
-    def setUp(self):
-        loader = SourceFileLoader("ashlar_games", str(BIN / "ashlar-games"))
-        self.games = importlib.util.module_from_spec(importlib.util.spec_from_loader("ashlar_games", loader))
-        loader.exec_module(self.games)
+    """How they are downloaded and started is tested in games.rs."""
 
-    def test_released_ember_package_is_found(self):
-        """Ember's package starts with AppRun; without it every tap downloaded Ember again."""
+    def test_the_program_knows_both_games(self):
         with tempfile.TemporaryDirectory() as tmp:
-            run = Path(tmp) / "AppRun"
+            run = Path(tmp, ".local/share/ashlar-games/emberos/AppRun")
+            run.parent.mkdir(parents=True)
             run.write_text("#!/bin/sh\n")
             run.chmod(0o755)
-            with mock.patch.object(self.games, "USER_EMBER_DIR", Path(tmp) / "none"), \
-                    mock.patch.object(self.games, "SYS_EMBER_DIR", Path(tmp)):
-                self.assertEqual(self.games.find_ember(), run)
-
-    def test_failed_download_says_so_and_returns_home(self):
-        calls = []
-        with tempfile.TemporaryDirectory() as tmp, \
-                mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": tmp}), \
-                mock.patch.dict(self.games.GAMES, {"ember": ("Ember OS", lambda: None, lambda: None)}), \
-                mock.patch.object(self.games.subprocess, "run", side_effect=lambda a, **k: calls.append(a)), \
-                mock.patch.object(self.games.subprocess, "Popen", side_effect=lambda a, **k: calls.append(a)):
-            self.assertEqual(self.games.launch_game("ember", True, None), 1)
-        self.assertIn("Downloading Ember OS", calls[0])
-        self.assertIn("Ember OS could not be downloaded", calls[1])
-        self.assertEqual(calls[2], ["/usr/local/bin/ashlar-home", "open"])
-
-    def test_launch_follows_current_orientation_by_default(self):
-        for target in ("ember", "brightguard"):
-            with mock.patch.object(self.games.sys, "argv", ["ashlar-games", "launch", target]), \
-                    mock.patch.object(self.games, "launch_game", return_value=0) as launch:
-                self.assertEqual(self.games.main(), 0)
-            launch.assert_called_once_with(target, False, None)
-
-        calls = []
-        fake_exe = Path("/bin/true")
-        with tempfile.TemporaryDirectory() as tmp, \
-                mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": tmp}), \
-                mock.patch.dict(self.games.GAMES, {"ember": ("Ember OS", lambda: fake_exe, lambda: None)}), \
-                mock.patch.object(self.games.subprocess, "run", side_effect=lambda a, **k: calls.append(a) or mock.Mock(returncode=0)), \
-                mock.patch.object(self.games.subprocess, "Popen", return_value=mock.Mock(poll=lambda: 0, wait=lambda: 0)):
-            self.assertEqual(self.games.launch_game("ember"), 0)
-        self.assertFalse(any("game-portrait-enter" in c or "game-portrait-exit" in c for c in calls))
-
-    def test_portrait_flags_still_enable_game_mode(self):
-        for argv, expected in [
-            (["ashlar-games", "launch", "ember", "--portrait"], ("ember", True, None)),
-            (["ashlar-games", "launch", "brightguard", "--transform", "270"], ("brightguard", True, "270")),
-            (["ashlar-games", "launch", "ember", "--landscape"], ("ember", False, None)),
-            (["ashlar-games", "launch", "ember", "--follow"], ("ember", False, None)),
-        ]:
-            with mock.patch.object(self.games.sys, "argv", argv), \
-                    mock.patch.object(self.games, "launch_game", return_value=0) as launch:
-                self.assertEqual(self.games.main(), 0)
-            launch.assert_called_once_with(*expected)
-
-        calls = []
-        fake_exe = Path("/bin/true")
-        with tempfile.TemporaryDirectory() as tmp, \
-                mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": tmp}), \
-                mock.patch.dict(self.games.GAMES, {"ember": ("Ember OS", lambda: fake_exe, lambda: None)}), \
-                mock.patch.object(self.games.subprocess, "run", side_effect=lambda a, **k: calls.append(a) or mock.Mock(returncode=0)), \
-                mock.patch.object(self.games.subprocess, "Popen", return_value=mock.Mock(poll=lambda: 0, wait=lambda: 0)):
-            self.assertEqual(self.games.launch_game("ember", True, "270"), 0)
-        self.assertIn(["/usr/local/bin/ashlar-autorotate", "game-portrait-enter", "270"], calls)
-        self.assertIn(["/usr/local/bin/ashlar-autorotate", "game-portrait-exit"], calls)
+            env = {**os.environ, "HOME": tmp, "XDG_RUNTIME_DIR": tmp}
+            done = subprocess.run([rust_program("ashlar-games"), "status"], env=env, capture_output=True, text=True, check=True)
+            self.assertEqual(json.loads(done.stdout)["ember"], str(run))
+            self.assertEqual(json.loads(done.stdout).keys(), {"brightguard", "ember", "portrait_transform"})
+            for wrong in ([], ["launch"], ["launch", "pong"], ["update", "pong"]):
+                self.assertEqual(subprocess.run([rust_program("ashlar-games"), *wrong], env=env, capture_output=True).returncode, 1, wrong)
 
     def test_shipped_launchers_do_not_force_portrait(self):
         shipped = [
@@ -362,37 +310,6 @@ class Games(unittest.TestCase):
         tiles_rs = (AIROOTFS / "usr/src/ashlar/rust/src/tiles.rs").read_text()
         default_tiles = tiles_rs.split("const DEFAULT_TILES", 1)[1].split("]\"##;", 1)[0]
         self.assertNotIn("--portrait", default_tiles)
-
-    def test_ember_loads_touch_shim_only_for_ember(self):
-        fake_exe = Path("/bin/true")
-        with tempfile.TemporaryDirectory() as tmp:
-            fake_so = Path(tmp) / "libashlar-ember-touch.so"
-            fake_so.write_bytes(b"")
-            seen_envs = {}
-
-            def record_popen(target):
-                def _popen(cmd, **kwargs):
-                    if cmd[0] == str(fake_exe):
-                        seen_envs[target] = kwargs.get("env", {})
-                    return mock.Mock(poll=lambda: 0, wait=lambda: 0)
-                return _popen
-
-            with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": tmp}, clear=False), \
-                    mock.patch.object(self.games, "EMBER_TOUCH_LIB", fake_so), \
-                    mock.patch.dict(self.games.GAMES, {
-                        "ember": ("Ember OS", lambda: fake_exe, lambda: None),
-                        "brightguard": ("Brightguard", lambda: fake_exe, lambda: None),
-                    }), \
-                    mock.patch.object(self.games.subprocess, "run", return_value=mock.Mock(returncode=0)):
-                os.environ.pop("LD_PRELOAD", None)
-                with mock.patch.object(self.games.subprocess, "Popen", side_effect=record_popen("ember")):
-                    self.assertEqual(self.games.launch_game("ember"), 0)
-                with mock.patch.object(self.games.subprocess, "Popen", side_effect=record_popen("brightguard")):
-                    self.assertEqual(self.games.launch_game("brightguard"), 0)
-
-            self.assertIn(str(fake_so), seen_envs["ember"].get("LD_PRELOAD", ""))
-            self.assertNotIn(str(fake_so), seen_envs["brightguard"].get("LD_PRELOAD", ""))
-            self.assertEqual({env.get("SDL_VIDEO_WAYLAND_ALLOW_LIBDECOR") for env in seen_envs.values()}, {"0"})
 
     def test_build_native_compiles_ember_touch_baseline_x86_64(self):
         script = (AIROOTFS / "usr/src/ashlar/build-native.sh").read_text()

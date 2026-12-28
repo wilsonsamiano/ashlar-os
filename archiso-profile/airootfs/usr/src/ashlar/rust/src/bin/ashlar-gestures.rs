@@ -66,22 +66,24 @@ const SIDEWAYS_RATIO: f64 = 1.4;
 const PAD_SWIPE_MM: f64 = 16.0;
 /// Two fingers must move this far before Cascade follows them, so a tap still clicks.
 const PAD_FOLLOW_MM: f64 = 2.0;
-/// Two fingers must move this far before they are either a sideways slide or a vertical scroll.
-const PAD_SLIDE_MM: f64 = 4.0;
+/// How far two fingers must travel sideways, and further than up or down, before the windows slide with them.
+const PAD_SLIDE_MM: f64 = 6.0;
+/// How far two fingers must travel up or down, further than sideways, before that swipe stays a scroll.
+const PAD_SCROLL_MM: f64 = 12.0;
 const PAD_CLONE: &str = "Ashlar Palm Touchpad";
 const PAD_REAL: &str = "Microsoft Surface Keyboard Touchpad";
 
 // From linux/input-event-codes.h
 const EV_SYN: u16 = 0;
-const EV_KEY: u16 = 1;
 const EV_ABS: u16 = 3;
 const SYN_REPORT: u16 = 0;
 const ABS_MT_SLOT: u16 = 0x2f;
 const ABS_MT_POSITION_X: u16 = 0x35;
 const ABS_MT_POSITION_Y: u16 = 0x36;
 const ABS_MT_TRACKING_ID: u16 = 0x39;
-const BTN_TOUCH: u16 = 0x14a;
 const O_NONBLOCK: i32 = 0o4000;
+/// A dropped finger shorter than this is the touchpad losing a contact, not the hand lifting.
+const PAD_BLIP_MS: f64 = 48.0;
 const EVENT_SIZE: usize = 24;
 
 fn now_ms() -> f64 {
@@ -700,6 +702,8 @@ struct Pad {
     begun: bool,
     /// These fingers went down while Cascade was closed, so they keep scrolling.
     scrolling: bool,
+    /// When one of the two fingers last disappeared. 0 while both are down.
+    odd_since: f64,
     // The last slide sample, in parts of the screen, for the speed at which the fingers let go
     slide_x: f64,
     slide_ms: f64,
@@ -771,6 +775,7 @@ impl Pad {
             last: (0.0, 0.0),
             begun: false,
             scrolling: false,
+            odd_since: 0.0,
             slide_x: 0.0,
             slide_ms: 0.0,
             slide_speed: 0.0,
@@ -805,7 +810,8 @@ impl Pad {
                     finger.y = Some(y);
                 }
             }
-            (EV_KEY, BTN_TOUCH) if value == 0 => self.fingers = [None; SLOTS],
+            // A lift is a tracking id going away. Touch going up while the slots are still filled is a
+            // report the pad sends in the same frame as the positions, and it must not throw those away.
             _ => {}
         }
     }
@@ -828,6 +834,19 @@ impl Pad {
         self.gesture = 0;
         self.origin = None;
         self.begun = false;
+        self.odd_since = 0.0;
+    }
+
+    /// One finger missing for a moment. The gesture keeps going until that lasts.
+    fn finger_blip(&mut self, count: usize) -> bool {
+        if count != 1 {
+            return false;
+        }
+        let now = now_ms();
+        if self.odd_since == 0.0 {
+            self.odd_since = now;
+        }
+        now - self.odd_since < PAD_BLIP_MS
     }
 
     fn delta(&self) -> (f64, f64) {
@@ -894,14 +913,15 @@ impl Pad {
     fn decide_slide(&mut self, at: (f64, f64), gestures: &Gestures) {
         let Some(origin) = self.origin else { return };
         let (across, along) = ((at.0 - origin.0).abs(), (at.1 - origin.1).abs());
-        // Down has to win by the same margin as sideways. A left or right swipe that also
-        // drifts a little must still slide the windows, not be kept as a scroll.
-        if along >= PAD_SLIDE_MM && along >= across * SIDEWAYS_RATIO {
+        // A sideways swipe starts with the fingers pressing down. That is not a scroll. The windows
+        // slide once sideways leads, even when the swipe also drifted. Scrolling keeps the swipe only
+        // after up or down has gone further than sideways, and far enough to mean it.
+        if along >= PAD_SCROLL_MM && along > across {
             self.clear();
             self.scrolling = true;
             return;
         }
-        if across < PAD_SLIDE_MM || across < along * SIDEWAYS_RATIO {
+        if across < PAD_SLIDE_MM || across <= along {
             return;
         }
         // `begin` carries where the fingers landed, so the first move includes the whole travel.
@@ -956,12 +976,18 @@ impl Pad {
         } else if self.gesture == 2 && count < 2 {
             self.finish_follow(gestures);
         } else if self.gesture == 5 && count != 2 {
+            if self.finger_blip(count) {
+                return;
+            }
             self.finish_slide(gestures, count < 2);
             // The finger still down belongs to the slide that just finished.
             if count == 1 {
                 self.scrolling = true;
             }
         } else if self.gesture == 4 && count != 2 {
+            if self.finger_blip(count) {
+                return;
+            }
             self.clear();
         }
         if count == 0 {
@@ -992,10 +1018,12 @@ impl Pad {
                 self.follow(at, gestures);
             }
             4 => {
+                self.odd_since = 0.0;
                 self.last = at;
                 self.decide_slide(at, gestures);
             }
             5 => {
+                self.odd_since = 0.0;
                 self.last = at;
                 self.slide(at, gestures);
             }

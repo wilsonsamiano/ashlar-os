@@ -36,6 +36,7 @@ pub mod snapshots;
 pub mod solitaire;
 pub mod stand_in;
 pub mod store;
+pub mod store_about;
 pub mod store_details;
 pub mod sync_repo;
 pub mod tablet;

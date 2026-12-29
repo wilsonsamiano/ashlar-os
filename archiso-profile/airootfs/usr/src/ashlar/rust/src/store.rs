@@ -62,8 +62,10 @@ const MOVED: [(&str, &str); 5] = [
     ("hu.kramo.Cartridges", "page.kramo.Cartridges"),
     ("org.zulip.Desktop", "org.zulip.Zulip"),
 ];
-/// No longer on Flathub, or withdrawn there
-const GONE: [&str; 4] = ["com.beeper.Beeper", "net.mullvad.MullvadVPN", "org.gnome.Pomodoro", "xyz.armcord.ArmCord"];
+/// Arch no longer has it, but Flathub does
+const TO_FLATHUB: [(&str, &str); 1] = [("qdirstat", "io.github.shundhammer.qdirstat")];
+/// No longer on Flathub or in Arch, or withdrawn there. Pidgin is left on Flathub, but needs Xwayland.
+const GONE: [&str; 5] = ["com.beeper.Beeper", "net.mullvad.MullvadVPN", "org.gnome.Pomodoro", "xyz.armcord.ArmCord", "pidgin"];
 
 fn catalog_file() -> PathBuf {
     home(".config/ashlar/store-catalog.json")
@@ -78,10 +80,18 @@ fn read_catalog() -> Result<Vec<Json>> {
     }
 }
 
+fn list(text: &str) -> Vec<Json> {
+    Json::parse(text).map(|items| items.list().to_vec()).unwrap_or_default()
+}
+
+/// The apps AshlarOS came with
+pub fn own_apps() -> Vec<Json> {
+    list(OWN_APPS)
+}
+
 /// Everything the Store shows: the apps AshlarOS came with, and the catalog
 pub fn catalog() -> Vec<Json> {
-    let list = |text| Json::parse(text).map(|items| items.list().to_vec()).unwrap_or_default();
-    let mut own = list(OWN_APPS);
+    let mut own = own_apps();
     let others = read_catalog().ok().filter(|items| !items.is_empty()).unwrap_or_else(|| list(FEW_APPS));
     let others: Vec<Json> = others.into_iter().filter(|item| own.iter().all(|app| app.text("id") != item.text("id"))).collect();
     own.extend(others.into_iter().filter_map(corrected));
@@ -101,6 +111,14 @@ fn corrected(mut item: Json) -> Option<Json> {
         }
         item.set("pkg", (*new).into());
         item.set("cmd", command.as_str().into());
+    }
+    if item.text("backend") == "pacman"
+        && let Some((_, new)) = TO_FLATHUB.iter().find(|(old, _)| *old == package)
+    {
+        for (key, value) in [("backend", "flatpak"), ("pkg", new), ("icon_name", new)] {
+            item.set(key, value.into());
+        }
+        item.set("cmd", format!("flatpak run {new}").as_str().into());
     }
     if let Some((_, words)) = OPTIONS.iter().find(|(app, _)| *app == package)
         && item.text("cmd") == format!("flatpak run {package}")
@@ -635,6 +653,11 @@ mod tests {
         assert_eq!(["pkg", "cmd", "icon_name"].map(|key| moved.text(key)), ["page.kramo.Cartridges", "flatpak run page.kramo.Cartridges", "page.kramo.Cartridges"]);
         let office = corrected(item("b", "org.onlyoffice.desktopeditors")).unwrap();
         assert_eq!(office.text("cmd"), "flatpak run org.onlyoffice.desktopeditors --system-title-bar");
+        let mut arch = item("qdirstat", "qdirstat");
+        arch.set("backend", "pacman".into());
+        let arch = corrected(arch).unwrap();
+        assert_eq!((backend(&arch), arch.text("pkg")), ("flatpak", "io.github.shundhammer.qdirstat"));
+        assert_eq!(arch.text("cmd"), "flatpak run io.github.shundhammer.qdirstat");
         assert!(corrected(item("c", "com.beeper.Beeper")).is_none() && corrected("text".into()).is_none());
     }
 

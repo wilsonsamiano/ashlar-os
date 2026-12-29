@@ -3048,18 +3048,6 @@
     "icon_name": "org.gnome.Polari"
   },
   {
-    "id": "pidgin",
-    "name": "Pidgin",
-    "category": "Communication",
-    "desc": "Multi-protocol instant messenger (XMPP, IRC, etc.)",
-    "backend": "pacman",
-    "pkg": "pidgin",
-    "cmd": "pidgin",
-    "glyph": "\ud83d\udc26",
-    "color": "#7c3aed",
-    "icon_name": "pidgin"
-  },
-  {
     "id": "karere",
     "name": "Karere (WhatsApp)",
     "category": "Communication",
@@ -3544,12 +3532,12 @@
     "name": "QDirStat",
     "category": "Utilities",
     "desc": "Graphical treemap disk usage analyzer & cleaner",
-    "backend": "pacman",
-    "pkg": "qdirstat",
-    "cmd": "qdirstat",
+    "backend": "flatpak",
+    "pkg": "io.github.shundhammer.qdirstat",
+    "cmd": "flatpak run io.github.shundhammer.qdirstat",
     "glyph": "\ud83d\udcca",
     "color": "#2563eb",
-    "icon_name": "qdirstat"
+    "icon_name": "io.github.shundhammer.qdirstat"
   },
   {
     "id": "deja-dup",

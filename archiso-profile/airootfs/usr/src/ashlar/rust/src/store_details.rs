@@ -4,6 +4,7 @@
 //! `~/.cache/ashlar-store/` so repeat opens are instant.
 
 use crate::json::{Json, object};
+use crate::store_about::{self, About};
 use crate::{home, output, store, web_apps};
 use std::collections::HashSet;
 use std::fs;
@@ -261,6 +262,9 @@ fn known_flathub_id(item: &Json) -> Option<String> {
         "brave" => Some("com.brave.Browser".to_string()),
         "mpv" => Some("io.mpv.Mpv".to_string()),
         "steam" => Some("com.valvesoftware.Steam".to_string()),
+        "gnome-calendar" => Some("org.gnome.Calendar".to_string()),
+        "file-roller" => Some("org.gnome.FileRoller".to_string()),
+        "opencode-desktop" => Some("ai.opencode.opencode".to_string()),
         "artcraft-launcher" | "ai.storyteller.artcraft-launcher" => Some("ai.storyteller.artcraft-launcher".to_string()),
         _ => None,
     }
@@ -681,6 +685,10 @@ fn fetch_flathub_id(item: &Json) -> Option<String> {
     if let Some(id) = known_flathub_id(item) {
         return Some(id);
     }
+    // Flathub has other apps with the names of these, such as Warp and Files.
+    if about(item).is_some() || store::backend(item) == "ai" {
+        return None;
+    }
     let name = item.text("name");
     if name.is_empty() {
         return None;
@@ -710,18 +718,67 @@ fn fetch_odrs(app_id: &str) -> (Option<f32>, Vec<WrittenReview>) {
     parse_odrs_reviews(&json)
 }
 
-fn fetch_youtube(name: &str) -> Vec<VideoReview> {
-    let query = format!("{name} app review");
-    let url = format!("https://www.youtube.com/results?search_query={}", url_encode(&query));
-    curl_get(&url, BROWSER_UA, "8").map(|html| parse_youtube_reviews(&html)).unwrap_or_default()
+/// Where YouTube shows reviews of this app
+pub fn youtube_search(item: &Json) -> String {
+    // "Amp" or "Goose" alone would find other things.
+    let kind = if store::backend(item) == "ai" { "AI" } else { "app" };
+    format!("https://www.youtube.com/results?search_query={}", url_encode(&format!("{} {kind} review", item.text("name"))))
+}
+
+fn fetch_youtube(url: &str) -> Vec<VideoReview> {
+    curl_get(url, BROWSER_UA, "8").map(|html| parse_youtube_reviews(&html)).unwrap_or_default()
+}
+
+/// The text AshlarOS brings for an app that Flathub does not know
+pub fn about(item: &Json) -> Option<&'static About> {
+    store_about::about(item.text("id"))
+}
+
+/// Wilson's own apps: nobody reviews them on YouTube or Flathub.
+pub fn is_wilsons(item: &Json) -> bool {
+    store::backend(item) == "web" || about(item).is_some_and(|app| app.developer == "Wilson Samiano")
+}
+
+/// Pictures that come with AshlarOS: /usr/share/ashlar/store/<id>-1.jpg and so on
+fn own_pictures(id: &str) -> Vec<Screenshot> {
+    (1..=9)
+        .map(|number| format!("/usr/share/ashlar/store/{id}-{number}.jpg"))
+        .take_while(|file| Path::new(file).is_file())
+        .map(|file| Screenshot { thumb_url: file.clone(), full_url: file, caption: String::new() })
+        .collect()
+}
+
+/// These texts are never cached, as they change with AshlarOS.
+fn add_about(item: &Json, details: &mut AppDetails) {
+    let Some(app) = about(item) else { return };
+    details.description = app.text.to_string();
+    if details.developer.is_empty() {
+        details.developer = app.developer.to_string();
+    }
+    if details.homepage.is_empty() {
+        details.homepage = app.website.to_string();
+    }
+    if is_wilsons(item) && details.source_url.is_empty() && app.website.starts_with("https://github.com/") {
+        details.source_url = app.website.to_string();
+    }
+}
+
+/// What can be shown at once, before anything is downloaded
+pub fn first_details(item: &Json) -> AppDetails {
+    let mut details = AppDetails {
+        id: item.text("id").to_string(),
+        name: item.text("name").to_string(),
+        summary: item.text("desc").to_string(),
+        youtube_search_url: youtube_search(item),
+        ..AppDetails::default()
+    };
+    add_about(item, &mut details);
+    details
 }
 
 fn add_builtin_assets(item: &Json, details: &mut AppDetails) {
     match item.text("id") {
         "brightguard" => {
-            details.developer = "Wilson Samiano".to_string();
-            details.source_url = "https://github.com/wilsonsamiano/emberos".to_string();
-            details.homepage = details.source_url.clone();
             let cover = "/usr/share/ashlar/brightguard-cover.png";
             if Path::new(cover).is_file() {
                 details.screenshots.push(Screenshot {
@@ -732,9 +789,7 @@ fn add_builtin_assets(item: &Json, details: &mut AppDetails) {
             }
         }
         "emberos" | "ember" => {
-            details.developer = "Wilson Samiano".to_string();
             details.source_url = "https://github.com/wilsonsamiano/emberos".to_string();
-            details.homepage = details.source_url.clone();
             let pic = home(".local/share/ashlar-games/emberos/ember.png");
             if pic.is_file() {
                 let s = pic.to_string_lossy().into_owned();
@@ -743,6 +798,7 @@ fn add_builtin_assets(item: &Json, details: &mut AppDetails) {
         }
         _ => {}
     }
+    details.screenshots.extend(own_pictures(item.text("id")));
     if store::backend(item) == "web" {
         details.developer = "Wilson Samiano".to_string();
         if let Some(app) = web_apps::APPS.iter().find(|a| a.id == item.text("pkg") || a.id == item.text("id")) {
@@ -792,13 +848,17 @@ fn add_pacman_info(item: &Json, details: &mut AppDetails) {
 pub fn fetch_details(item: &Json) -> AppDetails {
     let id = item.text("id").to_string();
     let name = item.text("name").to_string();
-    let yt_url = format!("https://www.youtube.com/results?search_query={}", url_encode(&format!("{name} app review")));
 
-    if let Some(mut cached) = read_cache(&id) {
+    // A page from before AshlarOS had a text for this app can be that of another app with its name.
+    let right = |cached: &AppDetails| {
+        cached.flathub_id.is_empty() || about(item).is_none() || known_flathub_id(item).as_ref() == Some(&cached.flathub_id)
+    };
+    if let Some(mut cached) = read_cache(&id).filter(right) {
         if cached.youtube_search_url.is_empty() {
-            cached.youtube_search_url = yt_url;
+            cached.youtube_search_url = youtube_search(item);
         }
         add_pacman_info(item, &mut cached);
+        add_about(item, &mut cached);
         return cached;
     }
 
@@ -807,18 +867,18 @@ pub fn fetch_details(item: &Json) -> AppDetails {
         name: name.clone(),
         summary: item.text("desc").to_string(),
         description: item.text("desc").to_string(),
-        youtube_search_url: yt_url,
+        youtube_search_url: youtube_search(item),
         ..AppDetails::default()
     };
     add_builtin_assets(item, &mut details);
 
-    let yt_name = name.clone();
-    let is_web = store::backend(item) == "web";
-    let yt_thread = std::thread::spawn(move || if is_web { Vec::new() } else { fetch_youtube(&yt_name) });
+    let videos = youtube_search(item);
+    let own = is_wilsons(item);
+    let yt_thread = std::thread::spawn(move || if own { Vec::new() } else { fetch_youtube(&videos) });
 
     let mut complete = true;
     // Flathub metadata + stats + ODRS written reviews
-    if !is_web
+    if !own
         && let Some(fh_id) = fetch_flathub_id(item)
     {
         details.flathub_id = fh_id.clone();
@@ -858,6 +918,7 @@ pub fn fetch_details(item: &Json) -> AppDetails {
         write_cache(&details);
     }
     add_pacman_info(item, &mut details);
+    add_about(item, &mut details);
     details
 }
 
@@ -1029,6 +1090,19 @@ mod tests {
         assert_eq!(match_flathub_hit(&item, hits.list()).as_deref(), Some("org.videolan.VLC"));
         let bad = Json::parse(r#"[{"app_id":"com.example.VlcHelper","name":"VLC Helper"}]"#).unwrap();
         assert_eq!(match_flathub_hit(&item, bad.list()), None);
+    }
+
+    #[test]
+    fn apps_with_a_text_of_their_own_are_not_mixed_up_with_others() {
+        let warp = object([("id", "warp".into()), ("name", "Warp".into()), ("backend", "ai".into()), ("desc", "Terminal".into())]);
+        assert_eq!(fetch_flathub_id(&warp), None);
+        let details = first_details(&warp);
+        assert_eq!((details.developer.as_str(), details.homepage.as_str()), ("Warp", "https://www.warp.dev/"));
+        assert!(details.description.contains("terminal") && details.summary == "Terminal");
+        assert!(details.youtube_search_url.ends_with("Warp+AI+review") && !is_wilsons(&warp));
+        let game = object([("id", "tic-tac-toe".into()), ("backend", "builtin".into())]);
+        assert!(is_wilsons(&game));
+        assert_eq!(first_details(&game).source_url, "https://github.com/wilsonsamiano/tic-tac-toe");
     }
 
     #[test]

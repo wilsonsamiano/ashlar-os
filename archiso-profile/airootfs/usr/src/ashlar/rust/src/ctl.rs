@@ -514,11 +514,22 @@ pub fn command(name: &str, words: &[&str]) -> Done {
 
 /// The brightness keys: a step, and a card that shows it
 fn step_brightness(up: bool) -> Done {
-    let code = run(if up { &["brightnessctl", "-q", "set", "+10%"] } else { &["brightnessctl", "-q", "--min-value=1", "set", "10%-"] })?;
+    let before = brightness_percent(&output(5, &["brightnessctl", "-m"]).1).and_then(|now| now.parse().ok()).unwrap_or(50);
+    let code = run(&["brightnessctl", "-q", "set", &format!("{}%", next_brightness(before, up))])?;
     if let Some(now) = brightness_percent(&output(5, &["brightnessctl", "-m"]).1) {
         tell_shell("brightness", now);
     }
     Ok(code)
+}
+
+/// Where the next step leads, in percent. The darker the screen, the more a step is seen, so they are smaller there.
+fn next_brightness(now: u8, up: bool) -> u8 {
+    match (now, up) {
+        (..10, true) => now + 2,
+        (..=10, false) => now.saturating_sub(2).max(1),
+        (_, true) => now.saturating_add(5).min(100),
+        (_, false) => (now - 5).max(10),
+    }
 }
 
 /// The percent in what `brightnessctl -m` prints: "intel_backlight,backlight,15,1%,1500"
@@ -611,6 +622,14 @@ mod tests {
     fn reads_the_brightness() {
         assert_eq!(brightness_percent("intel_backlight,backlight,15,1%,1500\n"), Some("1"));
         assert_eq!((brightness_percent(""), brightness_percent("a,b,c")), (None, None));
+    }
+
+    #[test]
+    fn the_brightness_moves_in_small_steps() {
+        let walk = |mut now: u8, up: bool, steps: usize| (0..steps).map(|_| { now = next_brightness(now, up); now }).collect::<Vec<_>>();
+        assert_eq!(walk(22, false, 9), [17, 12, 10, 8, 6, 4, 2, 1, 1]);
+        assert_eq!(walk(1, true, 7), [3, 5, 7, 9, 11, 16, 21]);
+        assert_eq!(walk(92, true, 3), [97, 100, 100]);
     }
 
     #[test]

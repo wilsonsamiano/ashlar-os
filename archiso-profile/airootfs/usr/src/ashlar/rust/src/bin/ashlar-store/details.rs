@@ -294,18 +294,7 @@ impl Store {
         self.set_header_for(Page::Detail);
         self.stack.show_page(&self.detail.page);
 
-        let initial = AppDetails {
-            id: item.text("id").to_string(),
-            name: item.text("name").to_string(),
-            summary: item.text("desc").to_string(),
-            description: item.text("desc").to_string(),
-            youtube_search_url: format!(
-                "https://www.youtube.com/results?search_query={}",
-                store_details::url_encode(&format!("{} app review", item.text("name")))
-            ),
-            ..AppDetails::default()
-        };
-        self.render_detail(&initial, true);
+        self.render_detail(&store_details::first_details(item), true);
 
         let item_bg = item.clone();
         let news = self.news.clone();
@@ -569,8 +558,7 @@ impl Store {
             let url = details.source_url.clone();
             links = links.wrap(&on_click(gtk::button("💻 Source ↗").class("touch-act"), move || open_url(&url)));
         }
-        // Nobody reviews Wilson's own apps there.
-        let reviewed = store::backend(&item) != "web";
+        let reviewed = !store_details::is_wilsons(&item);
         if reviewed && !details.youtube_search_url.is_empty() {
             let url = details.youtube_search_url.clone();
             links = links.wrap(&on_click(gtk::button("▶ YouTube Reviews ↗").class("touch-act"), move || open_url(&url)));
@@ -632,6 +620,15 @@ impl Store {
         about_box.clone().with(&gtk::label("About").class("detail-section").left());
         if !details.description.is_empty() {
             about_box.clone().with(&gtk::label(&details.description).class("detail-desc").left().wrapped());
+        }
+        if let Some(app) = store_details::about(&item)
+            && !app.needs.is_empty()
+        {
+            let needs = gtk::column(2)
+                .class("detail-fact")
+                .with(&gtk::label("What you need").class("dim-label").left())
+                .with(&gtk::label(app.needs).class("heading").left().wrapped());
+            about_box.clone().with(&needs);
         }
         let mut facts = adw::wrapping_row(8);
         let add_fact = |row: Object, label: &str, val: &str| {
@@ -702,7 +699,10 @@ impl Store {
         }
         self.detail.push(&yt_section);
 
-        // Written community reviews (ODRS)
+        // Written community reviews (ODRS), which are kept under the name an app has on Flathub
+        if details.flathub_id.is_empty() {
+            return;
+        }
         let rev_heading = match details.avg_rating {
             Some(avg) => format!("★ Written Reviews  ·  {} {:.1} ({})", store_details::stars_text(avg.round() as u8), avg, details.review_count),
             None => "★ Written Reviews".to_string(),

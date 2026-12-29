@@ -1,5 +1,7 @@
 # Ashlar OS (Surface Go 2 Edition)
 
+**Website: https://wilsonsamiano.github.io/ashlar-os/**
+
 A lightweight (**under 512 MB RAM on idle**), multipurpose, **touch-first** Arch Linux OS crafted for the **Surface Go 2** (`8 GB RAM`, `128 GB SSD`, `1920×1280` 10.5" touch display, Intel UHD 615, Intel AX200 Wi-Fi 6, OV7251 IR camera) — pairing a **taskbar-free Tile Mode** with a luminous **Glass Desktop Mode**, graphical **App Store + Download Installer**, studio-tuned **PipeWire Speaker DSP**, and **full AI agent live hackability**.
 
 ---

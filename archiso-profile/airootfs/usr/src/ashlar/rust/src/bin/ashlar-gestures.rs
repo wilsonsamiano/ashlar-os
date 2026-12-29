@@ -98,11 +98,11 @@ fn game_mode() -> bool {
 }
 
 /// One of Ember's games with a stick on the screen is in front (`ember_touch_preload.rs` says so): the left thumb
-/// rests where a sideways swipe changes windows. Checked by name, as another program may have its number by now.
+/// rests where a sideways swipe changes windows. Or a card of Solitaire is held. Checked by name, as another program may have its number by now.
 fn stick_game() -> bool {
     running("ashlar-stick-game.pid")
         .and_then(|pid| fs::read_link(format!("/proc/{pid}/exe")).ok())
-        .is_some_and(|program| program.file_name().is_some_and(|name| name.to_string_lossy().starts_with("ember-")))
+        .is_some_and(|program| program.file_name().is_some_and(|name| name.to_string_lossy().starts_with("ember-") || name == "ashlar-play"))
 }
 
 /// Edge swipes must not reach the shell from the lock screen or while the screen is off.

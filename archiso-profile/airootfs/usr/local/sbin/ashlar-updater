@@ -28,6 +28,7 @@ remove_app() {
         brightguard) rm -f /usr/local/bin/brightguard ;;
         ember) rm -rf /opt/emberos ;;
         airborne) rm -rf /usr/share/ashlar/voice ;;
+        felt-solitaire | tic-tac-toe) ;; # Both are one small program, which stays.
         *) echo "Unknown app: $1" >&2; return 1 ;;
     esac
     is_removed "$1" || echo "$1" >> "$REMOVED"
@@ -136,7 +137,7 @@ case "$cmd" in
         remove_app "${2:-}"
         ;;
     restore-app)
-        [[ "${2:-}" =~ ^[a-z]+$ ]] || { echo "Usage: ashlar-updater restore-app <app>" >&2; exit 1; }
+        [[ "${2:-}" =~ ^[a-z-]+$ ]] || { echo "Usage: ashlar-updater restore-app <app>" >&2; exit 1; }
         forget_removal "$2"
         ;;
     apply)

@@ -31,6 +31,7 @@ archiso-profile/airootfs/usr/local/bin/ashlar-installer
 archiso-profile/airootfs/usr/local/sbin/ashlar-timesync
 archiso-profile/airootfs/usr/local/bin/ashlar-agents
 archiso-profile/airootfs/usr/local/bin/ashlar-pkg-install
+archiso-profile/airootfs/usr/local/bin/ashlar-play
 archiso-profile/airootfs/usr/local/bin/ashlar-wallpaper
 archiso-profile/airootfs/usr/local/bin/ashlar-open
 archiso-profile/airootfs/usr/local/bin/ashlar-home

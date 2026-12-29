@@ -69,7 +69,7 @@ class RustPrograms(unittest.TestCase):
     def test_the_shell_and_the_lock_screen_compile(self):
         # Without the libraries it can be checked, but not linked.
         cargo(rust_programs().parent, "check", "--bin=ashlar-shell-host", "--bin=ashlar-lock-screen", "--bin=ashlar-autorotate",
-              "--bin=ashlar-settings", "--bin=ashlar-store", "--bin=ashlar-webapp", "--bin=ashlar-pkg-install", "--bin=ashlar-installer")
+              "--bin=ashlar-settings", "--bin=ashlar-store", "--bin=ashlar-webapp", "--bin=ashlar-pkg-install", "--bin=ashlar-play", "--bin=ashlar-installer")
 
     def test_the_ais_get_an_answer_to_every_request(self):
         requests = [{"id": 1, "method": "initialize"}, {"method": "notifications/initialized"},
@@ -947,10 +947,14 @@ class BuiltinApps(unittest.TestCase):
         source = (AIROOTFS / "usr/src/ashlar/rust/src/apps.rs").read_text()
         entries = re.search(r"const REMOVABLE.*?= \[\n(.*?)\n\];", source, re.S)[1]
         apps = re.findall(r'\("(.*?)", "(.*?)", &\[', entries)
-        self.assertEqual(len(apps), 5)
+        self.assertEqual(len(apps), 7)
+        names = re.search(r"restore-app\)\n.*?=~ (\S+) ", updater)[1]
+        launchers = {file.stem.lower() for file in (AIROOTFS / "usr/share/applications").iterdir()}
         for app, launcher in apps:
-            self.assertRegex(updater, rf"(?m)^ +{app}\) rm -r?f /")
-            self.assertTrue((AIROOTFS / f"usr/share/applications/{launcher}.desktop").is_file())
+            # The two games are one program, which stays.
+            self.assertRegex(updater, rf"(?m)^ +{app}\) rm -r?f /|^ +(\S+ \| )?{app}( \| \S+)?\) ;;")
+            self.assertIn(launcher, launchers)
+            self.assertRegex(app, names)
 
 
 class DarkMode(unittest.TestCase):

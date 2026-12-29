@@ -14,8 +14,9 @@ mod app;
 mod gtk;
 
 use ashlar_native::home;
-use ashlar_native::web_apps::{self, APPS, SCHEME, WebApp};
+use ashlar_native::web_apps::{self, APPS, REBUILT, SCHEME, WebApp};
 use gtk::web::{self, Answer, Trip};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::rc::Rc;
@@ -129,6 +130,9 @@ fn main() -> ExitCode {
     let words: Vec<String> = std::env::args().skip(1).collect();
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
     let result = match words[..] {
+        ["run", app, ..] if let Some((_, game)) = REBUILT.iter().find(|(old, _)| *old == app) => {
+            Err(std::process::Command::new("/usr/local/bin/ashlar-play").arg(game).exec().to_string())
+        }
         ["install", app, ..] => web_apps::install(app),
         ["remove", app, ..] => web_apps::remove(app),
         ["run", app, ..] => web_apps::app(app).and_then(run),

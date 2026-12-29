@@ -1,0 +1,69 @@
+/* Felt Solitaire and Tic-Tac-Toe. The sizes that depend on the window are set by the programs. */
+
+.play { color: #f5f1e6; }
+.play.theme { background-image: radial-gradient(circle at top, mix(@accent_bg_color, #000000, 0.35), mix(@accent_bg_color, #000000, 0.72)); }
+.play.casino { background-image: radial-gradient(circle at top, #0b5d2c, #062f16); }
+.play.midnight { background-image: radial-gradient(circle at top, #1b2a6b, #0b123a); }
+.play.crimson { background-image: radial-gradient(circle at top, #7a1f1f, #3d0f0f); }
+.play.royal { background-image: radial-gradient(circle at top, #4b2170, #230f3a); }
+.play.slate { background-image: radial-gradient(circle at top, #3a4149, #17191d); }
+
+.play .tools { padding: 6px 10px; background-color: rgba(0,0,0,0.25); }
+.play .tools button, .play .choices button { min-height: 44px; padding: 0 14px; }
+.play .numbers { font-size: 17px; font-weight: 600; font-feature-settings: "tnum"; }
+.play .combo { font-size: 17px; font-weight: 800; color: #ffc34d; }
+.play .message {
+    background-color: rgba(0,0,0,0.85); color: #ffffff; padding: 10px 18px; border-radius: 22px; font-size: 16px;
+}
+.play .heading { font-size: 15px; font-weight: 700; color: #ffd98a; }
+.play .big { font-size: 34px; font-weight: 800; color: #ffd98a; }
+.play .panel { background-color: rgba(12,20,16,0.94); border-radius: 14px; padding: 24px; }
+.play .number { font-size: 22px; font-weight: 700; color: #ffffff; }
+.play .cell { background-color: rgba(255,255,255,0.09); border-radius: 10px; padding: 10px 8px; }
+
+.slot { border: 2px solid rgba(255,255,255,0.22); border-radius: 9px; background-color: rgba(0,0,0,0.12); }
+.slot label { color: rgba(255,255,255,0.35); }
+.card {
+    border-radius: 9px; border: 1px solid #8d8878; background-image: linear-gradient(160deg, #ffffff, #ece7db);
+    box-shadow: 0 1px 3px rgba(0,0,0,0.4);
+}
+.card label { color: #191919; font-weight: 700; }
+.card.red label { color: #c8102e; }
+.card.down {
+    border: 3px solid #f5f1e6;
+    background-image: repeating-linear-gradient(45deg, mix(@accent_bg_color, #000000, 0.3) 0, mix(@accent_bg_color, #000000, 0.3) 8px, @accent_bg_color 8px, @accent_bg_color 16px);
+}
+.card.down label { color: transparent; }
+.card.held { box-shadow: 0 8px 18px rgba(0,0,0,0.5); }
+.card.hinted { box-shadow: 0 0 0 4px #4dff88; }
+
+/* Tic-Tac-Toe */
+.ttt { color: #e8eef6; }
+.ttt.midnight { background-image: none; background-color: #0f172a; }
+.ttt.light { background-image: none; background-color: #f1f5f9; color: #0f172a; }
+.ttt.neon { background-image: none; background-color: #0a0014; }
+.ttt.sunset { background-image: linear-gradient(180deg, #7c2d12, #4c1d95); }
+.ttt.camo { background-image: none; background-color: #3b4220; }
+.ttt button.square {
+    background-image: none; background-color: rgba(255,255,255,0.1); border: none; border-radius: 14px; box-shadow: none; padding: 0;
+}
+.ttt.light button.square { background-color: #ffffff; box-shadow: 0 1px 3px rgba(0,0,0,0.25); }
+.ttt.neon button.square { box-shadow: inset 0 0 0 2px #7a00ff; }
+.ttt button.square:active { background-color: rgba(255,255,255,0.2); }
+.ttt button.square label { font-weight: 800; }
+.ttt button.square.x label { color: #5cc8ff; }
+.ttt button.square.o label { color: #ff7d93; }
+.ttt.light button.square.x label { color: #0369a1; }
+.ttt.light button.square.o label { color: #be123c; }
+.ttt.neon button.square.x label { color: #00f0ff; }
+.ttt.neon button.square.o label { color: #ff2bd6; }
+.ttt.sunset button.square.x label { color: #fbbf24; }
+.ttt.sunset button.square.o label { color: #fda4af; }
+.ttt.camo button.square.x label { color: #e6d690; }
+.ttt.camo button.square.o label { color: #ffb385; }
+.ttt button.square.won { background-color: rgba(74,222,128,0.35); }
+.ttt.light button.square.won { background-color: #bbf7d0; }
+.ttt .status { font-size: 22px; font-weight: 700; }
+.ttt.light .heading { color: #475569; }
+.ttt.light .number { color: #0f172a; }
+.ttt.light .cell { background-color: #ffffff; }

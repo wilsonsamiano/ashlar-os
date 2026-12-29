@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=Felt Solitaire
-Comment=Classic Klondike solitaire
-Exec=ashlar-webapp run felt-solitaire
+Comment=Classic Klondike solitaire, with a daily deal
+Exec=ashlar-play solitaire
 Icon=/usr/share/ashlar/icons/web-felt-solitaire.svg
 Categories=Game;
 StartupWMClass=io.github.wilsonsamiano.FeltSolitaire

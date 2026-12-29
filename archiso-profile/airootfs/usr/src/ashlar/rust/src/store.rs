@@ -35,6 +35,8 @@ const OWN_APPS: &str = r##"[
 {"id":"airborne","name":"Airborne","category":"AI Apps","backend":"builtin","pkg":"airborne","desc":"Voice assistant that uses your own AI subscriptions","cmd":"/usr/local/bin/airborne-voice open","glyph":"🎙","color":"#603cba","icon_name":"/usr/share/ashlar/icons/app-airborne.svg"},
 {"id":"brightguard","name":"Brightguard","category":"Gaming","backend":"builtin","pkg":"brightguard","desc":"2D role-playing game","cmd":"/usr/local/bin/ashlar-games launch brightguard","glyph":"⚔","color":"#1a2232","icon_name":"/usr/share/ashlar/icons/brightguard-icon.png"},
 {"id":"emberos","name":"Ember OS","category":"Gaming","backend":"builtin","pkg":"ember","desc":"Launcher for retro games","cmd":"/usr/local/bin/ashlar-games launch ember","glyph":"🎮","color":"#c84020","icon_name":"/usr/share/ashlar/icons/app-ember.svg"},
+{"id":"felt-solitaire","name":"Felt Solitaire","category":"My Apps","backend":"builtin","pkg":"felt-solitaire","desc":"Classic Klondike solitaire, with a daily deal","cmd":"ashlar-play solitaire","glyph":"♠","color":"#0b5d2c","icon_name":"/usr/share/ashlar/icons/web-felt-solitaire.svg"},
+{"id":"tic-tac-toe","name":"Tic-Tac-Toe","category":"My Apps","backend":"builtin","pkg":"tic-tac-toe","desc":"Against the tablet, or for two players","cmd":"ashlar-play tic-tac-toe","glyph":"⭕","color":"#1e293b","icon_name":"/usr/share/ashlar/icons/web-tic-tac-toe.png"},
 {"id":"mpv","name":"mpv","category":"Media","backend":"pacman","pkg":"mpv","desc":"Light video and music player","cmd":"mpv --player-operation-mode=pseudo-gui","glyph":"🎬","color":"#4a154b","icon_name":"mpv"},
 {"id":"imv","name":"imv","category":"Media","backend":"pacman","pkg":"imv","desc":"Light picture viewer","cmd":"imv","glyph":"🖼","color":"#0f766e","icon_name":"image-viewer"}
 ]"##;
@@ -232,7 +234,7 @@ pub fn install_own(id: &str) -> Result {
             recipes::add_flathub()?;
             run(&["flatpak", "install", "--user", "-y", "flathub", LOCALSEND])?;
         }
-        "localsend" => {}
+        "localsend" | "felt-solitaire" | "tic-tac-toe" => {}
         "brave" => run(&["sudo", UPDATER, "brave"])?,
         "airborne" => run(&["/usr/local/bin/ashlar-agents", "setup-voice"])?,
         "brightguard" | "ember" => run(&["/usr/local/bin/ashlar-games", "update", id])?,

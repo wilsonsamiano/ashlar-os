@@ -58,12 +58,14 @@ impl App {
 
 /// The apps AshlarOS comes with that are not packages, and can be removed in the App Store: their name there, their
 /// launcher, and how a tile or a taskbar button starts them
-pub const REMOVABLE: [(&str, &str, &[&str]); 5] = [
+pub const REMOVABLE: [(&str, &str, &[&str]); 7] = [
     ("localsend", "localsend", &["localsend"]),
     ("brave", "ashlar-brave", &["ashlar-browser"]),
     ("airborne", "ashlar-airborne", &["airborne-voice"]),
     ("brightguard", "ashlar-brightguard", &["ashlar-games", "launch", "brightguard"]),
     ("ember", "ashlar-emberos", &["ashlar-games", "launch", "ember"]),
+    ("felt-solitaire", "io.github.wilsonsamiano.feltsolitaire", &["ashlar-play", "solitaire"]),
+    ("tic-tac-toe", "io.github.wilsonsamiano.tictactoe", &["ashlar-play", "tic-tac-toe"]),
 ];
 
 const REMOVED_APPS: &str = "/var/lib/ashlar/removed-apps";

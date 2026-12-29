@@ -35,24 +35,18 @@ pub struct WebApp {
     pub size: (i32, i32),
 }
 
-pub const APPS: [WebApp; 7] = [
+/// Apps that are programs of their own now (bin/ashlar-play). Tiles and launchers made before still ask for them here.
+pub const REBUILT: [(&str, &str); 2] = [("felt-solitaire", "solitaire"), ("tic-tac-toe", "tic-tac-toe")];
+
+pub const APPS: [WebApp; 6] = [
     WebApp {
-        id: "tic-tac-toe",
-        name: "Tic-Tac-Toe",
+        id: "tic-tac-toe-online",
+        name: "Tic-Tac-Toe Online",
         icon: "web-tic-tac-toe.png",
         category: "Game",
         source: Repository("tic-tac-toe", ""),
         page: "index.html",
         size: (560, 800),
-    },
-    WebApp {
-        id: "felt-solitaire",
-        name: "Felt Solitaire",
-        icon: "web-felt-solitaire.svg",
-        category: "Game",
-        source: Repository("felt-solitaire", "public/game"),
-        page: "index.html",
-        size: (1100, 740),
     },
     WebApp {
         id: "hex-isle-3d",

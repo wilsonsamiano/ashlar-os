@@ -11,8 +11,8 @@
   {"id": "emberos", "title": "Ember OS", "size": "medium", "glyph": "🎮", "icon": "/usr/share/ashlar/icons/app-ember.svg", "color": "#c84020", "cmd": "/usr/local/bin/ashlar-games launch ember"},
   {"id": "settings", "title": "Settings", "size": "small", "glyph": "⚙", "icon": "/usr/share/ashlar/icons/app-settings.svg", "color": "#5133ab", "cmd": "/usr/local/bin/ashlar-desktop enter /usr/local/bin/ashlar-settings"},
   {"id": "blackout", "title": "Screen Off", "size": "small", "glyph": "🌙", "icon": "/usr/share/ashlar/icons/app-blackout.svg", "color": "#094ab2", "cmd": "/usr/local/bin/ashlar-blackout"},
-  {"id": "tic-tac-toe", "title": "Tic-Tac-Toe", "size": "medium", "glyph": "⭕", "icon": "/usr/share/ashlar/icons/web-tic-tac-toe.png", "color": "#1e293b", "cmd": "ashlar-webapp run tic-tac-toe"},
-  {"id": "felt-solitaire", "title": "Felt Solitaire", "size": "medium", "glyph": "♠", "icon": "/usr/share/ashlar/icons/web-felt-solitaire.svg", "color": "#0b5d2c", "cmd": "ashlar-webapp run felt-solitaire"},
+  {"id": "tic-tac-toe", "title": "Tic-Tac-Toe", "size": "medium", "glyph": "⭕", "icon": "/usr/share/ashlar/icons/web-tic-tac-toe.png", "color": "#1e293b", "cmd": "ashlar-play tic-tac-toe"},
+  {"id": "felt-solitaire", "title": "Felt Solitaire", "size": "medium", "glyph": "♠", "icon": "/usr/share/ashlar/icons/web-felt-solitaire.svg", "color": "#0b5d2c", "cmd": "ashlar-play solitaire"},
   {"id": "hex-isle-3d", "title": "Hex Isle 3D", "size": "medium", "glyph": "🏝", "icon": "/usr/share/ashlar/icons/web-hex-isle-3d.svg", "color": "#0d2a3e", "cmd": "ashlar-webapp run hex-isle-3d"},
   {"id": "aetherwake", "title": "Aetherwake", "size": "medium", "glyph": "🚀", "icon": "/usr/share/ashlar/icons/web-aetherwake.png", "color": "#0b1a2b", "cmd": "ashlar-webapp run aetherwake"}
 ]

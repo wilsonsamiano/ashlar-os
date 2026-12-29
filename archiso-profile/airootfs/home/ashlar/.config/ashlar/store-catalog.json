@@ -12,28 +12,16 @@
     "icon_name": "ai.storyteller.artcraft-launcher"
   },
   {
-    "id": "tic-tac-toe",
-    "name": "Tic-Tac-Toe",
+    "id": "tic-tac-toe-online",
+    "name": "Tic-Tac-Toe Online",
     "category": "My Apps",
-    "desc": "Against the AI, two players, or online",
+    "desc": "Against a friend over the internet",
     "backend": "web",
-    "pkg": "tic-tac-toe",
-    "cmd": "ashlar-webapp run tic-tac-toe",
+    "pkg": "tic-tac-toe-online",
+    "cmd": "ashlar-webapp run tic-tac-toe-online",
     "glyph": "\u2b55",
     "color": "#1e293b",
     "icon_name": "/usr/share/ashlar/icons/web-tic-tac-toe.png"
-  },
-  {
-    "id": "felt-solitaire",
-    "name": "Felt Solitaire",
-    "category": "My Apps",
-    "desc": "Classic Klondike solitaire",
-    "backend": "web",
-    "pkg": "felt-solitaire",
-    "cmd": "ashlar-webapp run felt-solitaire",
-    "glyph": "\u2660",
-    "color": "#0b5d2c",
-    "icon_name": "/usr/share/ashlar/icons/web-felt-solitaire.svg"
   },
   {
     "id": "hex-isle-3d",

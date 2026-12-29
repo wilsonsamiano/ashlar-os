@@ -1456,6 +1456,7 @@ pub mod app {
         fn gtk_flow_box_set_max_children_per_line(parent: Ptr, count: c_uint);
         fn gtk_flow_box_set_column_spacing(parent: Ptr, spacing: c_uint);
         fn gtk_flow_box_set_row_spacing(parent: Ptr, spacing: c_uint);
+        fn gtk_drawing_area_new() -> Ptr;
         fn gtk_list_box_new() -> Ptr;
         fn gtk_list_box_append(list: Ptr, child: Ptr);
         fn gtk_list_box_select_row(list: Ptr, row: Ptr);
@@ -1579,6 +1580,11 @@ pub mod app {
             gtk_flow_box_set_row_spacing(grid.0, spacing);
         }
         grid
+    }
+
+    /// Empty room that tells `resize`
+    pub fn area() -> Object {
+        Object::new(unsafe { gtk_drawing_area_new() })
     }
 
     /// Tells `row-selected`.
@@ -1719,6 +1725,10 @@ pub mod app {
         /// Shows or hides the bar of a `below_bar`.
         pub fn show_bar(&self, show: bool) {
             unsafe { adw_toolbar_view_set_reveal_top_bars(self.0, c_int::from(show)) }
+        }
+        /// Makes a `row` of it, or a `column`.
+        pub fn set_across(&self, across: bool) {
+            unsafe { gtk_orientable_set_orientation(self.0, c_int::from(!across)) }
         }
         /// Shows a message in `toasts` for a while.
         pub fn add_toast(&self, text: &str) {

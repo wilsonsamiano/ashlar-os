@@ -49,6 +49,7 @@ archiso-profile/airootfs/usr/local/bin/airborne-web
 archiso-profile/airootfs/usr/local/bin/ashlar-shell-host
 archiso-profile/airootfs/usr/local/bin/ashlar-lock-screen
 archiso-profile/airootfs/usr/local/bin/ashlar-lock-first
+archiso-profile/airootfs/usr/local/bin/ashlar-nightlight
 archiso-profile/airootfs/usr/local/bin/ashlar-approve
 archiso-profile/airootfs/usr/local/bin/ashlar-sign
 archiso-profile/airootfs/usr/lib/wayfire/libashlar-glass-anim.so

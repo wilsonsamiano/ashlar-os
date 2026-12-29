@@ -4,7 +4,7 @@ use crate::json::{Json, object};
 use crate::recipes::program;
 use crate::snapshots::{Snapshots, mount_card};
 use crate::wayfire::Wayfire;
-use crate::{browser, clock, detached, home, media, output, quote_word, remote, runtime_dir, tell_shell, used_memory, whole_memory};
+use crate::{browser, clock, detached, home, media, output, quote_word, remote, runtime_dir, settings, tell_shell, used_memory, whole_memory};
 use std::fs::{self, File};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -515,7 +515,7 @@ pub fn command(name: &str, words: &[&str]) -> Done {
 /// The brightness keys: a step, and a card that shows it
 fn step_brightness(up: bool) -> Done {
     let before = brightness_percent(&output(5, &["brightnessctl", "-m"]).1).and_then(|now| now.parse().ok()).unwrap_or(50);
-    let code = run(&["brightnessctl", "-q", "set", &format!("{}%", next_brightness(before, up))])?;
+    let code = run(&["brightnessctl", "-q", "set", &format!("{}%", next_brightness(before, up, settings::brightness_step(&settings::load())))])?;
     if let Some(now) = brightness_percent(&output(5, &["brightnessctl", "-m"]).1) {
         tell_shell("brightness", now);
     }
@@ -523,12 +523,12 @@ fn step_brightness(up: bool) -> Done {
 }
 
 /// Where the next step leads, in percent. The darker the screen, the more a step is seen, so they are smaller there.
-fn next_brightness(now: u8, up: bool) -> u8 {
+fn next_brightness(now: u8, up: bool, step: u8) -> u8 {
     match (now, up) {
-        (..10, true) => now + 2,
-        (..=10, false) => now.saturating_sub(2).max(1),
-        (_, true) => now.saturating_add(5).min(100),
-        (_, false) => (now - 5).max(10),
+        (..10, true) => now + step.min(2),
+        (..=10, false) => now.saturating_sub(step.min(2)).max(1),
+        (_, true) => now.saturating_add(step).min(100),
+        (_, false) => now.saturating_sub(step).max(10),
     }
 }
 
@@ -626,10 +626,11 @@ mod tests {
 
     #[test]
     fn the_brightness_moves_in_small_steps() {
-        let walk = |mut now: u8, up: bool, steps: usize| (0..steps).map(|_| { now = next_brightness(now, up); now }).collect::<Vec<_>>();
+        let walk = |mut now: u8, up: bool, steps: usize| (0..steps).map(|_| { now = next_brightness(now, up, 5); now }).collect::<Vec<_>>();
         assert_eq!(walk(22, false, 9), [17, 12, 10, 8, 6, 4, 2, 1, 1]);
         assert_eq!(walk(1, true, 7), [3, 5, 7, 9, 11, 16, 21]);
         assert_eq!(walk(92, true, 3), [97, 100, 100]);
+        assert_eq!([next_brightness(30, false, 10), next_brightness(15, false, 10), next_brightness(12, true, 2)], [20, 10, 14]);
     }
 
     #[test]

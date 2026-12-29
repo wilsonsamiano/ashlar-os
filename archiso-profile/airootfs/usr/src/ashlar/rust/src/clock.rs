@@ -62,6 +62,12 @@ pub fn today() -> (i32, i32, i32) {
     (time.year + 1900, time.month + 1, time.day)
 }
 
+/// How many seconds of the day are over
+pub fn second_of_day() -> i64 {
+    let time = now();
+    i64::from(time.hour) * 3600 + i64::from(time.minute) * 60 + i64::from(time.second)
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

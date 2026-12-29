@@ -25,6 +25,7 @@ pub mod lock;
 pub mod media;
 pub mod network;
 pub mod neural;
+pub mod nightlight;
 pub mod os_changes;
 pub mod palm;
 pub mod png;

@@ -233,10 +233,10 @@ pub fn display() -> Object {
             "bed" => format!("Warmth: {warmth} K  (Bed Mode has its own)"),
             _ => format!("Warmth: {warmth} K  (the filter is off: tap Enable Now to see it)"),
         });
-        // The filter starts again for every change, and the screen blinks then, so wait until the finger rests.
+        // A few changes a second are enough: the colors glide from one to the next.
         moves.set(moves.get() + 1);
         let (moves, this) = (moves.clone(), moves.get());
-        gtk::once_after(200, move || {
+        gtk::once_after(60, move || {
             // It may have been turned off in the meantime.
             let mode = settings::load().text("night_light_mode").to_string();
             if moves.get() == this && (mode == "on" || mode == "auto") {
@@ -272,6 +272,65 @@ pub fn display() -> Object {
         .with(&automatic)
         .with(&brightness)
         .with(&window::wrapping_row(10).wrap(&turn("↻ Rotate 90°", "rotate")).wrap(&turn("🔒 Toggle Rotation Lock", "lock")))
+}
+
+// ---- Keyboard
+
+/// What the top row of the Type Cover does
+const TOP_ROW: [(&str, &str); 6] = [
+    ("Keyboard light", "The light under the keys. The keyboard does this by itself."),
+    ("Mute, volume", "The sound of the speakers or headphones"),
+    ("Play/Pause", "Pauses and goes on with the app that is playing"),
+    ("Brightness", "Makes the screen darker or brighter, one step at a time, or hold the key"),
+    ("PrtScn", "Saves a picture of the screen in Pictures, ready to paste"),
+    ("Home to PgDn", "Moves in texts and on pages"),
+];
+
+/// What `wayfire.ini` has with the Windows key
+const SHORTCUTS: [(&str, &str); 10] = [
+    ("❖", "Start on the desktop, Home in Tile Mode"),
+    ("❖ Space", "Search"),
+    ("❖ Enter", "Terminal"),
+    ("❖ D", "Glass Desktop on and off"),
+    ("❖ C", "Side rail"),
+    ("❖ Tab", "Switch windows"),
+    ("❖ ← → ↑", "Window to a half, or as large as the screen"),
+    ("❖ K", "On-screen keyboard"),
+    ("❖ V", "Airborne"),
+    ("❖ L", "Lock the screen"),
+];
+
+fn keys(list: &[(&str, &str)]) -> Object {
+    list.iter().fold(gtk::column(8), |all, (key, what)| {
+        let key = at_top(text(key).class("heading")).size(130, -1).at_most(16);
+        all.with(&gtk::row(12).with(&key).with(&at_top(note(what)).hexpand()))
+    })
+}
+
+pub fn keyboard() -> Object {
+    let steps = window::wrapping_row(8);
+    let chosen = settings::brightness_step(&settings::load()).to_string();
+    Choices::new(&steps, &[("2", "Small (2 %)"), ("5", "Normal (5 %)"), ("10", "Large (10 %)")], &chosen, |step| {
+        settings::save("brightness_step", step.parse().unwrap_or(5.0));
+    });
+    page()
+        .with(&title("Top Row of the Type Cover"))
+        .with(&note(
+            "Look at the small light on the Fn key. Off: the top row does what is printed on it, such as volume and \
+             brightness. On: it sends F1 to F12 for apps that use them. Tap Fn to switch.",
+        ))
+        .with(&keys(&TOP_ROW))
+        .with(&gtk::separator())
+        .with(&title("Brightness Keys"))
+        .with(&note("How far one press goes. Below 10 % a step is never more than 2 %, as the eye sees every change there."))
+        .with(&steps)
+        .with(&gtk::separator())
+        .with(&title("Shortcuts"))
+        .with(&note("❖ is the Windows key."))
+        .with(&keys(&SHORTCUTS))
+        .with(&gtk::separator())
+        .with(&title("On-Screen Keyboard"))
+        .with(&window::wrapping_row(8).wrap(&button("⌨ Show or Hide", || spawn(&["/usr/local/bin/keyboardpop", "toggle"]))))
 }
 
 // ---- Sound
@@ -589,17 +648,43 @@ fn last_update() -> String {
 
 /// Which programs are administrator now, and a button that ends it. Also gives what looks again.
 fn administrators() -> (Object, impl Fn() + Clone + 'static) {
-    let state = text("…");
+    let (state, saved) = (text("…"), text(""));
+    let times = window::wrapping_row(8);
+    let options = [
+        ("0", "Ask Every Time"),
+        ("5", "5 Minutes"),
+        ("15", "15 Minutes"),
+        ("60", "1 Hour"),
+        ("240", "4 Hours"),
+        ("lock", "Until I Lock"),
+        ("always", "⚠ Unlimited"),
+    ];
+    // The buttons and what looks again need each other.
+    let look_again: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::default();
+    let (shown, after) = (saved.clone(), look_again.clone());
+    let choices = Choices::new(&times, &options, "", move |chosen| {
+        let (shown, after) = (shown.clone(), after.clone());
+        shown.set_text("Enter your PIN in the window…");
+        gtk::in_background(move || approve::ask(&format!("admin-for-{chosen}"), ""), move |answer| {
+            shown.set_text(&answer.unwrap_or("Nothing was changed. Try again.".into()));
+            // Also puts the mark back when it was refused
+            if let Some(look) = &*after.borrow() {
+                look();
+            }
+        });
+    });
     let refresh = {
         let state = state.clone();
         move || {
-            let state = state.clone();
+            let (state, choices) = (state.clone(), choices.clone());
             gtk::in_background(|| approve::ask("admin-state", ""), move |answer| {
+                choices.mark(answer.as_deref().and_then(|answer| answer.split_whitespace().nth(2)).unwrap_or_default());
                 state.set_text(&answer.map_or("Could not find out.".into(), |answer| approve::state_text(&answer)));
             });
         }
     };
     refresh();
+    look_again.replace(Some(Rc::new(refresh.clone())));
     let (again, look) = (refresh.clone(), refresh.clone());
     let stop = button("End Administrator Rights Now", move || {
         let again = again.clone();
@@ -608,9 +693,12 @@ fn administrators() -> (Object, impl Fn() + Clone + 'static) {
     let part = gtk::column(12)
         .with(&title("Administrator Rights"))
         .with(&note(
-            "You are the only user, and nothing is administrator until your PIN or face allows it. That counts for 15 minutes, \
-             or until the screen is locked.",
+            "Nothing is administrator until your PIN or face allows it. Choose how long one approval lasts. It also ends when \
+             the screen is locked. Unlimited is different: every program, download or AI can then change everything on this \
+             tablet without asking, also after a restart and while it is locked. Changing this always needs your PIN.",
         ))
+        .with(&times)
+        .with(&saved)
         .with(&state)
         .with(&window::wrapping_row(8).wrap(&stop.class("destructive-action")).wrap(&button("Look Again", look)));
     (part, refresh)

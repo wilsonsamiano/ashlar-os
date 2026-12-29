@@ -263,7 +263,7 @@ impl Rail {
             ));
 
         let bed = gtk::toggle_button("🛏 Bed Mode (extra dark)").class("quick-btn");
-        bed.turn(ashlar_native::home(".local/state/ashlar-bed").exists());
+        bed.turn(ashlar_native::nightlight::Wanted::load().is_bed());
         self.on_click(&bed, |_| spawn_shell("/usr/local/bin/ashlar-nightlight bed toggle"));
 
         let mut page = gtk::column(12)

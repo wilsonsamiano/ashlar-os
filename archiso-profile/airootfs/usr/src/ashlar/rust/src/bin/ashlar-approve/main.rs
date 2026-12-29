@@ -13,8 +13,8 @@ mod gtk;
 mod hands;
 mod window;
 
-use ashlar_native::approve::{Admins, Answer, PROGRAM, Safe, ancestors, command_text, is_quiet, name_of, process};
-use ashlar_native::lock::wait_text;
+use ashlar_native::approve::{Admins, Answer, Lasts, PROGRAM, Safe, ancestors, command_text, is_quiet, name_of, process};
+use ashlar_native::lock::{wait_text, write_whole};
 use hands::Hands;
 use std::ffi::c_int;
 use std::fs::{self, File};
@@ -28,7 +28,7 @@ use std::process::{Child, Command, ExitCode, Stdio};
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::{Duration, Instant, SystemTime};
 
-const USAGE: &str = "Usage: ashlar-approve <pin-check | pin-wait | pin-set | pin-clear | face-check | face-enroll | face-remove | admin-start | admin-state | admin-stop | forget-approval | step-back>\n\
+const USAGE: &str = "Usage: ashlar-approve <pin-check | pin-wait | pin-set | pin-clear | face-check | face-enroll | face-remove | admin-start | admin-state | admin-stop | admin-for-<0|5|15|60|240|lock|always> | forget-approval | step-back>\n\
     Without a command it is what sudo asks for permission.";
 const FACEUNLOCK: &str = "/usr/local/bin/faceunlock";
 const FACE_FILE: &str = "/etc/keyboardpop/face/ashlar.npy";
@@ -37,7 +37,6 @@ const DESKTOP: &str = "/run/user/1000";
 const NOBODY: u32 = 65534;
 /// When the last approval was, in seconds since the start of the tablet: nobody can set that clock.
 const LAST: &str = "/run/ashlar-approve.last";
-const COUNTS_FOR: f64 = 15.0 * 60.0;
 const ADMINS: &str = "/run/ashlar-approve.admins";
 const AGY_ADMIN: &str = "/usr/local/bin/agy-admin";
 /// The window goes away when nothing happens for this long.
@@ -55,7 +54,7 @@ struct Request {
     title: String,
     asked_by: String,
     command: String,
-    note: &'static str,
+    note: String,
     face: bool,
 }
 
@@ -105,7 +104,7 @@ fn open_window(request: &Request) -> Option<Child> {
         .spawn()
         .ok()?;
     let face = if request.face { "face" } else { "" };
-    let lines = [&request.title, &request.asked_by, &request.command, request.note, face].map(|line| line.replace('\n', " ")).join("\n");
+    let lines = [&request.title, &request.asked_by, &request.command, &request.note, face].map(|line| line.replace('\n', " ")).join("\n");
     child.stdin.as_mut()?.write_all((lines + "\n").as_bytes()).ok()?;
     Some(child)
 }
@@ -207,11 +206,23 @@ fn uptime() -> f64 {
     text.split(' ').next().and_then(|seconds| seconds.parse().ok()).unwrap_or(0.0)
 }
 
-/// For how many seconds more the last approval counts
+fn lasts() -> Lasts {
+    Lasts::load(Path::new(Lasts::FILE))
+}
+
+/// For how many seconds more every program is administrator
 fn time_left() -> Option<f64> {
-    let last: f64 = fs::read_to_string(LAST).ok()?.parse().ok()?;
-    let since = uptime() - last;
-    (0.0..COUNTS_FOR).contains(&since).then_some(COUNTS_FOR - since)
+    let last = fs::read_to_string(LAST).ok().and_then(|last| last.parse::<f64>().ok());
+    lasts().left(last.map(|last| uptime() - last))
+}
+
+/// The same as one word, for Settings
+fn time_left_word() -> String {
+    match time_left() {
+        None => "0".into(),
+        Some(seconds) if seconds.is_finite() => (seconds / 60.0).ceil().to_string(),
+        Some(_) => lasts().word(),
+    }
 }
 
 fn was_allowed_lately() -> bool {
@@ -241,7 +252,7 @@ fn start_admin(safe: &Safe) -> bool {
         title: "Make Antigravity (AGY) administrator?".into(),
         asked_by: "Only allow this if you have just started it yourself".into(),
         command,
-        note: "Until it ends, it can change everything on this tablet without asking, also while the screen is locked.",
+        note: "Until it ends, it can change everything on this tablet without asking, also while the screen is locked.".into(),
         face: Path::new(FACE_FILE).exists(),
     });
     allowed && Admins(ADMINS.into()).add(*caller).is_ok()
@@ -272,7 +283,7 @@ fn for_sudo(safe: &Safe) -> bool {
         title: "Allow this as administrator?".into(),
         asked_by: format!("Asked by {asked_by}"),
         command,
-        note: "Programs can then act as administrator for 15 minutes, or until you lock the screen.",
+        note: lasts().note(),
         face: Path::new(FACE_FILE).exists(),
     });
     if allowed {
@@ -284,13 +295,49 @@ fn for_sudo(safe: &Safe) -> bool {
 
 /// Faces open the tablet, so only the PIN allows another one.
 fn change_face(safe: &Safe, command: &str, title: &str) -> ExitCode {
-    let request = Request { title: title.into(), asked_by: "Asked by Settings".into(), command: String::new(), note: "Your face is not enough for this.", face: false };
+    let request = Request { title: title.into(), asked_by: "Asked by Settings".into(), command: String::new(), note: "Your face is not enough for this.".into(), face: false };
     if safe.is_set() && !ask(safe, &request) {
         println!("Nothing was changed: this needs your PIN.");
         return ExitCode::FAILURE;
     }
     eprintln!("{}", Command::new(FACEUNLOCK).args([command, USER]).exec());
     ExitCode::FAILURE
+}
+
+/// Another time that an approval counts for. Programs could ask for it, too, so it needs the PIN each time.
+fn change_lasts(safe: &Safe, new: Lasts) -> Result<(), &'static str> {
+    if !safe.is_set() {
+        // Any program could choose for the user, and it would still count once there is a PIN.
+        return Err("Set a PIN first: without one, nothing asks.");
+    }
+    let (title, command) = match new {
+        Lasts::Always => ("Never ask again?", "Every program and AI becomes administrator without asking, also after a restart and while the screen is locked."),
+        Lasts::UntilLocked => ("Ask once until the screen is locked?", ""),
+        Lasts::Minutes(0) => ("Ask every time?", ""),
+        Lasts::Minutes(5) => ("Ask again after 5 minutes?", ""),
+        Lasts::Minutes(15) => ("Ask again after 15 minutes?", ""),
+        Lasts::Minutes(60) => ("Ask again after 1 hour?", ""),
+        Lasts::Minutes(_) => ("Ask again after 4 hours?", ""),
+    };
+    let Ok(_turn) = turn("ashlar-approve.lock") else { return Err("Nothing was changed. Try again.") };
+    let request = Request {
+        title: title.into(),
+        asked_by: "How long administrator rights last, from Settings".into(),
+        command: command.into(),
+        note: "Your face is not enough for this.".into(),
+        face: false,
+    };
+    if !ask(safe, &request) {
+        return Err("Nothing was changed: this needs your PIN.");
+    }
+    write_whole(Path::new(Lasts::FILE), &new.word()).map_err(|_| "Could not save it. Try again.")
+}
+
+/// Nobody is administrator anymore. Without a limit that would not last, so the usual one is back then.
+fn stop_admins() -> bool {
+    let limited = lasts() != Lasts::Always || is_gone(Lasts::FILE);
+    let stopped = [LAST, ADMINS].map(is_gone);
+    limited && stopped == [true, true]
 }
 
 /// For an older AshlarOS, which knows nothing of this program: the PIN goes where its lock screen looks for it, or
@@ -341,14 +388,20 @@ fn main() -> ExitCode {
         "admin-start" => return done(start_admin(&safe)),
         // The screen was locked.
         "forget-approval" => return done(is_gone(LAST)),
-        // For Settings: how many AIs are administrator, and for how many minutes every program is
+        // For Settings: how many AIs are administrator, for how many minutes every program is, and what was chosen
         "admin-state" => {
-            println!("{} {}", Admins(ADMINS.into()).running(), (time_left().unwrap_or(0.0) / 60.0).ceil());
+            println!("{} {} {}", Admins(ADMINS.into()).running(), time_left_word(), lasts().word());
             return ExitCode::SUCCESS;
         }
-        "admin-stop" => {
-            let stopped = [LAST, ADMINS].map(is_gone);
-            return done(stopped == [true, true]);
+        "admin-stop" => return done(stop_admins()),
+        word if word.starts_with("admin-for-") => {
+            let Some(new) = Lasts::read(&word["admin-for-".len()..]) else {
+                eprintln!("{USAGE}");
+                return ExitCode::FAILURE;
+            };
+            let changed = change_lasts(&safe, new);
+            println!("{}", changed.err().unwrap_or("Saved ✓"));
+            return done(changed.is_ok());
         }
         "step-back" => return done(step_back(&safe).inspect_err(|error| eprintln!("Could not go back: {error}")).is_ok()),
         _ => {}

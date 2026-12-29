@@ -7,7 +7,7 @@ use std::fs;
 use std::path::Path;
 
 /// The pages, as the command line and other programs name them
-pub const PAGES: [&str; 8] = ["look", "display", "audio", "wifi", "power", "security", "apps", "system"];
+pub const PAGES: [&str; 9] = ["look", "display", "keyboard", "audio", "wifi", "power", "security", "apps", "system"];
 
 const FILE: &str = ".config/ashlar/settings.json";
 
@@ -50,6 +50,11 @@ fn save_in(file: &Path, key: &str, value: Json) {
     let mut settings = read(file);
     settings.set(key, value);
     let _ = write_whole(file, settings.pretty());
+}
+
+/// How many percent a press of the brightness keys goes
+pub fn brightness_step(settings: &Json) -> u8 {
+    settings.number("brightness_step").filter(|step| (1.0..=25.0).contains(step)).map_or(5, |step| step as u8)
 }
 
 /// Whether AshlarOS is in Night Mode
@@ -126,6 +131,7 @@ mod tests {
 
     #[test]
     fn finds_the_page() {
+        assert_eq!((page_of("--keyboard"), brightness_step(&Json::Null)), ("keyboard", 5));
         let pages = ["--wifi", "--updates", "--about", "games", "--LOOK", "--nonsense", ""].map(page_of);
         assert_eq!(pages, ["wifi", "system", "system", "apps", "look", "look", "look"]);
     }

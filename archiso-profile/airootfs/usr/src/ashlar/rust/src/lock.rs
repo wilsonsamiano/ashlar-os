@@ -87,7 +87,7 @@ pub fn store(file: &Path, pin: &str) -> std::io::Result<()> {
     write_whole(file, &line)
 }
 
-pub(crate) fn write_whole(file: &Path, text: &str) -> std::io::Result<()> {
+pub fn write_whole(file: &Path, text: &str) -> std::io::Result<()> {
     if let Some(folder) = file.parent() {
         std::fs::create_dir_all(folder)?;
     }

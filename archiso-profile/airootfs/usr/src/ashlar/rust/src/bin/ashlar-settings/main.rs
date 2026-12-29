@@ -2,6 +2,7 @@
 //!
 //!   --look      Day and Night Mode, color themes, Glass Desktop or Tile Mode, the angle of upright games
 //!   --display   Night eye protection, brightness, turning the screen
+//!   --keyboard  The top row and the shortcuts of the Type Cover, steps of the brightness keys
 //!   --audio     Speaker tuning, volume
 //!   --wifi      Wi-Fi, Bluetooth, LocalSend
 //!   --power     Battery and power profiles
@@ -31,9 +32,10 @@ const ID: &str = "com.ashlar.Settings";
 
 /// The pages in the order of `settings::PAGES`: icon, name, and what makes it
 type Page = (&'static str, &'static str, fn() -> Object);
-const PAGES: [Page; 8] = [
+const PAGES: [Page; 9] = [
     ("set-look.svg", "Appearance & Themes", pages::look),
     ("set-display.svg", "Display & Eye Care", pages::display),
+    ("set-keyboard.svg", "Keyboard", pages::keyboard),
     ("set-audio.svg", "Sound & Speaker DSP", pages::audio),
     ("set-wifi.svg", "Network & LocalSend", pages::wifi),
     ("set-battery.svg", "Battery & Power", pages::power),
@@ -86,7 +88,7 @@ fn main() {
 
     let whole = gtk::column(0).with(&header).with(&split);
     // A page is made when it is shown for the first time.
-    let made: Rc<[Cell<Option<Object>>; 8]> = Rc::default();
+    let made: Rc<[Cell<Option<Object>>; 9]> = Rc::default();
     let list = names.clone();
     names.on("row-selected", move |_| {
         let Some(chosen) = list.selected_row() else { return true };

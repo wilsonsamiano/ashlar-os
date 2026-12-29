@@ -150,14 +150,85 @@ impl Safe {
     }
 }
 
+/// How long one approval counts. The user chooses it in Settings, with the PIN.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Lasts {
+    /// Or until the screen is locked. 0 asks every time.
+    Minutes(u32),
+    UntilLocked,
+    /// Nothing asks anymore, also after a restart and while the screen is locked.
+    Always,
+}
+
+impl Lasts {
+    /// Belongs to root, like the PIN: a program must not give itself more time.
+    pub const FILE: &str = "/var/lib/ashlar/admin-lasts";
+    pub const USUAL: Lasts = Lasts::Minutes(15);
+
+    /// The choices there are, as `ashlar-approve admin-for-…` and the file name them
+    pub fn read(word: &str) -> Option<Self> {
+        match word.trim() {
+            "lock" => Some(Lasts::UntilLocked),
+            "always" => Some(Lasts::Always),
+            word @ ("0" | "5" | "15" | "60" | "240") => word.parse().ok().map(Lasts::Minutes),
+            _ => None,
+        }
+    }
+
+    pub fn load(file: &Path) -> Self {
+        fs::read_to_string(file).ok().and_then(|word| Self::read(&word)).unwrap_or(Self::USUAL)
+    }
+
+    pub fn word(self) -> String {
+        match self {
+            Lasts::Minutes(minutes) => minutes.to_string(),
+            Lasts::UntilLocked => "lock".into(),
+            Lasts::Always => "always".into(),
+        }
+    }
+
+    /// For how many seconds more an approval from so many seconds ago counts
+    pub fn left(self, since: Option<f64>) -> Option<f64> {
+        match self {
+            Lasts::Always => Some(f64::INFINITY),
+            Lasts::UntilLocked => since.filter(|since| *since >= 0.0).map(|_| f64::INFINITY),
+            Lasts::Minutes(minutes) => {
+                let whole = f64::from(minutes) * 60.0;
+                since.filter(|since| (0.0..whole).contains(since)).map(|since| whole - since)
+            }
+        }
+    }
+
+    /// What the window says about it
+    pub fn note(self) -> String {
+        let time = match self {
+            Lasts::Minutes(0) => return "This is only for this one command. The next one asks again.".into(),
+            Lasts::UntilLocked => return "Programs can then act as administrator until you lock the screen.".into(),
+            Lasts::Always => return "Programs can act as administrator without asking.".into(),
+            Lasts::Minutes(60) => "1 hour".into(),
+            Lasts::Minutes(240) => "4 hours".into(),
+            Lasts::Minutes(minutes) => format!("{minutes} minutes"),
+        };
+        format!("Programs can then act as administrator for {time}, or until you lock the screen.")
+    }
+}
+
 /// Who is administrator now: the answer of `ashlar-approve admin-state`, for the user
 pub fn state_text(state: &str) -> String {
-    let mut numbers = state.split_whitespace().map(|word| word.parse::<u32>().unwrap_or(0));
-    match (numbers.next().unwrap_or(0), numbers.next().unwrap_or(0)) {
-        (0, 0) => "No program is administrator now.".into(),
-        (0, minutes) => format!("Every program can act as administrator for {minutes} more min, as you allowed it."),
-        (_, 0) => "Antigravity (AGY) is administrator until it ends.".into(),
-        (_, minutes) => format!("Antigravity (AGY) is administrator until it ends, and every program for {minutes} more min."),
+    let mut words = state.split_whitespace();
+    let agy = words.next().is_some_and(|count| count != "0");
+    let every = match words.next().unwrap_or("0") {
+        "0" => "",
+        "always" => return "Every program is administrator, without a limit. Nothing asks you.".into(),
+        "lock" => "until you lock the screen",
+        minutes if agy => return format!("Antigravity (AGY) is administrator until it ends, and every program for {minutes} more min."),
+        minutes => return format!("Every program can act as administrator for {minutes} more min, as you allowed it."),
+    };
+    match (agy, every) {
+        (false, "") => "No program is administrator now.".into(),
+        (true, "") => "Antigravity (AGY) is administrator until it ends.".into(),
+        (false, every) => format!("Every program can act as administrator {every}, as you allowed it."),
+        (true, every) => format!("Antigravity (AGY) is administrator until it ends, and every program {every}."),
     }
 }
 
@@ -364,6 +435,23 @@ mod tests {
         assert!(state_text("0 7").contains("7 more min"));
         assert!(state_text("1 0").contains("AGY") && !state_text("1 0").contains("every program"));
         assert!(state_text("1 3").contains("every program for 3"));
+        assert!(state_text("0 lock 15").contains("until you lock") && state_text("1 lock lock").contains("AGY"));
+        assert!(state_text("0 always always").contains("without a limit"));
+    }
+
+    #[test]
+    fn an_approval_lasts_as_long_as_chosen() {
+        for word in ["0", "5", "15", "60", "240", "lock", "always"] {
+            assert_eq!(Lasts::read(word).unwrap().word(), word);
+        }
+        assert_eq!(["", "7", "-1", "999999", "Always"].map(Lasts::read), [None; 5]);
+        assert_eq!(Lasts::load(Path::new("/nonexistent")), Lasts::USUAL);
+        let quarter = Lasts::Minutes(15);
+        assert_eq!([quarter.left(Some(0.0)), quarter.left(Some(890.0)), quarter.left(Some(900.0)), quarter.left(Some(-1.0)), quarter.left(None)], [Some(900.0), Some(10.0), None, None, None]);
+        assert_eq!(Lasts::Minutes(0).left(Some(0.0)), None, "asks every time");
+        assert!(Lasts::UntilLocked.left(Some(1e6)).is_some() && Lasts::UntilLocked.left(None).is_none());
+        assert!(Lasts::Always.left(None).is_some());
+        assert!(quarter.note().contains("15 minutes") && Lasts::Minutes(60).note().contains("1 hour"));
     }
 
     #[test]

@@ -17,6 +17,7 @@
 //!   ashlar-autobrightness --self-test  check the movement against made-up rooms
 
 use ashlar_native::json::Json;
+use ashlar_native::nightlight::{bed_file, from_eye, to_eye};
 use ashlar_native::{home, now_s, sleep, stop_on_signals, stopping};
 use std::fs::{self, File, OpenOptions};
 use std::os::unix::fs::FileExt;
@@ -47,15 +48,6 @@ const TURNED_ON_S: f64 = 2.0;
 /// The level for this much light: 0 lux 0.10, 10 lux 0.35, 100 lux 0.58, 500 lux 0.75
 fn lux_to_level(lux: f64) -> f64 {
     (0.10 + 0.24 * (lux.max(0.0) + 1.0).log10()).clamp(0.08, 1.0)
-}
-
-/// How bright the eye finds a backlight level (0 to 1 of the light it gives)
-fn to_eye(level: f64) -> f64 {
-    level.clamp(0.0, 1.0).powf(1.0 / 2.2)
-}
-
-fn from_eye(eye: f64) -> f64 {
-    eye.clamp(0.0, 1.0).powf(2.2)
 }
 
 /// All of the decisions, without any files, so that --self-test can try them
@@ -224,10 +216,11 @@ fn find_backlight() -> Option<(PathBuf, i64)> {
     })
 }
 
-/// "auto_brightness" in ~/.config/ashlar/settings.json; on unless it says false. Bed Mode stays dark.
+/// "auto_brightness" in ~/.config/ashlar/settings.json; on unless it says false. Bed Mode stays dark,
+/// and moves the backlight by itself on the way out: its file is there until that is done.
 fn enabled_in_settings() -> bool {
     let settings = fs::read_to_string(home(".config/ashlar/settings.json")).ok().and_then(|text| Json::parse(&text));
-    settings.is_none_or(|settings| settings.flag("auto_brightness", true) && settings.text("night_light_mode") != "bed")
+    !bed_file().exists() && settings.is_none_or(|settings| settings.flag("auto_brightness", true) && settings.text("night_light_mode") != "bed")
 }
 
 fn write_level(file: &File, level: i64) -> bool {

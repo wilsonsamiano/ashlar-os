@@ -28,7 +28,7 @@ use std::process::{Child, Command, ExitCode, Stdio};
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::{Duration, Instant, SystemTime};
 
-const USAGE: &str = "Usage: ashlar-approve <pin-check | pin-wait | pin-set | pin-clear | face-check | face-enroll | face-remove | admin-start | forget-approval | step-back>\n\
+const USAGE: &str = "Usage: ashlar-approve <pin-check | pin-wait | pin-set | pin-clear | face-check | face-enroll | face-remove | admin-start | admin-state | admin-stop | forget-approval | step-back>\n\
     Without a command it is what sudo asks for permission.";
 const FACEUNLOCK: &str = "/usr/local/bin/faceunlock";
 const FACE_FILE: &str = "/etc/keyboardpop/face/ashlar.npy";
@@ -207,9 +207,19 @@ fn uptime() -> f64 {
     text.split(' ').next().and_then(|seconds| seconds.parse().ok()).unwrap_or(0.0)
 }
 
+/// For how many seconds more the last approval counts
+fn time_left() -> Option<f64> {
+    let last: f64 = fs::read_to_string(LAST).ok()?.parse().ok()?;
+    let since = uptime() - last;
+    (0.0..COUNTS_FOR).contains(&since).then_some(COUNTS_FOR - since)
+}
+
 fn was_allowed_lately() -> bool {
-    let last = fs::read_to_string(LAST).ok().and_then(|text| text.parse::<f64>().ok());
-    last.is_some_and(|last| (0.0..COUNTS_FOR).contains(&(uptime() - last)))
+    time_left().is_some()
+}
+
+fn is_gone(file: &str) -> bool {
+    fs::remove_file(file).is_ok() || !Path::new(file).exists()
 }
 
 /// Makes the program that called `sudo` administrator until it ends. It is `agy-admin`, which becomes agy then.
@@ -330,7 +340,16 @@ fn main() -> ExitCode {
         }
         "admin-start" => return done(start_admin(&safe)),
         // The screen was locked.
-        "forget-approval" => return done(fs::remove_file(LAST).is_ok() || !Path::new(LAST).exists()),
+        "forget-approval" => return done(is_gone(LAST)),
+        // For Settings: how many AIs are administrator, and for how many minutes every program is
+        "admin-state" => {
+            println!("{} {}", Admins(ADMINS.into()).running(), (time_left().unwrap_or(0.0) / 60.0).ceil());
+            return ExitCode::SUCCESS;
+        }
+        "admin-stop" => {
+            let stopped = [LAST, ADMINS].map(is_gone);
+            return done(stopped == [true, true]);
+        }
         "step-back" => return done(step_back(&safe).inspect_err(|error| eprintln!("Could not go back: {error}")).is_ok()),
         _ => {}
     }

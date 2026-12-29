@@ -90,10 +90,20 @@ pub fn drives() -> Vec<Drive> {
 pub enum Step {
     /// How much is done, from 0 to 1, and what comes now
     At(f64, String),
+    /// The recovery key of the encrypted drive
+    Recovery(String),
+    /// Something the user should know at the end
+    Note(String),
     Other(String),
 }
 
 pub fn step(line: &str) -> Step {
+    if let Some(key) = line.strip_prefix("RECOVERY:") {
+        return Step::Recovery(key.trim().into());
+    }
+    if let Some(text) = line.strip_prefix("NOTE:") {
+        return Step::Note(text.trim().into());
+    }
     let parts = line.strip_prefix("PROGRESS:").and_then(|rest| rest.split_once(':'));
     match parts.and_then(|(percent, text)| Some((percent.parse::<f64>().ok()?, text))) {
         Some((percent, text)) => Step::At((percent / 100.0).clamp(0.0, 1.0), text.into()),
@@ -143,6 +153,8 @@ mod tests {
         assert_eq!(step("PROGRESS:30:Copying: all"), Step::At(0.3, "Copying: all".into()));
         assert_eq!(step("PROGRESS:300:x"), Step::At(1.0, "x".into()));
         assert_eq!(step("ERROR: no kernel"), Step::Other("ERROR: no kernel".into()));
+        assert_eq!(step("RECOVERY:abc-def"), Step::Recovery("abc-def".into()));
+        assert_eq!(step("NOTE:Secure Boot stays off."), Step::Note("Secure Boot stays off.".into()));
         assert_eq!(step("PROGRESS:x:y"), Step::Other("PROGRESS:x:y".into()));
     }
 }

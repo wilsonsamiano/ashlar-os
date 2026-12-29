@@ -22,6 +22,8 @@ case "$cmd" in
         exit 0
         ;;
     enter)
+        # The shortcut for the terminal also works while the screen is locked. Nothing may open behind the lock.
+        [[ ! -e "$RUNTIME/ashlar-lock-first.pid" && ! -e "$RUNTIME/ashlar-lock.pid" ]] || exit 0
         touch "$MODE_FILE"
         /usr/local/bin/ashlar-home close >/dev/null 2>&1 || true
         /usr/local/bin/ashlar-prism-bar open >/dev/null 2>&1 &

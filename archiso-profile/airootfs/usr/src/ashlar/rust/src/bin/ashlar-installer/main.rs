@@ -9,7 +9,8 @@ mod app;
 mod gtk;
 
 use ashlar_native::drives::{Drive, Kind, Step, drives, step};
-use ashlar_native::{each_line, spawn};
+use ashlar_native::{each_line_after, settings, spawn};
+use std::path::Path;
 use gtk::Object;
 use std::cell::{Cell, RefCell};
 use std::process::ExitCode;
@@ -22,6 +23,14 @@ struct Installer {
     drives: Vec<Drive>,
     list: Object,
     keep: Object,
+    encrypt: Object,
+    pin: Object,
+    again: Object,
+    /// The recovery key, and the box to tick once it is written down
+    key: Object,
+    key_page: Object,
+    /// The PIN for the encrypted system
+    chosen_pin: RefCell<Option<String>>,
     /// The page with the choices, and the one that asks once more
     choices: Object,
     question: Object,
@@ -54,7 +63,17 @@ impl Installer {
         for hidden in [&reboot, &bar] {
             hidden.show(false);
         }
+        // Without its security chip the tablet would ask for the long recovery key at every start.
+        let has_chip = Path::new("/dev/tpmrm0").exists();
+        let encrypt = gtk::check_box("Encrypt the drive (recommended)", has_chip);
+        encrypt.enable(has_chip);
         let installer = Rc::new(Installer {
+            encrypt,
+            pin: gtk::password_field("New PIN, 6 to 12 digits"),
+            again: gtk::password_field("The same PIN again"),
+            key: app::text("").selectable().class("heading"),
+            key_page: gtk::column(14),
+            chosen_pin: RefCell::default(),
             list,
             keep: gtk::check_box("Copy the sign-ins of this USB session", true),
             choices: gtk::column(14),
@@ -92,8 +111,40 @@ impl Installer {
             .with(&app::text("2.  Choose what to keep").class("heading"))
             .with(&self.keep)
             .with(&app::note("Wi-Fi, Brave and Tailscale. An upgrade keeps those that are on the drive."))
-            .with(&app::text("3.  Install").class("heading"))
+            .with(&app::text("3.  Protect it").class("heading"))
+            .with(&self.encrypt)
+            .with(&app::note(if self.encrypt.is_checked() {
+                "Nobody can read your files then without your PIN, even if they take the drive out. The tablet still starts by itself."
+            } else {
+                "This device has no security chip (TPM 2.0) that is switched on, so its drive cannot be encrypted."
+            }))
+            .with(&self.pin)
+            .with(&self.again)
+            .with(&app::text("4.  Install").class("heading"))
             .with(&gtk::app::wrapping_row(10).wrap(&install).wrap(&upgrade));
+        let (box_, pin, again) = (self.encrypt.clone(), self.pin.clone(), self.again.clone());
+        let show_pins = move || [&pin, &again].map(|field| field.show(box_.is_checked()));
+        show_pins();
+        self.encrypt.on("toggled", move |_| {
+            show_pins();
+            true
+        });
+        let written = gtk::check_box("I have written it down", false);
+        let (reboot, is_written) = (self.reboot.clone(), written.clone());
+        written.on("toggled", move |_| {
+            reboot.enable(is_written.is_checked());
+            true
+        });
+        self.key_page
+            .clone()
+            .with(&app::text("Your recovery key").class("heading"))
+            .with(&self.key)
+            .with(&app::text(
+                "Write it down on paper, or take a picture with your phone, and keep it away from the tablet. The tablet asks for it \
+                 when its firmware settings were changed. Without it, your files are lost then. It is not shown again.",
+            ))
+            .with(&written)
+            .show(false);
         let me = self.clone();
         let back = app::button("Cancel", move || me.show_question(false));
         let me = self.clone();
@@ -116,6 +167,17 @@ impl Installer {
         let Some(drive) = self.drives.get(self.list.chosen()) else { return };
         if upgrade && !drive.has_ashlar {
             return self.state.set_text("That drive has no AshlarOS to upgrade. Choose another drive, or erase and install.");
+        }
+        *self.chosen_pin.borrow_mut() = None;
+        if !upgrade && self.encrypt.is_checked() {
+            let (pin, again) = (self.pin.typed().trim().to_string(), self.again.typed().trim().to_string());
+            if !settings::is_pin(&pin) || pin.len() < 6 {
+                return self.state.set_text("Choose a PIN first: 6 to 12 digits. The encrypted drive opens by itself, so the PIN protects your files.");
+            }
+            if pin != again {
+                return self.state.set_text("The two PINs are not the same. Type them again.");
+            }
+            *self.chosen_pin.borrow_mut() = Some(pin);
         }
         self.show_question(true);
         let outside = if drive.kind == Kind::BuiltIn { "" } else { "This is not the storage inside the tablet.\n\n" };
@@ -161,17 +223,24 @@ impl Installer {
         } else if self.keep.is_checked() {
             words.push("--preserve-data".into());
         }
+        let pin = self.chosen_pin.borrow_mut().take();
+        if pin.is_some() {
+            words.push("--encrypt".into());
+        }
+        let pin = pin.unwrap_or_default() + "\n";
         let work = move || {
             let words: Vec<&str> = words.iter().map(String::as_str).collect();
-            let mut last = String::new();
-            let end = each_line(&words, |line| match step(line) {
+            let (mut last, mut key, mut notes) = (String::new(), String::new(), Vec::new());
+            let end = each_line_after(&words, &pin, |line| match step(line) {
                 Step::At(done, text) => steps.send((done, text)),
+                Step::Recovery(text) => key = text,
+                Step::Note(text) => notes.push(text),
                 // What the script itself says went wrong counts more than what other programs print after it.
                 Step::Other(text) if !last.starts_with("ERROR:") || text.starts_with("ERROR:") => last = text,
                 Step::Other(_) => {}
             });
             match end {
-                Ok(Some(0)) => Ok(()),
+                Ok(Some(0)) => Ok((key, notes.join("\n"))),
                 Ok(_) if last.is_empty() => Err("the installer stopped".to_string()),
                 Ok(_) => Err(last.trim_start_matches("ERROR:").trim().to_string()),
                 Err(error) => Err(error.to_string()),
@@ -183,18 +252,24 @@ impl Installer {
 
     fn set_working(&self, works: bool) {
         self.works.set(works);
-        for part in [&self.install, &self.upgrade, &self.list, &self.keep] {
+        for part in [&self.install, &self.upgrade, &self.list, &self.keep, &self.encrypt, &self.pin, &self.again] {
             part.enable(!works);
         }
     }
 
-    fn finish(&self, end: Result<(), String>) {
+    fn finish(&self, end: Result<(String, String), String>) {
         match end {
-            Ok(()) => {
+            Ok((key, notes)) => {
                 // Everything stays switched off: there is nothing left to do but restart.
                 self.works.set(false);
                 self.bar.set_meter(1.0);
-                self.state.set_text("✓ Done! Unplug the USB drive, then tap Restart now.");
+                self.state.set_text(format!("✓ Done! Unplug the USB drive, then tap Restart now.\n\n{notes}").trim());
+                if !key.is_empty() {
+                    self.choices.show(false);
+                    self.key.set_text(&key);
+                    self.key_page.show(true);
+                    self.reboot.enable(false);
+                }
                 self.reboot.show(true);
             }
             Err(why) => {
@@ -214,18 +289,23 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     app::follow_theme();
-    let window = gtk::app::window("Install Ashlar OS", 720, 640).size(360, 300);
+    let window = gtk::app::window("Install Ashlar OS", 720, 780).size(360, 300);
     let installer = Installer::new();
     let page = gtk::column(14)
         .with(&app::title("Install AshlarOS on this Surface"))
         .with(&installer.choices)
         .with(&installer.question)
+        .with(&installer.key_page)
+        .margins(22, 24, 14);
+    // Always in sight, however far the page is scrolled
+    let foot = gtk::column(10)
         .with(&installer.bar)
         .with(&installer.state)
         .with(&gtk::app::wrapping_row(10).wrap(&installer.reboot))
-        .margins(22, 24, 22);
+        .margins(8, 24, 14)
+        .class("ashlar-body");
     let whole = gtk::column(0).with(&gtk::app::header_bar(&gtk::label("Install Ashlar OS").class("heading")));
-    window.set_content(&whole.with(&gtk::scroller(&page, false).class("ashlar-body").vexpand()));
+    window.set_content(&whole.with(&gtk::scroller(&page, false).class("ashlar-body").vexpand().keeps_typing_in_sight()).with(&foot));
     // Closed halfway, the drive would be left without a system that starts.
     window.on("close-request", move |_| {
         if !installer.works.get() {

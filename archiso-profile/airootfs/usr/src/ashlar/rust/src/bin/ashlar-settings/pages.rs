@@ -6,7 +6,7 @@ use crate::wifi::WifiPanel;
 use crate::{changes, updates};
 use ashlar_native::settings::{self, capital};
 use ashlar_native::approve::{self, Safe};
-use ashlar_native::{json::Json, output, power, runtime_dir, spawn, spawn_shell, theme, volume};
+use ashlar_native::{clock, disk, json::Json, output, power, runtime_dir, spawn, spawn_shell, theme, volume};
 use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::process::Command;
@@ -500,7 +500,15 @@ pub fn security() -> Object {
             shown.set_text("Not saved: a PIN has 4 to 12 digits, and nothing else.");
         }
     });
-    let clear = button("Clear PIN", move || change(None));
+    let shown = state.clone();
+    let clear = button("Clear PIN", move || {
+        if disk::is_encrypted() {
+            shown.set_text("Not cleared: the encrypted drive opens by itself at the start, so without a PIN it is open to everybody.");
+        } else {
+            change(None);
+        }
+    });
+    let (administrators, refresh) = administrators();
     page()
         .with(&title("Surface Go 2 IR Face Unlock"))
         .with(&note(
@@ -519,6 +527,93 @@ pub fn security() -> Object {
         .with(&pin)
         .with(&window::wrapping_row(8).wrap(&save).wrap(&clear))
         .with(&state)
+        .with(&gtk::separator())
+        .with(&protection(refresh))
+        .with(&gtk::separator())
+        .with(&administrators)
+}
+
+/// Encryption, Secure Boot and the firewall
+fn protection(rights_changed: impl Fn() + Clone + 'static) -> Object {
+    let secure = match disk::secure_boot() {
+        Some(true) => "Secure Boot: on ✓  The tablet starts only signed systems.",
+        Some(false) => "Secure Boot: off. The tablet starts any system.",
+        None => "Secure Boot: this device does not have it.",
+    };
+    let wall = text("Firewall: …");
+    let shown = wall.clone();
+    let is_active = || output(5, &["systemctl", "is-active", "ashlar-firewall.service"]).0;
+    gtk::in_background(is_active, move |on| {
+        shown.set_text(if on { "Firewall: on ✓  Other devices reach only what they need." } else { "Firewall: OFF. Restart the tablet to switch it on." });
+    });
+    let part = gtk::column(12)
+        .with(&title("Protection of This Tablet"))
+        .with(&text(disk::protection()))
+        .with(&text(secure))
+        .with(&wall)
+        .with(&text(&last_update()));
+    if !disk::is_encrypted() {
+        return part.with(&note("A drive can only be encrypted while AshlarOS is installed from the USB drive, which erases it."));
+    }
+    let key = text("").selectable().class("heading");
+    let state = text("");
+    let (shown, said) = (key.clone(), state.clone());
+    let make = button("Make a New Recovery Key", move || {
+        let (shown, said, rights_changed) = (shown.clone(), said.clone(), rights_changed.clone());
+        said.set_text("Working…");
+        gtk::in_background(|| output(200, &["sudo", "/usr/local/sbin/ashlar-disk", "recovery-key"]), move |(done, printed)| {
+            rights_changed();
+            shown.set_text(if done { &printed } else { "" });
+            said.set_text(if done {
+                "Write it down now, and keep it away from the tablet. It is not shown again, and the key before no longer works."
+            } else {
+                "No new key was made. The one you have still works."
+            });
+        });
+    });
+    part.with(&note(
+        "The recovery key opens the drive when the tablet asks for it at the start, for example after its firmware settings \
+         were changed. You type it on the Type Cover.",
+    ))
+    .with(&window::wrapping_row(8).wrap(&make))
+    .with(&key)
+    .with(&state)
+}
+
+/// `ashlar-self-update` installs nothing that is not signed.
+fn last_update() -> String {
+    let time = std::fs::read_to_string("/var/lib/ashlar/signed-time").ok().and_then(|time| time.trim().parse().ok());
+    let last = time.map(|time| clock::text_at(time, " The last one is from %B %-d, %Y.")).unwrap_or_default();
+    format!("Updates: signed ✓  Only versions signed by the maker are installed.{last}")
+}
+
+/// Which programs are administrator now, and a button that ends it. Also gives what looks again.
+fn administrators() -> (Object, impl Fn() + Clone + 'static) {
+    let state = text("…");
+    let refresh = {
+        let state = state.clone();
+        move || {
+            let state = state.clone();
+            gtk::in_background(|| approve::ask("admin-state", ""), move |answer| {
+                state.set_text(&answer.map_or("Could not find out.".into(), |answer| approve::state_text(&answer)));
+            });
+        }
+    };
+    refresh();
+    let (again, look) = (refresh.clone(), refresh.clone());
+    let stop = button("End Administrator Rights Now", move || {
+        let again = again.clone();
+        gtk::in_background(|| approve::ask("admin-stop", ""), move |_| again());
+    });
+    let part = gtk::column(12)
+        .with(&title("Administrator Rights"))
+        .with(&note(
+            "You are the only user, and nothing is administrator until your PIN or face allows it. That counts for 15 minutes, \
+             or until the screen is locked.",
+        ))
+        .with(&state)
+        .with(&window::wrapping_row(8).wrap(&stop.class("destructive-action")).wrap(&button("Look Again", look)));
+    (part, refresh)
 }
 
 // ---- Apps

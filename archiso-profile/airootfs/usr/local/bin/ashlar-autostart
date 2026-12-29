@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 # Ashlar OS (Surface Go 2) Wayfire autostart — taskbar-free Tile Mode on boot (~288 MB idle).
 
+# Lock first, before there is anything to see or to tap: an encrypted drive opens by itself, so this is what keeps
+# others out. Everything below starts behind the lock screen.
+if [[ -f /etc/keyboardpop/face/ashlar.npy || -e /var/lib/ashlar/pin || -s "$HOME/.config/ashlar/pin.sha256" ]]; then
+    /usr/local/bin/ashlar-lock >/dev/null 2>&1 &
+fi
+
 # Propagate Wayland environment for portals & user services
 dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP WAYFIRE_SOCKET >/dev/null 2>&1 || true
 
@@ -85,14 +91,9 @@ echo $! >"${XDG_RUNTIME_DIR:-/tmp}/ashlar-shell.pid"
 # Ignores the top of the Type Cover touchpad while typing. A crash gives the pad back.
 /usr/local/bin/ashlar-palm >"${XDG_RUNTIME_DIR:-/tmp}/palm.log" 2>&1 &
 
-# Boot directly into Ashlar Tile Home (and auto-lock with IR Face Unlock / PIN if enrolled!)
-(
-    # Clients wait for the shell themselves, however slowly the USB stick loads it
-    /usr/local/bin/ashlar-home open
-    if [[ -f /etc/keyboardpop/face/ashlar.npy || -e /var/lib/ashlar/pin || -s "$HOME/.config/ashlar/pin.sha256" ]]; then
-        /usr/local/bin/ashlar-lock &
-    fi
-) >/dev/null 2>&1 &
+# Boot directly into Ashlar Tile Home. It waits for the shell itself, however slowly the USB stick loads that.
+# `start` also opens it behind the lock screen, which `open` does not.
+/usr/local/bin/ashlar-home start >/dev/null 2>&1 &
 
 # Set the clock's time zone from the network once, unless it was chosen in Settings
 (

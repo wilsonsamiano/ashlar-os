@@ -14,6 +14,7 @@ pub mod calculator;
 pub mod cascade_anim;
 pub mod clock;
 pub mod ctl;
+pub mod disk;
 pub mod downloads;
 pub mod drives;
 pub mod ember_touch;
@@ -87,6 +88,13 @@ pub fn stop_on_signals() {
 
 pub fn stopping() -> bool {
     STOP.load(Ordering::Relaxed)
+}
+
+const FIRST_LOCK: &str = "ashlar-lock-first.pid";
+
+/// For a program that goes on after all: the next signal counts anew.
+pub fn forget_stop() {
+    STOP.store(false, Ordering::Relaxed);
 }
 
 /// Sleeps, but wakes up soon after being told to stop.
@@ -196,17 +204,25 @@ pub fn output(seconds: u32, words: &[&str]) -> (bool, String) {
 
 /// Runs a program to its end, and gives every line it prints to `line` as it comes. The answer is its exit code. Not for
 /// the thread that draws.
-pub fn each_line(words: &[&str], mut line: impl FnMut(&str)) -> std::io::Result<Option<i32>> {
-    use std::io::BufRead;
+pub fn each_line(words: &[&str], line: impl FnMut(&str)) -> std::io::Result<Option<i32>> {
+    each_line_after(words, "", line)
+}
+
+/// The same for a program that reads something first, like a PIN: others could see it among its words.
+pub fn each_line_after(words: &[&str], input: &str, mut line: impl FnMut(&str)) -> std::io::Result<Option<i32>> {
+    use std::io::{BufRead, Write};
     use std::process::{Command, Stdio};
     // One pipe for everything it prints, in the order in which it does
     let program = Command::new("/bin/bash")
         .args(["-c", "exec \"$@\" 2>&1", "bash"])
         .args(words)
-        .stdin(Stdio::null())
+        .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn();
     let mut program = program?;
+    if let Some(mut to) = program.stdin.take() {
+        let _ = to.write_all(input.as_bytes()); // One that reads nothing may be gone already.
+    }
     let printed = program.stdout.take().map(std::io::BufReader::new);
     for text in printed.into_iter().flat_map(|printed| printed.split(b'\n')).map_while(Result::ok) {
         let text = String::from_utf8_lossy(&text);
@@ -224,6 +240,26 @@ pub fn terminate(child: &std::process::Child) {
     if let Ok(pid) = c_int::try_from(child.id()) {
         // SAFETY: sends a signal, and touches no memory.
         unsafe { kill(pid, SIGTERM) };
+    }
+}
+
+/// The black lock screen that was there first (ashlar-lock-first), if it is
+pub fn first_lock() -> Option<c_int> {
+    running_program(FIRST_LOCK, "ashlar-lock-first").and_then(|pid| c_int::try_from(pid).ok())
+}
+
+/// Tells it that the real one is ready to lock, and then that it has.
+pub fn tell_first_lock(pid: c_int) {
+    // SAFETY: sends a signal, and touches no memory.
+    unsafe { kill(pid, SIGTERM) };
+}
+
+/// Returns when it has let go of the lock, or did not listen.
+pub fn take_over_lock(pid: c_int) {
+    tell_first_lock(pid);
+    let end = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < end && runtime_dir().join(FIRST_LOCK).exists() {
+        std::thread::sleep(Duration::from_millis(1));
     }
 }
 

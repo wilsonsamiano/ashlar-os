@@ -396,7 +396,7 @@ fn roll_back() -> Done {
         println!("The window effects changed, too: run `ashlar-ctl rebuild` and restart the tablet to undo them.");
     }
     if undone.pin_removed {
-        println!("The older lock screen cannot read your PIN, so it was removed. SET IT AGAIN: Settings > Face Unlock & PIN.");
+        println!("The older lock screen cannot read your PIN, so it was removed. SET IT AGAIN: Settings > Security & PIN.");
     }
     println!("Rolled back to {}", undone.snapshot.display());
     // By the program that was just put back

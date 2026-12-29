@@ -10,7 +10,7 @@ mod gtk;
 
 use ashlar_native::approve::{self, Answer, Safe};
 use ashlar_native::lock::{self, Entry};
-use ashlar_native::{clock, style_files};
+use ashlar_native::{clock, first_lock, style_files, take_over_lock, tell_first_lock};
 use gtk::session::{self, SessionLock};
 use gtk::{Align, Layer, Object, Screen};
 use std::cell::{Cell, RefCell};
@@ -103,6 +103,14 @@ impl Lock {
                         std::process::exit(1)
                     }
                 }));
+            }
+            if let Some(first) = first_lock() {
+                session.0.on("locked", move |_| {
+                    // Locked comes before the first picture of this lock screen.
+                    gtk::once_after(500, move || tell_first_lock(first));
+                    true
+                });
+                take_over_lock(first);
             }
             if !session.lock() {
                 return None;

@@ -29,6 +29,13 @@ fi
 rm -f "$XDG_RUNTIME_DIR/ashlar-exiting" "$XDG_RUNTIME_DIR/ashlar-gamemode" "$XDG_RUNTIME_DIR/ashlar-desktop-mode" \
     "$XDG_RUNTIME_DIR/ashlar-shell.sock" "$XDG_RUNTIME_DIR/ashlar-shell.pid"
 
+# Locked from the first moment: an encrypted drive opens by itself, so this is what keeps others out. The lock screen
+# (ashlar-lock, from ashlar-autostart) takes over.
+if [[ -f /etc/keyboardpop/face/ashlar.npy || -e /var/lib/ashlar/pin || -s "$HOME/.config/ashlar/pin.sha256" ]]; then
+    rm -f "$XDG_RUNTIME_DIR"/wayland-* # of a desktop that crashed
+    env -u WAYLAND_DISPLAY /usr/local/bin/ashlar-lock-first >/dev/null 2>&1 &
+fi
+
 if [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
     exec wayfire
 else

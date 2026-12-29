@@ -1,0 +1,10 @@
+[Unit]
+Description=Tie the key of the encrypted drive to Secure Boot
+ConditionPathExists=/etc/ashlar/disk/key
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ashlar-disk seal
+
+[Install]
+WantedBy=multi-user.target

@@ -24,9 +24,13 @@ unsafe extern "C" {
 }
 
 fn now() -> Time {
+    // SAFETY: a null pointer is allowed there.
+    at(unsafe { time(std::ptr::null_mut()) })
+}
+
+fn at(seconds: i64) -> Time {
     // SAFETY: all fields may be zero, and localtime_r gets two valid pointers.
     unsafe {
-        let seconds = time(std::ptr::null_mut());
         let mut result = std::mem::zeroed();
         tzset(); // The time zone may have been changed since the last time.
         localtime_r(&seconds, &mut result);
@@ -36,7 +40,16 @@ fn now() -> Time {
 
 /// The time as `date` would write it, for example "%-I:%M %p"
 pub fn text(format: &str) -> String {
-    let (time, format) = (now(), CString::new(format).unwrap_or_default());
+    write(now(), format)
+}
+
+/// The same for another time, in seconds since 1970
+pub fn text_at(seconds: i64, format: &str) -> String {
+    write(at(seconds), format)
+}
+
+fn write(time: Time, format: &str) -> String {
+    let format = CString::new(format).unwrap_or_default();
     let mut text = [0u8; 200];
     // SAFETY: strftime writes no more than the size it is given, and says how much that was.
     let size = unsafe { strftime(text.as_mut_ptr().cast(), text.len(), format.as_ptr(), &time) };
@@ -56,6 +69,7 @@ mod tests {
         let date = std::process::Command::new("date").arg("+%Y-%-m-%-d").output().unwrap();
         let (year, month, day) = super::today();
         assert_eq!(String::from_utf8_lossy(&date.stdout).trim(), format!("{year}-{month}-{day}"));
+        assert_eq!(super::text_at(86_400 * 366, "%Y"), "1971");
         assert_eq!(super::text("%Y-%-m-%-d"), format!("{year}-{month}-{day}"));
     }
 }

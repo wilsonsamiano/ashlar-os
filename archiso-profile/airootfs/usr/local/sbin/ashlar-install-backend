@@ -346,6 +346,79 @@ upgrade_copy() {
     fi
 }
 
+# ---- Encryption and Secure Boot (--encrypt)
+#
+# The firmware starts one signed file (kernel, initramfs and command line in one), without a boot menu. Only that
+# file is ever signed: a signed menu or a signed bare kernel would start any initramfs with the same Secure Boot
+# state, and the security chip would give the key of the drive to it.
+CRYPT_NAME="root"
+UKI="EFI/Linux/ashlar.efi"
+
+encrypt_root() {
+    local part="$1"
+    DISK_KEY="$(mktemp /run/ashlar-disk-key.XXXXXX)"
+    head -c 64 /dev/urandom > "$DISK_KEY"
+    # The key is random, so slowing down guesses would only slow down starting.
+    cryptsetup luksFormat --batch-mode --type luks2 --label ASHLAR_CRYPT --pbkdf pbkdf2 --pbkdf-force-iterations 1000 \
+        --key-file "$DISK_KEY" "$part"
+    cryptsetup open --key-file "$DISK_KEY" --allow-discards "$part" "$CRYPT_NAME"
+}
+
+# The chip can only be tied to Secure Boot once the installed system has started with it: ashlar-disk does that at
+# the first start. Until then the chip gives the key to whatever runs on this device, but not to another one.
+write_encryption_config() {
+    local part="$1" uuid
+    uuid="$(cryptsetup luksUUID "$part")"
+    install -d -m 700 "$ROOT_MNT/etc/ashlar/disk"
+    install -m 400 "$DISK_KEY" "$ROOT_MNT/etc/ashlar/disk/key"
+    echo "$CRYPT_NAME UUID=$uuid - tpm2-device=auto,tpm2-measure-pcr=yes,discard,x-initrd.attach" > "$ROOT_MNT/etc/crypttab"
+    chmod 600 "$ROOT_MNT/etc/crypttab"
+    mkdir -p "$ROOT_MNT/etc/kernel"
+    echo "root=/dev/mapper/$CRYPT_NAME rw quiet splash loglevel=3 rd.udev.log_level=3 vt.global_cursor_default=0 systemd.import_credentials=no" \
+        > "$ROOT_MNT/etc/kernel/cmdline"
+    systemd-cryptenroll --unlock-key-file="$DISK_KEY" --tpm2-device=auto --tpm2-pcrs= "$part" >&2 \
+        || die "The security chip did not accept the key of the drive."
+    RECOVERY_KEY="$(systemd-cryptenroll --unlock-key-file="$DISK_KEY" --recovery-key "$part" 2>/dev/null | grep -oE '([a-z]{8}-){7}[a-z]{8}')" \
+        || die "Could not make a recovery key."
+    rm -f "$DISK_KEY"
+}
+
+# The drive opens by itself, so only the PIN of the lock screen keeps others out. It comes from the input of this script.
+set_pin() {
+    local answer
+    rm -f "$ROOT_MNT/var/lib/ashlar/pin" "$ROOT_MNT/var/lib/ashlar/pin-tries"
+    answer="$(printf '\n%s\n' "$1" | arch-chroot "$ROOT_MNT" /usr/local/bin/ashlar-approve pin-set)" || true
+    [[ "$answer" == done* && -s "$ROOT_MNT/var/lib/ashlar/pin" ]] || die "The PIN could not be set."
+}
+
+# Secure Boot with keys of this device, next to those of Microsoft, which the firmware's own parts may need.
+set_up_secure_boot() {
+    arch-chroot "$ROOT_MNT" sbctl create-keys >&2 || die "Could not make the keys for Secure Boot."
+    if [[ "$(od -An -tu1 -j4 -N1 /sys/firmware/efi/efivars/SetupMode-* 2>/dev/null | tr -d ' ')" == 1 ]]; then
+        arch-chroot "$ROOT_MNT" sbctl enroll-keys --microsoft >&2 \
+            || echo "NOTE:The firmware did not take the keys for Secure Boot."
+    else
+        echo "NOTE:The firmware does not take new keys, so Secure Boot stays as it is."
+    fi
+}
+
+register_uki() {
+    local disk="$1" number="$2" old
+    while read -r old; do
+        efibootmgr --bootnum "$old" --delete-bootnum >/dev/null 2>&1 || true
+    done < <(efibootmgr 2>/dev/null | sed -n 's/^Boot\([0-9A-F]\{4\}\)\*\? Ashlar OS.*/\1/p')
+    efibootmgr --create --disk "$disk" --part "$number" --label "Ashlar OS" --loader '\EFI\Linux\ashlar.efi' >/dev/null \
+        || echo "WARNING: Could not write the Ashlar OS UEFI entry; the firmware's usual paths are still installed." >&2
+}
+
+verify_signed_boot() {
+    local esp="$1" file
+    for file in "$UKI" EFI/BOOT/BOOTX64.EFI EFI/Microsoft/Boot/bootmgfw.efi; do
+        require_efi_binary "$esp/$file" "Start file"
+        arch-chroot "$ROOT_MNT" sbctl verify "/boot/$file" 2>&1 | grep -q 'is signed' || die "$file is not signed."
+    done
+}
+
 configure_boot() {
     progress 72 "Configuring linux-surface kernel and initramfs..."
     KVER="$(uname -r)"
@@ -377,6 +450,15 @@ ALL_kver="/boot/vmlinuz-linux-surface"
 PRESETS=('default')
 default_image="/boot/initramfs-linux-surface.img"
 EOF
+    if [[ "${ENCRYPT:-0}" -eq 1 ]]; then
+        sed -i 's/ block filesystems / block sd-encrypt filesystems /' "$ROOT_MNT/etc/mkinitcpio.conf"
+        sed -i 's|^default_image=.*|default_uki="/boot/EFI/Linux/ashlar.efi"|' "$ROOT_MNT/etc/mkinitcpio.d/linux-surface.preset"
+        mkdir -p "$ESP_MNT/EFI/Linux"
+        write_encryption_config "$ROOT_PART"
+        progress 80 "Setting up Secure Boot..."
+        set_up_secure_boot
+        set_pin "$NEW_PIN"
+    fi
     rm -f "$ROOT_MNT/etc/mkinitcpio.conf.d/archiso.conf"
 
     progress 82 "Generating initramfs, pacman keys, and IR LED DKMS..."
@@ -393,6 +475,17 @@ EOF
     fi
     arch-chroot "$ROOT_MNT" /usr/local/sbin/ashlar-irled-setup || true
     arch-chroot "$ROOT_MNT" mkinitcpio -p linux-surface
+
+    if [[ "${ENCRYPT:-0}" -eq 1 ]]; then
+        progress 94 "Checking that the encrypted system can start..."
+        verify_esp_partition "$EFI_PART"
+        verify_signed_boot "$ESP_MNT"
+        register_uki "$DISK" 1
+        arch-chroot "$ROOT_MNT" systemctl enable ashlar-disk.service >&2
+        sync
+        chown -R 1000:1000 "$ROOT_MNT/home/ashlar"
+        return
+    fi
 
     ROOT_PARTUUID="$(lookup_partuuid "$ROOT_PART")" \
         || die "Could not read PARTUUID for $ROOT_PART after partitioning. Refusing to finish a non-bootable install."
@@ -415,17 +508,27 @@ ashlar_install_main() {
     DISK="${1:-}"
     PRESERVE_DATA=0
     UPGRADE=0
+    ENCRYPT=0
     shift || true
     for arg in "$@"; do
         case "$arg" in
             --preserve-data) PRESERVE_DATA=1 ;;
             --upgrade) UPGRADE=1 ;;
+            --encrypt) ENCRYPT=1 ;;
             *) die "Unknown argument: $arg" ;;
         esac
     done
 
     if [[ -z "$DISK" || ! -b "$DISK" ]]; then
         die "Invalid target disk: '$DISK'"
+    fi
+
+    if [[ "$ENCRYPT" -eq 1 ]]; then
+        [[ "$UPGRADE" -eq 0 ]] || die "An upgrade cannot encrypt the drive. Only a new installation can."
+        NEW_PIN=""
+        IFS= read -r -t 10 NEW_PIN || true
+        [[ "$NEW_PIN" =~ ^[0-9]{6,12}$ ]] || die "An encrypted drive needs a PIN with 6 to 12 digits."
+        [[ -e /dev/tpmrm0 ]] || die "This device has no security chip (TPM 2.0) that is switched on, so the drive cannot be encrypted."
     fi
 
     # Never touch the Live USB disk
@@ -450,6 +553,8 @@ ashlar_install_main() {
         set +e
         if mountpoint -q /mnt/boot; then umount /mnt/boot; fi
         if mountpoint -q /mnt; then umount /mnt; fi
+        [[ -e "/dev/mapper/$CRYPT_NAME" ]] && cryptsetup close "$CRYPT_NAME"
+        rm -f "${DISK_KEY:-}"
     }
     trap cleanup EXIT
 
@@ -483,20 +588,29 @@ ashlar_install_main() {
 
     # Fresh Install Path
     progress 12 "Creating GPT partition table on $DISK..."
+    # The start file of an encrypted system holds everything, and is there three times.
+    local esp_end=513MiB
+    [[ "$ENCRYPT" -eq 0 ]] || esp_end=1025MiB
     wipefs -af "$DISK"
     parted -s "$DISK" mklabel gpt
-    parted -s "$DISK" mkpart "EFI" fat32 1MiB 513MiB
+    parted -s "$DISK" mkpart "EFI" fat32 1MiB "$esp_end"
     parted -s "$DISK" set 1 esp on
-    parted -s "$DISK" mkpart "ASHLAR_ROOT" ext4 513MiB 100%
+    parted -s "$DISK" mkpart "ASHLAR_ROOT" ext4 "$esp_end" 100%
     partprobe "$DISK" || true
     udevadm settle --timeout=10 2>/dev/null || true
     sleep 1
 
     progress 20 "Formatting EFI (FAT32) and Root (ext4)..."
     mkfs.fat -F 32 -n ASHLAR_EFI "$EFI_PART"
-    mkfs.ext4 -F -L ASHLAR_ROOT "$ROOT_PART"
+    ROOT_DEV="$ROOT_PART"
+    if [[ "$ENCRYPT" -eq 1 ]]; then
+        progress 24 "Encrypting the drive..."
+        encrypt_root "$ROOT_PART"
+        ROOT_DEV="/dev/mapper/$CRYPT_NAME"
+    fi
+    mkfs.ext4 -F -L ASHLAR_ROOT "$ROOT_DEV"
 
-    mount -o noatime "$ROOT_PART" /mnt
+    mount -o noatime "$ROOT_DEV" /mnt
     mkdir -p /mnt/boot
     mount "$EFI_PART" /mnt/boot
 
@@ -516,7 +630,7 @@ ashlar_install_main() {
 
     EFI_UUID="$(lookup_blkid_value UUID "$EFI_PART")" \
         || die "Could not read UUID for EFI partition $EFI_PART."
-    ROOT_UUID="$(lookup_blkid_value UUID "$ROOT_PART")" \
+    ROOT_UUID="$(lookup_blkid_value UUID "$ROOT_DEV")" \
         || die "Could not read UUID for root partition $ROOT_PART."
     cat > /mnt/etc/fstab <<EOF
 UUID=${ROOT_UUID}  /      ext4  rw,noatime,commit=60  0 1
@@ -527,6 +641,7 @@ EOF
 
     progress 99 "Syncing writes to Surface Go 2 storage..."
     sync
+    [[ "$ENCRYPT" -eq 0 ]] || echo "RECOVERY:$RECOVERY_KEY"
     progress 100 "Ashlar OS installed! Tap Reboot and remove the USB drive."
 }
 

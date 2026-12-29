@@ -39,7 +39,7 @@ const SETTINGS: [(&str, &str, &str, &str); 8] = [
     ("Sound & Studio Speakers", "Master volume, Surface Go 2 Studio Speaker DSP", "audio", "volume audio speaker dsp sound mute"),
     ("Wi-Fi, Bluetooth & LocalSend", "Connect Wi-Fi, pair Bluetooth devices, LocalSend", "wifi", "wifi network internet bluetooth localsend"),
     ("Battery & Power", "Power Saver, Balanced, Performance profiles, battery health", "power", "battery power saver performance energy"),
-    ("Face Unlock & PIN", "Surface Go 2 IR Face Unlock, lock screen PIN", "security", "face unlock pin lock password security"),
+    ("Security & PIN", "Face unlock, PIN, encryption, Secure Boot, administrator rights", "security", "face unlock pin lock password security encryption recovery key secure boot firewall administrator"),
     ("Apps, AI & Gaming", "App Store, AI CLI subscriptions, Portrait Game Mode", "apps", "apps store games brightguard ember ai agents"),
     ("System, Updates & Timezone", "Update AshlarOS, show my changes, timezone, RAM", "system", "update system changes timezone clock ram"),
 ];

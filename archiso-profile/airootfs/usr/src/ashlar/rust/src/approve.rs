@@ -150,6 +150,17 @@ impl Safe {
     }
 }
 
+/// Who is administrator now: the answer of `ashlar-approve admin-state`, for the user
+pub fn state_text(state: &str) -> String {
+    let mut numbers = state.split_whitespace().map(|word| word.parse::<u32>().unwrap_or(0));
+    match (numbers.next().unwrap_or(0), numbers.next().unwrap_or(0)) {
+        (0, 0) => "No program is administrator now.".into(),
+        (0, minutes) => format!("Every program can act as administrator for {minutes} more min, as you allowed it."),
+        (_, 0) => "Antigravity (AGY) is administrator until it ends.".into(),
+        (_, minutes) => format!("Antigravity (AGY) is administrator until it ends, and every program for {minutes} more min."),
+    }
+}
+
 /// Has `ashlar-approve` do this as root. The answer is what it prints, or None when it could not be reached.
 pub fn ask(command: &str, input: &str) -> Option<String> {
     let mut child = Command::new("sudo")
@@ -260,6 +271,11 @@ impl Admins {
         self.list().iter().any(|admin| ancestors.contains(admin))
     }
 
+    /// How many of them still run
+    pub fn running(&self) -> usize {
+        self.list().iter().filter(|admin| ancestors(admin.0).first() == Some(admin)).count()
+    }
+
     pub fn add(&self, new: Process) -> std::io::Result<()> {
         let mut all = self.list();
         all.retain(|(id, start)| ancestors(*id).first() == Some(&(*id, *start)));
@@ -339,6 +355,15 @@ mod tests {
         // Its parent is none, and neither is a later process with the same number.
         assert!(!admins.include(&mine[2..]) && !admins.include(&[(mine[1].0, mine[1].1 + 1)]));
         assert_eq!(parent_and_start("7 (a) b) S 34 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 999 21"), Some((34, 999)));
+    }
+
+    #[test]
+    fn tells_who_is_administrator() {
+        assert_eq!(state_text("0 0"), "No program is administrator now.");
+        assert_eq!(state_text(""), "No program is administrator now.");
+        assert!(state_text("0 7").contains("7 more min"));
+        assert!(state_text("1 0").contains("AGY") && !state_text("1 0").contains("every program"));
+        assert!(state_text("1 3").contains("every program for 3"));
     }
 
     #[test]

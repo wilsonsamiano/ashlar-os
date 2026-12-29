@@ -5,7 +5,7 @@
 //!   --audio     Speaker tuning, volume
 //!   --wifi      Wi-Fi, Bluetooth, LocalSend
 //!   --power     Battery and power profiles
-//!   --security  Face unlock and the PIN of the lock screen
+//!   --security  Face unlock, the PIN, encryption, Secure Boot, the firewall, who is administrator
 //!   --apps      App Store, games, Airborne and the AI agents
 //!   --system    Memory, time zone, updates, changes made on this tablet, support, restart
 //!
@@ -37,7 +37,7 @@ const PAGES: [Page; 8] = [
     ("set-audio.svg", "Sound & Speaker DSP", pages::audio),
     ("set-wifi.svg", "Network & LocalSend", pages::wifi),
     ("set-battery.svg", "Battery & Power", pages::power),
-    ("set-face.svg", "Face Unlock & PIN", pages::security),
+    ("set-face.svg", "Security & PIN", pages::security),
     ("set-apps.svg", "Apps, AI & Gaming", pages::apps),
     ("set-system.svg", "System & Updates", pages::system),
 ];

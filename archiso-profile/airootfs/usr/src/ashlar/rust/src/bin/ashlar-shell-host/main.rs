@@ -182,7 +182,9 @@ impl Shell {
         let open = self.home.borrow().is_some();
         match action {
             "close" => self.leave_home(),
-            _ if screen_locked() => return "ok locked".into(),
+            // From `ashlar-autostart`: Home is ready behind the lock screen when that opens.
+            "start" if open => {}
+            _ if action != "start" && screen_locked() => return "ok locked".into(),
             // A swipe up from the bottom. Home deals with it by itself; elsewhere it is for the keyboard.
             "edge-up" => return if open { "ok" } else { "err closed" }.into(),
             "toggle" if open => self.leave_home(),

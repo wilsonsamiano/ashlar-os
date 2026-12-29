@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# After mkinitcpio made a new start file: sign it and put it where the Surface firmware looks for one.
+# Nothing else may ever be signed, see ashlar-install-backend.
+set -eu
+uki="${3:-}"
+[[ "$uki" == /boot/EFI/Linux/ashlar.efi ]] || exit 0
+sbctl sign "$uki"
+for to in /boot/EFI/BOOT/BOOTX64.EFI /boot/EFI/Microsoft/Boot/bootmgfw.efi; do
+    mkdir -p "${to%/*}"
+    cp "$uki" "$to.new"
+    sync "$to.new"
+    mv -f "$to.new" "$to"
+done

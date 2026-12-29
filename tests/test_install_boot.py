@@ -56,6 +56,41 @@ def _populate_bootable_esp(esp: Path, partuuid: str = "11111111-2222-3333-4444-5
     )
 
 
+class EncryptedInstallTests(unittest.TestCase):
+    """What keeps a thief out who has the tablet. Each was tried in a virtual machine (2026-12-29)."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.src = BACKEND.read_text(encoding="utf-8")
+        cls.hook = (ROOT / "archiso-profile/airootfs/etc/initcpio/post/ashlar-boot").read_text(encoding="utf-8")
+        cls.disk = (ROOT / "archiso-profile/airootfs/usr/src/ashlar/rust/src/disk.rs").read_text(encoding="utf-8")
+
+    def test_files_next_to_the_start_file_are_ignored(self) -> None:
+        # Without this, the chip of the tablet itself can seal a service for root that the signed system then starts.
+        self.assertRegex(self.src, r'echo "root=/dev/mapper/\$CRYPT_NAME rw [^"]* systemd\.import_credentials=no"')
+
+    def test_only_the_whole_start_file_is_signed(self) -> None:
+        code = [line for line in (self.src + self.hook).splitlines() if not line.lstrip().startswith("#")]
+        signed = [line.strip() for line in code if "sbctl sign" in line]
+        self.assertEqual(signed, ['sbctl sign "$uki"'])
+        self.assertIn('[[ "$uki" == /boot/EFI/Linux/ashlar.efi ]] || exit 0', self.hook)
+
+    def test_the_chip_checks_secure_boot_and_that_nothing_was_opened(self) -> None:
+        self.assertIn("--tpm2-pcrs=7+15:sha256=", self.disk)
+        self.assertIn("tpm2-measure-pcr=yes", self.src)
+
+    def test_an_encrypted_drive_needs_a_pin(self) -> None:
+        self.assertIn('[[ "$NEW_PIN" =~ ^[0-9]{6,12}$ ]] || die', self.src)
+        self.assertIn('set_pin "$NEW_PIN"', self.src)
+
+    def test_the_programs_are_in_the_image(self) -> None:
+        packages = PACKAGES.read_text(encoding="utf-8").split()
+        for name in ("cryptsetup", "tpm2-tss", "sbctl", "efibootmgr"):
+            self.assertIn(name, packages)
+        profile = (ROOT / "archiso-profile/profiledef.sh").read_text(encoding="utf-8")
+        self.assertIn('["/etc/initcpio/post/ashlar-boot"]="0:0:0755"', profile)
+
+
 class InstallBootSourceTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -95,7 +130,7 @@ class InstallBootSourceTests(unittest.TestCase):
     def test_gui_reports_backend_failure(self):
         installer = INSTALLER.read_text(encoding="utf-8")
         self.assertIn("Install failed:", installer)
-        self.assertIn("Ok(Some(0)) => Ok(())", installer)
+        self.assertIn("Ok(Some(0)) => Ok((key, notes", installer)
 
 
 class InstallBootHelperTests(unittest.TestCase):

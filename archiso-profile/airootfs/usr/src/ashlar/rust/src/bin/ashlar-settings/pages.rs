@@ -5,13 +5,14 @@ use crate::gtk::{self, Align, Object, app as window};
 use crate::wifi::WifiPanel;
 use crate::{changes, updates};
 use ashlar_native::settings::{self, capital};
-use ashlar_native::{home, json::Json, output, power, runtime_dir, spawn, spawn_shell, theme, volume};
+use ashlar_native::{home, json::Json, lock, output, power, runtime_dir, spawn, spawn_shell, theme, volume};
 use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::process::Command;
 use std::rc::Rc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::SystemTime;
 
 const SUPPORT: &str = "https://buymeacoffee.com/wilsonsamiano";
 /// Written by `faceunlock enroll`
@@ -434,6 +435,23 @@ pub fn power() -> Object {
 
 // ---- Lock screen
 
+const NEW_PIN: &str = "New PIN (4–12 digits)";
+
+/// Saves this PIN, or removes the one there is. Says whether it worked, and what to tell the user.
+fn change_pin(file: &Path, entered: &str, new: Option<&str>) -> (bool, String) {
+    let mut tries = lock::Tries::load(lock::tries_file());
+    if let Err(why) = lock::may_change(file, &mut tries, entered, SystemTime::now()) {
+        return (false, why);
+    }
+    let Some(new) = new else {
+        let _ = std::fs::remove_file(file);
+        let gone = !file.exists();
+        return (gone, if gone { "PIN cleared" } else { "Could not clear the PIN. Try again." }.into());
+    };
+    let saved = settings::save_pin(file, new);
+    (saved, if saved { "PIN saved ✓ (Auto-lock on boot enabled)" } else { "Could not save the PIN. Try again." }.into())
+}
+
 pub fn security() -> Object {
     let enrolled = Path::new(FACE_FILE).exists();
     let face = text(if enrolled { "Status: Enrolled ✓" } else { "Status: Not enrolled yet" });
@@ -450,25 +468,44 @@ pub fn security() -> Object {
         .wrap(&remove.class("destructive-action"));
 
     let file = home(".config/ashlar/pin.sha256");
-    let pin = gtk::password_field("Enter 4–12 digit PIN");
-    let state = text(if file.exists() { "PIN set ✓" } else { "No PIN set (unlocks on swipe)" });
-    let (field, shown, saved) = (pin.clone(), state.clone(), file.clone());
+    let is_set = lock::has_pin(&file);
+    let old = gtk::password_field("Current PIN");
+    old.show(is_set);
+    let pin = gtk::password_field(NEW_PIN);
+    let state = text(if is_set { "PIN set ✓" } else { "No PIN set (unlocks on swipe)" });
+    // Whoever picks up the unlocked tablet must not be able to change the PIN, so both buttons ask for the current one.
+    let busy = Rc::new(Cell::new(false));
+    let change = {
+        let (old, pin, state, file) = (old.clone(), pin.clone(), state.clone(), file.clone());
+        move |new: Option<String>| {
+            if busy.replace(true) {
+                return;
+            }
+            let entered = old.typed().trim().to_string();
+            state.set_text("Checking…");
+            let (old, pin, state, busy, file) = (old.clone(), pin.clone(), state.clone(), busy.clone(), file.clone());
+            let shown = file.clone();
+            gtk::in_background(move || change_pin(&file, &entered, new.as_deref()), move |(done, text)| {
+                busy.set(false);
+                state.set_text(&text);
+                old.clear_typed();
+                if done {
+                    pin.clear_typed();
+                    old.show(lock::has_pin(&shown));
+                }
+            });
+        }
+    };
+    let (field, shown, set) = (pin.clone(), state.clone(), change.clone());
     let save = main_button("Save PIN", move || {
-        let typed = field.typed();
-        shown.set_text(if !settings::is_pin(typed.trim()) {
-            "Not saved: a PIN has 4 to 12 digits, and nothing else."
-        } else if settings::save_pin(&saved, typed.trim()) {
-            field.clear_typed();
-            "PIN saved ✓ (Auto-lock on boot enabled)"
+        let typed = field.typed().trim().to_string();
+        if settings::is_pin(&typed) {
+            set(Some(typed));
         } else {
-            "Could not save the PIN. Try again."
-        });
+            shown.set_text("Not saved: a PIN has 4 to 12 digits, and nothing else.");
+        }
     });
-    let shown = state.clone();
-    let clear = button("Clear PIN", move || {
-        let _ = std::fs::remove_file(&file);
-        shown.set_text(if file.exists() { "Could not clear the PIN. Try again." } else { "PIN cleared" });
-    });
+    let clear = button("Clear PIN", move || change(None));
     page()
         .with(&title("Surface Go 2 IR Face Unlock"))
         .with(&note(
@@ -479,6 +516,7 @@ pub fn security() -> Object {
         .with(&faces)
         .with(&gtk::separator())
         .with(&title("Touch Lock Screen PIN"))
+        .with(&old)
         .with(&pin)
         .with(&window::wrapping_row(8).wrap(&save).wrap(&clear))
         .with(&state)

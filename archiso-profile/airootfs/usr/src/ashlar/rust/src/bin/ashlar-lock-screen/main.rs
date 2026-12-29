@@ -102,7 +102,7 @@ impl Lock {
             session,
             views: RefCell::default(),
             entry: RefCell::default(),
-            tries: RefCell::new(Tries::load(home(".local/share/ashlar/pin-tries"))),
+            tries: RefCell::new(Tries::load(lock::tries_file())),
             checking: Cell::new(false),
             curtain_is_up: Cell::new(false),
             looking: Cell::new(false),

@@ -520,7 +520,7 @@ ashlar_install_main() {
         || die "Could not read UUID for root partition $ROOT_PART."
     cat > /mnt/etc/fstab <<EOF
 UUID=${ROOT_UUID}  /      ext4  rw,noatime,commit=60  0 1
-UUID=${EFI_UUID}   /boot  vfat  rw,relatime,fmask=0022,dmask=0022,codepage=437,iocharset=ascii,shortname=mixed,utf8,errors=remount-ro  0 2
+UUID=${EFI_UUID}   /boot  vfat  rw,relatime,fmask=0077,dmask=0077,codepage=437,iocharset=ascii,shortname=mixed,utf8,errors=remount-ro  0 2
 EOF
 
     configure_boot

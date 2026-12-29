@@ -1,0 +1,19 @@
+[Unit]
+Description=Ashlar OS Firewall
+DefaultDependencies=no
+After=local-fs.target systemd-modules-load.service
+Before=network-pre.target shutdown.target
+Wants=network-pre.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Whoever installs another firewall has that one alone.
+ExecCondition=/bin/sh -c '! systemctl --quiet is-enabled ufw.service firewalld.service'
+ExecStart=/usr/bin/nft -f /etc/ashlar/firewall.nft
+ExecReload=/usr/bin/nft -f /etc/ashlar/firewall.nft
+ExecStop=/usr/bin/nft destroy table inet ashlar
+
+[Install]
+WantedBy=multi-user.target

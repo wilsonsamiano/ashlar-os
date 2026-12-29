@@ -6,7 +6,7 @@
 .lock-dots { font-size: 28px; letter-spacing: 8px; min-height: 40px; }
 .pad-btn {
     background: rgba(255,255,255,0.10); color: #ffffff; border: 1px solid rgba(255,255,255,0.18); border-radius: 0px;
-    min-width: 78px; min-height: 70px; font-size: 22px; font-weight: 600;
+    min-width: 78px; min-height: 78px; padding: 0px; font-size: 24px; font-weight: 600;
     transition: transform 80ms cubic-bezier(0.1, 0.9, 0.2, 1.0), background-color 100ms linear;
 }
 .pad-btn:active { background: #0078d7; transform: scale(0.94); }

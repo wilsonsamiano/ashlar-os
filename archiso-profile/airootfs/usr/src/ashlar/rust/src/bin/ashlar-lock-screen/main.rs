@@ -8,7 +8,7 @@
 #[allow(dead_code)] // The shell uses the rest of it.
 mod gtk;
 
-use ashlar_native::lock::{Entry, has_pin, is_right};
+use ashlar_native::lock::{self, Entry, Tries, has_pin, is_right};
 use ashlar_native::{clock, home, style_files};
 use gtk::session::{self, SessionLock};
 use gtk::{Align, Layer, Object, Screen};
@@ -17,7 +17,7 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, ExitCode, Stdio};
 use std::rc::{Rc, Weak};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// Written by `faceunlock enroll`
 const FACE_FILE: &str = "/etc/keyboardpop/face/ashlar.npy";
@@ -42,6 +42,9 @@ struct Lock {
     session: Option<SessionLock>,
     views: RefCell<Vec<View>>,
     entry: RefCell<Entry>,
+    tries: RefCell<Tries>,
+    /// A PIN is being checked.
+    checking: Cell<bool>,
     curtain_is_up: Cell<bool>,
     looking: Cell<bool>,
     unlocking: Cell<bool>,
@@ -99,6 +102,8 @@ impl Lock {
             session,
             views: RefCell::default(),
             entry: RefCell::default(),
+            tries: RefCell::new(Tries::load(home(".local/share/ashlar/pin-tries"))),
+            checking: Cell::new(false),
             curtain_is_up: Cell::new(false),
             looking: Cell::new(false),
             unlocking: Cell::new(false),
@@ -216,6 +221,7 @@ impl Lock {
 
     fn unlock(&self) -> ! {
         self.unlocking.set(true);
+        self.tries.borrow_mut().forget();
         if let Some(session) = &self.session {
             session.unlock();
         }
@@ -226,13 +232,36 @@ impl Lock {
         if !has_pin(&pin_file()) {
             self.unlock();
         }
-        self.curtain_is_up.set(true);
+        if !self.curtain_is_up.replace(true) && self.must_wait() {
+            self.count_down();
+        }
         self.each(|view| view.pages.show_page(&view.keypad));
     }
 
     // ---- PIN
 
+    /// Whether it is too early for another PIN
+    fn must_wait(&self) -> bool {
+        let wait = self.tries.borrow().wait(SystemTime::now());
+        if !wait.is_zero() {
+            self.say(&lock::wait_text(wait));
+        }
+        !wait.is_zero()
+    }
+
+    /// Counts down until the next PIN may be entered
+    fn count_down(&self) {
+        if self.must_wait() {
+            self.later(500, Self::count_down);
+        } else {
+            self.say("Enter PIN");
+        }
+    }
+
     fn press(&self, key: &str) {
+        if self.checking.get() || self.must_wait() {
+            return;
+        }
         match key {
             "✓" => return self.submit(),
             "⌫" => self.entry.borrow_mut().remove_last(),
@@ -243,11 +272,36 @@ impl Lock {
     }
 
     fn submit(&self) {
-        let entered = self.entry.borrow_mut().take();
-        if is_right(&pin_file(), &entered) {
-            self.unlock();
+        if self.checking.get() || self.must_wait() {
+            return;
         }
-        self.say("Wrong PIN");
+        let entered = self.entry.borrow_mut().take();
+        if entered.is_empty() {
+            return self.say("Enter PIN");
+        }
+        self.checking.set(true);
+        self.tries.borrow_mut().count(SystemTime::now());
+        self.say("Checking…");
+        let check = move || {
+            let file = pin_file();
+            let is_right = is_right(&file, &entered);
+            if is_right && lock::is_old(&file) {
+                // Stored by an older version. If this fails, the old one still works.
+                let _ = lock::store(&file, &entered);
+            }
+            is_right
+        };
+        self.work(check, |lock, is_right| {
+            if is_right {
+                lock.unlock();
+            }
+            lock.checking.set(false);
+            if lock.must_wait() {
+                lock.count_down();
+            } else {
+                lock.say("Wrong PIN");
+            }
+        });
     }
 
     fn say(&self, text: &str) {

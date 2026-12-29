@@ -16,6 +16,8 @@ const WAYFIRE: &str = ".config/wayfire.ini";
 /// How many stay on the tablet when they are on the card, too
 const KEPT: usize = 10;
 const LOOKS: [&str; 3] = [".config/gtk-3.0", ".config/gtk-4.0", ".config/ashlar"];
+/// Is in no snapshot: whoever finds the memory card must not get the PIN, too.
+const PIN: &str = ".config/ashlar/pin.sha256";
 
 pub struct Snapshots {
     /// "/", but not in the tests
@@ -64,6 +66,8 @@ pub struct Undone {
     pub replaced: Option<PathBuf>,
     /// The source of the window effects changed, so they have to be built again.
     pub rebuild: bool,
+    /// The lock screen of back then could not have read the PIN.
+    pub pin_removed: bool,
 }
 
 impl Snapshots {
@@ -86,6 +90,10 @@ impl Snapshots {
             let folder = to.parent().unwrap_or(&snapshot);
             fs::create_dir_all(folder).map_err(|error| format!("{}: {error}", folder.display()))?;
             run(program(&["cp", "-a", "--"]).arg(&from).arg(folder))?;
+        }
+        let pin = own.join(PIN);
+        if pin.exists() {
+            fs::remove_file(&pin).map_err(|error| format!("{}: {error}", pin.display()))?;
         }
         if !note.is_empty() {
             write(&snapshot.join("NOTE.txt"), &format!("{note}\n"))?;
@@ -147,7 +155,7 @@ impl Snapshots {
         let own_name = own.strip_prefix(&snapshot).unwrap_or(&own).to_path_buf();
         for name in LOOKS {
             if own.join(name).is_dir() {
-                copy(inside(own.join(name)), inside(self.home.join(name)), &own_name.join(name), &[], false)?;
+                copy(inside(own.join(name)), inside(self.home.join(name)), &own_name.join(name), &["--exclude=/pin.sha256"], false)?;
             }
         }
         if own.join(WAYFIRE).is_file() {
@@ -165,12 +173,19 @@ impl Snapshots {
             let owner = format!("--reference={}", self.all().display());
             run(program(&["sudo", "chown", "-R", &owner, "--"]).arg(&replaced))?;
         }
+        // The tablet would stay locked with a PIN that its lock screen cannot read.
+        let has = |file: PathBuf, text: &str| fs::read_to_string(file).is_ok_and(|content| content.contains(text));
+        let pin = self.home.join(PIN);
+        let pin_removed = has(pin.clone(), "pbkdf2") && !has(self.root.join("usr/src/ashlar/rust/src/lock.rs"), "pbkdf2");
+        if pin_removed {
+            fs::remove_file(&pin).map_err(|error| format!("{}: {error}", pin.display()))?;
+        }
         let kept = files_in(&replaced);
         if kept.is_empty() {
             delete(&replaced)?;
         }
         let effect = |file: &PathBuf| file.extension().is_some_and(|kind| kind == "cpp" || kind == "hpp");
-        Ok(Undone { snapshot, rebuild: kept.iter().any(effect), replaced: (!kept.is_empty()).then_some(replaced) })
+        Ok(Undone { snapshot, rebuild: kept.iter().any(effect), pin_removed, replaced: (!kept.is_empty()).then_some(replaced) })
     }
 }
 
@@ -214,6 +229,25 @@ mod tests {
         snapshots.card = Some(root.join("usr/src/ashlar/same.rs"));
         assert!(snapshots.copy_to_card().is_err());
         assert_eq!(names_in(&snapshots.all()).len(), KEPT + 1);
+    }
+
+    #[test]
+    fn the_pin_is_in_no_snapshot_and_locks_nobody_out() {
+        let place = Workplace::new(&std::env::temp_dir()).unwrap();
+        let root = place.0.clone();
+        let snapshots = Snapshots { root: root.clone(), home: root.join("home/me"), sudo: false, card: None };
+        let (pin, lock) = (root.join("home/me").join(PIN), root.join("usr/src/ashlar/rust/src/lock.rs"));
+        let put = |file: &Path, text: &str| write(file, text).unwrap();
+        put(&pin, "pbkdf2-sha256$1");
+        put(&lock, "reads pbkdf2");
+        let snapshot = snapshots.take("1", "").unwrap();
+        assert!(snapshot.join("home/me/.config/ashlar").is_dir() && !snapshot.join("home/me").join(PIN).exists());
+        // One from before still has the PIN of back then. It must not come back.
+        put(&snapshot.join("home/me").join(PIN), "older");
+        assert!(!snapshots.roll_back("2").unwrap().pin_removed);
+        assert_eq!(fs::read_to_string(&pin).unwrap(), "pbkdf2-sha256$1");
+        put(&snapshot.join("usr/src/ashlar/rust/src/lock.rs"), "knows only the old way");
+        assert!(snapshots.roll_back("3").unwrap().pin_removed && !pin.exists());
     }
 
     #[test]

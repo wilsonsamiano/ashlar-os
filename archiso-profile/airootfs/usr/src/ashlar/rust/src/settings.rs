@@ -2,7 +2,6 @@
 
 use crate::app_look::write_whole;
 use crate::json::{Json, object};
-use crate::lock::sha256;
 use crate::home;
 use std::fs;
 use std::path::Path;
@@ -65,7 +64,7 @@ pub fn is_pin(typed: &str) -> bool {
 
 /// Saves the PIN of the lock screen. False when it is none, or could not be saved.
 pub fn save_pin(file: &Path, typed: &str) -> bool {
-    is_pin(typed) && write_whole(file, sha256(typed.as_bytes()) + "\n").is_ok()
+    is_pin(typed) && crate::lock::store(file, typed).is_ok()
 }
 
 /// The address and name of every device in what `bluetoothctl devices` prints. Those without a name are listed by

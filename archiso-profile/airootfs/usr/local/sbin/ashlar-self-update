@@ -176,6 +176,12 @@ undo() {
     local home_backup
     home_backup="$(find "$ROOT/home/ashlar/.config/ashlar" -maxdepth 1 -name 'before-upgrade-*' 2>/dev/null | sort | tail -n 1)"
     [[ -z "$home_backup" ]] || rsync -aH --omit-dir-times "$home_backup/" "$ROOT/"
+    # The tablet would stay locked with a PIN that its older lock screen cannot read.
+    local pin="$ROOT/home/ashlar/.config/ashlar/pin.sha256"
+    if grep -qs '^pbkdf2' "$pin" && ! grep -qs pbkdf2 "$ROOT/usr/src/ashlar/rust/src/lock.rs"; then
+        rm -f "$pin"
+        echo "==> The older lock screen cannot read your PIN, so it was removed. SET IT AGAIN: Settings > Face Unlock & PIN."
+    fi
     rm -rf "$STATE/commit" "$STATE/base"
     [[ ! -f "$STATE/commit-before" ]] || mv "$STATE/commit-before" "$STATE/commit"
     echo "==> The previous AshlarOS files are back. Restart the tablet to finish."

@@ -1,0 +1,16 @@
+.ask-back { background: rgba(2,8,18,0.72); color: #ffffff; }
+.ask-card { background: linear-gradient(155deg, #0b2a45 0%, #07192c 100%); border: 1px solid #5cb8f5; padding: 22px 26px; }
+.ask-title { font-size: 22px; font-weight: 700; }
+.ask-by { font-size: 16px; font-weight: 600; color: #7cc7ff; }
+.ask-command { font-family: monospace; font-size: 14px; background: rgba(0,0,0,0.35); padding: 8px 10px; }
+.ask-note { font-size: 13px; color: rgba(255,255,255,0.75); }
+.ask-dots { font-size: 20px; min-height: 32px; }
+.ask-key {
+    background: rgba(255,255,255,0.10); color: #ffffff; border: 1px solid rgba(255,255,255,0.18); border-radius: 0px;
+    min-width: 72px; min-height: 72px; padding: 0px; font-size: 24px; font-weight: 600;
+}
+.ask-key:active { background: #0078d7; }
+.ask-other {
+    background: rgba(255,255,255,0.10); color: #ffffff; border: 1px solid rgba(255,255,255,0.18); border-radius: 0px;
+    min-height: 48px; padding: 0px 18px; font-size: 16px;
+}

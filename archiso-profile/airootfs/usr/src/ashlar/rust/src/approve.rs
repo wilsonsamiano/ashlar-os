@@ -1,0 +1,288 @@
+//! Who may do what as administrator: the PIN, which belongs to root since `sudo` asks for it, and what the program
+//! `ashlar-approve` needs to know about whoever asks. Other programs reach it with `ask`.
+
+use crate::lock::{self, Tries, has_pin};
+use std::fs::{self, File};
+use std::io::{Read, Write};
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, SystemTime};
+
+pub const PROGRAM: &str = "/usr/local/bin/ashlar-approve";
+
+/// Where the PIN and the number of wrong ones are
+pub struct Safe {
+    pin: PathBuf,
+    tries: PathBuf,
+    /// Where older versions kept it. Any program of the user could change that one.
+    old: PathBuf,
+}
+
+/// Whether a PIN was right
+#[derive(Debug, PartialEq)]
+pub enum Answer {
+    Right,
+    Wrong,
+    /// So long until the next one is looked at
+    Wait(Duration),
+}
+
+impl Answer {
+    /// As one line for another program
+    pub fn line(&self) -> String {
+        match self {
+            Answer::Right => "right".into(),
+            Answer::Wrong => "wrong".into(),
+            Answer::Wait(time) => format!("wait {}", time.as_millis()),
+        }
+    }
+
+    pub fn read(line: &str) -> Option<Self> {
+        match line.trim() {
+            "right" => Some(Answer::Right),
+            "wrong" => Some(Answer::Wrong),
+            line => Some(Answer::Wait(Duration::from_millis(line.strip_prefix("wait ")?.parse().ok()?))),
+        }
+    }
+}
+
+impl Default for Safe {
+    fn default() -> Self {
+        Self::new(Path::new("/"))
+    }
+}
+
+impl Safe {
+    pub fn new(root: &Path) -> Self {
+        Self {
+            pin: root.join("var/lib/ashlar/pin"),
+            tries: root.join("var/lib/ashlar/pin-tries"),
+            old: root.join("home/ashlar/.config/ashlar/pin.sha256"),
+        }
+    }
+
+    /// Whether there is a PIN. Everybody may know that.
+    pub fn is_set(&self) -> bool {
+        has_pin(&self.pin) || has_pin(&self.old)
+    }
+
+    /// Takes over the PIN of an older version. Only for root.
+    pub fn adopt(&self) -> std::io::Result<()> {
+        if !has_pin(&self.pin) && has_pin(&self.old) {
+            const NOFOLLOW: i32 = 0o400000;
+            let mut text = String::new();
+            File::options().read(true).custom_flags(NOFOLLOW).open(&self.old)?.take(500).read_to_string(&mut text)?;
+            lock::write_whole(&self.pin, &text)?;
+        }
+        // Also one that was put there later: only the PIN of root counts.
+        match fs::remove_file(&self.old) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        }
+    }
+
+    /// The opposite, for an older version. The answer is where the PIN is now, if there is one.
+    pub fn give_back(&self) -> std::io::Result<Option<&Path>> {
+        if !has_pin(&self.pin) {
+            return Ok(None);
+        }
+        lock::write_whole(&self.old, &fs::read_to_string(&self.pin)?)?;
+        fs::remove_file(&self.pin)?;
+        Ok(Some(&self.old))
+    }
+
+    pub fn wait(&self, now: SystemTime) -> Duration {
+        Tries::load(self.tries.clone()).wait(now)
+    }
+
+    /// For one program at a time, or many at once would get more guesses.
+    pub fn check(&self, entered: &str, now: SystemTime) -> Answer {
+        let mut tries = Tries::load(self.tries.clone());
+        let wait = tries.wait(now);
+        if !wait.is_zero() {
+            return Answer::Wait(wait);
+        }
+        if entered.is_empty() {
+            return Answer::Wrong;
+        }
+        tries.count(now);
+        if lock::is_right(&self.pin, entered) {
+            if lock::is_old(&self.pin) {
+                // Stored by an older version. If this fails, the old one still works.
+                let _ = lock::store(&self.pin, entered);
+            }
+            tries.forget();
+            return Answer::Right;
+        }
+        let wait = tries.wait(now);
+        if wait.is_zero() { Answer::Wrong } else { Answer::Wait(wait) }
+    }
+
+    /// After the user's face was recognized
+    pub fn forget_tries(&self) {
+        Tries::load(self.tries.clone()).forget();
+    }
+
+    /// Stores another PIN, or removes it. The answer is what to tell the user.
+    pub fn change(&self, entered: &str, new: Option<&str>, now: SystemTime) -> Result<&'static str, String> {
+        if has_pin(&self.pin) {
+            if entered.is_empty() {
+                return Err("Enter your current PIN first.".into());
+            }
+            match self.check(entered, now) {
+                Answer::Right => {}
+                Answer::Wrong => return Err("That is not your current PIN. Nothing was changed.".into()),
+                Answer::Wait(time) => return Err(format!("Too many wrong PINs. {}", lock::wait_text(time))),
+            }
+        }
+        match new {
+            Some(new) if !crate::settings::is_pin(new) => Err("Not saved: a PIN has 4 to 12 digits, and nothing else.".into()),
+            Some(new) => match lock::store(&self.pin, new) {
+                Ok(()) => Ok("PIN saved ✓ (Auto-lock on boot enabled)"),
+                Err(_) => Err("Could not save the PIN. Try again.".into()),
+            },
+            None => {
+                let _ = fs::remove_file(&self.pin);
+                if has_pin(&self.pin) { Err("Could not clear the PIN. Try again.".into()) } else { Ok("PIN cleared") }
+            }
+        }
+    }
+}
+
+/// Has `ashlar-approve` do this as root. The answer is what it prints, or None when it could not be reached.
+pub fn ask(command: &str, input: &str) -> Option<String> {
+    let mut child = Command::new("sudo")
+        .args(["-n", PROGRAM, command])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let _ = child.stdin.take()?.write_all(input.as_bytes());
+    let done = child.wait_with_output().ok()?;
+    let text = String::from_utf8_lossy(&done.stdout).trim().to_string();
+    (!text.is_empty()).then_some(text)
+}
+
+// ---- Who asks
+
+/// The command that `sudo` was started with, on one line. Nothing in it can move or hide other letters.
+pub fn command_text(words: &[String]) -> String {
+    const MOST: usize = 400;
+    let quoted: Vec<_> = words.iter().map(|word| {
+        let plain = !word.is_empty() && word.chars().all(|c| c.is_alphanumeric() || "-_./:=+,@%".contains(c));
+        if plain { word.clone() } else { format!("'{word}'") }
+    }).collect();
+    let is_odd = |c: char| c.is_control() || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
+    let text: String = quoted.join(" ").chars().map(|c| if c == '\n' { '⏎' } else if is_odd(c) { '�' } else { c }).collect();
+    let length = text.chars().count();
+    if length <= MOST {
+        return text;
+    }
+    // The end is as telling as the start.
+    let (start, end): (String, String) = (text.chars().take(MOST / 2).collect(), text.chars().skip(length - MOST / 2).collect());
+    format!("{start} [… {} more letters …] {end}", length - MOST)
+}
+
+/// The name of a program for the user, or None for one that only passes on what another wants
+pub fn name_of(program: &str) -> Option<String> {
+    Some(match program {
+        "sudo" | "bash" | "sh" | "dash" | "zsh" | "fish" | "env" | "timeout" | "setsid" | "nohup" | "xargs" | "nice" | "ionice" => return None,
+        "claude" => "Claude Code".into(),
+        "agy" | "antigravity" => "Antigravity".into(),
+        "foot" => "the terminal".into(),
+        "ashlar-settings" => "Settings".into(),
+        "ashlar-store" => "the App Store".into(),
+        "airborne-mcp" | "airborne-web" => "Airborne".into(),
+        other => other.into(),
+    })
+}
+
+/// The name and the parent of a process, from /proc
+pub fn process(stat: &str) -> Option<(&str, u32)> {
+    let (start, rest) = stat.rsplit_once(')')?;
+    Some((start.split_once('(')?.1, rest.split_whitespace().nth(1)?.parse().ok()?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::recipes::Workplace;
+    use std::time::UNIX_EPOCH;
+
+    #[test]
+    fn the_pin_moves_to_root_and_guards_itself() {
+        let place = Workplace::new(&std::env::temp_dir()).unwrap();
+        let safe = Safe::new(&place.0);
+        let now = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        safe.adopt().unwrap();
+        assert!(!safe.is_set());
+        for file in [&safe.pin, &safe.old] {
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+        }
+        fs::write(&safe.old, lock::sha256(b"2580")).unwrap();
+        assert!(safe.is_set());
+        safe.adopt().unwrap();
+        assert!(safe.is_set() && !safe.old.exists() && lock::is_old(&safe.pin));
+        assert_eq!(safe.check("2580", now), Answer::Right);
+        assert!(!lock::is_old(&safe.pin), "stored the new way from now on");
+        // A program of the user puts its own there: it does not count.
+        fs::write(&safe.old, lock::sha256(b"0000")).unwrap();
+        safe.adopt().unwrap();
+        assert!(!safe.old.exists());
+        assert_eq!(safe.check("0000", now), Answer::Wrong);
+
+        // To an older version, and back again
+        assert_eq!(safe.give_back().unwrap(), Some(safe.old.as_path()));
+        assert!(!safe.pin.exists() && safe.old.exists());
+        safe.adopt().unwrap();
+        assert!(safe.pin.exists() && !safe.old.exists());
+
+        assert!(safe.change("", Some("123456"), now).unwrap_err().contains("current PIN first"));
+        assert!(safe.change("1111", None, now).unwrap_err().contains("not your current"));
+        assert!(safe.change("2580", Some("12"), now).unwrap_err().contains("4 to 12"));
+        assert!(safe.change("2580", Some("123456"), now).is_ok());
+        assert_eq!(safe.check("123456", now), Answer::Right);
+        for _ in 0..4 {
+            assert_eq!(safe.check("1111", now), Answer::Wrong);
+        }
+        assert_eq!(safe.check("1111", now), Answer::Wait(Duration::from_secs(30)));
+        assert!(safe.change("123456", None, now).unwrap_err().contains("0:30"));
+        assert_eq!(safe.wait(now), Duration::from_secs(30));
+        safe.forget_tries();
+        assert!(safe.change("123456", None, now).is_ok() && !safe.is_set());
+        assert_eq!(safe.check("123456", now), Answer::Wrong, "without a PIN none is right");
+        safe.forget_tries();
+        assert!(safe.change("", Some("2580"), now).is_ok(), "the first one needs no other");
+    }
+
+    #[test]
+    fn a_link_is_no_pin() {
+        let place = Workplace::new(&std::env::temp_dir()).unwrap();
+        let safe = Safe::new(&place.0);
+        fs::create_dir_all(safe.old.parent().unwrap()).unwrap();
+        fs::write(place.0.join("secret"), "for root").unwrap();
+        std::os::unix::fs::symlink(place.0.join("secret"), &safe.old).unwrap();
+        assert!(safe.adopt().is_err() && !has_pin(&safe.pin));
+    }
+
+    #[test]
+    fn answers_reach_other_programs() {
+        for answer in [Answer::Right, Answer::Wrong, Answer::Wait(Duration::from_millis(29_500))] {
+            assert_eq!(Answer::read(&(answer.line() + "\n")), Some(answer));
+        }
+        assert_eq!([Answer::read(""), Answer::read("wait x"), Answer::read("Right")], [None, None, None]);
+    }
+
+    #[test]
+    fn shows_what_is_asked_for() {
+        let text = |words: &[&str]| command_text(&words.iter().map(|word| word.to_string()).collect::<Vec<_>>());
+        assert_eq!(text(&["pacman", "-S", "steam"]), "pacman -S steam");
+        assert_eq!(text(&["sh", "-c", "rm x\n\u{202e}y\u{1b}[2J"]), "sh -c 'rm x⏎�y�[2J'");
+        let long = text(&["sh", "-c", &format!("{}; rm -rf /", "a".repeat(5000))]);
+        assert!(long.contains("more letters") && long.ends_with("rm -rf /'") && long.chars().count() < 450);
+        assert_eq!(process("12 (my (odd) name) S 34 5 6"), Some(("my (odd) name", 34)));
+        assert_eq!((name_of("bash"), name_of("claude"), name_of("evil")), (None, Some("Claude Code".into()), Some("evil".into())));
+    }
+}

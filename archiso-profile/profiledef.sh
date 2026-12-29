@@ -72,6 +72,7 @@ file_permissions=(
   ["/usr/local/bin/ashlar-gestures"]="0:0:0755"
   ["/usr/local/bin/ashlar-lock"]="0:0:0755"
   ["/usr/local/bin/ashlar-lock-screen"]="0:0:0755"
+  ["/usr/local/bin/ashlar-approve"]="0:0:0755"
   ["/usr/local/bin/ashlar-autorotate"]="0:0:0755"
   ["/usr/local/bin/ashlar-autobrightness"]="0:0:0755"
   ["/usr/local/bin/ashlar-browser"]="0:0:0755"

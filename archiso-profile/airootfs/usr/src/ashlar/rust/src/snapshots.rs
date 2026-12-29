@@ -173,6 +173,10 @@ impl Snapshots {
             let owner = format!("--reference={}", self.all().display());
             run(program(&["sudo", "chown", "-R", &owner, "--"]).arg(&replaced))?;
         }
+        // The older lock screen would find no PIN, and the older programs do not expect a question.
+        if self.sudo && !self.root.join("usr/src/ashlar/rust/src/approve.rs").exists() && Path::new(crate::approve::PROGRAM).exists() {
+            run(&mut program(&["sudo", crate::approve::PROGRAM, "step-back"]))?;
+        }
         // The tablet would stay locked with a PIN that its lock screen cannot read.
         let has = |file: PathBuf, text: &str| fs::read_to_string(file).is_ok_and(|content| content.contains(text));
         let pin = self.home.join(PIN);
@@ -263,7 +267,13 @@ mod tests {
         put("home/me/.config/wayfire.ini", "old");
         put("home/me/.config/ashlar/tiles.json", "old");
         // A program that is running. Not `cat`: on some systems that is one program with many names.
-        let start = || Command::new(root.join("usr/local/bin/tool")).args(["-c", "read; exit 0"]).stdin(Stdio::piped()).spawn().unwrap();
+        // Another test that starts a program at the same moment holds the new file open for an instant.
+        let start = || loop {
+            match Command::new(root.join("usr/local/bin/tool")).args(["-c", "read; exit 0"]).stdin(Stdio::piped()).spawn() {
+                Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy => std::thread::sleep(std::time::Duration::from_millis(20)),
+                started => break started.unwrap(),
+            }
+        };
         fs::create_dir_all(root.join("usr/local/bin")).unwrap();
         fs::copy("/usr/bin/bash", root.join("usr/local/bin/tool")).unwrap();
         std::os::unix::fs::symlink("tool", root.join("usr/local/bin/other-name")).unwrap();

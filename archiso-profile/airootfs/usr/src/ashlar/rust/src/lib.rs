@@ -4,6 +4,7 @@
 pub mod agents;
 pub mod ai_apps;
 pub mod airborne;
+pub mod approve;
 pub mod app_look;
 pub mod apps;
 pub mod backlight;

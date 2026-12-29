@@ -1,0 +1,5 @@
+#%PAM-1.0
+# How sudo asks: with a window for the PIN or the face
+auth      required   pam_exec.so quiet seteuid /usr/local/bin/ashlar-approve
+account   include    system-auth
+session   include    system-auth

@@ -5,14 +5,14 @@ use crate::gtk::{self, Align, Object, app as window};
 use crate::wifi::WifiPanel;
 use crate::{changes, updates};
 use ashlar_native::settings::{self, capital};
-use ashlar_native::{home, json::Json, lock, output, power, runtime_dir, spawn, spawn_shell, theme, volume};
+use ashlar_native::approve::{self, Safe};
+use ashlar_native::{json::Json, output, power, runtime_dir, spawn, spawn_shell, theme, volume};
 use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::process::Command;
 use std::rc::Rc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::SystemTime;
 
 const SUPPORT: &str = "https://buymeacoffee.com/wilsonsamiano";
 /// Written by `faceunlock enroll`
@@ -438,18 +438,15 @@ pub fn power() -> Object {
 const NEW_PIN: &str = "New PIN (4–12 digits)";
 
 /// Saves this PIN, or removes the one there is. Says whether it worked, and what to tell the user.
-fn change_pin(file: &Path, entered: &str, new: Option<&str>) -> (bool, String) {
-    let mut tries = lock::Tries::load(lock::tries_file());
-    if let Err(why) = lock::may_change(file, &mut tries, entered, SystemTime::now()) {
-        return (false, why);
-    }
-    let Some(new) = new else {
-        let _ = std::fs::remove_file(file);
-        let gone = !file.exists();
-        return (gone, if gone { "PIN cleared" } else { "Could not clear the PIN. Try again." }.into());
+fn change_pin(entered: &str, new: Option<&str>) -> (bool, String) {
+    let answer = match new {
+        Some(new) => approve::ask("pin-set", &format!("{entered}\n{new}\n")),
+        None => approve::ask("pin-clear", &format!("{entered}\n")),
     };
-    let saved = settings::save_pin(file, new);
-    (saved, if saved { "PIN saved ✓ (Auto-lock on boot enabled)" } else { "Could not save the PIN. Try again." }.into())
+    match answer.as_deref().and_then(|answer| answer.split_once(' ')) {
+        Some((word, text)) => (word == "done", text.into()),
+        None => (false, "Could not change the PIN. Try again.".into()),
+    }
 }
 
 pub fn security() -> Object {
@@ -458,17 +455,16 @@ pub fn security() -> Object {
     let shown = face.clone();
     let remove = button("Remove Face", move || {
         let shown = shown.clone();
-        gtk::in_background(|| output(20, &["sudo", "/usr/local/bin/faceunlock", "remove", "ashlar"]), move |_| {
-            shown.set_text(if Path::new(FACE_FILE).exists() { "Could not remove the face. Try again." } else { "Status: Removed" });
+        gtk::in_background(|| output(120, &["sudo", approve::PROGRAM, "face-remove"]), move |_| {
+            shown.set_text(if Path::new(FACE_FILE).exists() { "Your face was not removed." } else { "Status: Removed" });
         });
     });
     let faces = window::wrapping_row(8)
-        .wrap(&main_button("👁 Enroll My Face", || in_terminal("sudo /usr/local/bin/faceunlock enroll ashlar")))
-        .wrap(&button("Test IR Verify", || in_terminal("sudo /usr/local/bin/faceunlock verify ashlar && echo 'MATCHED!' || echo 'NO MATCH'")))
+        .wrap(&main_button("👁 Enroll My Face", || in_terminal("sudo /usr/local/bin/ashlar-approve face-enroll")))
+        .wrap(&button("Test IR Verify", || in_terminal("sudo /usr/local/bin/ashlar-approve face-check >/dev/null && echo 'MATCHED!' || echo 'NO MATCH'")))
         .wrap(&remove.class("destructive-action"));
 
-    let file = home(".config/ashlar/pin.sha256");
-    let is_set = lock::has_pin(&file);
+    let is_set = Safe::default().is_set();
     let old = gtk::password_field("Current PIN");
     old.show(is_set);
     let pin = gtk::password_field(NEW_PIN);
@@ -476,22 +472,21 @@ pub fn security() -> Object {
     // Whoever picks up the unlocked tablet must not be able to change the PIN, so both buttons ask for the current one.
     let busy = Rc::new(Cell::new(false));
     let change = {
-        let (old, pin, state, file) = (old.clone(), pin.clone(), state.clone(), file.clone());
+        let (old, pin, state) = (old.clone(), pin.clone(), state.clone());
         move |new: Option<String>| {
             if busy.replace(true) {
                 return;
             }
             let entered = old.typed().trim().to_string();
             state.set_text("Checking…");
-            let (old, pin, state, busy, file) = (old.clone(), pin.clone(), state.clone(), busy.clone(), file.clone());
-            let shown = file.clone();
-            gtk::in_background(move || change_pin(&file, &entered, new.as_deref()), move |(done, text)| {
+            let (old, pin, state, busy) = (old.clone(), pin.clone(), state.clone(), busy.clone());
+            gtk::in_background(move || change_pin(&entered, new.as_deref()), move |(done, text)| {
                 busy.set(false);
                 state.set_text(&text);
                 old.clear_typed();
                 if done {
                     pin.clear_typed();
-                    old.show(lock::has_pin(&shown));
+                    old.show(Safe::default().is_set());
                 }
             });
         }
@@ -516,6 +511,10 @@ pub fn security() -> Object {
         .with(&faces)
         .with(&gtk::separator())
         .with(&title("Touch Lock Screen PIN"))
+        .with(&note(
+            "With a PIN, AshlarOS also asks for it, or for your face, before anything is installed or changed in the \
+             system, no matter which program or AI wants to. Use 6 digits or more.",
+        ))
         .with(&old)
         .with(&pin)
         .with(&window::wrapping_row(8).wrap(&save).wrap(&clear))

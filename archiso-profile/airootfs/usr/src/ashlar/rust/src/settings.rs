@@ -62,11 +62,6 @@ pub fn is_pin(typed: &str) -> bool {
     (4..=12).contains(&typed.len()) && typed.bytes().all(|c| c.is_ascii_digit())
 }
 
-/// Saves the PIN of the lock screen. False when it is none, or could not be saved.
-pub fn save_pin(file: &Path, typed: &str) -> bool {
-    is_pin(typed) && crate::lock::store(file, typed).is_ok()
-}
-
 /// The address and name of every device in what `bluetoothctl devices` prints. Those without a name are listed by
 /// address; they are never what the user is after.
 pub fn bluetooth_devices(printed: &str) -> Vec<(String, String)> {
@@ -136,16 +131,12 @@ mod tests {
     }
 
     #[test]
-    fn saves_no_pin_that_cannot_be_entered() {
-        let file = std::env::temp_dir().join(format!("ashlar-pin-{}", std::process::id()));
+    fn takes_no_pin_that_cannot_be_entered() {
         let cases = [("2580", true), ("123456789012", true), ("258", false), ("1234567890123", false), ("abcd", false),
             ("12 34", false), ("\u{661}\u{662}\u{663}\u{664}", false), ("", false)];
         for (pin, good) in cases {
-            let _ = fs::remove_file(&file);
-            assert_eq!((save_pin(&file, pin), file.exists()), (good, good), "{pin}");
-            assert_eq!(crate::lock::is_right(&file, pin), good);
+            assert_eq!(is_pin(pin), good, "{pin}");
         }
-        let _ = fs::remove_file(file);
     }
 
     #[test]

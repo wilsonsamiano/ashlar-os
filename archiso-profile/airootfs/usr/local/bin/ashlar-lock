@@ -25,6 +25,7 @@ desktop_is_running() {
 }
 
 echo $$ >"$pid_file"
+sudo -K # Whoever unlocks it has to allow things as administrator anew.
 trap 'rm -f "$pid_file"' EXIT
 
 crashes=0

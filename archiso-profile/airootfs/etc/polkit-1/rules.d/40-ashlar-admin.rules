@@ -1,0 +1,9 @@
+// Without these, every program of the user could write any file of the system (admin:// in GVfs) or install apps for
+// the whole system with Flatpak, and nobody would be asked. The App Store installs its Flatpaks for the user only.
+polkit.addRule(function(action, subject) {
+    if (action.id == "org.gtk.vfs.file-operations-helper" ||
+        (action.id.indexOf("org.freedesktop.Flatpak.") == 0 && action.id.indexOf("update") < 0)) {
+        return polkit.Result.AUTH_ADMIN;
+    }
+    return polkit.Result.NOT_HANDLED;
+});

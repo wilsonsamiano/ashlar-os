@@ -87,7 +87,7 @@ pub fn store(file: &Path, pin: &str) -> std::io::Result<()> {
     write_whole(file, &line)
 }
 
-fn write_whole(file: &Path, text: &str) -> std::io::Result<()> {
+pub(crate) fn write_whole(file: &Path, text: &str) -> std::io::Result<()> {
     if let Some(folder) = file.parent() {
         std::fs::create_dir_all(folder)?;
     }
@@ -157,32 +157,6 @@ impl Tries {
         self.wrong = 0;
         let _ = std::fs::remove_file(&self.file);
     }
-}
-
-/// Where they are counted, for the lock screen and Settings together
-pub fn tries_file() -> PathBuf {
-    crate::home(".local/share/ashlar/pin-tries")
-}
-
-/// Whether somebody who entered this may change the PIN. If not, the text says why.
-pub fn may_change(file: &Path, tries: &mut Tries, entered: &str, now: SystemTime) -> Result<(), String> {
-    if !has_pin(file) {
-        return Ok(());
-    }
-    let wait = tries.wait(now);
-    if !wait.is_zero() {
-        return Err(format!("Too many wrong PINs. {}", wait_text(wait)));
-    }
-    if entered.is_empty() {
-        return Err("Enter your current PIN first.".into());
-    }
-    tries.count(now);
-    if is_right(file, entered) {
-        tries.forget();
-        return Ok(());
-    }
-    let wait = tries.wait(now);
-    Err(if wait.is_zero() { "That is not your current PIN. Nothing was changed.".into() } else { format!("Too many wrong PINs. {}", wait_text(wait)) })
 }
 
 /// "Try again in 4:05"
@@ -375,27 +349,6 @@ mod tests {
         std::fs::remove_file(file).unwrap();
         assert_eq!([0, 1, 59_001, 60_000, 900_000].map(|ms| wait_text(Duration::from_millis(ms))),
             ["0:00", "0:01", "1:00", "1:00", "15:00"].map(|time| format!("Try again in {time}")));
-    }
-
-    #[test]
-    fn only_the_current_pin_allows_another() {
-        let name = |what: &str| std::env::temp_dir().join(format!("ashlar-change-{what}-{}", std::process::id()));
-        let (file, counted) = (name("pin"), name("tries"));
-        let now = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
-        let ask = |entered: &str, now| may_change(&file, &mut Tries::load(counted.clone()), entered, now);
-        assert!(ask("", now).is_ok(), "there is none yet");
-        for stored in [true, false] {
-            // As it is stored now, and as older versions did
-            if stored { store(&file, "2580").unwrap() } else { std::fs::write(&file, sha256(b"2580")).unwrap() }
-            assert!(ask("", now).unwrap_err().contains("current PIN first") && !counted.exists(), "an empty field is no guess");
-            for _ in 1..FREE {
-                assert!(ask("1111", now).unwrap_err().contains("not your current PIN"));
-            }
-            assert!(ask("1111", now).unwrap_err().contains("0:30"));
-            assert!(ask("2580", now).unwrap_err().contains("Too many"), "also the right one has to wait");
-            assert!(ask("2580", now + Duration::from_secs(30)).is_ok() && !counted.exists());
-        }
-        std::fs::remove_file(file).unwrap();
     }
 
     #[test]

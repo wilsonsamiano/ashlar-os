@@ -32,7 +32,7 @@ verify_baseline_isa() {
 mkdir -p "$OUT_DIR"
 
 # The Rust programs, in rust/src/bin. They use nothing but Rust's own library, so this needs no internet.
-RUST_PROGRAMS=(ashlar-gestures ashlar-palm ashlar-toplevel ashlar-autobrightness ashlar-autorotate ashlar-shell-host ashlar-lock-screen ashlar-theme ashlar-wallpaper ashlar-open ashlar-settings ashlar-store ashlar-ai ashlar-webapp ashlar-games ashlar-ctl ashlar-agents ashlar-timesync ashlar-changes ashlar-sync-repo faceunlock ashlar-stand-in ashlar-installer ashlar-pkg-install ashlar-play airborne-mcp airborne-web)
+RUST_PROGRAMS=(ashlar-gestures ashlar-palm ashlar-toplevel ashlar-autobrightness ashlar-autorotate ashlar-shell-host ashlar-lock-screen ashlar-approve ashlar-theme ashlar-wallpaper ashlar-open ashlar-settings ashlar-store ashlar-ai ashlar-webapp ashlar-games ashlar-ctl ashlar-agents ashlar-timesync ashlar-changes ashlar-sync-repo faceunlock ashlar-stand-in ashlar-installer ashlar-pkg-install ashlar-play airborne-mcp airborne-web)
 # The other names of ashlar-open. Each opens the screen that it is named after.
 SCREENS=(ashlar-home ashlar-rail ashlar-switcher ashlar-cascade ashlar-prism-bar ashlar-start ashlar-search ashlar-blackout airborne-voice)
 
@@ -95,6 +95,10 @@ fi
 if command -v cargo >/dev/null 2>&1; then
     build_rust
 elif [[ -x /usr/local/bin/ashlar-gestures ]]; then
+    # During an update: sudo must not ask a program that this tablet cannot build. Nobody could allow anything then.
+    if [[ "$SRC_DIR" != /usr/src/ashlar && ! -x /usr/local/bin/ashlar-approve ]]; then
+        rm -f "$SRC_DIR/../../../etc/sudoers.d/ashlar"
+    fi
     echo "Gestures, the window list and auto-brightness stay as they are for now, and so does the shell. Update All brings their new version." >&2
 else
     echo "ERROR: Rust is needed to build AshlarOS (package: rust)." >&2

@@ -89,7 +89,7 @@ echo $! >"${XDG_RUNTIME_DIR:-/tmp}/ashlar-shell.pid"
 (
     # Clients wait for the shell themselves, however slowly the USB stick loads it
     /usr/local/bin/ashlar-home open
-    if [[ -f /etc/keyboardpop/face/ashlar.npy || -s "$HOME/.config/ashlar/pin.sha256" ]]; then
+    if [[ -f /etc/keyboardpop/face/ashlar.npy || -e /var/lib/ashlar/pin || -s "$HOME/.config/ashlar/pin.sha256" ]]; then
         /usr/local/bin/ashlar-lock &
     fi
 ) >/dev/null 2>&1 &

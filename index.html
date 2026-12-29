@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AshlarOS: a touch-first system for the Surface Go 2</title>
+<meta name="description" content="AshlarOS is a free, open-source system for the Microsoft Surface Go 2, made for fingers. Big tiles, glass windows, an app store and an on-screen keyboard, in less than 512 MB of memory.">
+<meta property="og:title" content="AshlarOS">
+<meta property="og:description" content="A free, touch-first system made for the Surface Go 2.">
+<meta property="og:image" content="https://wilsonsamiano.github.io/ashlar-os/pics/home.jpg">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#0b2a6b">
+<link rel="icon" href="pics/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#start"><img src="pics/logo.svg" alt="" width="30" height="30">AshlarOS</a>
+  <nav aria-label="Page">
+    <a href="#look">Look</a><a href="#touch">Touch</a><a href="#apps">Apps</a><a href="#devices">Devices</a><a href="#install">Install</a>
+    <a href="https://github.com/wilsonsamiano/ashlar-os">GitHub</a>
+  </nav>
+</header>
+
+<main id="start">
+<section class="hero">
+  <div class="words">
+    <h1>Your Surface Go 2, made for your fingers</h1>
+    <p>AshlarOS is a free system that replaces Windows on the Surface Go 2. Big tiles, real windows and an app store, all light enough for a small tablet.</p>
+    <p class="go"><a class="button" href="#install">Get AshlarOS</a> <a class="button quiet" href="#devices">Will it run on mine?</a></p>
+  </div>
+  <figure class="tablet"><img src="pics/home.jpg" width="1600" height="1067" alt="Tile Home: large square tiles for Brightguard, the desktop, Brave, the App Store, games and other apps on a blue background"></figure>
+</section>
+
+<section class="facts" aria-label="In numbers">
+  <p><b>445 MB</b> of memory in use at Home, with nothing open*</p>
+  <p><b>About 380</b> apps picked for the App Store</p>
+  <p><b>1.6 GB</b> to download, and everything else when you want it</p>
+  <p><b>0</b> ads, accounts or tracking in AshlarOS itself</p>
+  <small>* Measured on an installed system in a virtual machine. A real Surface adds the drivers for its touch screen, Bluetooth and graphics.</small>
+</section>
+
+<section class="look" id="look">
+  <h2>Two ways to use it</h2>
+  <div class="pair">
+    <figure><img src="pics/tiles.jpg" width="1600" height="1067" loading="lazy" alt="Tile Home with square tiles in different sizes">
+      <figcaption><h3>Tiles, when you hold it</h3><p>Every app fills the screen, and there is no taskbar in the way. Move, resize and pin tiles as you like.</p></figcaption></figure>
+    <figure><img src="pics/desktop.jpg" width="1600" height="1067" loading="lazy" alt="Glass Desktop with a game in a window, another window behind it, and a taskbar">
+      <figcaption><h3>Glass windows, when it stands on a table</h3><p>Windows, a taskbar and a Start menu, with glass edges that blur what is behind them. Flick a window to a side to fill half the screen.</p></figcaption></figure>
+  </div>
+  <p class="more">Six color themes, each with a light Day Mode and a dark Night Mode, change everything at once, down to the terminal and the browser.</p>
+</section>
+
+<section class="touch" id="touch">
+  <div>
+    <h2>Everything by swiping</h2>
+    <dl>
+      <div><dt>From the right edge</dt><dd>Search, controls, settings, the clock and the battery.</dd></div>
+      <div><dt>Along the bottom</dt><dd>The next window slides in under your finger.</dd></div>
+      <div><dt>Up from the bottom</dt><dd>All open windows, as a stack of cards. Swipe a card up to close it.</dd></div>
+      <div><dt>Down from the top</dt><dd>Closes the app, or puts it on one half of the screen.</dd></div>
+    </dl>
+    <p>With the Type Cover on, the touchpad does the same with two and three fingers. Without it, a keyboard opens when you tap a text field, and swiping over the letters works, too.</p>
+  </div>
+  <figure><img src="pics/cascade.jpg" width="1600" height="1067" loading="lazy" alt="Cascade 3D: open windows standing behind each other as cards"></figure>
+</section>
+
+<section class="made">
+  <h2>Made for this one tablet</h2>
+  <ul>
+    <li><h3>Face unlock</h3><p>The infrared camera recognizes you. Your face stays on the tablet, and a PIN always works.</p></li>
+    <li><h3>Better sound</h3><p>The small speakers are tuned for warmer, clearer music.</p></li>
+    <li><h3>Longer battery</h3><p>It saves power by itself as soon as you unplug it.</p></li>
+    <li><h3>Easy on the eyes</h3><p>Brightness follows the room smoothly, and the screen turns warmer at night.</p></li>
+    <li><h3>Talk to it</h3><p>Airborne turns speech into text on the tablet, and works with the AI you already pay for.</p></li>
+    <li><h3>Fast on a slow chip</h3><p>The parts that always run are written in Rust and C++, for the Pentium Gold inside.</p></li>
+  </ul>
+</section>
+
+<section class="apps" id="apps">
+  <div class="apphead">
+    <h2>Apps, without a terminal</h2>
+    <p>The App Store installs from Arch Linux, Flathub and the makers of AI apps. Every app has a page that says what it does and what you need for it. Files you download from the web open with a tap, too.</p>
+  </div>
+  <figure><img src="pics/store.jpg" width="1600" height="1067" loading="lazy" alt="The App Store with the page of an app: screenshots, a description and buttons to open or remove it"></figure>
+  <h3 class="own">Games and apps made by the same person</h3>
+  <ul class="shelf">
+    <li><img src="pics/felt-solitaire-1.jpg" loading="lazy" alt="Cards on blue felt"><b>Felt Solitaire</b> Klondike, with a daily deal</li>
+    <li><img src="pics/tic-tac-toe-1.jpg" loading="lazy" alt="A Tic-Tac-Toe board"><b>Tic-Tac-Toe</b> Against the tablet or a friend</li>
+    <li><img src="pics/hex-isle-3d-1.jpg" loading="lazy" alt="An island of hexagons in the sea"><b>Hex Isle 3D</b> Settle an island</li>
+    <li><img src="pics/aetherwake-1.jpg" loading="lazy" alt="The title of Aetherwake with a spaceship"><b>Aetherwake</b> A space shooter with two sticks</li>
+    <li><img src="pics/brightguard-1.jpg" loading="lazy" alt="A meadow with a river in Brightguard"><b>Brightguard</b> A role-playing world for up to six</li>
+    <li><img src="pics/emberos-1.jpg" loading="lazy" alt="The home screen of Ember OS"><b>Ember OS</b> Your retro games in one place</li>
+  </ul>
+</section>
+
+<section class="devices" id="devices">
+  <h2>Which device do you have?</h2>
+  <p>AshlarOS is fitted to one device at a time, so that everything in it works. Each gets a version of its own, and all of them are on this page.</p>
+  <div class="choose" role="tablist" aria-label="Device"></div>
+  <div id="device" role="tabpanel" aria-live="polite">
+    <h3>Microsoft Surface Go 2</h3>
+    <p><strong>Ready to try.</strong> This is the tablet AshlarOS is made on and tested on.</p>
+  </div>
+</section>
+
+<section class="install" id="install">
+  <h2>Install it on a Surface Go 2</h2>
+  <p class="warn"><strong>AshlarOS is an alpha version.</strong> Installing it erases the drive, with Windows and all files on it. Copy what you want to keep first. You can try it from the USB drive without changing anything.</p>
+  <ol>
+    <li><h3>Get the file</h3><p id="download">There is no finished download yet. The first one is being tested. Until then you can <a href="https://github.com/wilsonsamiano/ashlar-os#build--install">build it yourself</a> on Arch Linux.</p></li>
+    <li><h3>Write it to a USB drive</h3><p>Use a drive of 4 GB or more, and a program such as <a href="https://etcher.balena.io/">balenaEtcher</a>. Everything on the USB drive is erased.</p></li>
+    <li><h3>Switch off Secure Boot</h3><p>Turn the tablet off. Hold <b>Volume up</b> and press <b>Power</b>. Open Security, switch Secure Boot off, and put USB first under Boot configuration.</p></li>
+    <li><h3>Try it, then install</h3><p>Start from the USB drive and look around. When you like it, tap <b>Install AshlarOS</b> on Home. It takes about 5 to 15 minutes.</p></li>
+  </ol>
+</section>
+
+<section class="ask">
+  <h2>Good to know</h2>
+  <details><summary>Can I keep Windows next to it?</summary><p>No. The installer uses the whole drive. Microsoft offers a recovery image for the Surface Go 2, with which you can go back to Windows.</p></details>
+  <details><summary>Do my changes survive an update?</summary><p>Yes. AshlarOS is meant to be changed. An update combines your edits with the new version, and stops without changing anything if both changed the same lines. You can also go back to the version before.</p></details>
+  <details><summary>What is it built on?</summary><p>Arch Linux with the Surface kernel from the linux-surface project, and the Wayfire window manager. The screens you see are AshlarOS's own.</p></details>
+  <details><summary>Where can I get help or report a problem?</summary><p>In the <a href="https://github.com/wilsonsamiano/ashlar-os/issues">issues on GitHub</a>.</p></details>
+</section>
+</main>
+
+<footer>
+  <p><img src="pics/logo.svg" alt="" width="26" height="26"> AshlarOS is free and open source under the MIT license.</p>
+  <p><a href="https://github.com/wilsonsamiano/ashlar-os">Source</a> <a href="https://github.com/wilsonsamiano/ashlar-os/issues">Issues</a> <a href="https://wilsonsamiano.github.io/emberos/">Ember OS</a> <a href="https://buymeacoffee.com/wilsonsamiano">Buy me a coffee</a></p>
+  <small>Not connected to Microsoft or HP. Surface is a trademark of Microsoft, and EliteBook of HP.</small>
+</footer>
+<script src="site.js"></script>
+</body>
+</html>

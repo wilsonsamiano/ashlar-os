@@ -135,6 +135,7 @@ impl Shell {
             ("airborne", _) => self.simple_command(|shell| &shell.airborne, action, |on_closed| Airborne::open(on_closed)),
             ("blackout", _) => self.simple_command(|shell| &shell.blackout, action, |on_closed| Some(Blackout::open(on_closed))),
             ("rotate", _) => rotate::command(action),
+            ("brightness", _) => volume::show_brightness(action),
             _ => format!("err unknown-surface:{surface}"),
         }
     }

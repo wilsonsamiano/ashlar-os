@@ -4,7 +4,7 @@ use crate::json::{Json, object};
 use crate::recipes::program;
 use crate::snapshots::{Snapshots, mount_card};
 use crate::wayfire::Wayfire;
-use crate::{browser, clock, detached, home, output, quote_word, remote, runtime_dir, tell_shell, used_memory, whole_memory};
+use crate::{browser, clock, detached, home, media, output, quote_word, remote, runtime_dir, tell_shell, used_memory, whole_memory};
 use std::fs::{self, File};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -15,11 +15,12 @@ const SOUND: &str = "@DEFAULT_AUDIO_SINK@";
 const BIN: &str = "/usr/local/bin";
 
 pub const USAGE: &str = "Usage: ashlar-ctl <command>
-  status | ram | screen-size | screenshot [file]
+  status | ram | screen-size | screenshot [file|save]
   click <x> <y> [right] | doubleclick <x> <y> | move <x> <y> | scroll [up|down] [steps] | type <text> | key <alt+F4>
   home | start | rail | switcher | cascade | desktop | blackout [open|close|toggle] | lock | super
   snap <left|right|max> [window] | fullscreen <window> | show-desktop
-  rotate | gamemode [enter|exit] | volume [get|set <percent>|mute] | brightness [get|set <percent>]
+  rotate | gamemode [enter|exit] | volume [get|set <percent>|mute] | brightness [get|set <percent>|up|down]
+  media <play-pause|next|previous>
   browser [url <address>] | youtube [search <words>] | games | keyboard | update | power <reboot|poweroff|suspend>
   reload [all|css|wayfire|shell|gestures|autorotate|prism-bar] | rebuild | snapshot [note] | rollback";
 
@@ -424,6 +425,7 @@ pub fn command(name: &str, words: &[&str]) -> Done {
         ("status", _) => print!("{}", status()),
         ("ram", _) => println!("{}", memory()),
         ("screen-size", _) => println!("{}", screen()),
+        ("screenshot", "save") => return save_screenshot(),
         ("screenshot", _) => {
             let file = word(0, "/tmp/ashlar-screen.png");
             let code = run(&["grim", file])?;
@@ -486,6 +488,8 @@ pub fn command(name: &str, words: &[&str]) -> Done {
             return run(&["wpctl", "set-volume", SOUND, &percent(words[1])]);
         }
         ("brightness", "set") if words.len() > 1 => return run(&["brightnessctl", "set", &percent(words[1])]),
+        ("brightness", way @ ("up" | "down")) => return step_brightness(way == "up"),
+        ("media", what) => return worked(media::press(what)?),
         ("brightness", "" | "get") => println!("{}", output(5, &["brightnessctl", "get"]).1),
         ("browser", "open" | "url") if words.len() > 1 => return open_address(words[1]),
         ("browser", _) => return start(Command::new(tool("ashlar-browser")).args(words)),
@@ -506,6 +510,38 @@ pub fn command(name: &str, words: &[&str]) -> Done {
         _ => return Err(format!("unknown command: {name}")),
     }
     Ok(0)
+}
+
+/// The brightness keys: a step, and a card that shows it
+fn step_brightness(up: bool) -> Done {
+    let code = run(if up { &["brightnessctl", "-q", "set", "+10%"] } else { &["brightnessctl", "-q", "--min-value=1", "set", "10%-"] })?;
+    if let Some(now) = brightness_percent(&output(5, &["brightnessctl", "-m"]).1) {
+        tell_shell("brightness", now);
+    }
+    Ok(code)
+}
+
+/// The percent in what `brightnessctl -m` prints: "intel_backlight,backlight,15,1%,1500"
+fn brightness_percent(printed: &str) -> Option<&str> {
+    printed.lines().next()?.split(',').nth(3)?.strip_suffix('%')
+}
+
+/// The Print Screen key: a picture in Pictures, which can also be pasted
+fn save_screenshot() -> Done {
+    let folder = home("Pictures");
+    fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
+    let file = folder.join(format!("screenshot-{}.png", now()));
+    let code = run(&["grim", &file.to_string_lossy()])?;
+    if code != 0 {
+        run(&["notify-send", "-t", "3000", "The screenshot did not work"])?;
+        return Ok(code);
+    }
+    println!("{}", file.display());
+    let picture = File::open(&file).map_err(|error| error.to_string())?;
+    // The clipboard is an extra: the picture is saved either way.
+    let copied = Command::new("wl-copy").args(["--type", "image/png"]).stdin(picture).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    let text = if copied.is_ok_and(|status| status.success()) { "In Pictures, and ready to paste" } else { "In Pictures" };
+    run(&["notify-send", "-t", "3000", "Screenshot saved", text])
 }
 
 fn percent(word: &str) -> String {
@@ -572,8 +608,14 @@ mod tests {
     }
 
     #[test]
+    fn reads_the_brightness() {
+        assert_eq!(brightness_percent("intel_backlight,backlight,15,1%,1500\n"), Some("1"));
+        assert_eq!((brightness_percent(""), brightness_percent("a,b,c")), (None, None));
+    }
+
+    #[test]
     fn says_what_is_wrong() {
-        for words in [&["pong"][..], &["power", "nap"], &["volume", "set"], &["reload", "pong"], &["click", "5"], &["key", "hyper+w"], &["fullscreen"]] {
+        for words in [&["pong"][..], &["power", "nap"], &["media"], &["media", "louder"], &["volume", "set"], &["reload", "pong"], &["click", "5"], &["key", "hyper+w"], &["fullscreen"]] {
             assert!(command(words[0], &words[1..]).is_err(), "{words:?}");
         }
     }

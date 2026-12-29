@@ -1,4 +1,6 @@
 //! The volume indicator: a small card at the top of the screen while the sound is being turned up or down.
+//! The brightness keys show the same card (`ashlar-ctl brightness up`). Other changes of the brightness do not, as the
+//! light sensor makes them all the time.
 //!
 //! It watches the speakers themselves, so the volume keys, the side rail, Settings and a voice command all show it.
 //! The first reading is only remembered, so opening the shell does not flash the card.
@@ -88,12 +90,16 @@ impl Volume {
         volume
     }
 
-    fn show_level(&self, sound: Sound) {
-        self.icon.set_text(mark(sound));
-        self.title.set_text(if sound.muted { "Muted" } else { "Volume" });
-        self.percent.set_text(&format!("{}%", sound.percent));
-        self.meter.set_meter(f64::from(sound.percent) / 100.0);
-        self.card.set_class("muted", sound.muted);
+    fn show_sound(&self, sound: Sound) {
+        self.show_level(mark(sound), if sound.muted { "Muted" } else { "Volume" }, sound);
+    }
+
+    fn show_level(&self, icon: &str, title: &str, Sound { percent, muted }: Sound) {
+        self.icon.set_text(icon);
+        self.title.set_text(title);
+        self.percent.set_text(&format!("{percent}%"));
+        self.meter.set_meter(f64::from(percent) / 100.0);
+        self.card.set_class("muted", muted);
         self.window.show(true);
         self.window.present();
         let generation = self.generation.get().wrapping_add(1);
@@ -112,13 +118,21 @@ pub fn start() -> std::io::Result<()> {
     let me = Rc::downgrade(&volume);
     let updates = gtk::line(move |sound| {
         if let Some(volume) = me.upgrade() {
-            volume.show_level(sound);
+            volume.show_sound(sound);
         }
         true
     })?;
     std::thread::spawn(move || watch(updates));
     KEPT.with(|kept| kept.replace(Some(volume)));
     Ok(())
+}
+
+/// Shows how bright the screen is now, in percent.
+pub fn show_brightness(percent: &str) -> String {
+    let Ok(percent) = percent.parse::<u8>() else { return "err percent".into() };
+    let Some(card) = KEPT.with(|kept| kept.borrow().clone()) else { return "err no-screen".into() };
+    card.show_level("☀", "Brightness", Sound { percent: percent.min(100), muted: false });
+    "ok brightness".into()
 }
 
 fn read_sound() -> Option<Sound> {

@@ -22,6 +22,7 @@ pub mod face;
 pub mod games;
 pub mod json;
 pub mod lock;
+pub mod media;
 pub mod network;
 pub mod neural;
 pub mod os_changes;

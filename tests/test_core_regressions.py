@@ -857,6 +857,8 @@ class WayfireConfig(unittest.TestCase):
         self.assertRegex(ini, r"(?m)^binding_home = <super>$")
         self.assertIn("ashlar-ctl super", ini)
         self.assertRegex(ini, r"(?m)^always_binding_power = KEY_POWER$")
+        for key in ("PLAYPAUSE", "NEXTSONG", "PREVIOUSSONG", "SYSRQ", "MUTE", "VOLUMEUP", "VOLUMEDOWN", "BRIGHTNESSUP", "BRIGHTNESSDOWN"):
+            self.assertRegex(ini, rf"(?m)^(repeatable_)?binding_\w+ = KEY_{key}$")
         self.assertIsNone(re.search(r"(?m)^rule_.*set fullscreen", ini), "Wayfire has no such rule action")
 
     def test_keyboard_can_open_by_itself(self):

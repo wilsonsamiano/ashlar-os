@@ -1,0 +1,39 @@
+#!/usr/bin/nft -f
+# The firewall of AshlarOS, loaded by ashlar-firewall.service. What this tablet starts itself always works.
+# From outside, only what is listed here gets in.
+#
+# To open more, write a file /etc/ashlar/firewall.d/<name>.nft, which updates leave alone. For SSH at home:
+#   add rule inet ashlar local tcp dport 22 accept
+# Then: sudo systemctl reload ashlar-firewall
+
+destroy table inet ashlar
+
+table inet ashlar {
+    # For devices on the same network, and those of the user's own Tailscale
+    chain local {
+        meta l4proto { tcp, udp } th dport 53317 accept comment "LocalSend"
+        tcp dport 8765 accept comment "Airborne on the phone, off unless switched on"
+    }
+
+    chain input {
+        type filter hook input priority filter; policy drop;
+
+        iifname "lo" accept
+        ct state { established, related } accept
+        # IPv6 does not work without these: neighbors and routers find each other with them.
+        meta l4proto ipv6-icmp accept
+        ct state invalid drop
+        icmp type echo-request limit rate 10/second accept
+
+        ip6 saddr fe80::/10 udp sport 547 udp dport 546 accept comment "DHCPv6"
+        ip daddr 224.0.0.251 udp dport 5353 accept comment "names of devices nearby"
+        ip6 daddr ff02::fb udp dport 5353 accept comment "names of devices nearby"
+
+        iifname "tailscale0" jump local
+        # The addresses of home networks. The internet cannot come from them.
+        ip saddr { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 } jump local
+        ip6 saddr { fe80::/10, fc00::/7 } jump local
+    }
+}
+
+include "/etc/ashlar/firewall.d/*.nft"

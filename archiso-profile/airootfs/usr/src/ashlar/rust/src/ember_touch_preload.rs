@@ -293,6 +293,20 @@ fn stick_in_front(front: bool) {
     let _ = if front { std::fs::write(file, std::process::id().to_string()) } else { std::fs::remove_file(file) };
 }
 
+/// With a keyboard attached, SDL turns text input on by itself. That tells the desktop that a text field is open, and
+/// KeyboardPOP covers the game. Ember turns it on for its own text fields, and the games with touch from here have none.
+/// Wayfire 0.11 only listens to this once the window has the focus, and only if text input was on until then.
+fn no_text_field_at_start() {
+    static DONE: AtomicBool = AtomicBool::new(false);
+    if touch().is_some()
+        && !DONE.swap(true, Relaxed)
+        && let Some(stop) = sdl().SDL_StopTextInput
+    {
+        // SAFETY: takes nothing.
+        unsafe { stop() };
+    }
+}
+
 /// Ember opened or closed a text field. Its own keyboard is for the buttons of a handheld and takes no taps.
 fn keyboard(show: bool) {
     let last = LAST_TOUCH.load(Relaxed);
@@ -580,7 +594,10 @@ pub unsafe extern "C" fn SDL_PollEvent(event: *mut Event) -> c_int {
         match got.kind() {
             FINGERDOWN | FINGERMOTION | FINGERUP | MULTIGESTURE => continue,
             WINDOWEVENT => match got.0[12] {
-                FOCUS_GAINED => stick_in_front(true),
+                FOCUS_GAINED => {
+                    no_text_field_at_start();
+                    stick_in_front(true);
+                }
                 FOCUS_LOST => stick_in_front(false),
                 _ => {}
             },

@@ -101,6 +101,27 @@ pub fn download(address: &str, checksum: &str, file: &Path) -> Result {
     Ok(())
 }
 
+/// Downloads a file of a release on GitHub, and tells how many percent of it are here: not every one, or that would be
+/// more work than the download.
+pub fn download_telling(asset: &Json, file: &Path, tell: &mut dyn FnMut(u64)) -> Result {
+    let size = asset.number("size").unwrap_or_default() as u64;
+    let address = asset.text("browser_download_url").to_string();
+    let checksum = asset.text("digest").strip_prefix("sha256:").unwrap_or_default().to_string();
+    let to = file.to_path_buf();
+    let work = std::thread::spawn(move || download(&address, &checksum, &to));
+    let mut last = 0;
+    while !work.is_finished() {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let here = fs::metadata(file).map_or(0, |file| file.len());
+        let percent = (here * 100).checked_div(size).unwrap_or(0).min(100) / 5 * 5;
+        if percent > last {
+            last = percent;
+            tell(percent);
+        }
+    }
+    work.join().unwrap_or_else(|_| Err("the download stopped".into()))
+}
+
 /// Whether the file is there and has this SHA-256 checksum
 pub fn has_checksum(file: &Path, checksum: &str) -> bool {
     let (worked, printed) = output(300, &["sha256sum", "--", &file.to_string_lossy()]);

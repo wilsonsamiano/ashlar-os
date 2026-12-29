@@ -79,4 +79,4 @@ sudo ./build.sh
 sudo ./build.sh --without-voice
 ```
 
-Flash `out/ashlar-os-*.iso` to USB (`dd`), disable Secure Boot in Surface Go 2 UEFI (**Volume Up + Power**), boot USB, connect Wi-Fi, sign into **Brave Sync** for your passwords, and tap **Install Ashlar** on Tile Home (or Side Rail → Controls) to install onto your 128 GB SSD.
+Flash `out/ashlar-os-*.iso` to USB (`dd`), disable Secure Boot in Surface Go 2 UEFI (**Volume Up + Power**), boot USB, connect Wi-Fi, tap **Brave** (it is downloaded on the first tap, as are Brightguard and Ember OS, to keep the ISO small) and sign into **Brave Sync** for your passwords, and tap **Install Ashlar** on Tile Home (or Side Rail → Controls) to install onto your 128 GB SSD.

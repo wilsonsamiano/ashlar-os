@@ -4,7 +4,7 @@
 use crate::apps::{REMOVABLE, removed_apps};
 use crate::json::{Json, object};
 use crate::recipes::{self, Result, delete, is_program, program, run, there_is};
-use crate::{ai_apps, home, output, quote_word, tiles, web_apps};
+use crate::{ai_apps, brave, home, output, quote_word, tiles, web_apps};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -216,7 +216,7 @@ fn own_app_installed(id: &str) -> bool {
     }
     match id {
         "localsend" => Path::new("/opt/localsend/localsend_app").exists() || is_flatpak(LOCALSEND),
-        "brave" => ["/opt/brave-bin/brave", "/usr/bin/brave", "/usr/bin/brave-browser"].iter().any(|file| is_program(Path::new(file))),
+        "brave" => brave::is_installed(),
         _ => REMOVABLE.iter().any(|(app, ..)| *app == id), // the games download themselves when they are first opened
     }
 }

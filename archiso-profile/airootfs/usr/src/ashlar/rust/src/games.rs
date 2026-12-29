@@ -1,7 +1,8 @@
 //! Brightguard and Ember OS: downloading them from their releases on GitHub, and starting them
 
+use crate::brave::Notice;
 use crate::json::{Json, object};
-use crate::recipes::{self, Result, Workplace, delete, fetch_json, is_program, program, say, write};
+use crate::recipes::{self, Result, Workplace, delete, download_telling, fetch_json, is_program, program, say, write};
 use crate::wayfire::Wayfire;
 use crate::{home, runtime_dir};
 use std::fs::{self, File};
@@ -129,11 +130,6 @@ fn newest_ember(releases: &Json) -> Option<&Json> {
     files.find(|file| file.text("name").ends_with("-linux-x86_64.tar.gz"))
 }
 
-fn download(file: &Json, to: &Path) -> Result {
-    let checksum = file.text("digest").strip_prefix("sha256:").unwrap_or_default();
-    recipes::download(file.text("browser_download_url"), checksum, to)
-}
-
 fn rename(from: &Path, to: &Path) -> Result {
     fs::rename(from, to).map_err(|error| format!("{}: {error}", to.display()))
 }
@@ -187,6 +183,11 @@ impl Places {
 
     /// Downloads the newest version. The one that is there stays until the new one is complete.
     pub fn update(&self, game: Game) -> Result {
+        self.update_telling(game, &mut |_| {})
+    }
+
+    /// The same, and tells how many percent are downloaded.
+    fn update_telling(&self, game: Game, tell: &mut dyn FnMut(u64)) -> Result {
         say(&format!("==> Looking for the newest {}...", game.name()));
         let place = Workplace::new(&self.games)?;
         match game {
@@ -195,7 +196,7 @@ impl Places {
                 let (number, file) = newest_brightguard(&release).ok_or("there is no Brightguard for this tablet in its release")?;
                 say(&format!("==> Downloading build {number}..."));
                 let new = place.0.join("brightguard");
-                download(file, &new)?;
+                download_telling(file, &new, tell)?;
                 fs::set_permissions(&new, fs::Permissions::from_mode(0o755)).map_err(|error| error.to_string())?;
                 rename(&new, &self.games.join("brightguard"))?;
                 write(&self.games.join("brightguard.build"), &number.to_string())?;
@@ -205,7 +206,7 @@ impl Places {
                 let file = newest_ember(&releases).ok_or("there is no Ember OS for this tablet in its releases")?;
                 say(&format!("==> Downloading {}...", file.text("name")));
                 let packed = place.0.join("ember.tar.gz");
-                download(file, &packed)?;
+                download_telling(file, &packed, tell)?;
                 self.install_ember(&packed, &place.0)?;
             }
         }
@@ -235,9 +236,11 @@ impl Places {
         delete(&old)
     }
 
-    /// `update`, for these games or for all that were not removed in the App Store. False when one did not work.
+    /// `update`, for these games or for all that are here: the others are downloaded when they are first opened. False
+    /// when one did not work.
     pub fn update_all(&self, wanted: &[&str], removed: &[String]) -> bool {
-        let every: Vec<&str> = GAMES.iter().map(|game| game.id()).filter(|id| !removed.iter().any(|app| app == id)).collect();
+        let every = GAMES.iter().map(|game| game.id()).filter(|id| !removed.iter().any(|app| app == id));
+        let every: Vec<&str> = every.filter(|id| Game::named(id).is_some_and(|game| self.find(game).is_some())).collect();
         let wanted = if wanted.is_empty() { &every } else { wanted };
         let mut worked = true;
         for id in wanted {
@@ -331,14 +334,23 @@ impl Places {
     }
 
     fn first_download(&self, game: Game) -> Option<PathBuf> {
-        let text = "This happens once and can take a few minutes. It opens by itself when it's ready.";
-        self.tell(&format!("Downloading {}", game.name()), text, 10);
-        let done = self.update(game);
+        let mut notice = Notice::new(&self.notify);
+        notice.downloading(game.name(), 0);
+        if self.desktop {
+            std::thread::sleep(Duration::from_millis(400)); // Home is still closing
+        }
+        self.back_home();
+        let done = self.update_telling(game, &mut |percent| notice.downloading(game.name(), percent));
         if let Err(error) = &done {
             eprintln!("ashlar-games: {error}");
-            self.tell(&format!("{} could not be downloaded", game.name()), "Connect to Wi-Fi, then tap it again.", 5);
+            notice.failed(game.name());
+            return None;
         }
-        done.ok().and_then(|()| self.find(game))
+        notice.show(&format!("{} is ready", game.name()), "It is opening now.", None, 3);
+        if !self.runtime.join("ashlar-desktop-mode").exists() {
+            self.tool("ashlar-home", &["close"]);
+        }
+        self.find(game)
     }
 
     fn wait(&self, game: Game, mut running: Child) -> u8 {
@@ -415,10 +427,13 @@ mod tests {
         let (place, places) = tablet();
         assert_eq!(places.launch(Game::Ember, &Turn::Portrait(None)), 1);
         let log = log(&place);
-        assert!(log[0].contains("Downloading Ember OS") && log[1].contains("Ember OS could not be downloaded"), "{log:?}");
-        assert_eq!(log[2..], ["ashlar-home open"]);
+        assert!(log[0].contains("Downloading Ember OS") && log[2].contains("Ember OS could not be downloaded"), "{log:?}");
+        assert_eq!([&log[1], &log[3]], ["ashlar-home open"; 2]); // Home stays there meanwhile, and after it
         assert!(!places.update_all(&["pong"], &[]));
-        assert!(places.update_all(&[], &["ember".into(), "brightguard".into()]));
+        assert!(places.update_all(&[], &[])); // an update does not bring a game that was never opened
+        script(&places.system_brightguard, "");
+        assert!(!places.update_all(&[], &[]));
+        assert!(places.update_all(&[], &["brightguard".into()]));
     }
 
     #[test]

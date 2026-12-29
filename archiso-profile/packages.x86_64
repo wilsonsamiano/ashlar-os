@@ -83,7 +83,6 @@ gvfs
 mpv
 imv
 sdl2_ttf
-sdl2_image
 qrencode
 ttf-dejavu
 ttf-liberation
@@ -96,7 +95,6 @@ grim
 wtype
 wl-clipboard
 ydotool
-python-pillow
 jq
 git
 curl

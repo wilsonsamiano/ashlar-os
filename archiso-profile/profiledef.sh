@@ -95,12 +95,9 @@ file_permissions=(
   ["/usr/local/bin/airborne-mcp"]="0:0:0755"
   ["/usr/local/bin/airborne-web"]="0:0:0755"
   # mkarchiso drops every mode bit that is not listed here. A trailing slash is recursive.
-  ["/opt/brave-bin/"]="0:0:0755"
-  ["/opt/emberos/"]="0:0:0755"
   ["/opt/localsend/"]="0:0:0755"
   ["/usr/share/ashlar/voice/bin/"]="0:0:0755"
   ["/usr/share/ashlar/voice/piper/"]="0:0:0755"
-  ["/usr/local/bin/brightguard"]="0:0:0755"
   ["/usr/local/bin/keyboardpop"]="0:0:0755"
   ["/usr/local/bin/faceunlock"]="0:0:0755"
   ["/usr/local/bin/ashlar-stand-in"]="0:0:0755"

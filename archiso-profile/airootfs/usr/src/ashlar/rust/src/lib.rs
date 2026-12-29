@@ -7,6 +7,7 @@ pub mod airborne;
 pub mod app_look;
 pub mod apps;
 pub mod backlight;
+pub mod brave;
 pub mod browser;
 pub mod calculator;
 pub mod cascade_anim;

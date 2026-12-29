@@ -3,7 +3,10 @@
 //!   ashlar-stand-in <foot|thunar|browser> [its words]
 //!
 //! The scripts foot, thunar and ashlar-browser in /usr/local/bin start it. When there is none, the App Store opens.
+//! Brave is not in the ISO: unless it was removed, it is downloaded here when it is first opened.
 
+use ashlar_native::apps::removed_apps;
+use ashlar_native::brave;
 use ashlar_native::stand_in::{BROWSER, FILES, TERMINALS, places};
 use std::os::unix::process::CommandExt;
 use std::process::{Command, ExitCode};
@@ -20,7 +23,18 @@ fn main() -> ExitCode {
         }
         "thunar" | "browser" => {
             let kind = if kind == "thunar" { FILES } else { BROWSER };
-            if let Some(launcher) = kind.find() {
+            let other = kind.find();
+            // An address opens in the browser that is there. Whoever opens Brave itself wants Brave.
+            let wants_brave = kind.title == BROWSER.title && (other.is_none() || places(words).is_empty());
+            if wants_brave && !removed_apps().iter().any(|app| app == "brave") {
+                if !brave::first_download() {
+                    return ExitCode::FAILURE;
+                }
+                let error = Command::new("/usr/local/bin/ashlar-browser").args(words).exec();
+                eprintln!("ashlar-browser: {error}");
+                return ExitCode::FAILURE;
+            }
+            if let Some(launcher) = other {
                 let done = Command::new("gio").arg("launch").arg(launcher).args(places(words)).status();
                 return if done.is_ok_and(|status| status.success()) { ExitCode::SUCCESS } else { ExitCode::FAILURE };
             }

@@ -269,8 +269,7 @@ class IsoPermissions(unittest.TestCase):
         self.perms = dict(line.split(" ", 1) for line in out.splitlines())
 
     def test_downloaded_apps_stay_executable(self):
-        for path in ("/opt/brave-bin/", "/opt/emberos/", "/opt/localsend/", "/usr/local/bin/brightguard"):
-            self.assertEqual(self.perms.get(path), "0:0:0755", path)
+        self.assertEqual(self.perms.get("/opt/localsend/"), "0:0:0755")
 
     def test_every_shipped_script_is_executable(self):
         for d in ("usr/local/bin", "usr/local/sbin"):

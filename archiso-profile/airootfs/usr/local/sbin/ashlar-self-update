@@ -176,6 +176,10 @@ undo() {
     local home_backup
     home_backup="$(find "$ROOT/home/ashlar/.config/ashlar" -maxdepth 1 -name 'before-upgrade-*' 2>/dev/null | sort | tail -n 1)"
     [[ -z "$home_backup" ]] || rsync -aH --omit-dir-times "$home_backup/" "$ROOT/"
+    # An older lock screen looks for the PIN elsewhere, and would open without it.
+    if [[ ! -e "$ROOT/usr/src/ashlar/rust/src/approve.rs" && -x "$ROOT/usr/local/bin/ashlar-approve" ]]; then
+        if [[ -z "$ROOT" ]]; then /usr/local/bin/ashlar-approve step-back; fi
+    fi
     # The tablet would stay locked with a PIN that its older lock screen cannot read.
     local pin="$ROOT/home/ashlar/.config/ashlar/pin.sha256"
     if grep -qs '^pbkdf2' "$pin" && ! grep -qs pbkdf2 "$ROOT/usr/src/ashlar/rust/src/lock.rs"; then

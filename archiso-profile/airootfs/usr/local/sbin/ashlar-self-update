@@ -8,6 +8,8 @@
 #                                changed on this tablet, so there is nothing to install
 #   ashlar-self-update --undo    put back the system files the last update replaced
 #
+# Only versions that were signed are installed (ashlar-sign), so whoever gets into the account on GitHub cannot send a
+# tablet anything. The branch "signed" there says which version is the newest one.
 # Everything is downloaded and compiled in a temporary folder first, so a failure changes nothing.
 # AshlarOS files that were edited on this tablet keep those edits (see os_changes.py).
 # Personal files are never touched. Arch packages, Brave and games are ashlar-updater's job.
@@ -34,14 +36,21 @@ pick_branch() {
     if [[ "$code" == "404" ]]; then BRANCH="main"; fi
 }
 
-newest_commit() {
-    curl -fsSL -H "Accept: application/vnd.github.sha" "https://api.github.com/repos/$REPO/commits/$BRANCH"
+# newest_signed <file>: saves the list of files of the newest signed version there, and prints its commit and time
+newest_signed() {
+    curl -fsSL -H "Accept: application/vnd.github.raw+json" \
+        "https://api.github.com/repos/$REPO/contents/${BRANCH//\//-}.txt?ref=signed" -o "$1" || return 1
+    ashlar-sign newest "$1" "$BRANCH" "$(cat "$STATE/signed-time" 2>/dev/null || echo 0)"
 }
 
 check() {
-    local newest
+    local newest list
     pick_branch
-    newest="$(newest_commit 2>/dev/null)" || { echo unknown; return 0; }
+    list="$(mktemp)"
+    newest="$(newest_signed "$list" 2>/dev/null)" || newest=""
+    rm -f "$list"
+    [[ -n "$newest" ]] || { echo unknown; return 0; }
+    newest="${newest%% *}"
     if [[ "$newest" == "$(cat "$STATE/commit" 2>/dev/null)" ]]; then
         echo current
     else
@@ -136,6 +145,7 @@ install_tree() {
     mv "$tree/unedited" "$tree/clean/archiso-profile"
     python3 -B "$changes" remember "$ROOT" "$tree/clean" "$commit"
     echo "$commit" > "$STATE/commit"
+    [[ -z "${ASHLAR_SIGNED_TIME:-}" ]] || echo "$ASHLAR_SIGNED_TIME" > "$STATE/signed-time"
     if [[ -z "$ROOT" ]]; then
         # The new files draw every window in the default light theme, so build the chosen one again.
         runuser -u ashlar -- env HOME=/home/ashlar XDG_RUNTIME_DIR=/run/user/1000 \
@@ -207,11 +217,14 @@ main() {
         *) die "Usage: ashlar-self-update [--check|--ask|--undo]" ;;
     esac
 
-    local commit
+    local commit signed_time newest
     TMP="$(mktemp -d /var/tmp/ashlar-update.XXXXXX)"
     trap 'rm -rf "$TMP"' EXIT
     pick_branch
-    commit="$(newest_commit)" || die "Could not reach GitHub. Check the Wi-Fi, then try again."
+    command -v ashlar-sign >/dev/null || die "Signatures cannot be checked yet. Run Update All first: it brings what is needed."
+    newest="$(newest_signed "$TMP/signed")" \
+        || die "There is no signed version of AshlarOS to install, or GitHub cannot be reached. Nothing was changed."
+    read -r commit signed_time <<<"$newest"
     echo "==> Downloading the newest AshlarOS files (a few MB)..."
     local progress="-sS"
     if [[ -t 2 ]]; then progress="--progress-bar"; fi
@@ -219,8 +232,10 @@ main() {
         || die "The download failed. Nothing was changed."
     mkdir "$TMP/tree"
     tar -xzf "$TMP/os.tar.gz" -C "$TMP/tree" --strip-components=1 || die "The download is damaged. Nothing was changed."
+    # Before anything of it runs
+    ashlar-sign check "$TMP/signed" "$TMP/tree" || die "The download is NOT what was signed. Nothing was changed."
     # The downloaded copy installs itself, so that an old updater can never hold a new version back.
-    ASHLAR_BRANCH="$BRANCH" bash "$TMP/tree/archiso-profile/airootfs/usr/local/sbin/ashlar-self-update" --from "$TMP/tree" "$commit"
+    ASHLAR_BRANCH="$BRANCH" ASHLAR_SIGNED_TIME="$signed_time" bash "$TMP/tree/archiso-profile/airootfs/usr/local/sbin/ashlar-self-update" --from "$TMP/tree" "$commit"
 }
 
 main "$@"

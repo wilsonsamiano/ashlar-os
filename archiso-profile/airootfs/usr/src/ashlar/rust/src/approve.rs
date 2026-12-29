@@ -199,6 +199,75 @@ pub fn name_of(program: &str) -> Option<String> {
     })
 }
 
+/// Whether `sudo` was told not to ask (`-n`). `words` are what it was started with, without its own name.
+pub fn is_quiet(words: &[String]) -> bool {
+    let mut words = words.iter();
+    while let Some(word) = words.next() {
+        if word == "--non-interactive" {
+            return true;
+        }
+        let Some(letters) = word.strip_prefix('-').filter(|letters| !letters.is_empty() && !letters.starts_with('-')) else {
+            // `--user=x` and the like are options, too. Everything else is the command.
+            if word.starts_with("--") && word.len() > 2 { continue } else { return false }
+        };
+        for (at, letter) in letters.char_indices() {
+            match letter {
+                'n' => return true,
+                // These take a value: the rest of this word, or the next one.
+                'C' | 'D' | 'g' | 'h' | 'p' | 'R' | 'r' | 'T' | 't' | 'U' | 'u' => {
+                    if at + 1 == letters.len() {
+                        words.next();
+                    }
+                    break;
+                }
+                _ => {}
+            }
+        }
+    }
+    false
+}
+
+/// A process, and when it started: its number alone may belong to another one later.
+pub type Process = (u32, u64);
+
+/// This process, its parent, and so on
+pub fn ancestors(mut process: u32) -> Vec<Process> {
+    let mut found = Vec::new();
+    while process > 1 && found.len() < 100 {
+        let stat = fs::read_to_string(format!("/proc/{process}/stat")).unwrap_or_default();
+        let Some((parent, start)) = parent_and_start(&stat) else { break };
+        found.push((process, start));
+        process = parent;
+    }
+    found
+}
+
+fn parent_and_start(stat: &str) -> Option<(u32, u64)> {
+    let mut words = stat.rsplit_once(')')?.1.split_whitespace();
+    Some((words.nth(1)?.parse().ok()?, words.nth(17)?.parse().ok()?))
+}
+
+/// The AIs that the user has made administrator until they end. Whatever they start is, too.
+pub struct Admins(pub PathBuf);
+
+impl Admins {
+    fn list(&self) -> Vec<Process> {
+        let text = fs::read_to_string(&self.0).unwrap_or_default();
+        text.lines().filter_map(|line| line.split_once(' ')).filter_map(|(id, start)| Some((id.parse().ok()?, start.parse().ok()?))).collect()
+    }
+
+    pub fn include(&self, ancestors: &[Process]) -> bool {
+        self.list().iter().any(|admin| ancestors.contains(admin))
+    }
+
+    pub fn add(&self, new: Process) -> std::io::Result<()> {
+        let mut all = self.list();
+        all.retain(|(id, start)| ancestors(*id).first() == Some(&(*id, *start)));
+        all.push(new);
+        lock::write_whole(&self.0, &all.iter().map(|(id, start)| format!("{id} {start}\n")).collect::<String>())
+    }
+}
+
 /// The name and the parent of a process, from /proc
 pub fn process(stat: &str) -> Option<(&str, u32)> {
     let (start, rest) = stat.rsplit_once(')')?;
@@ -255,6 +324,32 @@ mod tests {
         assert_eq!(safe.check("123456", now), Answer::Wrong, "without a PIN none is right");
         safe.forget_tries();
         assert!(safe.change("", Some("2580"), now).is_ok(), "the first one needs no other");
+    }
+
+    #[test]
+    fn only_what_an_admin_starts_is_admin() {
+        let place = Workplace::new(&std::env::temp_dir()).unwrap();
+        let admins = Admins(place.0.join("admins"));
+        let mine = ancestors(std::process::id());
+        assert!(mine.len() > 1 && mine[0].0 == std::process::id() && !admins.include(&mine));
+        fs::write(&admins.0, "999999999 5\nnonsense\n").unwrap();
+        admins.add(mine[1]).unwrap();
+        assert!(admins.include(&mine));
+        assert_eq!(fs::read_to_string(&admins.0).unwrap(), format!("{} {}\n", mine[1].0, mine[1].1), "those that ended are gone");
+        // Its parent is none, and neither is a later process with the same number.
+        assert!(!admins.include(&mine[2..]) && !admins.include(&[(mine[1].0, mine[1].1 + 1)]));
+        assert_eq!(parent_and_start("7 (a) b) S 34 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 999 21"), Some((34, 999)));
+    }
+
+    #[test]
+    fn knows_when_not_to_ask() {
+        let quiet = |text: &str| is_quiet(&text.split(' ').map(String::from).collect::<Vec<_>>());
+        for text in ["-n true", "-kn true", "-u root -n id", "-uroot -n id", "--non-interactive id", "--user=n -n id", "-E -n -- id"] {
+            assert!(quiet(text), "{text}");
+        }
+        for text in ["true -n", "-un id", "-u n id", "-- id -n", "sort -n", "--user=n id", "-p -n id", ""] {
+            assert!(!quiet(text), "{text}");
+        }
     }
 
     #[test]

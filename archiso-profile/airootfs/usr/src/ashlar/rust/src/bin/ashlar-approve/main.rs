@@ -13,14 +13,14 @@ mod gtk;
 mod hands;
 mod window;
 
-use ashlar_native::approve::{Answer, PROGRAM, Safe, command_text, name_of, process};
+use ashlar_native::approve::{Admins, Answer, PROGRAM, Safe, ancestors, command_text, is_quiet, name_of, process};
 use ashlar_native::lock::wait_text;
 use hands::Hands;
 use std::ffi::c_int;
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::fd::{AsRawFd, OwnedFd};
-use std::os::unix::fs::{OpenOptionsExt, chown};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, chown};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
@@ -28,13 +28,18 @@ use std::process::{Child, Command, ExitCode, Stdio};
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::{Duration, Instant, SystemTime};
 
-const USAGE: &str = "Usage: ashlar-approve <pin-check | pin-wait | pin-set | pin-clear | face-check | face-enroll | face-remove | step-back>\n\
+const USAGE: &str = "Usage: ashlar-approve <pin-check | pin-wait | pin-set | pin-clear | face-check | face-enroll | face-remove | admin-start | forget-approval | step-back>\n\
     Without a command it is what sudo asks for permission.";
 const FACEUNLOCK: &str = "/usr/local/bin/faceunlock";
 const FACE_FILE: &str = "/etc/keyboardpop/face/ashlar.npy";
 const USER: &str = "ashlar";
 const DESKTOP: &str = "/run/user/1000";
 const NOBODY: u32 = 65534;
+/// When the last approval was, in seconds since the start of the tablet: nobody can set that clock.
+const LAST: &str = "/run/ashlar-approve.last";
+const COUNTS_FOR: f64 = 15.0 * 60.0;
+const ADMINS: &str = "/run/ashlar-approve.admins";
+const AGY_ADMIN: &str = "/usr/local/bin/agy-admin";
 /// The window goes away when nothing happens for this long.
 const PATIENCE: Duration = Duration::from_secs(90);
 
@@ -175,11 +180,16 @@ fn ask(safe: &Safe, request: &Request) -> bool {
     allowed
 }
 
+/// What a process was started with
+fn words_of(process: u32) -> Vec<String> {
+    let text = fs::read(format!("/proc/{process}/cmdline")).unwrap_or_default();
+    let mut words: Vec<_> = text.split(|byte| *byte == 0).map(|word| String::from_utf8_lossy(word).into_owned()).collect();
+    words.pop(); // Every word ends with a 0.
+    words
+}
+
 /// The command after `sudo`, and the program that wants it
-fn who_asks(sudo: u32) -> (String, String) {
-    let text = fs::read(format!("/proc/{sudo}/cmdline")).unwrap_or_default();
-    let words: Vec<_> = text.split(|byte| *byte == 0).map(|word| String::from_utf8_lossy(word).into_owned()).collect();
-    let words = &words[1.min(words.len())..words.len().saturating_sub(1).max(1.min(words.len()))];
+fn who_asks(sudo: u32, words: &[String]) -> (String, String) {
     let mut next = sudo;
     for _ in 0..30 {
         let stat = fs::read_to_string(format!("/proc/{next}/stat")).unwrap_or_default();
@@ -192,19 +202,62 @@ fn who_asks(sudo: u32) -> (String, String) {
     (command_text(words), "a program in the background".into())
 }
 
+fn uptime() -> f64 {
+    let text = fs::read_to_string("/proc/uptime").unwrap_or_default();
+    text.split(' ').next().and_then(|seconds| seconds.parse().ok()).unwrap_or(0.0)
+}
+
+fn was_allowed_lately() -> bool {
+    let last = fs::read_to_string(LAST).ok().and_then(|text| text.parse::<f64>().ok());
+    last.is_some_and(|last| (0.0..COUNTS_FOR).contains(&(uptime() - last)))
+}
+
+/// Makes the program that called `sudo` administrator until it ends. It is `agy-admin`, which becomes agy then.
+fn start_admin(safe: &Safe) -> bool {
+    if !safe.is_set() {
+        return true;
+    }
+    let all = ancestors(getppid().unsigned_abs());
+    // `sudo` may be there twice. Only root's processes are passed over, or another program could name itself like that.
+    let is_roots = |id: u32| fs::metadata(format!("/proc/{id}")).is_ok_and(|process| process.uid() == 0);
+    let Some(caller) = all.iter().find(|(id, _)| !is_roots(*id)) else { return false };
+    if words_of(caller.0).get(1).is_none_or(|script| script != AGY_ADMIN) {
+        eprintln!("Only {AGY_ADMIN} can do this.");
+        return false;
+    }
+    let Ok(_turn) = turn("ashlar-approve.lock") else { return false };
+    let (command, _) = who_asks(caller.0, &words_of(caller.0)[1..]);
+    let allowed = ask(safe, &Request {
+        title: "Make Antigravity (AGY) administrator?".into(),
+        asked_by: "Only allow this if you have just started it yourself".into(),
+        command,
+        note: "Until it ends, it can change everything on this tablet without asking, also while the screen is locked.",
+        face: Path::new(FACE_FILE).exists(),
+    });
+    allowed && Admins(ADMINS.into()).add(*caller).is_ok()
+}
+
 fn for_sudo(safe: &Safe) -> bool {
     // A tablet without a PIN is open to everybody who holds it.
     if !safe.is_set() {
         return true;
     }
-    // Several may ask at the same moment. One answer is enough for them.
-    const LAST: &str = "/run/ashlar-approve.last";
-    let start = SystemTime::now();
-    let Ok(_turn) = turn("ashlar-approve.lock") else { return false };
-    if fs::metadata(LAST).and_then(|file| file.modified()).is_ok_and(|last| last > start) {
+    // `sudo` itself remembers nothing (timestamp_timeout=0): it would let everybody in after an AI that is administrator.
+    let sudo = getppid().unsigned_abs();
+    if Admins(ADMINS.into()).include(&ancestors(sudo)) || was_allowed_lately() {
         return true;
     }
-    let (command, asked_by) = who_asks(getppid().unsigned_abs());
+    let words = words_of(sudo);
+    let words = words.get(1..).unwrap_or_default();
+    if is_quiet(words) {
+        return false;
+    }
+    // Several may ask at the same moment. One answer is enough for them.
+    let Ok(_turn) = turn("ashlar-approve.lock") else { return false };
+    if was_allowed_lately() {
+        return true;
+    }
+    let (command, asked_by) = who_asks(sudo, words);
     let allowed = ask(safe, &Request {
         title: "Allow this as administrator?".into(),
         asked_by: format!("Asked by {asked_by}"),
@@ -213,7 +266,8 @@ fn for_sudo(safe: &Safe) -> bool {
         face: Path::new(FACE_FILE).exists(),
     });
     if allowed {
-        let _ = File::create(LAST).and_then(|mut file| file.write_all(b"\n"));
+        let _ = fs::remove_file(LAST).or_else(|_| io::Result::Ok(()))
+            .and_then(|()| File::options().write(true).create_new(true).mode(0o600).open(LAST)?.write_all(uptime().to_string().as_bytes()));
     }
     allowed
 }
@@ -274,6 +328,9 @@ fn main() -> ExitCode {
             println!("{}", if is_right { Answer::Right } else { Answer::Wrong }.line());
             return done(is_right);
         }
+        "admin-start" => return done(start_admin(&safe)),
+        // The screen was locked.
+        "forget-approval" => return done(fs::remove_file(LAST).is_ok() || !Path::new(LAST).exists()),
         "step-back" => return done(step_back(&safe).inspect_err(|error| eprintln!("Could not go back: {error}")).is_ok()),
         _ => {}
     }

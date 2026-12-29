@@ -44,9 +44,12 @@ const SETTINGS: [(&str, &str, &str, &str); 8] = [
     ("System, Updates & Timezone", "Update AshlarOS, show my changes, timezone, RAM", "system", "update system changes timezone clock ram"),
 ];
 
+const AGY_ADMIN: &str = "agy-admin";
+
 /// Program, title, what it does, and other words for it
-const ASSISTANTS: [(&str, &str, &str, &str); 5] = [
+const ASSISTANTS: [(&str, &str, &str, &str); 6] = [
     ("agy", "Antigravity CLI (agy)", "Launch interactive Antigravity AI coding session in Terminal", "ai agent antigravity agy gemini code cli"),
+    (AGY_ADMIN, "Antigravity as administrator", "Asks for your PIN once. Then it works without questions until it ends", "ai agent antigravity agy admin administrator root sudo"),
     ("claude", "Claude Code CLI", "Launch interactive Claude Code session in Terminal", "ai agent claude anthropic code cli"),
     ("grok", "Grok CLI", "Launch interactive Grok CLI session in Terminal", "ai agent grok xai cli"),
     ("gemini", "Gemini CLI", "Launch interactive Gemini CLI session in Terminal", "ai agent gemini google cli"),
@@ -130,6 +133,7 @@ impl Search {
         apps.retain(|app| !own(app));
         let removed = apps::removed_apps();
         let assistants = ASSISTANTS.iter().filter(|(program, ..)| !removed.iter().any(|app| app == program));
+        let assistants = assistants.filter(|(program, ..)| *program != AGY_ADMIN || is_installed("agy"));
         let assistants = assistants.map(|&(program, title, about, words)| {
             let installed = program == "airborne" || is_installed(program);
             Assistant { program, title, about, words, installed }

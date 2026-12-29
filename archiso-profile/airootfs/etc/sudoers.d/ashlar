@@ -1,8 +1,9 @@
 # Who may do what as administrator. sudo asks for the PIN or the face (ashlar-approve, through /etc/pam.d/ashlar-sudo).
-# One answer counts for 15 minutes, in all windows, and until the screen is locked.
+# One answer counts for 15 minutes, in all windows, and until the screen is locked. ashlar-approve remembers it, not
+# sudo: an AI that is administrator (agy-admin) must not open the door for every other program.
 # Try a change with `visudo -c -f` first: with a mistake in here nobody is administrator anymore.
 Defaults:ashlar pam_service=ashlar-sudo, passwd_tries=1, lecture=never
-Defaults:ashlar timestamp_type=global, timestamp_timeout=15
+Defaults:ashlar timestamp_timeout=0, noninteractive_auth
 ashlar ALL=(ALL:ALL) ALL
 
 # Everyday things, without a question. Each must do only what it says, whatever it is given: a program that takes the
@@ -13,4 +14,4 @@ ashlar ALL=(root) NOPASSWD: /usr/bin/touch /var/lib/ashlar/timezone-set
 ashlar ALL=(root) NOPASSWD: /usr/bin/tee /sys/bus/hid/drivers/hid-multitouch/unbind, /usr/bin/tee /sys/bus/hid/drivers/hid-multitouch/bind
 ashlar ALL=(root) NOPASSWD: /usr/local/sbin/ashlar-updater ^(check|list|prepare)$
 # These ask for the PIN themselves.
-ashlar ALL=(root) NOPASSWD: /usr/local/bin/ashlar-approve ^(pin-(check|wait|set|clear)|face-(check|enroll|remove))$
+ashlar ALL=(root) NOPASSWD: /usr/local/bin/ashlar-approve ^(pin-(check|wait|set|clear)|face-(check|enroll|remove)|admin-start|forget-approval)$

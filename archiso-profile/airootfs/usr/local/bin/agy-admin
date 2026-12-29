@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Antigravity (agy) as administrator: asks for the PIN or the face once. After that agy, and everything it starts, may
+# use sudo without a question until it ends, also while the screen is locked. No other program may.
+#
+#   agy-admin                        a chat in this terminal
+#   agy-admin -p "what to do"        one job, and then it ends. All other options of agy work, too
+agy="$HOME/.local/bin/agy"
+[[ -x "$agy" ]] || agy="$(command -v agy)" || { echo "Antigravity is not installed. Get it in the App Store." >&2; exit 1; }
+sudo -n /usr/local/bin/ashlar-approve admin-start || { echo "Not allowed, so Antigravity was not started." >&2; exit 1; }
+# Without --no-server a server in the background does the work, and that is not what was allowed.
+exec "$agy" --no-server --dangerously-skip-permissions "$@"

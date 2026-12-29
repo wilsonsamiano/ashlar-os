@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Hex Isle 3D
+Comment=Settle the island in 3D: solo, pass and play, or online
+Exec=ashlar-webapp run hex-isle-3d
+Icon=/usr/share/ashlar/icons/web-hex-isle-3d.svg
+Categories=Game;
+StartupWMClass=io.github.wilsonsamiano.HexIsle3d

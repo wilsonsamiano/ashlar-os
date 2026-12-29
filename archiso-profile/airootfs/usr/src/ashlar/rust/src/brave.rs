@@ -52,6 +52,11 @@ impl Notice {
         self.show(&format!("Downloading {name}"), &text, Some(percent), 0);
     }
 
+    /// The same, when nobody tells how much is here
+    pub fn fetching(&mut self, name: &str) {
+        self.show(&format!("Downloading {name}"), "This happens once. It opens by itself when it's ready.", None, 0);
+    }
+
     pub fn failed(&mut self, name: &str) {
         self.show(&format!("{name} could not be downloaded"), "Check the Wi-Fi and the free space, then tap it again.", None, 8);
     }
@@ -76,18 +81,23 @@ fn install(notice: &mut Notice) -> Result {
 
 /// Downloads Brave. False if that did not work, or if it is on its way already.
 pub fn first_download() -> bool {
+    download_first("brave", "Brave", is_installed, install)
+}
+
+/// Downloads an app that was opened for the first time. False if that did not work, or if it is on its way already.
+pub fn download_first(id: &str, name: &str, is_here: impl Fn() -> bool, install: impl FnOnce(&mut Notice) -> Result) -> bool {
     let mut notice = Notice::new(Path::new("notify-send"));
     // Held until it is installed, so a second tap can't download it twice.
-    let lock = File::create(runtime_dir().join("ashlar-brave.lock"));
+    let lock = File::create(runtime_dir().join(format!("ashlar-get-{id}.lock")));
     if lock.as_ref().is_ok_and(|lock| lock.try_lock().is_err()) {
-        notice.show("Brave is on its way", "It is still downloading.", None, 5);
+        notice.show(&format!("{name} is on its way"), "It is still downloading.", None, 5);
         return false;
     }
-    if is_installed() {
+    if is_here() {
         return true;
     }
-    notice.downloading("Brave", 0);
-    // Home closed itself to open Brave. Without it, the screen would stay empty all the while.
+    notice.fetching(name);
+    // Home closed itself to open the app. Without it, the screen would stay empty all the while.
     let home_screen = |action| {
         if !runtime_dir().join("ashlar-desktop-mode").exists() {
             let _ = Command::new(HOME_SCREEN).arg(action).stdin(Stdio::null()).status();
@@ -95,15 +105,14 @@ pub fn first_download() -> bool {
     };
     std::thread::sleep(Duration::from_millis(400));
     home_screen("open");
-    let done = install(&mut notice);
-    if let Err(error) = &done {
-        eprintln!("Brave: {error}");
-        notice.failed("Brave");
+    if let Err(error) = install(&mut notice) {
+        eprintln!("{name}: {error}");
+        notice.failed(name);
         return false;
     }
-    notice.show("Brave is ready", "It is opening now.", None, 3);
+    notice.show(&format!("{name} is ready"), "It is opening now.", None, 3);
     home_screen("close");
-    is_installed()
+    is_here()
 }
 
 #[cfg(test)]

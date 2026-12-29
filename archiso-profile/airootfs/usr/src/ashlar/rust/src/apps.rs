@@ -140,10 +140,12 @@ pub fn installed_apps() -> Vec<App> {
     let mut apps = HashMap::new();
     for entry in folders.iter().filter_map(|folder| fs::read_dir(folder).ok()).flatten().flatten() {
         let path = entry.path();
-        if path.extension().is_some_and(|end| end == "desktop")
-            && let Some(app) = read_launcher(&path)
-        {
-            apps.insert(app.id.clone(), app);
+        if path.extension().is_some_and(|end| end == "desktop") {
+            match read_launcher(&path) {
+                Some(app) => apps.insert(app.id.clone(), app),
+                // A hidden one hides the system's.
+                None => apps.remove(&path.file_stem().unwrap_or_default().to_string_lossy().to_lowercase()),
+            };
         }
     }
     for tool in crate::ai_apps::tools() {

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Tic-Tac-Toe
+Comment=Against the AI, two players, or online
+Exec=ashlar-webapp run tic-tac-toe
+Icon=/usr/share/ashlar/icons/web-tic-tac-toe.png
+Categories=Game;
+StartupWMClass=io.github.wilsonsamiano.TicTacToe

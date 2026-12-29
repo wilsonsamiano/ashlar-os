@@ -5,6 +5,7 @@
 //! own service worker keeps it available offline after the first visit.
 
 use crate::home;
+use crate::brave::download_first;
 use crate::recipes::{self, Result, Workplace, delete, fetch_json, program, run, say, write};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -300,6 +301,12 @@ impl WebApp {
     }
 }
 
+/// Installs the app if it was opened for the first time: some have a tile and a launcher from the start. False if it
+/// is not there after that.
+pub fn get_ready(app: &WebApp) -> bool {
+    app.installed() || download_first(app.id, app.name, || app.installed(), |_| app.install())
+}
+
 pub fn installed(id: &str) -> bool {
     app(id).is_ok_and(WebApp::installed)
 }
@@ -311,7 +318,12 @@ pub fn install(id: &str) -> Result {
 /// Saved games and settings stay in <id>/data, for when the app is installed again.
 pub fn remove(id: &str) -> Result {
     let app = app(id)?;
-    [app.folder().join("www"), app.folder().join("version"), app.launcher()].iter().try_for_each(|file| delete(file))
+    [app.folder().join("www"), app.folder().join("version"), app.launcher()].iter().try_for_each(|file| delete(file))?;
+    // The launcher that came with AshlarOS would show up again. The user's own replaces it.
+    if Path::new("/usr/share/applications").join(format!("{}.desktop", app.window_id())).exists() {
+        write(&app.launcher(), &format!("[Desktop Entry]\nType=Application\nName={}\nHidden=true\n", app.name))?;
+    }
+    Ok(())
 }
 
 pub fn update_all() -> bool {

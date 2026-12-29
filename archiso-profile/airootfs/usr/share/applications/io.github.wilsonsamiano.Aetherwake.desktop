@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Aetherwake
+Comment=Twin-stick space shooter with forge upgrades between waves
+Exec=ashlar-webapp run aetherwake
+Icon=/usr/share/ashlar/icons/web-aetherwake.png
+Categories=Game;
+StartupWMClass=io.github.wilsonsamiano.Aetherwake

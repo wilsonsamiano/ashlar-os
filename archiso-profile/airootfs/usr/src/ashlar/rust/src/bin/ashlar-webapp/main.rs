@@ -50,8 +50,8 @@ fn place_for(suggested: &str) -> PathBuf {
 }
 
 fn run(app: &'static WebApp) -> Result<(), String> {
-    if !app.installed() {
-        return Err(format!("{} is not installed", app.id));
+    if !web_apps::get_ready(app) {
+        return Err(format!("{} is not installed yet", app.id));
     }
     let id: &'static str = app.window_id().leak();
     let Some(listener) = app::only_one(id, &[]) else { return Ok(()) };

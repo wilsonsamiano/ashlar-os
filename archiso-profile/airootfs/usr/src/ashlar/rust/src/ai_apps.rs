@@ -7,6 +7,7 @@
 //! themselves).
 
 use crate::apps::App;
+use crate::json::Json;
 use crate::recipes::{self, Result, Workplace, fetch, fetch_json, files_in, is_in, is_program, program, run, say, write};
 use crate::{home, quote_word};
 use std::collections::BTreeSet;
@@ -114,6 +115,8 @@ enum Source {
     Cursor,
     Kiro,
     Devin,
+    /// The files of a release on GitHub: repository, tag, and what the name of the file for Linux ends with
+    Release(&'static str, &'static str, &'static str),
     /// An address that always serves the newest version
     Latest(&'static str),
 }
@@ -123,7 +126,7 @@ enum Source {
 type Desktop = (&'static str, &'static str, Source, &'static str, &'static [&'static str]);
 /// Every app has to use Wayland itself: that is lighter than Xwayland.
 const ELECTRON: &[&str] = &["--ozone-platform=wayland", "--enable-wayland-ime", "--wayland-text-input-version=3"];
-const DESKTOP: [Desktop; 10] = [
+const DESKTOP: [Desktop; 11] = [
     ("claude-desktop", "Claude Desktop", Source::Claude, "claude-desktop", ELECTRON),
     (
         "chatgpt-desktop",
@@ -158,7 +161,19 @@ const DESKTOP: [Desktop; 10] = [
         "anythingllm-desktop",
         ELECTRON,
     ),
+    // Wilson's own. It asks for administrator rights with pkexec: the folder "ask" turns that into the window for the PIN.
+    (
+        "ember-flasher",
+        "Ember Flasher",
+        Source::Release("wilsonsamiano/emberos", "flasher", "-linux-x86_64.tar.gz"),
+        "ember-flasher-gui",
+        // Without the second its window does not open, and with "ember" in its name it would be taken for the game.
+        &["PATH=/usr/local/lib/ashlar/ask:/usr/local/bin:/usr/bin", "SDL_VIDEO_WAYLAND_ALLOW_LIBDECOR=0", "SDL_VIDEO_WAYLAND_WMCLASS=flasher"],
+    ),
 ];
+/// Apps that open files: their kinds. The others get links.
+const OPENS: [(&str, &str); 1] =
+    [("ember-flasher", "application/vnd.efi.iso;application/x-cd-image;application/vnd.efi.img;application/x-raw-disk-image;")];
 
 enum Recipe {
     Script(&'static Script),
@@ -232,6 +247,19 @@ fn linked(page: &str, file: &str) -> Option<Version> {
     Some(Version { name: version, address, checksum: String::new() })
 }
 
+/// The file for this tablet in a release that is kept up to date. The one with the highest number in its name counts; one
+/// without a checksum does not.
+fn newest_file(release: &Json, ending: &str) -> Option<Version> {
+    let files = release.get("assets").map_or(&[][..], |files| files.list());
+    let files = files.iter().filter_map(|file| {
+        let (name, address) = (file.text("name").strip_suffix(ending)?, file.text("browser_download_url"));
+        let checksum = file.text("digest").strip_prefix("sha256:")?;
+        let number = name.rsplit('-').next().filter(|number| number.parse::<u64>().is_ok())?;
+        address.starts_with("https://").then(|| Version { name: number.into(), address: address.into(), checksum: checksum.into() })
+    });
+    files.max_by_key(|file| numbers(&file.name))
+}
+
 impl Source {
     fn newest(&self) -> Result<Version> {
         let version = |name: &str, address: &str, checksum: &str| {
@@ -259,6 +287,10 @@ impl Source {
             Source::Devin => {
                 let answer = fetch_json("https://windsurf-stable.codeium.com/api/update/linux-x64/stable/latest")?;
                 version(answer.text("windsurfVersion"), answer.text("url"), answer.text("sha256hash"))
+            }
+            Source::Release(repository, tag, ending) => {
+                let release = fetch_json(&format!("https://api.github.com/repos/{repository}/releases/tags/{tag}"))?;
+                newest_file(&release, ending)
             }
             Source::Latest(address) => {
                 let (address, name) = recipes::version_at(address)?;
@@ -347,7 +379,9 @@ fn install_desktop((id, name, source, inside, words): &Desktop) -> Result {
     let size = |path: &&PathBuf| fs::metadata(path).map_or(0, |file| file.len());
     let ends = |path: &Path, wanted: &str| path.extension().is_some_and(|end| end == wanted) && path.is_file();
     let pictures = files.iter().filter(|path| ends(path, "png") && size(path) > 2000 && may_be_icon(&path.to_string_lossy()));
-    let mut icon = id.to_string(); // the icon theme's own, for an app that ships none
+    let own = format!("/usr/share/ashlar/icons/app-{id}.png");
+    // For an app that ships none: ours, or else the one of the icon theme
+    let mut icon = if Path::new(&own).exists() { own } else { id.to_string() };
     if let Some(picture) = pictures.max_by_key(size) {
         icon = format!("ashlar-ai-{id}");
         let icons = home(".local/share/icons/hicolor/512x512/apps");
@@ -355,11 +389,14 @@ fn install_desktop((id, name, source, inside, words): &Desktop) -> Result {
     }
     let shipped = files.iter().filter(|path| ends(path, "desktop")).filter_map(|path| fs::read(path).ok());
     let shipped: String = shipped.map(|text| String::from_utf8_lossy(&text).into_owned() + "\n").collect();
-    let kinds = link_kinds(&shipped);
-    let class = shipped.lines().find_map(|line| line.strip_prefix("StartupWMClass="));
+    let opens = OPENS.iter().find(|app| app.0 == *id);
+    let kinds = opens.map_or_else(|| link_kinds(&shipped), |app| app.1.into());
+    let given = if opens.is_some() { "%f" } else { "%U" };
+    let own_class = words.iter().find_map(|word| word.strip_prefix("SDL_VIDEO_WAYLAND_WMCLASS="));
+    let class = own_class.or_else(|| shipped.lines().find_map(|line| line.strip_prefix("StartupWMClass=")));
     let line = |key: &str, value: &str| if value.is_empty() { String::new() } else { format!("{key}={value}\n") };
     let launchers = home(".local/share/applications");
-    let text = format!("[Desktop Entry]\nType=Application\nName={name}\nExec={} %U\nIcon={icon}\nCategories=Development;\n", launcher.display());
+    let text = format!("[Desktop Entry]\nType=Application\nName={name}\nExec={} {given}\nIcon={icon}\nCategories=Development;\n", launcher.display());
     let text = text + &line("MimeType", &kinds) + &line("StartupWMClass", class.unwrap_or_default().trim());
     write(&launchers.join(format!("{id}.desktop")), &text)?;
     let _ = Command::new("update-desktop-database").arg(&launchers).stderr(std::process::Stdio::null()).status();
@@ -548,6 +585,22 @@ mod tests {
         assert_eq!((found.name.as_str(), found.address.as_str()), ("2.43.1", "https://x.y/v/2.43.1-77/linux-x64/App.tar.gz"));
         assert_eq!(linked(page, "App%20IDE.tar.gz").unwrap().name, "3.0.0");
         assert_eq!(linked(page, "Other.tar.gz"), None);
+    }
+
+    #[test]
+    fn finds_the_newest_file_of_a_release() {
+        let file = |name: &str, digest: &str| format!(r#"{{"name":"{name}","browser_download_url":"https://x.y/{name}","digest":"{digest}"}}"#);
+        let files = [
+            file("app-linux.tgz", "sha256:a"),
+            file("app-9-linux.tgz", "sha256:b"),
+            file("app-10-linux.tgz", "sha256:c"),
+            file("app-11-linux.tgz", ""),
+            file("app-12-macos.zip", "sha256:d"),
+        ];
+        let release = Json::parse(&format!(r#"{{"assets":[{}]}}"#, files.join(","))).unwrap();
+        let found = newest_file(&release, "-linux.tgz").unwrap();
+        assert_eq!((found.name.as_str(), found.address.as_str(), found.checksum.as_str()), ("10", "https://x.y/app-10-linux.tgz", "c"));
+        assert_eq!(newest_file(&release, "-windows.zip"), None);
     }
 
     #[test]

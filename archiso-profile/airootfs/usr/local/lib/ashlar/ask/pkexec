@@ -1,0 +1,8 @@
+#!/bin/sh
+# For an app that asks for administrator rights with pkexec, which has no window here to ask with. This folder comes
+# first in the PATH of such an app (see ai_apps.rs), so that it gets AshlarOS's own window for the PIN or the face.
+sudo -- "$@"
+code=$?
+# After a refusal sudo ends with 1, and pkexec with 126.
+[ "$code" = 1 ] && exit 126
+exit "$code"

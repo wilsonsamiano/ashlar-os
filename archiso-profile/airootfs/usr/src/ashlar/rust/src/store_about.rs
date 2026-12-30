@@ -214,6 +214,15 @@ const ABOUT: &[About] = &[
         "Room for the apps you choose. Those with AI can also need an account.",
     ),
     app(
+        "ember-flasher",
+        "Wilson Samiano",
+        "https://github.com/wilsonsamiano/emberos",
+        "Writes Ember OS, or an image file of your own, to a memory card or USB stick, and reads it back to check it. For an \
+         ISO file, press and hold it in Files and choose Open with Ember Flasher.\n\n\
+         Everything on the card or stick is erased. Check that you have chosen the right one.",
+        "A memory card or USB stick. Writing asks for your PIN or face.",
+    ),
+    app(
         "claude-desktop",
         "Anthropic",
         "https://claude.com/download",

@@ -84,6 +84,18 @@
     "icon_name": "/usr/share/ashlar/icons/web-army-whtr.png"
   },
   {
+    "id": "ember-flasher",
+    "name": "Ember Flasher",
+    "category": "My Apps",
+    "desc": "Write system images to a USB stick or memory card",
+    "backend": "ai",
+    "pkg": "ember-flasher",
+    "cmd": "ember-flasher",
+    "glyph": "\ud83d\udd25",
+    "color": "#c84020",
+    "icon_name": "/usr/share/ashlar/icons/app-ember-flasher.png"
+  },
+  {
     "id": "vpn-unlimited",
     "name": "VPN Unlimited",
     "category": "Utilities",
@@ -1246,18 +1258,6 @@
     "glyph": "\ud83e\uddf9",
     "color": "#2d89ef",
     "icon_name": "bleachbit"
-  },
-  {
-    "id": "impression",
-    "name": "Impression",
-    "category": "Utilities",
-    "desc": "Graphical USB ISO image flasher",
-    "backend": "flatpak",
-    "pkg": "io.gitlab.adhami3310.Impression",
-    "cmd": "flatpak run io.gitlab.adhami3310.Impression",
-    "glyph": "\ud83d\udcbf",
-    "color": "#5133ab",
-    "icon_name": "io.gitlab.adhami3310.Impression"
   },
   {
     "id": "remmina",

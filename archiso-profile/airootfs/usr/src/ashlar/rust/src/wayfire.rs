@@ -89,22 +89,28 @@ pub fn windows() -> Vec<Window> {
     list.list().iter().filter_map(window).collect()
 }
 
-/// The compositor's own number for each of these windows. The two lists number windows differently, so
-/// they are paired by app and title. Windows that share both are paired in the order they were opened,
-/// which both lists follow.
-pub fn match_views(windows: &[Window], views: &Json) -> Vec<Option<u64>> {
-    let mut pool: Vec<(u64, &str, &str)> = views
-        .list()
-        .iter()
-        .filter(|view| view.text("role") == "toplevel" && view.flag("mapped", true))
-        .filter_map(|view| Some((view.number("id")? as u64, view.text("app-id"), view.text("title"))))
-        .collect();
-    pool.sort();
-    let mut take = |window: &Window| {
-        let at = pool.iter().position(|(_, app, title)| *app == window.app_id && *title == window.title)?;
-        Some(pool.remove(at).0)
+/// The open windows with the compositor's own numbers, oldest first. A window keeps this number for as long as it is there.
+/// Those of `ashlar-toplevel` are only good until the next window closes: then the ones after it move up.
+/// None when the compositor did not answer.
+pub fn open_windows(wayfire: &mut Wayfire) -> Option<Vec<Window>> {
+    Some(windows_among(&wayfire.call("window-rules/list-views", object([]))?))
+}
+
+fn windows_among(views: &Json) -> Vec<Window> {
+    let window = |view: &Json| {
+        Some(Window {
+            id: view.number("id")? as u64,
+            app_id: view.text("app-id").to_string(),
+            title: view.text("title").to_string(),
+            activated: view.flag("activated", false),
+            minimized: view.flag("minimized", false),
+        })
     };
-    windows.iter().map(&mut take).collect()
+    // One that is not mapped is gone, or was never seen. A minimized one still is.
+    let open = views.list().iter().filter(|view| view.text("role") == "toplevel" && view.flag("mapped", true));
+    let mut windows: Vec<Window> = open.filter_map(window).collect();
+    windows.sort_by_key(|window| window.id);
+    windows
 }
 
 /// Whether a window that a finger has let go stays there. `y` is the height, from 0 to 1. One that was carried closes only
@@ -182,15 +188,15 @@ mod tests {
     }
 
     #[test]
-    fn pairs_windows_by_app_title_and_age() {
+    fn open_windows_are_those_that_can_be_seen_or_are_minimized() {
         let views = Json::parse(
-            r#"[{"id":9,"role":"toplevel","app-id":"foot","title":"a"},{"id":4,"role":"toplevel","app-id":"foot","title":"a"},
-                {"id":2,"role":"desktop-environment","app-id":"foot","title":"a"},
-                {"id":5,"role":"toplevel","mapped":false,"app-id":"x","title":"y"}]"#,
+            r#"[{"id":9,"role":"toplevel","app-id":"foot","title":"a","mapped":true,"activated":true},
+                {"id":4,"role":"toplevel","app-id":"foot","title":"a","mapped":true,"minimized":true},
+                {"id":2,"role":"desktop-environment","app-id":"ashlar-cascade","title":"a","mapped":true},
+                {"id":5,"role":"toplevel","mapped":false,"app-id":"steam","title":"y"}]"#,
         );
-        let window = |id, app: &str, title: &str| Window { id, app_id: app.into(), title: title.into(), activated: false, minimized: false };
-        let windows = [window(1, "foot", "a"), window(2, "x", "y"), window(3, "foot", "a"), window(4, "foot", "a")];
-        assert_eq!(match_views(&windows, &views.unwrap()), [Some(4), None, Some(9), None]);
+        let windows = windows_among(&views.unwrap());
+        assert_eq!(windows.iter().map(|window| (window.id, window.activated, window.minimized)).collect::<Vec<_>>(), [(4, false, true), (9, true, false)]);
     }
 
     #[test]

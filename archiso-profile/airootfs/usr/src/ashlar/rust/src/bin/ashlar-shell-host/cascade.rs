@@ -15,7 +15,8 @@ use crate::camera::Camera;
 use crate::gtk::{self, Align, Fit, Layer, Object, Style};
 use ashlar_native::apps::Icons;
 use ashlar_native::cascade_anim::{self as anim, Layout};
-use ashlar_native::wayfire::{self, Window};
+use ashlar_native::json::object;
+use ashlar_native::wayfire::{Wayfire, Window};
 use ashlar_native::{home, now_s, spawn_shell};
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
@@ -23,6 +24,10 @@ use std::rc::{Rc, Weak};
 /// Sharp on the Surface's 150 % screen
 const PICTURE_SCALE: f64 = 1.5;
 const PICTURE_REFRESH_MS: u32 = 110;
+/// After this many pictures it looks which windows are open.
+const WINDOWS_EVERY: usize = 5;
+/// A window that was closed here and is still open after this time asks something first, and gets its card back.
+const ASKS_S: f64 = 1.5;
 /// The cards behind the front one, and all of them at first, have pictures of this part of the size.
 const SMALL: f64 = 0.5;
 /// A finger that moves less than this taps.
@@ -52,8 +57,6 @@ const SUPER: u32 = 1 << 26 | 1 << 27 | 1 << 28; // and Hyper and Meta, which som
 struct Card {
     /// None is the desktop
     window: Option<Window>,
-    /// The number the compositor knows the window by
-    view: Option<u64>,
     widget: Object,
     /// Not on a card that shows the app's icon
     picture: Option<Object>,
@@ -64,6 +67,26 @@ struct Card {
 }
 
 impl Card {
+    fn of_window(window: Window, layout: &Layout, camera: &mut Camera, icons: &mut Option<Icons>) -> Card {
+        let texture = camera.small_picture(window.id, SMALL);
+        let picture = texture.as_ref().map(|texture| gtk::picture(texture, Fit::Fill));
+        let (card_w, card_h) = (layout.card_w, layout.card_h);
+        let (widget, size) = match (&texture, &picture) {
+            (Some(texture), Some(picture)) => {
+                let (w, h) = texture.texture_size();
+                let (w, h) = (f64::from(w), f64::from(h));
+                let fit = (card_w / w).min(card_h / h);
+                (picture_card(layout, picture, (w * fit) as i32, (h * fit) as i32), (w * fit, h * fit))
+            }
+            _ => (icon_card(layout, &window.app_id, &window.title, icons.get_or_insert_with(Icons::load)), (card_w, card_h)),
+        };
+        Card { window: Some(window), widget, picture, size, look: Cell::new((true, false)) }
+    }
+
+    fn id(&self) -> Option<u64> {
+        self.window.as_ref().map(|window| window.id)
+    }
+
     fn title(&self) -> &str {
         match &self.window {
             Some(window) => [&window.title, &window.app_id].into_iter().find(|s| !s.is_empty()).map_or("Window", |s| s),
@@ -109,6 +132,8 @@ pub struct Cascade {
     lift_from: Cell<f64>,
     lift_since: Cell<Option<f64>>,
     camera: RefCell<Camera>,
+    /// The windows that were closed here, and when
+    dismissed: RefCell<Vec<(u64, f64)>>,
     /// Opened with Super+Tab
     hold_super: bool,
     saw_super: Cell<bool>,
@@ -149,44 +174,26 @@ impl Cascade {
         });
         STYLE.with(|_| ());
 
-        // The window in use first, so that Super+Tab goes to another one.
-        let mut windows = wayfire::windows();
-        windows.sort_by_key(|window| !window.activated);
         let screen = gtk::monitor()?;
         let (width, height) = gtk::size(&screen);
         let layout = Layout::of_screen(width.into(), height.into());
         let (card_w, card_h) = (layout.card_w, layout.card_h);
         let mut camera = Camera::new("cascade", card_w * PICTURE_SCALE, card_h * PICTURE_SCALE);
-        let views = camera.views(&windows);
+        // The window in use first, so that Super+Tab goes to another one. A busy compositor gets a second chance.
+        let mut windows = camera.windows().or_else(|| camera.windows()).unwrap_or_default();
+        windows.sort_by_key(|window| !window.activated);
 
         let own = home(".config/ashlar/wallpaper.png");
         let wallpaper = if own.exists() { own } else { "/usr/share/ashlar/aurora.png".into() };
         let wallpaper = gtk::texture_from_file(&wallpaper);
 
         let mut icons = None;
-        let mut cards: Vec<_> = windows
-            .into_iter()
-            .zip(views)
-            .map(|(window, view)| {
-                let texture = view.and_then(|view| camera.small_picture(view, SMALL));
-                let picture = texture.as_ref().map(|texture| gtk::picture(texture, Fit::Fill));
-                let (widget, size) = match (&texture, &picture) {
-                    (Some(texture), Some(picture)) => {
-                        let (w, h) = texture.texture_size();
-                        let (w, h) = (f64::from(w), f64::from(h));
-                        let fit = (card_w / w).min(card_h / h);
-                        (picture_card(&layout, picture, (w * fit) as i32, (h * fit) as i32), (w * fit, h * fit))
-                    }
-                    _ => (icon_card(&layout, &window.app_id, &window.title, icons.get_or_insert_with(Icons::load)), (card_w, card_h)),
-                };
-                Card { window: Some(window), view, widget, picture, size, look: Cell::new((true, false)) }
-            })
-            .collect();
+        let mut cards: Vec<_> = windows.into_iter().map(|window| Card::of_window(window, &layout, &mut camera, &mut icons)).collect();
         let desktop = match &wallpaper {
             Some(wallpaper) => picture_card(&layout, &gtk::picture(wallpaper, Fit::Cover), card_w as i32, card_h as i32),
             None => icon_card(&layout, "Desktop", "Ashlar Glass Desktop", icons.get_or_insert_with(Icons::load)),
         };
-        cards.push(Card { window: None, view: None, widget: desktop, picture: None, size: (card_w, card_h), look: Cell::new((true, false)) });
+        cards.push(Card { window: None, widget: desktop, picture: None, size: (card_w, card_h), look: Cell::new((true, false)) });
 
         let stage = gtk::fixed().unclipped().halign(Align::Start).valign(Align::Start);
         for card in &cards {
@@ -209,6 +216,7 @@ impl Cascade {
             lift_from: Cell::new(0.0),
             lift_since: Cell::new(None),
             camera: RefCell::new(camera),
+            dismissed: RefCell::default(),
             hold_super: step.is_some(),
             saw_super: Cell::new(false),
             checked_super: Cell::new(false),
@@ -235,6 +243,9 @@ impl Cascade {
         gtk::every(PICTURE_REFRESH_MS, move || {
             let Some(cascade) = me.upgrade() else { return false };
             turn += 1;
+            if turn % WINDOWS_EVERY == 0 {
+                cascade.follow_windows();
+            }
             cascade.refresh_picture(turn);
             !cascade.closing.get()
         });
@@ -462,30 +473,74 @@ impl Cascade {
     /// Closes the front window and lets the card behind it take the front. False when the front
     /// card is the desktop, which is not a window.
     fn dismiss_front(&self) -> bool {
-        let mut cards = self.cards.borrow_mut();
+        let cards = self.cards.borrow();
         let count = cards.len();
         if count == 0 {
             return false;
         }
         let front = anim::front_card(self.position.get(), count);
-        let Some(id) = cards[front].window.as_ref().map(|window| window.id) else {
-            return false;
-        };
-        let widget = cards[front].widget.clone();
-        cards.remove(front);
-        let at = anim::after_dismiss(front, count) as f64;
+        let Some(id) = cards[front].id() else { return false };
         drop(cards);
-        self.stage.remove(&widget);
+        self.take_card(front);
         self.lift.set(0.0);
-        self.position.set(at);
-        self.from.set(at);
-        self.target.set(at);
+        self.rest_at(anim::after_dismiss(front, count));
+        self.dismissed.borrow_mut().push((id, now_s()));
+        Wayfire::default().call("window-rules/close-view", object([("id", (id as f64).into())]));
+        true
+    }
+
+    fn take_card(&self, at: usize) {
+        let card = self.cards.borrow_mut().remove(at);
+        self.stage.remove(&card.widget);
+    }
+
+    /// Shows this card in front at once, after the cards have changed.
+    fn rest_at(&self, card: usize) {
+        self.position.set(card as f64);
+        self.from.set(card as f64);
+        self.target.set(card as f64);
         self.flipping.set(None);
         self.order.borrow_mut().clear();
-        spawn_shell(&format!("/usr/local/bin/ashlar-toplevel close {id}"));
         self.show_title();
         self.arrange(1.0);
-        true
+    }
+
+    /// Takes away the cards of windows that have closed, and adds those of new ones. Never while something moves.
+    fn follow_windows(&self) {
+        if self.moving.get() || self.swipe.get().is_some() || self.closing.get() {
+            return;
+        }
+        let Some(windows) = self.camera.borrow_mut().windows() else { return };
+        let now = now_s();
+        self.dismissed.borrow_mut().retain(|(_, when)| now - when < ASKS_S);
+        let cards = self.cards.borrow();
+        let front = anim::front_card(self.position.get(), cards.len());
+        let front_id = cards[front].id();
+        let is_open = |id: u64| windows.iter().any(|window| window.id == id);
+        let gone: Vec<usize> = (0..cards.len()).rev().filter(|at| cards[*at].id().is_some_and(|id| !is_open(id))).collect();
+        let is_known = |id: u64| cards.iter().any(|card| card.id() == Some(id)) || self.dismissed.borrow().iter().any(|(other, _)| *other == id);
+        let new: Vec<Window> = windows.iter().filter(|window| !is_known(window.id)).cloned().collect();
+        drop(cards);
+        if gone.is_empty() && new.is_empty() {
+            return;
+        }
+        let before = gone.iter().filter(|at| **at < front).count();
+        for at in gone {
+            self.take_card(at);
+        }
+        let mut icons = None;
+        for window in new {
+            let card = Card::of_window(window, &self.layout, &mut self.camera.borrow_mut(), &mut icons);
+            self.stage.put(&card.widget, 0, 0);
+            let mut cards = self.cards.borrow_mut();
+            let last = cards.len() - 1; // The desktop stays the last one.
+            cards.insert(last, card);
+        }
+        let cards = self.cards.borrow();
+        // The same card stays in front. If that one has closed, the one behind it is.
+        let front = cards.iter().position(|card| card.id() == front_id).unwrap_or((front - before).min(cards.len() - 1));
+        drop(cards);
+        self.rest_at(front);
     }
 
     /// Lets the stack come to rest at this card.
@@ -594,15 +649,17 @@ impl Cascade {
         if self.closing.get() {
             return;
         }
-        let command = {
-            let cards = self.cards.borrow();
-            let front = &cards[anim::front_card(self.target.get(), cards.len())];
-            match &front.window {
-                Some(window) => format!("sleep 0.06 && /usr/local/bin/ashlar-toplevel activate {}", window.id),
-                None => "sleep 0.06 && /usr/local/bin/ashlar-toplevel show-desktop".into(),
-            }
-        };
-        spawn_shell(&command);
+        let cards = self.cards.borrow();
+        let window = cards[anim::front_card(self.target.get(), cards.len())].id();
+        drop(cards);
+        match window {
+            Some(id) => gtk::once_after(60, move || {
+                let (mut wayfire, id) = (Wayfire::default(), id as f64);
+                wayfire.call("wm-actions/set-minimized", object([("view_id", id.into()), ("state", false.into())]));
+                wayfire.call("window-rules/focus-view", object([("id", id.into())]));
+            }),
+            None => spawn_shell("sleep 0.06 && /usr/local/bin/ashlar-toplevel show-desktop"),
+        }
         self.close();
     }
 
@@ -636,7 +693,7 @@ impl Cascade {
             live[turn / 2 % live.len()]
         };
         let part = if index == front { 1.0 } else { SMALL };
-        let Some(view) = cards[index].view else { return };
+        let Some(view) = cards[index].id() else { return };
         let Some(picture) = cards[index].picture.clone() else { return };
         drop(cards);
         if let Some(texture) = self.camera.borrow_mut().small_picture(view, part) {

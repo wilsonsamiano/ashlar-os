@@ -1,7 +1,7 @@
 //! Takes pictures of windows, through the ashlar-glass-anim plugin of the compositor
 
 use crate::gtk::{self, Object};
-use ashlar_native::json::{Json, object};
+use ashlar_native::json::object;
 use ashlar_native::runtime_dir;
 use ashlar_native::wayfire::{self, Wayfire, Window};
 use std::path::PathBuf;
@@ -20,10 +20,9 @@ impl Camera {
         Camera { wayfire: Wayfire::default(), file, width: width.floor(), height: height.floor() }
     }
 
-    /// The numbers that `picture` needs for these windows
-    pub fn views(&mut self, windows: &[Window]) -> Vec<Option<u64>> {
-        let views = self.wayfire.call("window-rules/list-views", object([])).unwrap_or(Json::Null);
-        wayfire::match_views(windows, &views)
+    /// The open windows, with the numbers that a picture needs. None when the compositor did not answer.
+    pub fn windows(&mut self) -> Option<Vec<Window>> {
+        wayfire::open_windows(&mut self.wayfire)
     }
 
     /// How the window looks right now, also when it is minimized, in a part of the size

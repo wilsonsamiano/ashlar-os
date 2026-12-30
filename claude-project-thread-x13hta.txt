@@ -1,7 +1,7 @@
 AshlarOS update 1
 branch claude/project-thread-x13hta
-commit 05a0111818f77c3c28bc7b961a99ef365a004455
-time 1798612218
+commit 0763ddc6469b5b27de670369bd4ea1948db92afb
+time 1798616315
 file 3b3684ddf24e77208e2698fd310f8fc52d446f40cd47aa1073b99209ad925448 .github/workflows/ci.yml
 file bb42be9e36ff011e69146338c6dfb2f619a24d3acbc117152bad48eb4c14133b .github/workflows/release.yml
 file 33366340804b277c276c496e9f930376091e69100727027a17abcb740797038e .gitignore
@@ -404,7 +404,7 @@ file 671486856c6ac54790824a2de9d37dd50ef5ccc0021817ea8d10432b525935a9 archiso-pr
 file 75b9c786bc747b58b2be85dacc5481811fee1bb7f73de96d760afdbb2ee23b58 archiso-profile/pacman.conf
 file 8e9bf3b214185eb556be3f157665b38fe929f069991b1184ddc48af691e8b29f archiso-profile/profiledef.sh
 program 45abb6e0c4bfd1986e976049e9e801a1238f4c3a229c5393ac555659ecedeb1e build-keyboardpop.sh
-program b689d561951b44d2287087c24e7d5831dc3eb065f2a6d2a78786946518c13ac1 build.sh
+program fafce121d5dbb51724da5e665090793b04035e64fc6a8f4a86b75f3b04de3034 build.sh
 program 53f2c0c353501ef19d67e33ac91097b6e9dd9a2518ca1f3925ba4b05c43dd4c2 fetch-assets.sh
 file bb73b695759f3c64b2905dbadac942fce91e6fe6a32b498b94132da5062310dc scripts/generate-boot-splash.py
 program 5ac204aeb20ad09895fa9ea60268ea7ff423f350c7e3fb3ec6825c0cf2f9b9fa test-vm.sh
@@ -416,6 +416,6 @@ program 9f2fb52068613778639e3e6bf05d56d2aad04663f0658f4883b1d85cd6ced9fb update.
 -----BEGIN SSH SIGNATURE-----
 U1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgIuURVwaM/I35MMNH4MBugEuZ+v
 qT+I94s9HH05DJRfcAAAANYXNobGFyLXVwZGF0ZQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtz
-c2gtZWQyNTUxOQAAAEBHUvqs8+0dntN9LXOAROqZOwCvRSVfFfCxzw3Vp+4Ae+f6+wdNhv
-OugOkF4rSOAS2fmqfUz+V+zf1qXTSaU8wM
+c2gtZWQyNTUxOQAAAECQzGXKoZFzifzpEz6hCH/y1O3Bz51/+DawlLC9V8GKPG7b5wz137
+PLHCugTzyYNmFIS/WnSld8PkdiyspuZxII
 -----END SSH SIGNATURE-----

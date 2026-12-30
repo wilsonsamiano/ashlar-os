@@ -18,10 +18,14 @@ pub const DRAG_WAIT_MS: u32 = 180;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Act {
     Move(f64, f64),
+    /// To this place, in parts of the screen
+    At(f64, f64),
     Button(u32, bool),
     Scroll(f64, f64),
     /// The fingers have let go, so the page may glide on
     ScrollEnd,
+    /// A mouse wheel: sideways or not, how far, and how many notches
+    Wheel(bool, f64, i32),
 }
 
 struct Finger {
@@ -165,6 +169,14 @@ impl Pointer {
         let fixed = |number: f64| (number * 256.0).round() as i32 as u32;
         match act {
             Act::Move(across, down) => self.send(0, &[now, fixed(across), fixed(down)]),
+            Act::At(across, down) => {
+                let part = |part: f64| (part.clamp(0.0, 1.0) * 10_000.0) as u32;
+                self.send(1, &[now, part(across), part(down), 10_000, 10_000]);
+            }
+            Act::Wheel(sideways, way, notches) => {
+                self.send(5, &[0]); // from a wheel
+                self.send(7, &[now, u32::from(sideways), fixed(way), notches as u32]);
+            }
             Act::Button(button, down) => self.send(2, &[now, button, u32::from(down)]),
             Act::Scroll(across, down) => {
                 self.send(5, &[1]); // from fingers

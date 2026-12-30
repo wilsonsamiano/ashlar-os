@@ -473,7 +473,14 @@ impl Backup {
     /// One at a time
     fn alone(&self) -> Result<File> {
         let file = File::create(self.folder.join("lock")).map_err(|error| error.to_string())?;
-        file.try_lock().map_err(|_| "A backup is running already.".to_string())?;
+        // A program that is being started at this moment holds the lock of the step before a little longer.
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        while file.try_lock().is_err() {
+            if std::time::Instant::now() > end {
+                return Err("A backup is running already.".into());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
         Ok(file)
     }
 

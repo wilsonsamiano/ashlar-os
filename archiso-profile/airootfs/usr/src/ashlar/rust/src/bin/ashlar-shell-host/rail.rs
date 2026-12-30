@@ -4,7 +4,7 @@
 use crate::gtk::{self, Align, Layer, Object, Screen, Style};
 use crate::panel::{CLOSED_AFTER_MS, EdgePanel};
 use ashlar_native::network::{self, Network};
-use ashlar_native::{apps, clock, power, runtime_dir, spawn_shell, used_memory, volume};
+use ashlar_native::{apps, clock, link, power, runtime_dir, spawn_shell, used_memory, volume};
 use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::process::Command;
@@ -156,6 +156,10 @@ impl Rail {
             starts(button("ashlar-logo.svg", "▤", "Home"), "/usr/local/bin/ashlar-desktop exit");
         }
         starts(button("rail-touchpad.svg", "▭", "Touchpad"), "/usr/local/bin/ashlar-open touchpad toggle");
+        // With a paired computer: this keyboard and pointer work there.
+        if !link::devices().is_empty() {
+            starts(button("rail-share.svg", "⇄", "Other PC"), "/usr/local/bin/ashlar-link use");
+        }
         self.on_click(&button("rail-controls.svg", "≡", "Controls"), |rail| {
             if !rail.pulled.get() {
                 rail.show_controls();

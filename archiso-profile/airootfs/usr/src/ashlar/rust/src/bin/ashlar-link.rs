@@ -6,12 +6,15 @@
 //!   ask <computer> <request>      status, lock, restart, update, mute, volume 40, apps, open <app>, clipboard
 //!   text <computer> <text>        Onto its clipboard. A link is opened.
 //!   send <computer> <file>…       Into its Downloads
+//!   use [computer]                This keyboard, mouse and touchpad work there. The same again brings them back.
+//!   delay <computer>              How fast the line to it is
 //!   start                         Starts the background program if it is on (after the desktop)
 //!   run                           The background program: about 1 MB, and the SSH server
+//!   edge                          Waits for the pointer at the edge chosen in the window: about 1 MB
 //!   serve <id>                    For the SSH server: answers a paired computer
 
 use ashlar_native::link::{self, Device};
-use ashlar_native::{link_serve, lock, runtime_dir, settings, stop_on_signals, stopping, terminate};
+use ashlar_native::{link_serve, share, spawn, lock, runtime_dir, settings, stop_on_signals, stopping, terminate};
 use std::error::Error;
 use std::fs;
 use std::io::{self, Write};
@@ -96,8 +99,23 @@ fn main() -> ExitCode {
         ["serve", id] => serve(id),
         ["start"] => {
             link::apply();
+            share::apply();
             Ok(String::new())
         }
+        ["use"] | ["use", _] if share::stop() => Ok(String::new()),
+        ["use", ref name @ ..] if name.len() < 2 => {
+            stop_on_signals();
+            let device = name.first().map_or_else(share::usual, |name| named(name));
+            // It is started by a button or a key, so nobody would see an answer.
+            device.and_then(|device| share::take_over(&device, None)).map(|()| String::new()).inspect_err(|why| {
+                spawn(&["notify-send", "-a", "Ashlar Link", "-t", "5000", "Keyboard and pointer stay here", why]);
+            })
+        }
+        ["edge"] => {
+            stop_on_signals();
+            share::wait_at_edge().map(|()| String::new())
+        }
+        ["delay", name] => named(name).and_then(|device| share::measure(&device)),
         ["on"] => switch(true),
         ["off"] => switch(false),
         ["status"] => Ok(if link::is_running() { "On" } else { "Off" }.into()),
@@ -108,7 +126,7 @@ fn main() -> ExitCode {
             let sent: Result<Vec<String>, String> = files.iter().map(|file| link::send_file(&device, Path::new(file), |_| ())).collect();
             Ok(sent?.join("\n"))
         }),
-        _ => Err("Usage: ashlar-link <on | off | status | list | ask <computer> <request> | text <computer> <text> | send <computer> <file>…>".into()),
+        _ => Err("Usage: ashlar-link <on | off | status | list | use [computer] | delay <computer> | ask <computer> <request> | text <computer> <text> | send <computer> <file>…>".into()),
     };
     // For another computer both are the answer, and only the exit code tells them apart.
     let (text, worked) = match answer {

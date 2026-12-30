@@ -1,9 +1,10 @@
 //! The part of the Wayland protocol that every program needs which talks to the desktop by itself.
 
 use crate::runtime_dir;
+use std::collections::VecDeque;
 use std::ffi::{c_int, c_void};
 use std::io::{Read, Write};
-use std::os::fd::{AsRawFd, RawFd};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 
@@ -46,6 +47,8 @@ pub struct Connection {
     socket: UnixStream,
     received: Vec<u8>,
     next_id: u32,
+    /// Open files that came with messages, for programs that asked for them
+    files: Option<VecDeque<OwnedFd>>,
 }
 
 impl Connection {
@@ -63,7 +66,7 @@ impl Connection {
         });
         // join() keeps a name that is already a full path.
         let socket = UnixStream::connect(runtime.join(name.unwrap_or("wayland-0".into()))).ok()?;
-        let mut connection = Self { socket, received: Vec::new(), next_id: REGISTRY + 1 };
+        let mut connection = Self { socket, received: Vec::new(), next_id: REGISTRY + 1, files: None };
         connection.send(DISPLAY, 1, &numbers(&[REGISTRY]));
         Some(connection)
     }
@@ -108,10 +111,50 @@ impl Connection {
         self.socket.as_raw_fd()
     }
 
+    /// From now on files that come with messages are kept for `take_file`. Otherwise they are closed at once.
+    pub fn keep_files(&mut self) {
+        self.files = Some(VecDeque::new());
+    }
+
+    /// The file that belongs to the oldest message with one
+    pub fn take_file(&mut self) -> Option<OwnedFd> {
+        self.files.as_mut()?.pop_front()
+    }
+
+    fn read_with_files(&mut self, chunk: &mut [u8]) -> Option<usize> {
+        const MOST: usize = 28; // as many as the desktop sends at once
+        let mut part = Part { start: chunk.as_mut_ptr().cast(), size: chunk.len() };
+        // The size, SOL_SOCKET and SCM_RIGHTS, then the files, two in each number
+        let mut control = [0_u64; 2 + MOST / 2];
+        let mut head = Head {
+            name: std::ptr::null_mut(),
+            name_size: 0,
+            parts: &mut part,
+            count: 1,
+            control: control.as_mut_ptr().cast(),
+            control_size: size_of_val(&control),
+            flags: 0,
+        };
+        const CLOSE_ON_EXEC: c_int = 0x4000_0000;
+        // SAFETY: the structs have the layout of msghdr and iovec, and live until the call is done.
+        let size = unsafe { recvmsg(self.socket.as_raw_fd(), &mut head, CLOSE_ON_EXEC) };
+        if head.control_size >= 16 && control[1] == 1 | 1 << 32 {
+            let count = (control[0] as usize).saturating_sub(16) / 4;
+            let numbers = control[2..].iter().flat_map(|two| [*two as u32 as c_int, (*two >> 32) as c_int]);
+            // SAFETY: the kernel has just opened these for this program, and nobody else closes them.
+            let files = numbers.take(count.min(MOST)).map(|file| unsafe { OwnedFd::from_raw_fd(file) });
+            self.files.as_mut()?.extend(files);
+        }
+        usize::try_from(size).ok().filter(|size| *size > 0)
+    }
+
     /// Everything that has arrived: object, event and content. None when the connection has ended.
     pub fn receive(&mut self) -> Option<Vec<(u32, u16, Vec<u8>)>> {
         let mut chunk = [0; 16384];
-        let Ok(size @ 1..) = self.socket.read(&mut chunk) else { return None };
+        let size = match self.files {
+            Some(_) => self.read_with_files(&mut chunk)?,
+            None => self.socket.read(&mut chunk).ok().filter(|size| *size > 0)?,
+        };
         self.received.extend(&chunk[..size]);
         let (mut rest, mut messages) = (&self.received[..], Vec::new());
         while rest.len() >= 8 {
@@ -168,6 +211,7 @@ struct Head {
 
 unsafe extern "C" {
     fn sendmsg(socket: c_int, message: *const Head, flags: c_int) -> isize;
+    fn recvmsg(socket: c_int, message: *mut Head, flags: c_int) -> isize;
 }
 
 #[cfg(test)]

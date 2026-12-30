@@ -105,9 +105,10 @@ fn stick_game() -> bool {
         .is_some_and(|program| program.file_name().is_some_and(|name| name.to_string_lossy().starts_with("ember-") || name == "ashlar-play"))
 }
 
-/// Edge swipes must not reach the shell from the lock screen or while the screen is off.
+/// Edge swipes must not reach the shell from the lock screen, while the screen is off, or while the touchpad belongs to
+/// another computer.
 fn gestures_blocked() -> bool {
-    screen_locked() || running("ashlar-blackout.pid").is_some()
+    screen_locked() || running("ashlar-blackout.pid").is_some() || ashlar_native::share::is_using()
 }
 
 /// The cover switch, unless a test set `ASHLAR_GESTURE_AWAY` to 0 or 1.

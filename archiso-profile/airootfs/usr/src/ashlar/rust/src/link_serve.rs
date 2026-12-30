@@ -2,6 +2,7 @@
 //! nothing here runs a command that came from the other side.
 
 use crate::json::{Json, object};
+use crate::share::Edge;
 use crate::{apps, home, output, power, screen_locked, spawn, spawn_shell, volume};
 use std::fs;
 use std::io::{self, Read, Write};
@@ -25,6 +26,8 @@ pub enum Request {
     Text,
     Clipboard,
     File { size: u64, name: String },
+    /// Its keyboard and pointer work here, and go back over this edge. `share.rs` does it.
+    Input(Option<Edge>),
 }
 
 impl Request {
@@ -42,6 +45,8 @@ impl Request {
             ["text"] => Request::Text,
             ["clipboard"] => Request::Clipboard,
             ["file", size, name] => Request::File { size: size.parse().ok()?, name: file_name(name)? },
+            ["input", "none"] => Request::Input(None),
+            ["input", edge] => Request::Input(Some(Edge::read(edge)?)),
             _ => return None,
         })
     }
@@ -149,6 +154,7 @@ pub fn serve(from: &str, line: &str, mut input: impl Read) -> Result<String, Str
             );
             "The update has started. It may ask for the PIN or the face there.".into()
         }
+        Request::Input(edge) => crate::share::receive(from, edge).map(|()| String::new())?,
         Request::Mute => {
             spawn(&["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]);
             "Done".into()

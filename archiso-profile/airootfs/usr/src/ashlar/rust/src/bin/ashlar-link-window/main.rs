@@ -12,7 +12,7 @@ mod pairing;
 use app::{button, group, line, line_with, main_button, note, switch, text, title};
 use ashlar_native::json::Json;
 use ashlar_native::link::{self, Device};
-use ashlar_native::{output, settings};
+use ashlar_native::{output, settings, share, spawn};
 use gtk::{Object, app as window};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -262,6 +262,27 @@ fn computer(link: &Rc<Link>, device: &Device) -> Object {
     };
     let place_of_apps = place_of_apps.with(&get_apps);
 
+    // Its keyboard, mouse and touchpad
+    let (used, slow) = (device.id(), device.clone());
+    let take_over = button("Start", move || spawn(&[link::PROGRAM, "use", &used]));
+    let own = settings::load();
+    let chosen = if own.text(share::EDGE_TO) == device.id() { share::Edge::read(own.text(share::EDGE)) } else { None };
+    let place = chosen.map_or(0, |edge| if edge == share::Edge::Left { 1 } else { 2 });
+    let edge = gtk::choice(&["Off", "Left edge", "Right edge"].map(String::from), place);
+    let (list, id) = (edge.clone(), device.id());
+    edge.on("notify::selected", move |_| {
+        settings::save(share::EDGE, ["", "left", "right"][list.chosen().min(2)]);
+        settings::save(share::EDGE_TO, id.as_str());
+        gtk::in_background(share::apply, |()| ());
+        true
+    });
+    let tell_delay = tell.clone();
+    let delay = button("Test", move || {
+        let (tell, device) = (tell_delay.clone(), slow.clone());
+        tell("Measuring for five seconds…");
+        gtk::in_background(move || share::measure(&device), move |answer| tell(&answer.unwrap_or_else(|error| error)));
+    });
+
     // What cannot be taken back is asked once more.
     let twice = |name: &str, sure: &'static str, call: Rc<dyn Fn()>| {
         let asked = Rc::new(Cell::new(false));
@@ -329,6 +350,12 @@ fn computer(link: &Rc<Link>, device: &Device) -> Object {
             &line("Clipboard", "Send what you copied here, or get what was copied there", &window::wrapping_row(8).wrap(&own_clipboard).wrap(&others_clipboard)),
         ]))
         .with(&bar)
+        .with(&title("Keyboard, Mouse and Touchpad"))
+        .with(&group(&[
+            &line("Work there with this keyboard and pointer", "Ctrl + Alt + Esc or a tap on this screen brings them back", &take_over),
+            &line("Go there past the edge", "Push the pointer against that side of the screen, as if the other one stood there", &edge),
+            &line("Delay", "How fast movements get there", &delay),
+        ]))
         .with(&title("Use"))
         .with(&group(&[
             &line("Open an app there", "", &place_of_apps),
@@ -369,6 +396,8 @@ fn this_computer() -> Object {
         true
     });
 
+    let lent = switch(settings::load().flag(share::ALLOWED, false), |on| settings::save(share::ALLOWED, on));
+
     // From outside the home network it needs Tailscale.
     let (away, sign_in) = (note("…"), button("Set Up", || {
         let set_up = "sudo systemctl enable --now tailscaled && sudo tailscale up; echo; read -rp 'Press Enter to close.'";
@@ -390,6 +419,7 @@ fn this_computer() -> Object {
     group(&[
         &line_with("My computers can reach this one", Some(&state), &on),
         &line("Its name", "", &name),
+        &line("Use this one with their keyboard and pointer", "Not while it is locked", &lent),
         &line_with("Away from home", Some(&away), &sign_in),
     ])
 }

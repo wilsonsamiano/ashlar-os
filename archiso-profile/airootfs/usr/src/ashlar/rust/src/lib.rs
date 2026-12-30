@@ -39,6 +39,8 @@ pub mod rest;
 pub mod rotation;
 pub mod search;
 pub mod settings;
+pub mod share;
+pub mod share_desk;
 pub mod signed;
 pub mod settings_text;
 pub mod snapshots;

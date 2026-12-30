@@ -12,7 +12,7 @@ use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream, UdpSocket};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::time::{Duration, Instant};
 
 /// These four are open in /etc/ashlar/firewall.nft, for the home network and Tailscale only.
@@ -400,6 +400,71 @@ fn ssh(folder: &Path, device: &Device, address: Ipv4Addr, request: &str) -> Comm
     command
 }
 
+/// A connection that stays open for both directions
+pub struct Line {
+    child: Child,
+    pub to: ChildStdin,
+    pub from: ChildStdout,
+}
+
+impl Line {
+    /// The other side sees that its input ends.
+    pub fn end(self) {
+        let Line { mut child, to, from } = self;
+        drop((to, from));
+        std::thread::spawn(move || child.wait());
+    }
+}
+
+/// Asks for something that goes on. It answers "ready", or the reason why not.
+///
+/// The connection stays open for two minutes afterwards, so that going back and forth does not take a new greeting
+/// each time.
+pub fn open_line(device: &Device, request: &str) -> Result<Line, String> {
+    let away = format!("{} is not there. Is it on, awake, and is Ashlar Link switched on?", device.card.name);
+    let try_at = |address: Ipv4Addr| -> Result<Option<Line>, String> {
+        let mut command = ssh(&folder(), device, address, request);
+        // First of all, as SSH takes the options only before the address.
+        let mut all = Command::new("ssh");
+        for option in [
+            "IPQoS=ef".into(), // Wi-Fi sends what is marked like a call first.
+            "ControlMaster=auto".into(),
+            "ControlPersist=120".into(),
+            format!("ControlPath={}/ashlar-link-{}-{address}", runtime_dir().display(), device.id()),
+        ] {
+            all.args(["-o", &option]);
+        }
+        all.args(command.get_args());
+        command = all;
+        let child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
+        let mut child = child.map_err(|error| error.to_string())?;
+        let (Some(to), Some(mut from)) = (child.stdin.take(), child.stdout.take()) else { return Ok(None) };
+        // Byte by byte, so that nothing of what follows is lost in a buffer
+        let (mut said, mut byte) = (Vec::new(), [0]);
+        while said.len() < 500 && from.read(&mut byte).is_ok_and(|size| size == 1) && byte[0] != b'\n' {
+            said.push(byte[0]);
+        }
+        if said == b"ready" {
+            return Ok(Some(Line { child, to, from }));
+        }
+        drop((to, from));
+        let status = child.wait().map_err(|error| error.to_string())?;
+        match status.code() {
+            Some(NOT_REACHED) | None => Ok(None),
+            _ if said.is_empty() => Err(format!("{} could not do that.", device.card.name)),
+            _ => Err(String::from_utf8_lossy(&said).into_owned()),
+        }
+    };
+    if let Some(address) = device.address
+        && let Some(line) = try_at(address)?
+    {
+        return Ok(line);
+    }
+    let found = find(Duration::from_millis(1500)).map_err(|_| away.clone())?;
+    let Some(found) = found.into_iter().find(|found| found.id == device.id()) else { return Err(away) };
+    try_at(found.address)?.ok_or_else(|| format!("{} does not know this computer anymore. Add it again on both.", device.card.name))
+}
+
 /// SSH's own exit code for "could not get there"
 const NOT_REACHED: i32 = 255;
 
@@ -495,6 +560,7 @@ pub fn server_config(folder: &Path, desktop: &[(&str, String)]) -> String {
          ClientAliveInterval 10\n\
          ClientAliveCountMax 3\n\
          PrintMotd no\n\
+         IPQoS ef\n\
          LogLevel ERROR\n"
     );
     // What a program needs to open a window. A quote in it would end the setting.

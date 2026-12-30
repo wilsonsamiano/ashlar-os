@@ -1,0 +1,10 @@
+# Settings switches it on for the user. Nothing runs in between.
+[Unit]
+Description=Looks every hour whether a backup is due
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

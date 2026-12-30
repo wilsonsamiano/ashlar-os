@@ -1,0 +1,9 @@
+[Unit]
+Description=Copies the user's files to their Umbrel, once a day (Settings, Backup)
+ConditionACPower=true
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/ashlar-backup auto
+Nice=15
+IOSchedulingClass=idle

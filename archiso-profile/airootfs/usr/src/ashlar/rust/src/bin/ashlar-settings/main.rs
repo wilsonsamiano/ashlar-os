@@ -7,6 +7,7 @@
 //!   --wifi      Wi-Fi, Bluetooth, LocalSend
 //!   --power     Battery and power profiles
 //!   --security  Face unlock, the PIN, encryption, Secure Boot, the firewall, who is administrator
+//!   --backup    Copies of the files on the user's Umbrel, and bringing them back
 //!   --apps      App Store, Airborne and the AI agents
 //!   --system    Updates, memory, time zone, changes made on this tablet, support
 //!
@@ -23,6 +24,7 @@ mod wifi;
 
 #[allow(dead_code)] // The games use the rest of it.
 mod app;
+mod backups;
 mod changes;
 mod pages;
 mod updates;
@@ -36,7 +38,7 @@ const ID: &str = "com.ashlar.Settings";
 
 /// The pages in the order of `settings::PAGES`: icon, name, and what makes it
 type Page = (&'static str, &'static str, fn() -> Object);
-const PAGES: [Page; 9] = [
+const PAGES: [Page; 10] = [
     ("set-look.svg", "Appearance", pages::look),
     ("set-display.svg", "Display", pages::display),
     ("set-keyboard.svg", "Keyboard", pages::keyboard),
@@ -44,6 +46,7 @@ const PAGES: [Page; 9] = [
     ("set-wifi.svg", "Network", pages::wifi),
     ("set-battery.svg", "Battery", pages::power),
     ("set-face.svg", "Security & PIN", pages::security),
+    ("set-backup.svg", "Backup", backups::page),
     ("set-apps.svg", "Apps & AI", pages::apps),
     ("set-system.svg", "System & Updates", pages::system),
 ];
@@ -92,7 +95,7 @@ fn main() {
 
     let whole = gtk::column(0).with(&header).with(&split);
     // A page is made when it is shown for the first time.
-    let made: Rc<[Cell<Option<Object>>; 9]> = Rc::default();
+    let made: Rc<[Cell<Option<Object>>; 10]> = Rc::default();
     let list = names.clone();
     names.on("row-selected", move |_| {
         let Some(chosen) = list.selected_row() else { return true };

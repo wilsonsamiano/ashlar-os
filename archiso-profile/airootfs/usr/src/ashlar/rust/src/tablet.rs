@@ -8,6 +8,8 @@ use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
+/// The cover is closed.
+pub const SW_LID: u16 = 0;
 /// linux/input-event-codes.h. Bit 1 of the switch bitmap. The lid is bit 0.
 pub const SW_TABLET_MODE: u16 = 1;
 
@@ -40,6 +42,19 @@ pub fn keyboard_away() -> bool {
 
 /// Every input device that reports the cover switch.
 pub fn cover_switches() -> Vec<PathBuf> {
+    devices_with(SW_TABLET_MODE)
+}
+
+/// What tells that the cover is closed
+pub fn lid_switch() -> Option<PathBuf> {
+    devices_with(SW_LID).into_iter().next()
+}
+
+pub fn is_closed(file: &File) -> bool {
+    pressed(file, SW_LID).unwrap_or(false)
+}
+
+fn devices_with(switch: u16) -> Vec<PathBuf> {
     let Ok(entries) = fs::read_dir("/sys/class/input") else { return Vec::new() };
     let mut found = Vec::new();
     for entry in entries.flatten() {
@@ -49,7 +64,7 @@ pub fn cover_switches() -> Vec<PathBuf> {
             continue;
         }
         let caps = fs::read_to_string(format!("/sys/class/input/{name}/device/capabilities/sw")).unwrap_or_default();
-        if bitmap_has(&caps, SW_TABLET_MODE) {
+        if bitmap_has(&caps, switch) {
             found.push(PathBuf::from(format!("/dev/input/{name}")));
         }
     }
@@ -78,6 +93,10 @@ pub fn cover_is_away() -> Option<bool> {
 }
 
 fn switch_pressed(file: &File) -> std::io::Result<bool> {
+    pressed(file, SW_TABLET_MODE)
+}
+
+fn pressed(file: &File, switch: u16) -> std::io::Result<bool> {
     unsafe extern "C" {
         fn ioctl(fd: i32, request: u64, ...) -> i32;
     }
@@ -86,7 +105,7 @@ fn switch_pressed(file: &File) -> std::io::Result<bool> {
     let request = (2u64 << 30) | (16 << 16) | (u64::from(b'E') << 8) | 0x1b;
     // SAFETY: the kernel writes the switch bitmap into `bits` and nothing past it.
     let done = unsafe { ioctl(file.as_raw_fd(), request, bits.as_mut_ptr()) };
-    if done < 0 { Err(std::io::Error::last_os_error()) } else { Ok(switch_on(&bits, SW_TABLET_MODE)) }
+    if done < 0 { Err(std::io::Error::last_os_error()) } else { Ok(switch_on(&bits, switch)) }
 }
 
 #[cfg(test)]

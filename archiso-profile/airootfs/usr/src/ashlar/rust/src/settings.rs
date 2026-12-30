@@ -4,10 +4,10 @@ use crate::app_look::write_whole;
 use crate::json::{Json, object};
 use crate::home;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The pages, as the command line and other programs name them
-pub const PAGES: [&str; 9] = ["look", "display", "keyboard", "audio", "wifi", "power", "security", "apps", "system"];
+pub const PAGES: [&str; 10] = ["look", "display", "keyboard", "audio", "wifi", "power", "security", "backup", "apps", "system"];
 
 const FILE: &str = ".config/ashlar/settings.json";
 
@@ -18,6 +18,10 @@ pub fn page_of(option: &str) -> &'static str {
         "agents" | "games" => "apps",
         name => PAGES.into_iter().find(|page| *page == name).unwrap_or(PAGES[0]),
     }
+}
+
+pub fn file() -> PathBuf {
+    home(FILE)
 }
 
 /// All settings of AshlarOS

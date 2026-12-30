@@ -33,13 +33,14 @@ const FOLDERS: [&str; 4] = ["Documents", "Downloads", "Pictures", "Music"];
 const WEB_ENDINGS: [&str; 10] = ["com", "org", "net", "io", "dev", "ai", "gg", "tv", "edu", "gov"];
 
 /// Title, what is there, the page's option, and other words for it
-const SETTINGS: [(&str, &str, &str, &str); 8] = [
+const SETTINGS: [(&str, &str, &str, &str); 9] = [
     ("Appearance & Themes", "Day/Night mode, colors, wallpaper, Glass vs Tile mode", "look", "theme color dark light wallpaper glass"),
     ("Display & Brightness", "Screen brightness, Night Eye Protection, auto-rotate", "display", "brightness night light rotate portrait screen"),
     ("Sound & Studio Speakers", "Master volume, Surface Go 2 Studio Speaker DSP", "audio", "volume audio speaker dsp sound mute"),
     ("Wi-Fi, Bluetooth & LocalSend", "Connect Wi-Fi, pair Bluetooth devices, LocalSend", "wifi", "wifi network internet bluetooth localsend"),
     ("Battery & Power", "Power Saver, Balanced, Performance profiles, battery health", "power", "battery power saver performance energy"),
     ("Security & PIN", "Face unlock, PIN, encryption, Secure Boot, administrator rights", "security", "face unlock pin lock password security encryption recovery key secure boot firewall administrator"),
+    ("Backup", "Copy your files to your Umbrel, and bring them back", "backup", "backup restore umbrel copy sync cloud files lost deleted"),
     ("Apps, AI & Gaming", "App Store, AI CLI subscriptions, Portrait Game Mode", "apps", "apps store games brightguard ember ai agents"),
     ("System, Updates & Timezone", "Update AshlarOS, show my changes, timezone, RAM", "system", "update system changes timezone clock ram"),
 ];

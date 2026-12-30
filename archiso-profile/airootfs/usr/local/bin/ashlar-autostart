@@ -88,6 +88,9 @@ mako >/dev/null 2>&1 &
 # Recorded at once, so nothing below starts a duplicate before the shell is up
 echo $! >"${XDG_RUNTIME_DIR:-/tmp}/ashlar-shell.pid"
 
+# Screen off, lock and sleep when the cover closes or nobody uses the tablet (Settings, Battery). ~1 MB
+(until /usr/local/bin/ashlar-rest; do sleep 2; done) >/dev/null 2>&1 &
+
 # Touch edge & multi-finger gestures (native baseline C, ~1.5 MB RSS)
 /usr/local/bin/ashlar-gestures >"${XDG_RUNTIME_DIR:-/tmp}/gestures.log" 2>&1 &
 

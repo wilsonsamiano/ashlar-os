@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ashlar-power — Zero-RAM AC/Battery power optimizer for Surface Go 2 (Intel 4425Y / m3-8100Y)
 # Triggered by udev when the cord or the battery changes, and at sign-in.
-# Usage: ashlar-power <auto|battery|balanced|performance|status|self-test>
+# Usage: ashlar-power <auto|battery|balanced|performance|status|self-test|sleep-kind <instant|deep>>
 #
 # Plugged in → Performance. Unplugged → Balanced. At 30% on battery → Battery Saver.
 # Battery Saver stays on until the battery is above 35% or the cord is plugged in,
@@ -220,11 +220,21 @@ case "$cmd" in
     auto)
         follow_power
         ;;
+    sleep-kind)
+        # Read by systemd each time the tablet goes to sleep. Asks for the PIN: sudoers does not list it.
+        case "${2:-}" in
+            deep) mode="deep s2idle" ;;
+            instant) mode="s2idle" ;;
+            *) echo "Usage: ashlar-power sleep-kind <instant|deep>" >&2; exit 1 ;;
+        esac
+        mkdir -p /etc/systemd/sleep.conf.d
+        printf '# Settings, Battery\n[Sleep]\nMemorySleepMode=%s\n' "$mode" > /etc/systemd/sleep.conf.d/ashlar.conf
+        ;;
     self-test)
         self_test
         ;;
     *)
-        echo "Usage: ashlar-power <auto|battery|balanced|performance|status|self-test>" >&2
+        echo "Usage: ashlar-power <auto|battery|balanced|performance|status|self-test|sleep-kind <instant|deep>>" >&2
         exit 1
         ;;
 esac

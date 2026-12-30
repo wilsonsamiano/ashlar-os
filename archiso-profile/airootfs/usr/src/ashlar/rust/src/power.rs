@@ -28,6 +28,19 @@ fn hours(minutes: i64, what: &str) -> String {
     if minutes >= 60 { format!("{}h {:02}m {what}", minutes / 60, minutes % 60) } else { format!("{minutes}m {what}") }
 }
 
+/// Whether the charger is there
+pub fn plugged_in() -> bool {
+    // A pretend one in tests
+    let folder = std::env::var_os("ASHLAR_POWER_SUPPLY").map_or("/sys/class/power_supply".into(), PathBuf::from);
+    supplies(&folder).iter().any(|supply| number(supply.join("online")) == Some(1))
+}
+
+/// Which sleep was chosen with `ashlar-power sleep-kind`
+pub fn sleep_kind() -> &'static str {
+    let file = fs::read_to_string("/etc/systemd/sleep.conf.d/ashlar.conf").unwrap_or_default();
+    if file.lines().any(|line| line.trim().starts_with("MemorySleepMode=deep")) { "deep" } else { "instant" }
+}
+
 pub fn battery() -> Battery {
     read(Path::new("/sys/class/power_supply"))
 }

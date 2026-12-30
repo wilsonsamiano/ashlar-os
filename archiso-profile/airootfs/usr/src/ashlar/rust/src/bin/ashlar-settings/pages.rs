@@ -6,6 +6,7 @@ use crate::wifi::WifiPanel;
 use crate::{changes, updates};
 use ashlar_native::settings::{self, capital};
 use ashlar_native::approve::{self, Safe};
+use ashlar_native::rest;
 use ashlar_native::{clock, disk, json::Json, output, power, runtime_dir, spawn, spawn_shell, theme, volume};
 use std::cell::{Cell, RefCell};
 use std::path::Path;
@@ -426,6 +427,25 @@ pub fn power() -> Object {
     });
     let shown = state.clone();
     gtk::in_background(read, move |state| shown.set_text(&state));
+    let settings = settings::load();
+    // Two lists for each line: on battery and plugged in
+    let choose = |options: &[(&'static str, &str)], names: [(&'static str, &'static str); 2]| {
+        names.map(|name| Pick::new(options, &rest::chosen(&settings, name), move |chosen| settings::save(name.0, chosen)))
+    };
+    let on_cover = rest::COVER.map(|(id, text, _)| (id, text));
+    let [cover_battery, cover_plugged] = choose(&on_cover, rest::ON_COVER);
+    let [off_battery, off_plugged] = choose(&rest::TIMES, rest::SCREEN_OFF);
+    let [sleep_battery, sleep_plugged] = choose(&rest::TIMES, rest::SLEEP);
+    let locks = switch(settings.flag(rest::LOCKS, true), |on| settings::save(rest::LOCKS, on));
+    let kinds = [("instant", "Instant on"), ("deep", "Deep sleep")];
+    let about = note("Instant on wakes at once. Deep sleep uses less battery and wakes more slowly.");
+    let shown = about.clone();
+    let kind = Pick::new(&kinds, power::sleep_kind(), move |kind| {
+        let shown = shown.clone();
+        gtk::in_background(move || output(100, &["sudo", "/usr/local/sbin/ashlar-power", "sleep-kind", kind]).0, move |done| {
+            shown.set_text(if done { "Saved ✓  It counts from the next sleep on." } else { "Not changed." });
+        });
+    });
     page()
         .with(&title("Battery"))
         .with(&text(&level).class("heading"))
@@ -434,6 +454,22 @@ pub fn power() -> Object {
             "Plugged in, the tablet switches to Performance, and unplugged to Balanced. At 30 % it switches to Battery Saver, until \
              the battery is above 35 % or you plug in. Your choice holds until the next of those.",
         ))
+        .with(&title("When You Close the Cover"))
+        .with(&group(&[&line("On battery", "", &cover_battery.list), &line("Plugged in", "", &cover_plugged.list)]))
+        .with(&title("When Nobody Uses It"))
+        .with(&group(&[
+            &line("Screen off on battery", "", &off_battery.list),
+            &line("Screen off plugged in", "", &off_plugged.list),
+            &line("Sleep on battery", "", &sleep_battery.list),
+            &line("Sleep plugged in", "", &sleep_plugged.list),
+            &line("Lock it, too", "When the screen turns off or it goes to sleep by itself", &locks),
+        ]))
+        .with(&note(
+            "A video keeps the screen on, and music keeps the tablet awake. While it sleeps nothing goes on: no downloads, no \
+             backup and no AI at work.",
+        ))
+        .with(&title("Sleep"))
+        .with(&group(&[&line_with("Kind of sleep", Some(&about), &kind.list)]))
 }
 
 // ---- Lock screen

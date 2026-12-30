@@ -82,7 +82,10 @@ if [[ -n "$COMMIT" ]]; then
     echo "$COMMIT" > "$PROFILE_DIR/airootfs/var/lib/ashlar/commit"
 fi
 if [[ -n "${ASHLAR_BRANCH:-}" ]]; then
-    sed -i "/^BRANCH=/d; \$a BRANCH=$ASHLAR_BRANCH" "$PROFILE_DIR/airootfs/etc/ashlar-update.conf"
+    # Two steps: sed does not add anything after a last line that it deletes, as when an ISO is built here again.
+    UPDATE_CONF="$PROFILE_DIR/airootfs/etc/ashlar-update.conf"
+    sed -i '/^BRANCH=/d' "$UPDATE_CONF"
+    echo "BRANCH=$ASHLAR_BRANCH" >> "$UPDATE_CONF"
 fi
 
 echo "==> Cleaning previous work directory..."
@@ -91,6 +94,12 @@ mkdir -p "$OUT_DIR"
 
 echo "==> Building Ashlar OS (Surface Go 2) ISO..."
 mkarchiso -v -w "$WORK_DIR" -o "$OUT_DIR" "$PROFILE_DIR"
+
+# An ISO for another branch must not get its updates from main.
+if [[ -n "${ASHLAR_BRANCH:-}" ]] && ! grep -qxF "BRANCH=$ASHLAR_BRANCH" "$WORK_DIR/x86_64/airootfs/etc/ashlar-update.conf"; then
+    echo "ERROR: The ISO would look for updates in another branch than $ASHLAR_BRANCH!" >&2
+    exit 1
+fi
 
 if [[ -n "${SUDO_USER:-}" ]]; then
     chown -R "$SUDO_USER:$SUDO_USER" "$OUT_DIR"

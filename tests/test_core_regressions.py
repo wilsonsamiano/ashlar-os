@@ -240,8 +240,8 @@ esac
             "0.5 0.99 0.5 0.7 400 1 0 0 1": "cascade",
             "0.7 0.98 0.4 0.97 120 1 0 0 1": "next-window",  # bottom, finger moves left
             "0.3 0.98 0.6 0.97 120 1 0 0 1": "prev-window",
-            "0.7 0.86 0.4 0.86 140 1 0 0 1": "next-window",  # a fingertip above the bezel
-            "0.97 0.88 0.70 0.88 140 1 0 0 1": "next-window",  # the bottom corner is not the side rail
+            "0.7 0.94 0.4 0.94 140 1 0 0 1": "none",  # only the very edge, not the app above it
+            "0.97 0.98 0.70 0.98 140 1 0 0 1": "next-window",  # the bottom corner is not the side rail
             "0.7 0.98 0.4 0.97 120 1 0": "none",  # the same swipe does nothing with the cover on
             "0.7 0.5 0.3 0.5 100 3 0": "next-window",
             "0.98 0.5 0.7 0.5 100 1 1": "none",  # a thumb on a controller
@@ -507,7 +507,7 @@ class FingerFollowingSwipe(unittest.TestCase):
                 proc.stdin.flush()
                 time.sleep(0.02)
 
-            frame((3, 0x2F, 0), (3, 0x39, 1), (3, 0x35, 7000), (3, 0x36, 9000))
+            frame((3, 0x2F, 0), (3, 0x39, 1), (3, 0x35, 7000), (3, 0x36, 9800))
             for x in (6400, 5000, 4000):
                 frame((3, 0x35, x))
             frame((3, 0x39, -1))
@@ -722,7 +722,7 @@ class FingerFollowingSwipe(unittest.TestCase):
                 drag.settimeout(0.35)
                 env = {**os.environ, "XDG_RUNTIME_DIR": tmp, "HOME": tmp, "ASHLAR_GESTURE_AWAY": "1"}
                 proc = subprocess.Popen([exe, "--replay"], stdin=subprocess.PIPE, env=env)
-                for events in ([(3, 0x2F, 0), (3, 0x39, 1), (3, 0x35, 1500), (3, 0x36, 8800)],
+                for events in ([(3, 0x2F, 0), (3, 0x39, 1), (3, 0x35, 1500), (3, 0x36, 9800)],
                                [(3, 0x35, 2500)], [(3, 0x35, 4000)], [(3, 0x39, -1)]):
                     proc.stdin.write(b"".join(struct.pack("llHHi", 0, 0, *e) for e in (*events, (0, 0, 0))))
                     proc.stdin.flush()

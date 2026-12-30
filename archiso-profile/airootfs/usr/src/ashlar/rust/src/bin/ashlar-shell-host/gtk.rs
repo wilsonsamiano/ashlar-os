@@ -232,6 +232,11 @@ unsafe extern "C" {
     fn gtk_event_controller_scroll_new(flags: c_int) -> Ptr;
     fn gtk_event_controller_set_propagation_phase(controller: Ptr, phase: c_int);
     fn gtk_gesture_drag_new() -> Ptr;
+    fn gtk_event_controller_legacy_new() -> Ptr;
+    fn gtk_event_controller_get_current_event(controller: Ptr) -> Ptr;
+    fn gdk_event_get_event_type(event: Ptr) -> c_int;
+    fn gdk_event_get_event_sequence(event: Ptr) -> Ptr;
+    fn gdk_event_get_position(event: Ptr, x: *mut f64, y: *mut f64) -> c_int;
     fn gtk_gesture_click_new() -> Ptr;
     fn gtk_gesture_long_press_new() -> Ptr;
 }
@@ -987,6 +992,16 @@ pub fn pin_to_edge(window: &Object, edge: i32, margin: i32) {
     }
 }
 
+/// Moves a layer window into a corner. The taskbar and the docked keyboard push it aside.
+pub fn pin_to_corner(window: &Object, right: bool, bottom: bool, margin: i32) {
+    unsafe {
+        for (side, on) in [(0, !right), (1, right), (2, !bottom), (3, bottom)] {
+            gtk_layer_set_anchor(window.0, side, c_int::from(on));
+            gtk_layer_set_margin(window.0, side, if on { margin } else { 0 });
+        }
+    }
+}
+
 /// The same, but without the taskbar and the on-screen keyboard, so that these never hide a part of it
 pub fn menu_window(title: &str, namespace: &str) -> Object {
     let window = screen_window(title, namespace, Layer::Overlay);
@@ -1257,6 +1272,40 @@ pub fn focus_controller() -> Object {
 /// Scrolling up and down, a step at a time
 pub fn scroll_controller() -> Object {
     Object::owned(unsafe { gtk_event_controller_scroll_new(1 | 4) })
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Touch {
+    Down,
+    Move,
+    Up,
+}
+
+/// Every finger on a widget by itself: what it does, which one it is, and where it is in the window.
+/// A mouse is none.
+pub fn on_touch(widget: &Object, call: impl Fn(Touch, usize, (f64, f64)) + 'static) {
+    let controller = Object::owned(unsafe { gtk_event_controller_legacy_new() });
+    controller.on("event", move |values| {
+        // SAFETY: the event belongs to the controller, and lives as long as this signal.
+        let (kind, finger, at) = unsafe {
+            let event = gtk_event_controller_get_current_event(g_value_get_object(&values[0]));
+            if event.is_null() {
+                return false;
+            }
+            let (mut x, mut y) = (0.0, 0.0);
+            gdk_event_get_position(event, &mut x, &mut y);
+            (gdk_event_get_event_type(event), gdk_event_get_event_sequence(event) as usize, (x, y))
+        };
+        let touch = match kind {
+            17 => Touch::Down, // GDK_TOUCH_BEGIN
+            18 => Touch::Move,
+            19 | 20 => Touch::Up, // also when it is taken away
+            _ => return false,
+        };
+        call(touch, finger, at);
+        true
+    });
+    widget.add_controller(controller);
 }
 
 pub fn drag_gesture() -> Object {

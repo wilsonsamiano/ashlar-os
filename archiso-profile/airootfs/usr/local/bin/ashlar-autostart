@@ -63,8 +63,8 @@ sudo -n /usr/local/sbin/ashlar-power auto >/dev/null 2>&1 &
 ) >/dev/null 2>&1 &
 
 # Lightweight notification daemon (~5 MB RAM)
-mako --background-color '#0c1f33ee' --text-color '#eef6ff' --border-color '#5cb8f5' \
-     --border-radius 8 --default-timeout 3500 --margin 18,18,18,18 >/dev/null 2>&1 &
+# Its colors are in ~/.config/mako/config, written by ashlar-theme.
+mako >/dev/null 2>&1 &
 
 # Ashlar Link, if it is switched on: the user's other computers can reach this one (~1 MB and sshd)
 /usr/local/bin/ashlar-link start >/dev/null 2>&1 &

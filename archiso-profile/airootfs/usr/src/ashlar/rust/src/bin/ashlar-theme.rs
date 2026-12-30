@@ -131,6 +131,11 @@ fn apply(theme: &Theme, day: bool, restoring: bool) {
         }
     }
     write(&keyboard, &theme.keyboard(day));
+    let messages = home(".config/mako/config");
+    if fs::read_to_string(&messages).map_or(true, |before| before.starts_with(theme::MESSAGES_MARK)) {
+        write(&messages, &theme.messages(day));
+        let _ = Command::new("makoctl").arg("reload").stdout(Stdio::null()).stderr(Stdio::null()).status();
+    }
 
     let wayfire = home(".config/wayfire.ini");
     if let Ok(before) = fs::read_to_string(&wayfire) {

@@ -50,6 +50,7 @@ pub mod tablet;
 pub mod taskbar;
 pub mod theme;
 pub mod tiles;
+pub mod touchpad;
 pub mod tictactoe;
 pub mod timesync;
 pub mod wayfire;

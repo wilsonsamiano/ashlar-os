@@ -21,6 +21,7 @@ mod rotate;
 mod search;
 mod start;
 mod taskbar;
+mod touchpad;
 mod voice;
 mod volume;
 mod wifi;
@@ -36,6 +37,7 @@ use rail::Rail;
 use search::SearchScreen;
 use start::Start;
 use taskbar::Taskbar;
+use touchpad::Touchpad;
 use std::cell::{Cell, RefCell};
 use std::fs;
 use std::io::{ErrorKind, Read, Write};
@@ -74,6 +76,7 @@ struct Shell {
     search: RefCell<Option<Rc<SearchScreen>>>,
     airborne: RefCell<Option<Rc<Airborne>>>,
     blackout: RefCell<Option<Rc<Blackout>>>,
+    touchpad: RefCell<Option<Rc<Touchpad>>>,
     wayfire: RefCell<Wayfire>,
     /// The style sheet of the theme and the user's changes, and when these were made
     style: RefCell<Option<(gtk::Style, Option<SystemTime>)>>,
@@ -120,6 +123,7 @@ impl Shell {
                 self.close(&self.start);
                 self.close(&self.search);
                 self.close(&self.airborne);
+                self.close(&self.touchpad);
                 "ok closed".into()
             }
             ("window", "close" | "left" | "right") => self.finish_window(action),
@@ -134,6 +138,7 @@ impl Shell {
             ("search", _) => self.simple_command(|shell| &shell.search, action, |on_closed| Some(SearchScreen::open(on_closed))),
             ("airborne", _) => self.simple_command(|shell| &shell.airborne, action, |on_closed| Airborne::open(on_closed)),
             ("blackout", _) => self.simple_command(|shell| &shell.blackout, action, |on_closed| Some(Blackout::open(on_closed))),
+            ("touchpad", _) => self.simple_command(|shell| &shell.touchpad, action, |on_closed| Touchpad::open(on_closed)),
             ("rotate", _) => rotate::command(action),
             ("brightness", _) => volume::show_brightness(action),
             _ => format!("err unknown-surface:{surface}"),
@@ -656,6 +661,7 @@ fn main() -> std::io::Result<()> {
         search: RefCell::new(None),
         airborne: RefCell::new(None),
         blackout: RefCell::new(None),
+        touchpad: RefCell::new(None),
         wayfire: RefCell::default(),
         style: RefCell::new(None),
         pulling: Cell::new(false),
@@ -688,6 +694,7 @@ fn main() -> std::io::Result<()> {
         if let Err(error) = volume::start() {
             eprintln!("volume indicator: {error}");
         }
+        shell.load_style(false); // the button may be the first thing to show
         rotate::start();
     }
     cover::start(&shell);
@@ -702,6 +709,7 @@ fn main() -> std::io::Result<()> {
     shell.close(&shell.search);
     shell.close(&shell.airborne);
     shell.close(&shell.blackout);
+    shell.close(&shell.touchpad);
     for name in ["ashlar-shell.sock", "ashlar-drag.sock", ashlar_native::CASCADE_MARK, ashlar_native::PAD_STEAL_MARK] {
         let _ = fs::remove_file(runtime.join(name));
     }

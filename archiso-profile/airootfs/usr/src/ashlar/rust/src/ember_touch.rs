@@ -28,7 +28,7 @@ const TILE: f32 = 1.0 / 6.5;
 
 /// The strips in which `ashlar-gestures` listens, as parts of the screen
 const EDGE: f32 = 0.055;
-const BOTTOM_SWITCH: f32 = 0.20;
+const BOTTOM_SWITCH: f32 = 0.03;
 
 const FLING_START: f32 = 550.0;
 const FLING_STOP: f32 = 140.0;
@@ -674,7 +674,7 @@ mod tests {
         for (from, to) in [
             ((1270.0, 400.0), (900.0, 400.0)), // side rail
             ((600.0, 845.0), (600.0, 500.0)),  // Cascade, or the keyboard
-            ((900.0, 700.0), (300.0, 700.0)),  // next window
+            ((900.0, 845.0), (300.0, 700.0)),  // next window
             ((600.0, 10.0), (600.0, 500.0)),   // close or snap
         ] {
             let mut touch = launcher();

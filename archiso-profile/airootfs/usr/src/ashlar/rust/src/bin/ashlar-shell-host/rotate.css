@@ -1,12 +1,8 @@
-/* A dark square, in day or night, so the button stays readable on any wallpaper. */
+/* Its colors are in theme/shell.css: the same frosted glass as the menus, with a white symbol on any wallpaper. */
 .rotate-offer { background-color: transparent; }
 .rotate-btn {
-    background-color: rgba(17, 17, 17, 0.94);
-    color: #ffffff;
-    border: 1px solid rgba(255, 255, 255, 0.22);
-    border-radius: 0;
+    border-radius: 12px;
     padding: 12px;
     min-width: 64px;
     min-height: 64px;
 }
-.rotate-btn:active { background-color: #3f6b94; }

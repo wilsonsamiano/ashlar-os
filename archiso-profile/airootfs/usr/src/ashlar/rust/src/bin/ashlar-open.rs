@@ -51,7 +51,7 @@ fn main() -> ExitCode {
         name => name.trim_start_matches("ashlar-").into(),
     };
     if screen.is_empty() || screen.starts_with('-') {
-        eprintln!("Usage: ashlar-open <home|rail|switcher|cascade|prism-bar|start|search|airborne|blackout> [open|close|toggle]");
+        eprintln!("Usage: ashlar-open <home|rail|switcher|cascade|prism-bar|start|search|airborne|blackout|touchpad> [open|close|toggle]");
         return ExitCode::FAILURE;
     }
     let action = words.next().unwrap_or(if screen == "prism-bar" { "open" } else { "toggle" }.into());

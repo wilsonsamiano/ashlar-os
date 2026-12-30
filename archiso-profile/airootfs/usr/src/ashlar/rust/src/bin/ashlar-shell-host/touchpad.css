@@ -1,0 +1,9 @@
+/* The touchpad on the screen. Its glass is in theme/shell.css, with that of the menus. */
+.tpad-window { background-color: transparent; }
+.tpad-card { border-radius: 14px; padding: 8px; }
+.tpad-bar { padding: 4px 8px; min-height: 36px; font-weight: 600; font-size: 13px; }
+.tpad-grip { opacity: 0.6; font-size: 18px; }
+.tpad-close { min-width: 44px; min-height: 40px; padding: 0; border-radius: 10px; }
+.tpad-area { border-radius: 10px; }
+.tpad-hint { font-size: 12px; opacity: 0.55; }
+.tpad-btn { border-radius: 10px; font-size: 13px; font-weight: 600; }

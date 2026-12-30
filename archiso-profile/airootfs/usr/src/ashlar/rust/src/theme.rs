@@ -5,6 +5,8 @@ use std::collections::HashMap;
 /// The height of every title bar, and the side of its square buttons
 const BAR: i32 = 30;
 
+/// The first line of our settings for mako. A file without it is the user's own.
+pub const MESSAGES_MARK: &str = "# Written by ashlar-theme for the short messages";
 const SHELL: &str = include_str!("theme/shell.css");
 const CONTROLS: &str = include_str!("theme/controls.css");
 const GTK4: &str = include_str!("theme/gtk4.css");
@@ -257,6 +259,16 @@ impl Theme {
         format!("# Written by ashlar-theme for KeyboardPOP\n{}", colors.map(line).concat())
     }
 
+    /// The settings of mako, which shows the short messages, in the same colors as the keyboard
+    pub fn messages(&self, day: bool) -> String {
+        let keyboard = self.keyboard(day);
+        let color = |name: &str| keyboard.lines().find_map(|line| line.strip_prefix(name)?.strip_prefix(" = ")).unwrap_or("").trim_matches('"').to_string();
+        format!(
+            "{MESSAGES_MARK}\nfont=Adwaita Sans 11\nbackground-color={}\ntext-color={}\nborder-color={}\nprogress-color={}\nborder-size=1\nborder-radius=12\npadding=12\ndefault-timeout=3500\nmargin=18\n",
+            color("keyboard"), color("foreground"), color("accent"), color("pressed_bottom")
+        )
+    }
+
     /// What the styles for GTK 3 and GTK 4 share, so that every window looks the same
     fn window_words(&self, day: bool) -> Words {
         let shade = |light| shade(&self.accent, light);
@@ -494,6 +506,11 @@ mod tests {
                     assert!((color("foreground") - color(key)).abs() > 110, "{} {day} {key}", theme.id);
                 }
                 assert!((color("accent") - color("keyboard")).abs() > 80, "{} {day}", theme.id);
+                let messages = theme.messages(day);
+                assert!(messages.starts_with(MESSAGES_MARK));
+                for line in messages.lines().filter(|line| line.contains("-color=")) {
+                    assert!(line.split_once("=#").is_some_and(|(_, color)| matches!(color.len(), 6 | 8)), "{line}");
+                }
             }
         }
     }

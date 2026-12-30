@@ -51,11 +51,20 @@ window.csd.prism-bar button.prism-task.prism-task-active:not(.flat):not(.titlebu
         inset 0 -2px 8px alpha(@glow@, 0.95);
 }
 /* Frosted glass: the desktop blurs what is behind it (blur_by_default in wayfire.ini) */
-.start-menu, .prism-flyout-card, .search-card, .rail-hud, .vol-card {
+.start-menu, .prism-flyout-card, .search-card, .rail-hud, .vol-card, .tpad-card {
     background-image: @frost@; background-color: transparent; color: @frost_text@;
     border: 1px solid rgba(255,255,255,0.36); box-shadow: 0 6px 20px rgba(0,0,0,0.28);
 }
+window.rotate-offer button.rotate-btn, window.rotate-offer button.rotate-btn:hover {
+    background-image: @frost@; background-color: transparent; color: @frost_text@;
+    border: 1px solid rgba(255,255,255,0.36); box-shadow: none;
+}
+window.rotate-offer button.rotate-btn:active { background-image: none; background-color: @acc@; }
 .rail-bar { background-image: @frost@; background-color: transparent; border-left: 1px solid rgba(255,255,255,0.36); }
+.tpad-area { background-color: rgba(0,0,0,0.22); border: 1px solid rgba(255,255,255,0.20); }
+.tpad-btn { background-color: rgba(255,255,255,0.18); border: 1px solid rgba(255,255,255,0.22); }
+.tpad-btn:active { background-color: alpha(@glow@, 0.45); }
+window.tpad-window button.tpad-close { background-image: none; background-color: transparent; border-color: transparent; box-shadow: none; color: @frost_text@; }
 .start-menu { border-radius: 14px 14px 0 0; padding: 10px; }
 .start-row, .start-place, .start-search { color: @frost_text@; }
 .start-row:hover, .start-row:active, .start-row:focus-visible, .start-place:hover, .start-place:active { background-image: none; background-color: rgba(255,255,255,0.24); border-color: transparent; }

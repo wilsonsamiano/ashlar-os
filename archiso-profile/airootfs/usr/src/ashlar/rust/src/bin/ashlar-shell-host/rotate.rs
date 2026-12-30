@@ -26,7 +26,7 @@ struct Offer {
 
 thread_local! {
     static STYLE: Style = {
-        let style = Style::new(900); // above the theme, so the button stays dark on a light wallpaper
+        let style = Style::new(900); // above the theme, which would make it as small as other buttons
         style.load(include_str!("rotate.css"));
         style
     };

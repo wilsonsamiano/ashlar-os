@@ -155,6 +155,7 @@ impl Rail {
         } else {
             starts(button("ashlar-logo.svg", "▤", "Home"), "/usr/local/bin/ashlar-desktop exit");
         }
+        starts(button("rail-touchpad.svg", "▭", "Touchpad"), "/usr/local/bin/ashlar-open touchpad toggle");
         self.on_click(&button("rail-controls.svg", "≡", "Controls"), |rail| {
             if !rail.pulled.get() {
                 rail.show_controls();

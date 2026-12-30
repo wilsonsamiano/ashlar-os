@@ -115,10 +115,15 @@ pub fn stays_where_dropped(carried: bool, action: &str, y: f64) -> bool {
 
 /// Normalized `(left, top, right, bottom)` screen coordinates of a mapped KeyboardPOP surface.
 pub fn keyboard_rect(views: &Json, outputs: &Json) -> Option<(f64, f64, f64, f64)> {
+    view_rect(views, outputs, "keyboardpop")
+}
+
+/// The same for the mapped surface with any name
+pub fn view_rect(views: &Json, outputs: &Json, app_id: &str) -> Option<(f64, f64, f64, f64)> {
     let kb = views
         .list()
         .iter()
-        .find(|view| view.text("app-id") == "keyboardpop" && view.flag("mapped", true))?;
+        .find(|view| view.text("app-id") == app_id && view.flag("mapped", true))?;
     let geo = kb.get("geometry")?;
     let (gx, gy, gw, gh) = (geo.number("x")?, geo.number("y")?, geo.number("width")?, geo.number("height")?);
     if gw <= 0.0 || gh <= 0.0 {

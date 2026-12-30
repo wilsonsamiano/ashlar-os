@@ -3,7 +3,7 @@
 //!   - Right edge swipe in                        side rail
 //!   - Top edge drag straight down (>38%)         close the active window
 //!   - Top edge drag down, veer left/right        snap the active window to that side
-//!   - Bottom fifth, cover off, left or right     the windows slide with the finger, then the next or previous one
+//!   - Bottom edge, cover off, left or right     the windows slide with the finger, then the next or previous one
 //!   - Bottom edge, cover off, swipe up           Cascade 3D
 //!   - Bottom edge, cover on, quick swipe up      KeyboardPOP
 //!   - Bottom edge, cover on, swipe up and hold   Tile Home
@@ -50,8 +50,8 @@ const SLOTS: usize = 16;
 const EDGE: f64 = 0.055;
 const EDGE_TRAVEL: f64 = 0.12;
 /// How much of the screen, from the bottom, a sideways swipe may start in and still change windows.
-/// A fingertip on the bezel is reported well above the 5.5% edge the other gestures use.
-const BOTTOM_SWITCH: f64 = 0.20;
+/// Wilson wants only the very edge, about 4 mm: a fifth of the screen got in the way of the apps.
+const BOTTOM_SWITCH: f64 = 0.03;
 const TOP_CLOSE_TRAVEL: f64 = 0.38;
 const MULTI_TRAVEL: f64 = 0.14;
 /// Extra cushion around KeyboardPOP so edge-key typing/swiping never triggers OS gestures.
@@ -346,9 +346,9 @@ struct Screen {
     away: bool,
     /// This touch has gone up rather than sideways, so it is Cascade, the keyboard or Home.
     slide_no: bool,
-    /// Normalized bounds of KeyboardPOP when this touch started.
-    keyboard: Option<(f64, f64, f64, f64)>,
-    /// First finger landed on KeyboardPOP, so this entire touch belongs to the keyboard.
+    /// Normalized bounds of KeyboardPOP and the touchpad on the screen when this touch started.
+    keyboard: Vec<(f64, f64, f64, f64)>,
+    /// First finger landed on one of them, so this entire touch belongs to it.
     on_keyboard: bool,
     /// True in `--replay` mode so tests only query Wayfire if it lives in their runtime dir.
     replay: bool,
@@ -366,26 +366,27 @@ struct Gestures {
 }
 
 impl Gestures {
-    fn keyboard_rect(&mut self, replay: bool) -> Option<(f64, f64, f64, f64)> {
+    fn keyboard_rects(&mut self, replay: bool) -> Vec<(f64, f64, f64, f64)> {
         if let Ok(val) = std::env::var("ASHLAR_GESTURE_KEYBOARD_RECT") {
             let trimmed = val.trim();
             if trimmed.is_empty() || trimmed == "none" {
-                return None;
+                return Vec::new();
             }
             let parts: Vec<f64> = trimmed.split(',').filter_map(|p| p.trim().parse().ok()).collect();
-            return (parts.len() == 4).then(|| (parts[0], parts[1], parts[2], parts[3]));
+            return if let [left, top, right, bottom] = parts[..] { vec![(left, top, right, bottom)] } else { Vec::new() };
         }
         if replay {
             let rt = runtime_dir();
             let in_rt = std::env::var_os("WAYFIRE_SOCKET")
                 .is_some_and(|sock| Path::new(&sock).starts_with(&rt));
             if !in_rt {
-                return None;
+                return Vec::new();
             }
         }
-        let views = self.wayfire.call("window-rules/list-views", ashlar_native::json::object([]))?;
-        let outputs = self.wayfire.call("window-rules/list-outputs", ashlar_native::json::object([]))?;
-        ashlar_native::wayfire::keyboard_rect(&views, &outputs)
+        let Some(views) = self.wayfire.call("window-rules/list-views", ashlar_native::json::object([])) else { return Vec::new() };
+        let Some(outputs) = self.wayfire.call("window-rules/list-outputs", ashlar_native::json::object([])) else { return Vec::new() };
+        let rect = |app_id| ashlar_native::wayfire::view_rect(&views, &outputs, app_id);
+        ["keyboardpop", "ashlar-touchpad"].into_iter().filter_map(rect).collect()
     }
 }
 
@@ -407,7 +408,7 @@ impl Screen {
             drag: None,
             away: false,
             slide_no: false,
-            keyboard: None,
+            keyboard: Vec::new(),
             on_keyboard: false,
             replay: false,
             drag_x: 0.0,
@@ -437,7 +438,7 @@ impl Screen {
                     self.away = cover_away();
                     self.slide_no = false;
                     self.on_keyboard = false;
-                    self.keyboard = gestures.keyboard_rect(self.replay);
+                    self.keyboard = gestures.keyboard_rects(self.replay);
                 }
                 self.fingers[self.slot] = Some(Finger { raw_x: None, raw_y: None, path: None, since_ms: now_ms() });
                 self.most_fingers = self.most_fingers.max(self.down());
@@ -461,7 +462,7 @@ impl Screen {
                     let from = finger.path.map_or(at, |(from, _)| from);
                     if first
                         && self.drag.is_none()
-                        && self.keyboard.is_some_and(|kb| ashlar_native::wayfire::rect_contains(kb, at, KB_PAD))
+                        && self.keyboard.iter().any(|kb| ashlar_native::wayfire::rect_contains(*kb, at, KB_PAD))
                     {
                         self.on_keyboard = true;
                     }

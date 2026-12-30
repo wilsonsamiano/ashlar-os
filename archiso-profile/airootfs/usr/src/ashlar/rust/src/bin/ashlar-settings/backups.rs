@@ -1,8 +1,8 @@
 //! Settings → Backup: the user's files on their own Umbrel. The work is done by `ashlar-backup` (../../backup.rs).
 
 use crate::app::{self, Pick, button, group, line, line_with, main_button, note, switch, title};
-use crate::gtk::{self, Line, Object, app as window};
-use ashlar_native::backup::{self, Backup, PROGRAM, USUAL_ADDRESS};
+use crate::gtk::{self, Align, Line, Object};
+use ashlar_native::backup::{self, Backup, PROGRAM, Umbrel};
 use ashlar_native::{clock, each_line_after};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -20,6 +20,16 @@ enum News {
     Percent(u32),
     /// Whether it worked, and what was printed
     Done(Task, bool, Vec<String>),
+    Found(Umbrel),
+    /// No more will be found
+    Searched,
+}
+
+/// An Umbrel in the list. The line for an address that the user types has none.
+struct Place {
+    address: Option<String>,
+    line: Object,
+    button: Object,
 }
 
 struct Page {
@@ -31,6 +41,16 @@ struct Page {
     daily: Object,
     state: Object,
     bar: Object,
+    /// The Umbrels to choose from, the line for another address, and what is asked for once one is chosen
+    umbrels: Object,
+    places: RefCell<Vec<Place>>,
+    chosen: Cell<Option<usize>>,
+    searching: Cell<bool>,
+    search: Object,
+    address: Object,
+    typing: Object,
+    whose: Object,
+    signing_in: Object,
     password: Object,
     restoring: Object,
     /// The list of dates is made anew each time.
@@ -73,6 +93,81 @@ impl Page {
         self.last.set_text(&last_one(&backup));
     }
 
+    /// Looks for the Umbrels in this network.
+    fn seek(self: &Rc<Self>) {
+        let Some(tell) = self.news.borrow().clone().filter(|_| !self.searching.replace(true)) else { return };
+        for place in self.places.take() {
+            self.umbrels.take_out(&place.line);
+        }
+        self.choose(None);
+        self.offer(None);
+        self.search.set_text("Looking for Umbrels in your network…");
+        std::thread::spawn(move || {
+            backup::find(|umbrel| tell.send(News::Found(umbrel)));
+            tell.send(News::Searched);
+        });
+    }
+
+    /// Adds a line to the list, or the last one, for an address to type.
+    fn offer(self: &Rc<Self>, umbrel: Option<Umbrel>) {
+        let at = self.places.borrow().len();
+        let page = Rc::downgrade(self);
+        let button = button("Choose", move || {
+            if let Some(page) = page.upgrade() {
+                page.choose(Some(at));
+            }
+        });
+        let line = match &umbrel {
+            Some(umbrel) => {
+                let name = if umbrel.maker.is_empty() { "Umbrel" } else { &umbrel.maker };
+                line(name, &format!("{} · {}", umbrel.address, umbrel.ip), &button)
+            }
+            None => line("Another address", "Type its name or IP address", &button),
+        };
+        self.umbrels.clone().with(&line);
+        self.places.borrow_mut().push(Place { address: umbrel.map(|umbrel| umbrel.address), line, button });
+        // Always in the same order, whoever answers first, and the line for another address is the last one.
+        let places = self.places.borrow();
+        let mut order: Vec<&Place> = places.iter().collect();
+        order.sort_by_key(|place| place.address.as_ref().map_or((true, 0, ""), |name| (false, name.len(), name.as_str())));
+        for place in order {
+            self.umbrels.take_out(&place.line);
+            self.umbrels.clone().with(&place.line);
+        }
+    }
+
+    fn choose(&self, chosen: Option<usize>) {
+        self.chosen.set(chosen);
+        let places = self.places.borrow();
+        for (at, place) in places.iter().enumerate() {
+            let on = chosen == Some(at);
+            place.button.set_button_text(if on { "Chosen ✓" } else { "Choose" });
+            place.button.set_class("suggested-action", on);
+        }
+        let place = chosen.and_then(|at| places.get(at));
+        let types = place.is_some_and(|place| place.address.is_none());
+        self.typing.unfold(types);
+        self.signing_in.unfold(place.is_some());
+        let Some(place) = place else { return };
+        self.say("");
+        self.whose.set_text(&match &place.address {
+            Some(address) => format!("The password of {address}, as on its web page"),
+            None => "Its password, as on its web page".into(),
+        });
+        if types { &self.address } else { &self.password }.focus();
+    }
+
+    fn connect(&self) {
+        let address = match self.chosen.get().and_then(|at| self.places.borrow().get(at).map(|place| place.address.clone())) {
+            Some(Some(address)) => address,
+            Some(None) => self.address.typed(),
+            None => return,
+        };
+        let password = self.password.typed();
+        self.password.clear_typed();
+        self.start(Task::Connect, "Connecting…", &["connect", address.trim()], format!("{password}\n"));
+    }
+
     /// Runs `ashlar-backup` with these words, unless it is at work already.
     fn start(&self, task: Task, says: &str, words: &[&str], input: String) {
         let Some(tell) = self.news.borrow().clone().filter(|_| !self.busy.replace(true)) else { return };
@@ -93,9 +188,18 @@ impl Page {
         });
     }
 
-    fn hear(&self, news: News) {
+    fn hear(self: &Rc<Self>, news: News) {
         let (task, worked, printed) = match news {
             News::Percent(percent) => return self.bar.set_meter(f64::from(percent) / 100.0),
+            News::Found(umbrel) => return self.offer(Some(umbrel)),
+            News::Searched => {
+                self.searching.set(false);
+                let found = self.places.borrow().iter().filter(|place| place.address.is_some()).count();
+                return self.search.set_text(match found {
+                    0 => "No Umbrel answered. Is it on, and in the same network as the tablet?",
+                    _ => "Each has the name of the maker of its network adapter. With a USB adapter that is often not the computer's maker.",
+                });
+            }
             News::Done(task, worked, printed) => (task, worked, printed),
         };
         self.busy.set(false);
@@ -113,6 +217,9 @@ impl Page {
         }
         self.look();
         app::set_busy(false);
+        if task == Task::Disconnect && worked {
+            self.seek();
+        }
     }
 
     fn show_dates(&self, names: Vec<String>) {
@@ -169,6 +276,15 @@ pub fn page() -> Object {
         daily,
         state,
         bar: gtk::meter(),
+        umbrels: group(&[]),
+        places: RefCell::default(),
+        chosen: Cell::new(None),
+        searching: Cell::new(false),
+        search: note(""),
+        address: gtk::text_field("umbrel.local or 192.168.1.20").hexpand(),
+        typing: gtk::folded(),
+        whose: note(""),
+        signing_in: gtk::folded(),
         password: gtk::password_field("Password of the Umbrel"),
         restoring: gtk::folded(),
         dates: gtk::column(0),
@@ -187,14 +303,8 @@ pub fn page() -> Object {
     page.bar.show(false);
     page.say("");
 
-    let address = gtk::text_field("Address").hexpand();
-    address.type_in(USUAL_ADDRESS);
-    let (all, typed) = (page.clone(), address.clone());
-    let connect = move || {
-        let password = all.password.typed();
-        all.password.clear_typed();
-        all.start(Task::Connect, "Connecting…", &["connect", typed.typed().trim()], format!("{password}\n"));
-    };
+    let all = page.clone();
+    let connect = move || all.connect();
     let entered = connect.clone();
     page.password.on("activate", move |_| {
         entered();
@@ -206,9 +316,15 @@ pub fn page() -> Object {
             "AshlarOS copies your files to the Umbrel in your home network, once a day while the tablet charges. The password \
              is needed once and is not saved. After that the tablet has a key that opens only its own backup folder.",
         ))
-        .with(&address)
-        .with(&page.password)
-        .with(&window::wrapping_row(8).wrap(&main_button("Connect", connect)));
+        .with(&page.umbrels)
+        .with(&page.search)
+        .with(&page.typing)
+        .with(&page.signing_in);
+    page.typing.set_folded(&page.address);
+    let all = page.clone();
+    let again = button("Look Again", move || all.seek());
+    page.signing_in.set_folded(&gtk::column(12).with(&page.whose).with(&page.password).with(&main_button("Connect", connect).halign(Align::Start)));
+    page.before.clone().with(&again.halign(Align::Start));
 
     let all = page.clone();
     let copy = main_button("Back Up Now", move || all.start(Task::Copy, "Backing up… You can close this window.", &["now"], String::new()));
@@ -265,6 +381,9 @@ pub fn page() -> Object {
         .with(&title("Bring Files Back"))
         .with(&group(&[&line("Backups on the Umbrel", "", &show), &page.restoring]));
     page.look();
+    if !backup.is_connected() {
+        page.seek();
+    }
     gtk::column(14)
         .class("settings-content")
         .margins(18, 18, 22)

@@ -1,5 +1,6 @@
 //! ashlar-backup — copies the user's files to their Umbrel. How is in ../backup.rs, and the window is Settings → Backup.
 //!
+//!   ashlar-backup find                                     the Umbrels in this network
 //!   ashlar-backup connect <address>                        reads the Umbrel's password on its input
 //!   ashlar-backup now | list | disconnect
 //!   ashlar-backup restore <name> <missing | all | folder>
@@ -7,7 +8,7 @@
 //!
 //! Lines "progress 45" tell how far it is.
 
-use ashlar_native::backup::{ASKS, Backup, How, answer_ssh};
+use ashlar_native::backup::{ASKS, Backup, How, answer_ssh, find};
 use ashlar_native::output;
 use std::process::ExitCode;
 
@@ -27,6 +28,10 @@ fn main() -> ExitCode {
             let connected = backup.connect(address, password.trim_end_matches(['\n', '\r']));
             connected.map(|machine| format!("Connected ✓ {machine}").trim().to_string())
         }
+        ["find"] => {
+            find(|umbrel| println!("{}  {}  {}", umbrel.address, umbrel.ip, umbrel.maker));
+            return ExitCode::SUCCESS;
+        }
         ["now"] => backup.make(&mut tell),
         ["list"] => backup.list().map(|names| names.join("\n")),
         ["restore", name, how] if How::named(how).is_some() => backup.restore(name, How::named(how).unwrap_or(How::Folder), &mut tell),
@@ -38,7 +43,7 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         _ => {
-            println!("Usage: ashlar-backup <connect <address> | now | list | restore <name> <missing | all | folder> | disconnect>");
+            println!("Usage: ashlar-backup <find | connect <address> | now | list | restore <name> <missing | all | folder> | disconnect>");
             return ExitCode::from(2);
         }
     };

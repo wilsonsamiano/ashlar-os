@@ -12,14 +12,16 @@ use crate::json::{Json, object};
 use crate::recipes::{Result, Workplace, write};
 use crate::{clock, each_line_after, home, output, quote_word, runtime_dir};
 use std::fs::{self, File};
-use std::io::Read;
-use std::net::ToSocketAddrs;
+use std::io::{Read, Write};
+use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 pub const PROGRAM: &str = "/usr/local/bin/ashlar-backup";
-pub const USUAL_ADDRESS: &str = "umbrel.local";
+/// What an Umbrel is called. When there are more, the later ones get a number, in the order in which they were started.
+const USUAL_NAMES: [&str; 4] = ["umbrel.local", "umbrel-2.local", "umbrel-3.local", "umbrel-4.local"];
 /// With this in its environment the program only hands the password to `ssh`.
 pub const ASKS: &str = "ASHLAR_BACKUP_ASKS";
 const PASSWORD: &str = "ashlar-backup-ask";
@@ -117,6 +119,82 @@ impl Problem {
 pub fn is_address(text: &str) -> bool {
     let plain = |c: char| c.is_ascii_alphanumeric() || ".-:".contains(c);
     !text.is_empty() && text.len() < 254 && !text.starts_with(['-', '.']) && text.chars().all(plain)
+}
+
+/// The address in what somebody typed or copied from a browser, like "http://umbrel.local/"
+fn address_in(text: &str) -> &str {
+    let text = text.trim();
+    let text = text.split_once("://").map_or(text, |(_, rest)| rest);
+    let text = text.split('/').next().unwrap_or_default();
+    // A number behind it is that of the web page. More than one colon is an IPv6 address.
+    text.split_once(':').filter(|(_, port)| !port.contains(':')).map_or(text, |(name, _)| name)
+}
+
+// ---- Which Umbrels there are
+
+/// An Umbrel in this network
+#[derive(Clone, Debug, PartialEq)]
+pub struct Umbrel {
+    pub address: String,
+    pub ip: String,
+    /// Who made its network adapter, which is mostly who made the computer. Empty if nobody knows.
+    pub maker: String,
+}
+
+/// Gives every Umbrel in this network to `found` as soon as it answers. Nobody signs in anywhere for this. It takes a few
+/// seconds, as a name that nobody has is noticed late.
+pub fn find(found: impl Fn(Umbrel) + Sync) {
+    std::thread::scope(|all| {
+        for name in USUAL_NAMES {
+            let found = &found;
+            all.spawn(move || {
+                let (_, numbers) = output(4, &["getent", "ahostsv4", name]);
+                let ip = numbers.split_whitespace().next().and_then(|ip| ip.parse::<IpAddr>().ok());
+                if let Some(ip) = ip.filter(|ip| is_umbrel(*ip)) {
+                    found(Umbrel { address: name.into(), ip: ip.to_string(), maker: maker_of(ip) });
+                }
+            });
+        }
+    });
+}
+
+/// Whether umbrelOS answers there. Its web page tells everybody its version.
+fn is_umbrel(ip: IpAddr) -> bool {
+    let ask = || -> std::io::Result<String> {
+        let wait = Duration::from_secs(3);
+        let mut line = TcpStream::connect_timeout(&SocketAddr::new(ip, 80), wait)?;
+        line.set_read_timeout(Some(wait))?;
+        line.write_all(format!("GET /trpc/system.version HTTP/1.0\r\nHost: {ip}\r\n\r\n").as_bytes())?;
+        let mut answer = Vec::new();
+        // One that does not end its answer is not waited for.
+        let _ = line.take(4096).read_to_end(&mut answer);
+        Ok(String::from_utf8_lossy(&answer).into_owned())
+    };
+    ask().is_ok_and(|answer| answer.contains("umbrelOS"))
+}
+
+fn maker_of(ip: IpAddr) -> String {
+    let near = fs::read_to_string("/proc/net/arp").unwrap_or_default();
+    let Some(prefix) = prefix_of(&near, &ip.to_string()) else { return String::new() };
+    let (_, known) = output(3, &["systemd-hwdb", "query", &format!("OUI:{prefix}")]);
+    known.lines().find_map(|line| line.strip_prefix("ID_OUI_FROM_DATABASE=")).map(short_maker).unwrap_or_default()
+}
+
+/// The part of a network adapter's number that tells its maker, from the kernel's list of devices nearby: "A41F72"
+fn prefix_of(near: &str, ip: &str) -> Option<String> {
+    let number = near.lines().map(|line| line.split_whitespace().collect::<Vec<_>>()).find(|words| words.first() == Some(&ip))?;
+    let prefix: String = number.get(3)?.split(':').take(3).collect::<String>().to_uppercase();
+    (prefix.len() == 6 && prefix != "000000" && prefix.chars().all(|c| c.is_ascii_hexdigit())).then_some(prefix)
+}
+
+/// "Dell" for "Dell Inc."
+fn short_maker(name: &str) -> String {
+    let mut words: Vec<&str> = name.split([' ', ',']).filter(|word| !word.is_empty()).collect();
+    let ends = ["inc", "ltd", "co", "corp", "corporation", "corporate", "llc", "gmbh", "limited", "technology", "technologies"];
+    while words.len() > 1 && words.last().is_some_and(|word| ends.contains(&word.trim_matches('.').to_lowercase().as_str())) {
+        words.pop();
+    }
+    words.join(" ")
 }
 
 /// "2026-12-29_21-40-05"
@@ -386,8 +464,9 @@ impl Backup {
 
     /// Signs in once with the password and leaves a key there. Gives what kind of computer it is.
     pub fn connect(&self, address: &str, password: &str) -> Result<String> {
+        let address = address_in(address);
         if !is_address(address) {
-            return Err("This is not an address. Usually it is umbrel.local.".into());
+            return Err("This is not an address. It looks like umbrel.local or 192.168.1.20.".into());
         }
         if password.is_empty() {
             return Err("Enter the password of the Umbrel.".into());
@@ -682,6 +761,30 @@ mod tests {
         for bad in ["", "-oProxyCommand=x", "a b", "a;b", "umbrel@x", ".x"] {
             assert!(!is_address(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn an_address_from_the_browser_is_understood() {
+        for text in ["192.168.1.5", " 192.168.1.5 ", "http://192.168.1.5", "https://192.168.1.5/", "192.168.1.5:80", "http://192.168.1.5:80/files?a=b"] {
+            assert_eq!(address_in(text), "192.168.1.5", "{text}");
+        }
+        assert_eq!(address_in("http://umbrel-2.local/"), "umbrel-2.local");
+        assert_eq!(address_in("fd00::5"), "fd00::5");
+        assert!(!is_address(address_in("http://-oProxyCommand=x/")) && !is_address(address_in("http://")));
+    }
+
+    #[test]
+    fn makers_are_known() {
+        let near = "IP address       HW type     Flags       HW address            Mask     Device\n\
+                    192.168.1.5      0x1         0x2         a4:1f:72:00:00:01     *        wlp1s0\n\
+                    192.168.1.50     0x1         0x0         00:00:00:00:00:00     *        wlp1s0\n";
+        assert_eq!(prefix_of(near, "192.168.1.5").as_deref(), Some("A41F72"));
+        assert_eq!(prefix_of(near, "192.168.1.50"), None, "it did not answer");
+        assert_eq!(prefix_of(near, "192.168.1"), None);
+        assert_eq!(short_maker("Dell Inc."), "Dell");
+        assert_eq!(short_maker("BIZLINK TECHNOLOGY, INC."), "BIZLINK");
+        assert_eq!(short_maker("Micro-Star INTL CO., LTD."), "Micro-Star INTL");
+        assert_eq!(short_maker("Inc."), "Inc.");
     }
 
     #[test]

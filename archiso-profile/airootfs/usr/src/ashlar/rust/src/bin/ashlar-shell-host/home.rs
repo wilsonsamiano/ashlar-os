@@ -1,7 +1,9 @@
 //! Home: flat square tiles, and all apps on a second page below them.
 //!
 //!   - Swipe up, or tap the arrow, for all apps from A to Z, where apps can be pinned to Home.
-//!   - Hold a tile, or tap Arrange, to move, resize or remove tiles.
+//!   - Hold a tile and move it, and the others make room. Or tap Arrange first: then each tile also has a corner that
+//!     changes its size and a cross that removes it, and there is a button that puts them all in order.
+//!   - Nothing is built again for that, so the page stays where it is.
 //!   - The tiles are in tiles.json, which the App Store writes too.
 
 use crate::cover;
@@ -32,13 +34,36 @@ struct Row {
     pin: Object,
 }
 
-/// A tile on its way to its place
-struct Gliding {
-    tile: Object,
+/// A tile on the screen. They are in the same order as in the file.
+struct Shown {
+    /// Its number, for its color and its buttons. It stays when the tile moves.
+    key: u32,
+    widget: Object,
+    marks: Option<[Object; 2]>,
     column: usize,
-    x: f64,
-    y: f64,
+    at: (f64, f64),
+    goal: (f64, f64),
 }
+
+#[derive(Clone, Copy, PartialEq)]
+enum Hold {
+    /// The tile follows the finger, which is this far from its corner.
+    Move(f64, f64),
+    /// The corner follows the finger. The tile began here, and the finger is this far from its end.
+    Size { from: (f64, f64), off: (f64, f64), pulled: bool },
+}
+
+/// The tile under the finger
+#[derive(Clone, Copy)]
+struct Held {
+    key: u32,
+    hold: Hold,
+    /// The half cell it was over when the others made room the last time
+    over: (i32, i32),
+}
+
+/// How much of a tile, from its bottom right corner, changes its size
+const CORNER: f64 = 40.0;
 
 struct AppList {
     apps: Vec<App>,
@@ -53,6 +78,10 @@ pub struct Home {
     content: Object,
     heading: Object,
     arrange: Object,
+    organize: Object,
+    undo: Object,
+    /// Is hidden while the tiles are arranged, for the buttons that belong to that
+    usual_buttons: RefCell<Vec<Object>>,
     search: Object,
     network_icon: Object,
     network_name: Object,
@@ -65,10 +94,19 @@ pub struct Home {
     hint: Object,
     screen: Option<(Object, Cell<usize>)>,
     tiles: RefCell<Vec<Json>>,
-    /// What is in the grid now
-    shown: RefCell<Vec<Object>>,
-    /// Counts how often that was replaced
+    shown: RefCell<Vec<Shown>>,
+    next_key: Cell<u32>,
+    /// Counts how often the tiles began to move
     round: Cell<u32>,
+    /// How many rows the tiles take
+    rows: Cell<usize>,
+    held: Cell<Option<Held>>,
+    /// Where the finger is: across the grid, and down from the top of the page, which can scroll below it
+    finger: Cell<(f64, f64)>,
+    /// The finger that is down has moved a tile, so it does not also turn the page.
+    used: Cell<bool>,
+    /// The tiles before each change since Arrange
+    before: RefCell<Vec<Vec<Json>>>,
     list: AppList,
     showing_apps: Cell<bool>,
     leaving: Cell<bool>,
@@ -112,10 +150,13 @@ impl Home {
         let apps_page = gtk::scroller(&apps_box, false).vexpand();
         let home = Rc::new_cyclic(|me| Home {
             me: me.clone(),
-            window: gtk::screen_window("Ashlar Home", "ashlar-home", Layer::Top).class("ashlar-home-bg"),
+            window: gtk::screen_window("Ashlar Home", "ashlar-home", Layer::Top).above_taskbar().class("ashlar-home-bg"),
             content: gtk::column(18).class("ashlar-stage").margins(38, 44, 24),
             heading: gtk::label("").class("ashlar-title").left().hexpand(),
             arrange: gtk::toggle_button("Arrange").class("tile-btn"),
+            organize: gtk::button("Organize").class("tile-btn").tooltip("Puts what belongs together side by side"),
+            undo: gtk::button("Undo").class("tile-btn"),
+            usual_buttons: RefCell::default(),
             search: gtk::search_field("Search apps…").class("tile-search"),
             network_icon: gtk::icon(Network::Offline.icon(), 16).unwrap_or_else(|| gtk::label("")),
             network_name: gtk::label("Wi-Fi…").cut_off().at_most(16),
@@ -129,7 +170,13 @@ impl Home {
             screen: gtk::monitor().map(|screen| (screen, Cell::new(0))),
             tiles: RefCell::new(tiles::load(&apps::removed_apps())),
             shown: RefCell::default(),
+            next_key: Cell::new(0),
             round: Cell::new(0),
+            rows: Cell::new(1),
+            held: Cell::new(None),
+            finger: Cell::default(),
+            used: Cell::new(false),
+            before: RefCell::default(),
             list: AppList { apps, icons, rows: OnceCell::new() },
             showing_apps: Cell::new(search),
             leaving: Cell::new(false),
@@ -138,6 +185,7 @@ impl Home {
         home.build();
         home.listen();
         home.show_tiles();
+        home.glide_in();
         home.page_changed(search);
         home.window.present();
         home.refresh_network();
@@ -180,7 +228,10 @@ impl Home {
         self.on_click(&power, |home| home.launch("/usr/local/bin/ashlar-rail controls"));
 
         let header = symbol("ashlar-logo.svg", 34).iter().fold(gtk::row(12), |header, logo| header.with(logo));
-        let header = header.with(&self.heading).with(&wifi).with(&self.arrange).with(&find).with(&user).with(&power);
+        let header = header.with(&self.heading).with(&wifi).with(&self.undo).with(&self.organize);
+        let header = header.with(&self.arrange).with(&find).with(&user).with(&power);
+        self.usual_buttons.replace(vec![wifi, find, user, power]);
+        self.show_buttons();
         let footer = gtk::row(14).with(&self.arrow).with(&self.hint);
         for part in [&header, &self.search, &footer] {
             let swipe = gtk::drag_gesture();
@@ -213,19 +264,22 @@ impl Home {
         keys.on("key-pressed", move |values| {
             let escape = values[1].uint() == ESCAPE;
             if let Some(home) = me.upgrade().filter(|_| escape) {
-                home.leave();
+                if home.arrange.is_on() { home.arrange.turn(false) } else { home.leave() }
             }
             escape
         });
         self.window.add_controller(keys);
-        self.arrange.on("toggled", self.handler(|home, _| home.show_tiles()));
+        self.arrange.on("toggled", self.handler(|home, _| home.arranging_changed()));
+        self.on_click(&self.organize, Home::organize);
+        self.on_click(&self.undo, Home::undo);
+        self.follow_fingers();
         self.search.on("search-changed", self.handler(|home, _| home.filter_apps()));
         self.on_click(&self.arrow, |home| home.go_to(!home.showing_apps.get()));
         self.pages.on("page-changed", self.handler(|home, values| home.page_changed(values[1].uint() == 1)));
         self.turn_at_the_end(&self.tiles_page, true);
         self.turn_at_the_end(&self.apps_page, false);
         if let Some((screen, handler)) = &self.screen {
-            handler.set(screen.on("notify::geometry", self.handler(|home, _| home.show_tiles())));
+            handler.set(screen.on("notify::geometry", self.handler(|home, _| home.make_room())));
         }
         self.every(5000, Home::refresh_network);
     }
@@ -234,7 +288,7 @@ impl Home {
     fn turn_at_the_end(&self, scroller: &Object, to_apps: bool) {
         let edge = if to_apps { BOTTOM } else { TOP };
         scroller.on("edge-overshot", self.handler(move |home, values| {
-            if values[1].enumeration() == edge && home.showing_apps.get() != to_apps {
+            if values[1].enumeration() == edge && home.showing_apps.get() != to_apps && !home.arrange.is_on() {
                 home.go_to(to_apps);
             }
         }));
@@ -245,12 +299,12 @@ impl Home {
             let page = if to_apps { &home.tiles_page } else { &home.apps_page };
             let (down, most) = page.scrolled();
             let end = if to_apps { down >= most - 4.0 } else { down <= 4.0 };
-            began_at_edge.set(end && home.showing_apps.get() != to_apps);
+            began_at_edge.set(end && !home.arrange.is_on() && home.showing_apps.get() != to_apps);
         }));
         swipe.on("drag-end", self.handler(move |home, values| {
             let (x, y) = (values[1].double(), values[2].double());
             let far = y.abs() > 55.0 && y.abs() > x.abs() * 1.15;
-            if at_edge.get() && far && (y < 0.0) == to_apps {
+            if at_edge.get() && far && !home.used.get() && (y < 0.0) == to_apps {
                 home.go_to(to_apps);
             }
         }));
@@ -326,56 +380,137 @@ impl Home {
 
     // ---- Tiles
 
+    /// Makes all tiles, each at its place.
     fn show_tiles(&self) {
-        let tiles = self.tiles.borrow();
-        let arranging = self.arrange.is_on();
-        let sizes: Vec<_> = tiles.iter().map(tiles::size).collect();
-        let columns = tiles::columns(self.screen.as_ref().map_or(1280, |(screen, _)| gtk::width(screen)));
-        let (places, rows) = tiles::arrange(&sizes, columns);
-
-        let colors: Vec<_> = tiles.iter().enumerate().map(|(i, tile)| tile_css(i, tile)).collect();
-        STYLES.with(|(_, style)| style.load(&colors.join("\n")));
-
-        let mut gliding = Vec::new();
         for old in self.shown.take() {
-            self.grid.remove(&old);
+            self.grid.remove(&old.widget);
         }
-        for (i, (tile, (column, row))) in tiles.iter().zip(places).enumerate() {
-            let size = sizes[i];
-            let widget = if arranging { self.arranged_tile(i, tile, size) } else { self.tile(tile, size) };
-            let widget = widget.class(&format!("tile-{i}")).size(length(size.columns), length(size.rows));
-            let (x, y) = (column as i32 * (UNIT + GAP), row as i32 * (UNIT + GAP));
-            self.grid.put(&widget, x, y);
-            if !arranging {
-                widget.set_opacity(0.0);
-                gliding.push(Gliding { tile: widget.clone(), column, x: x.into(), y: y.into() });
-            }
-            self.shown.borrow_mut().push(widget);
+        self.held.set(None);
+        for i in 0..self.tiles.borrow().len() {
+            self.add_tile(i);
         }
-        self.grid.clone().size(length(columns), length(rows));
-        self.glide_in(gliding);
+        self.color_tiles();
+        self.make_room();
+        for tile in self.shown.borrow_mut().iter_mut() {
+            tile.at = tile.goal;
+            self.grid.place(&tile.widget, tile.at.0, tile.at.1, 1.0, 1.0);
+        }
     }
 
-    /// Moves the tiles to their places. They must not change their size on the way: GTK then draws all text
-    /// in many sizes, which takes more memory every time.
-    fn glide_in(&self, tiles: Vec<Gliding>) {
-        let round = self.round.get().wrapping_add(1);
-        self.round.set(round);
+    /// Makes the widget for the tile `i`.
+    fn add_tile(&self, i: usize) {
+        let key = self.next_key.get();
+        self.next_key.set(key.wrapping_add(1));
+        let tile = &self.tiles.borrow()[i];
+        let widget = self.tile(key, tile, tiles::size(tile));
+        self.grid.put(&widget, 0, 0);
+        let mut shown = Shown { key, widget, marks: None, column: 0, at: (0.0, 0.0), goal: (0.0, 0.0) };
+        if self.arrange.is_on() {
+            self.mark(&mut shown);
+        }
+        self.shown.borrow_mut().insert(i, shown);
+    }
+
+    fn color_tiles(&self) {
+        let (tiles, shown) = (self.tiles.borrow(), self.shown.borrow());
+        let colors: Vec<_> = shown.iter().zip(tiles.iter()).map(|(shown, tile)| tile_css(shown.key, tile)).collect();
+        STYLES.with(|(_, style)| style.load(&colors.join("\n")));
+    }
+
+    fn columns(&self) -> usize {
+        tiles::columns(self.screen.as_ref().map_or(1280, |(screen, _)| gtk::width(screen)))
+    }
+
+    /// Works out where every tile belongs now, and lets them glide there.
+    fn make_room(&self) {
+        let sizes: Vec<_> = self.tiles.borrow().iter().map(tiles::size).collect();
+        let columns = self.columns();
+        let (places, rows) = tiles::arrange(&sizes, columns);
+        for (shown, (column, row)) in self.shown.borrow_mut().iter_mut().zip(places) {
+            shown.column = column;
+            shown.goal = (position(column), position(row));
+        }
+        self.rows.set(rows);
+        self.grid.clone().size(length(columns), length(rows));
+        self.start_moving();
+    }
+
+    /// The tiles come in from the right, when Home opens. They must not change their size on the way: GTK then draws
+    /// all text in many sizes, which takes more memory every time.
+    fn glide_in(&self) {
+        let round = self.new_round();
         let me = self.me.clone();
         let mut began = None;
+        for tile in self.shown.borrow().iter() {
+            tile.widget.set_opacity(0.0);
+        }
         self.grid.on_frame(move || {
             let Some(home) = me.upgrade().filter(|home| home.round.get() == round) else { return false };
             let ms = gtk::frame_ms() - *began.get_or_insert_with(gtk::frame_ms);
-            for Gliding { tile, column, x, y } in &tiles {
-                let done = tiles::glide(ms, *column);
-                home.grid.place(tile, x + 48.0 * (1.0 - done), *y, 1.0, 1.0);
-                tile.set_opacity(done);
+            for tile in home.shown.borrow().iter() {
+                let done = tiles::glide(ms, tile.column);
+                home.grid.place(&tile.widget, tile.goal.0 + 48.0 * (1.0 - done), tile.goal.1, 1.0, 1.0);
+                tile.widget.set_opacity(done);
             }
             !tiles::glided(ms)
         });
     }
 
-    fn tile(&self, tile: &Json, size: tiles::Size) -> Object {
+    fn new_round(&self) -> u32 {
+        self.round.set(self.round.get().wrapping_add(1));
+        self.round.get()
+    }
+
+    /// Moves the tiles a bit with every frame, until all are at their places and no finger holds one.
+    fn start_moving(&self) {
+        let round = self.new_round();
+        for tile in self.shown.borrow().iter() {
+            tile.widget.set_opacity(1.0); // They may still have been on their way in.
+        }
+        let me = self.me.clone();
+        let mut last = None;
+        self.grid.on_frame(move || {
+            let Some(home) = me.upgrade().filter(|home| home.round.get() == round) else { return false };
+            let now = gtk::frame_ms();
+            let ms = (now - last.replace(now).unwrap_or(now - 16.0)).clamp(1.0, 50.0);
+            home.move_tiles(ms)
+        });
+    }
+
+    fn move_tiles(&self, ms: f64) -> bool {
+        let held = self.held.get();
+        let bottom = f64::from(length(self.rows.get()));
+        // Not for a tap on the corner of a tile that happens to be near the edge
+        if held.is_some_and(|held| !matches!(held.hold, Hold::Size { pulled: false, .. })) {
+            let height = f64::from(self.tiles_page.height());
+            let down = self.tiles_page.scrolled().0;
+            let further = tiles::scroll_speed(self.finger.get().1, height) * ms / 1000.0;
+            if further != 0.0 {
+                self.tiles_page.scroll_to((down + further).min(bottom - height).max(0.0));
+                self.drag_on(0.0);
+            }
+        }
+        let (x, y) = self.finger_on_grid();
+        let mut moving = held.is_some();
+        for tile in self.shown.borrow_mut().iter_mut() {
+            let before = tile.at;
+            match held {
+                Some(Held { key, hold: Hold::Move(left, above), .. }) if key == tile.key => {
+                    // Not beyond the last row: the page would grow with it.
+                    let lowest = bottom - f64::from(tile.widget.height());
+                    tile.at = (x - left, (y - above).min(lowest).max(0.0));
+                }
+                _ => tile.at = (tiles::follow(tile.at.0, tile.goal.0, ms), tiles::follow(tile.at.1, tile.goal.1, ms)),
+            }
+            if tile.at != before {
+                self.grid.place(&tile.widget, tile.at.0, tile.at.1, 1.0, 1.0);
+            }
+            moving |= tile.at != tile.goal;
+        }
+        moving
+    }
+
+    fn tile(&self, key: u32, tile: &Json, size: tiles::Size) -> Object {
         let title = title(tile);
         let labelled = size.name != "small";
         let content = if cover(tile).is_some() {
@@ -391,55 +526,268 @@ impl Home {
             if labelled { content.with(&gtk::label(title).class("tile-label").cut_off()) } else { content }
         };
         let button = gtk::button_with(&content).class("square-tile").class(&format!("tile-size-{}", size.name));
+        let button = button.class(&format!("tile-{key}")).no_focus_on_tap();
         if !labelled {
             button.set_tooltip(title);
         }
         let command = tile.text("cmd").to_string();
-        self.on_click(&button, move |home| home.launch(&command));
-        let hold = gtk::long_press_gesture();
-        hold.on("pressed", self.handler(|home, _| home.arrange.turn(true)));
-        button.add_controller(hold);
-        button
-    }
-
-    /// Not a button: that would take the taps that are meant for the buttons in it.
-    fn arranged_tile(&self, i: usize, tile: &Json, size: tiles::Size) -> Object {
-        let below = if cover(tile).is_some() { gtk::column(0) } else { self.tile_icon(tile, size.icon) };
-        let button = |text: &str, help: &str| {
-            let button = gtk::button(text).class("tile-edit-btn").hexpand().vexpand();
-            button.tooltip(&format!("{}: {help}", title(tile)))
-        };
-        let earlier = button("◀", "Move earlier");
-        self.on_click(&earlier, move |home| home.change_tiles(|tiles| i > 0 && swap(tiles, i - 1)));
-        let later = button("▶", "Move later");
-        self.on_click(&later, move |home| home.change_tiles(|tiles| swap(tiles, i)));
-        let letter = size.name[..1].to_uppercase();
-        let resize = button(&format!("⤢{letter}"), "Resize (Small / Medium / Wide / Tall / Large)");
-        self.on_click(&resize, move |home| home.change_tiles(|tiles| {
-            let Some(tile) = tiles.get_mut(i) else { return false };
-            tile.set("size", tiles::next_size(tile).name.into());
-            true
-        }));
-        let unpin = button("✕", "Unpin tile");
-        self.on_click(&unpin, move |home| {
-            home.change_tiles(|tiles| i < tiles.len() && { tiles.remove(i); true });
-            home.show_pins();
-        });
-        let whole = gtk::overlay(&below.hexpand().vexpand()).class("edit-tile");
-        let above = gtk::row(0).even().with(&earlier).with(&later);
-        let below = gtk::row(0).even().with(&resize).with(&unpin);
-        whole.add_overlay(&gtk::column(0).even().with(&above).with(&below));
-        whole
-    }
-
-    /// Changes the tiles, saves them and shows them, unless the function returns false.
-    fn change_tiles(&self, change: impl FnOnce(&mut Vec<Json>) -> bool) {
-        if change(&mut self.tiles.borrow_mut()) {
-            if let Err(error) = tiles::save(&self.tiles.borrow()) {
-                eprintln!("tiles.json: {error}");
+        self.on_click(&button, move |home| {
+            if !home.arrange.is_on() {
+                home.launch(&command);
             }
-            self.show_tiles();
+        });
+        gtk::overlay(&button).size(length(size.columns), length(size.rows))
+    }
+
+    // ---- Arranging them
+
+    fn show_buttons(&self) {
+        let on = self.arrange.is_on();
+        self.arrange.set_button_text(if on { "Done" } else { "Arrange" });
+        self.organize.show(on);
+        self.undo.show(on);
+        self.undo.enable(!self.before.borrow().is_empty());
+        self.usual_buttons.borrow().iter().for_each(|button| button.show(!on));
+        if !self.showing_apps.get() {
+            self.hint.set_text(if on { "Move a tile  •  Pull its corner to change the size" } else { home_hint() });
         }
+    }
+
+    fn arranging_changed(&self) {
+        let on = self.arrange.is_on();
+        if !on {
+            self.put_down();
+            self.before.borrow_mut().clear();
+        }
+        self.show_buttons();
+        for shown in self.shown.borrow_mut().iter_mut() {
+            if on && shown.marks.is_none() {
+                self.mark(shown);
+            }
+            shown.marks.iter().flatten().for_each(|mark| mark.show(on));
+        }
+    }
+
+    /// The cross and the corner of a tile
+    fn mark(&self, shown: &mut Shown) {
+        let key = shown.key;
+        let cross = gtk::button("✕").class("tile-cross").halign(Align::Start).valign(Align::Start).never_focused();
+        self.on_click(&cross, move |home| home.remove_tile(key));
+        let corner = gtk::label("⤡").class("tile-corner").halign(Align::End).valign(Align::End).pass_through();
+        shown.widget.add_overlay(&cross);
+        shown.widget.add_overlay(&corner);
+        shown.marks = Some([cross, corner]);
+    }
+
+    fn index(&self, key: u32) -> Option<usize> {
+        self.shown.borrow().iter().position(|shown| shown.key == key)
+    }
+
+    fn finger_on_grid(&self) -> (f64, f64) {
+        let (x, y) = self.finger.get();
+        (x, y + self.tiles_page.scrolled().0)
+    }
+
+    /// The gestures are on the grid and not on the tiles, so that they go on whatever happens to those.
+    fn follow_fingers(&self) {
+        let hold = gtk::first(gtk::long_press_gesture());
+        let drag = gtk::first(gtk::drag_gesture());
+        hold.delay(0.8);
+        hold.on("pressed", self.handler(|home, values| {
+            if home.held.get().is_none() && home.pick_up((values[1].double(), values[2].double())) {
+                values[0].object().claim();
+            }
+        }));
+        let start = Rc::new(Cell::new((0.0, 0.0)));
+        let began = start.clone();
+        drag.on("drag-begin", self.handler(move |home, values| {
+            let at = (values[1].double(), values[2].double());
+            began.set(at);
+            home.used.set(false);
+            home.finger_at(at);
+            if home.arrange.is_on() && home.take_corner(at) {
+                values[0].object().claim();
+            }
+        }));
+        drag.on("drag-update", self.handler(move |home, values| {
+            let (from, x, y) = (start.get(), values[1].double(), values[2].double());
+            home.finger_at((from.0 + x, from.1 + y));
+            // A finger that moves at once scrolls. A mouse does not, so it takes the tile along.
+            let gesture = values[0].object();
+            let mouse = home.held.get().is_none() && home.arrange.is_on() && x.hypot(y) > 8.0 && !gesture.is_finger();
+            if mouse && home.pick_up(from) {
+                gesture.claim();
+            }
+            home.drag_on(x.hypot(y));
+        }));
+        drag.on("drag-end", self.handler(|home, _| home.put_down()));
+        drag.on("cancel", self.handler(|home, _| home.put_down()));
+        drag.together_with(&hold);
+        self.grid.add_controller(drag);
+        self.grid.add_controller(hold);
+    }
+
+    fn finger_at(&self, (x, y): (f64, f64)) {
+        self.finger.set((x, y - self.tiles_page.scrolled().0));
+    }
+
+    /// The tile at this place of the grid, and where its corners are
+    fn tile_at(&self, (x, y): (f64, f64)) -> Option<(usize, (f64, f64), (f64, f64))> {
+        let tiles = self.tiles.borrow();
+        self.shown.borrow().iter().zip(tiles.iter()).enumerate().find_map(|(i, (shown, tile))| {
+            let size = tiles::size(tile);
+            let from = shown.goal;
+            let to = (from.0 + f64::from(length(size.columns)), from.1 + f64::from(length(size.rows)));
+            (x >= from.0 && y >= from.1 && x < to.0 && y < to.1).then_some((i, from, to))
+        })
+    }
+
+    fn hold(&self, i: usize, hold: Hold) {
+        self.before.borrow_mut().push(self.tiles.borrow().clone());
+        let shown = self.shown.borrow();
+        self.held.set(Some(Held { key: shown[i].key, hold, over: (i32::MIN, 0) }));
+        self.used.set(true);
+        self.grid.raise(&shown[i].widget);
+        shown[i].widget.set_class("tile-held", true);
+    }
+
+    fn pick_up(&self, at: (f64, f64)) -> bool {
+        let Some((i, from, _)) = self.tile_at(at) else { return false };
+        self.arrange.turn(true);
+        self.hold(i, Hold::Move(at.0 - from.0, at.1 - from.1));
+        self.start_moving();
+        true
+    }
+
+    fn take_corner(&self, at: (f64, f64)) -> bool {
+        let Some((i, from, to)) = self.tile_at(at) else { return false };
+        let corner = at.0 > to.0 - CORNER && at.1 > to.1 - CORNER;
+        if corner {
+            self.hold(i, Hold::Size { from, off: (to.0 - at.0, to.1 - at.1), pulled: false });
+            self.start_moving();
+        }
+        corner
+    }
+
+    /// The finger has moved this far from where it began.
+    fn drag_on(&self, far: f64) {
+        let Some(mut held) = self.held.get() else { return };
+        let Some(i) = self.index(held.key) else { return };
+        let (x, y) = self.finger_on_grid();
+        match held.hold {
+            Hold::Move(left, above) => {
+                let step = f64::from(UNIT + GAP);
+                let cell = ((x - left) / step, (y - above) / step);
+                let over = ((cell.0 * 2.0).round() as i32, (cell.1 * 2.0).round() as i32);
+                if over != held.over {
+                    held.over = over;
+                    self.held.set(Some(held));
+                    self.move_near(i, cell);
+                }
+            }
+            Hold::Size { from, off, pulled } => {
+                if !pulled && far < 10.0 {
+                    return;
+                }
+                held.hold = Hold::Size { from, off, pulled: true };
+                self.held.set(Some(held));
+                self.resize(i, tiles::nearest_size(x + off.0 - from.0, y + off.1 - from.1), from);
+            }
+        }
+    }
+
+    /// Moves the tile in the order, so that it comes as close as it can to this column and row.
+    fn move_near(&self, i: usize, cell: (f64, f64)) {
+        let sizes: Vec<_> = self.tiles.borrow().iter().map(tiles::size).collect();
+        let place = tiles::best_place(&sizes, i, self.columns(), cell);
+        if place != i {
+            let tile = self.tiles.borrow_mut().remove(i);
+            self.tiles.borrow_mut().insert(place, tile);
+            let shown = self.shown.borrow_mut().remove(i);
+            self.shown.borrow_mut().insert(place, shown);
+        }
+        self.make_room();
+    }
+
+    /// Gives a tile another size. It stays as close to where it was as it can.
+    fn resize(&self, i: usize, size: tiles::Size, from: (f64, f64)) {
+        if tiles::size(&self.tiles.borrow()[i]) == size {
+            return;
+        }
+        self.tiles.borrow_mut()[i].set("size", size.name.into());
+        let mut old = self.shown.borrow_mut().remove(i);
+        self.grid.remove(&old.widget);
+        old.widget = self.tile(old.key, &self.tiles.borrow()[i], size);
+        old.marks = None;
+        self.mark(&mut old);
+        old.widget.set_class("tile-held", self.held.get().is_some());
+        self.grid.put(&old.widget, 0, 0);
+        self.grid.place(&old.widget, old.at.0, old.at.1, 1.0, 1.0);
+        self.shown.borrow_mut().insert(i, old);
+        let step = f64::from(UNIT + GAP);
+        self.move_near(i, (from.0 / step, from.1 / step));
+    }
+
+    /// The finger is gone.
+    fn put_down(&self) {
+        let Some(held) = self.held.take() else { return };
+        if let Some(i) = self.index(held.key) {
+            self.shown.borrow()[i].widget.set_class("tile-held", false);
+            if let Hold::Size { from, pulled: false, .. } = held.hold {
+                let next = tiles::next_size(&self.tiles.borrow()[i]); // only a tap on the corner
+                self.resize(i, next, from);
+            }
+        }
+        self.start_moving();
+        self.changed();
+    }
+
+    /// Saves the tiles, if they are not as they were before.
+    fn changed(&self) {
+        if self.before.borrow().last() == Some(&*self.tiles.borrow()) {
+            self.before.borrow_mut().pop();
+        } else {
+            self.save();
+        }
+        self.show_buttons();
+    }
+
+    fn save(&self) {
+        if let Err(error) = tiles::save(&self.tiles.borrow()) {
+            eprintln!("tiles.json: {error}");
+        }
+    }
+
+    fn remove_tile(&self, key: u32) {
+        if let Some(i) = self.index(key) {
+            self.before.borrow_mut().push(self.tiles.borrow().clone());
+            self.tiles.borrow_mut().remove(i);
+            let shown = self.shown.borrow_mut().remove(i);
+            self.grid.remove(&shown.widget);
+            self.make_room();
+            self.changed();
+            self.show_pins();
+        }
+    }
+
+    fn organize(&self) {
+        self.before.borrow_mut().push(self.tiles.borrow().clone());
+        let order = tiles::organized(&self.tiles.borrow(), &self.list.apps);
+        let tiles = order.iter().map(|&i| self.tiles.borrow()[i].clone()).collect();
+        let mut shown: Vec<_> = self.shown.take().into_iter().map(Some).collect();
+        self.shown.replace(order.iter().filter_map(|&i| shown[i].take()).collect());
+        self.tiles.replace(tiles);
+        self.make_room();
+        self.changed();
+    }
+
+    fn undo(&self) {
+        let Some(before) = self.before.borrow_mut().pop() else { return };
+        self.tiles.replace(before);
+        self.show_tiles();
+        self.save();
+        self.show_buttons();
+        self.show_pins();
     }
 
     fn tile_icon(&self, tile: &Json, size: i32) -> Object {
@@ -502,14 +850,16 @@ impl Home {
     /// Puts an app on Home, or takes it off.
     fn pin(&self, i: usize) {
         let app = &self.list.apps[i];
-        self.change_tiles(|tiles| {
-            if let Some(pinned) = tiles.iter().position(|tile| tile.text("id") == app.id) {
-                tiles.remove(pinned);
-                return true;
-            }
+        let pinned = self.tiles.borrow().iter().position(|tile| tile.text("id") == app.id);
+        if let Some(pinned) = pinned {
+            self.tiles.borrow_mut().remove(pinned);
+            let shown = self.shown.borrow_mut().remove(pinned);
+            self.grid.remove(&shown.widget);
+        } else {
             let icon = self.app_icon(app);
             let kind = if icon.starts_with('/') { "icon" } else { "icon_name" };
-            tiles.push(ashlar_native::json::object([
+            let last = self.tiles.borrow().len();
+            self.tiles.borrow_mut().push(ashlar_native::json::object([
                 ("id", app.id.as_str().into()),
                 ("title", app.title.chars().take(16).collect::<String>().as_str().into()),
                 ("glyph", app.title.chars().take(1).collect::<String>().to_uppercase().as_str().into()),
@@ -517,8 +867,11 @@ impl Home {
                 ("cmd", app.command.as_str().into()),
                 (kind, icon.as_str().into()),
             ]));
-            true
-        });
+            self.add_tile(last);
+        }
+        self.color_tiles();
+        self.make_room();
+        self.save();
         self.show_pins();
     }
 }
@@ -534,12 +887,9 @@ impl Drop for Home {
     }
 }
 
-fn swap(tiles: &mut [Json], i: usize) -> bool {
-    let there = i + 1 < tiles.len();
-    if there {
-        tiles.swap(i, i + 1);
-    }
-    there
+/// Where a column or row begins
+fn position(unit: usize) -> f64 {
+    f64::from(unit as i32 * (UNIT + GAP))
 }
 
 fn title(tile: &Json) -> &str {
@@ -552,7 +902,7 @@ fn cover(tile: &Json) -> Option<&str> {
     (!path.is_empty() && !path.contains(['"', '\\', '\n']) && Path::new(path).exists()).then_some(path)
 }
 
-fn tile_css(i: usize, tile: &Json) -> String {
+fn tile_css(key: u32, tile: &Json) -> String {
     let color = Some(tile.text("color")).filter(|color| !color.is_empty() && !color.contains(['{', '}', ';']));
     // Also the tiles somebody has from before get calm colors.
     let color = color.unwrap_or("#4d7ca8");
@@ -564,7 +914,7 @@ fn tile_css(i: usize, tile: &Json) -> String {
         ),
         None => "background-image: none;".into(),
     };
-    format!(".tile-{i} {{ background-color: {color}; {picture} }}")
+    format!(".tile-{key} {{ background-color: {color}; {picture} }}")
 }
 
 /// Reads the background again, which Settings can change while Home is open.

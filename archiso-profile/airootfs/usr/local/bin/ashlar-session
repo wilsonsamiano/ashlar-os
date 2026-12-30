@@ -27,6 +27,7 @@ if [[ -z "${XDG_RUNTIME_DIR:-}" ]]; then
 fi
 
 rm -f "$XDG_RUNTIME_DIR/ashlar-exiting" "$XDG_RUNTIME_DIR/ashlar-gamemode" "$XDG_RUNTIME_DIR/ashlar-desktop-mode" \
+    "$XDG_RUNTIME_DIR/ashlar-tile-mode" \
     "$XDG_RUNTIME_DIR/ashlar-shell.sock" "$XDG_RUNTIME_DIR/ashlar-shell.pid"
 
 # Locked from the first moment: an encrypted drive opens by itself, so this is what keeps others out. The lock screen

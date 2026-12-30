@@ -17,6 +17,8 @@ use std::rc::{Rc, Weak};
 use std::time::SystemTime;
 
 const TICK_MS: u32 = 1500;
+const HOME: &str = "/usr/local/bin/ashlar-desktop exit";
+const SHOW_DESKTOP: &str = "/usr/local/bin/ashlar-ctl show-desktop";
 
 /// The installed apps, read again after a change
 pub struct Installed {
@@ -168,7 +170,7 @@ impl Taskbar {
 
         self.show_desktop.set_tooltip("Show desktop (click again to restore windows)");
         self.show_desktop.show(self.config.borrow().show_desktop);
-        self.starts(&self.show_desktop, "/usr/local/bin/ashlar-ctl show-desktop");
+        self.starts(&self.show_desktop, SHOW_DESKTOP);
         self.on_button_hold(&self.show_desktop, Taskbar::customize_menu);
 
         let bar = gtk::row(0).size(-1, 38).with(&start).with(&self.pins_box).with(&windows).with(&tray);
@@ -181,7 +183,11 @@ impl Taskbar {
         let command = command.to_string();
         self.on_click(button, move |taskbar| {
             taskbar.close_menu();
-            spawn_shell(&command);
+            match command.as_str() {
+                // The button for Home, and the one for the desktop, while Home is in front
+                HOME | SHOW_DESKTOP if home_is_open() => spawn_shell("/usr/local/bin/ashlar-desktop enter"),
+                _ => spawn_shell(&command),
+            }
         });
     }
 
@@ -302,8 +308,12 @@ impl Taskbar {
         self.on_click(&button, move |taskbar| {
             taskbar.close_menu();
             let active = taskbar.window_with(id).is_some_and(|window| in_front(&window));
-            let what = if active { "minimize" } else { "activate" };
-            spawn_shell(&format!("/usr/local/bin/ashlar-toplevel {what} {id}"));
+            let toplevel = "/usr/local/bin/ashlar-toplevel";
+            spawn_shell(&if home_is_open() {
+                format!("/usr/local/bin/ashlar-desktop enter {toplevel} activate {id}") // Home is in front of it.
+            } else {
+                format!("{toplevel} {} {id}", if active { "minimize" } else { "activate" })
+            });
         });
         self.on_button_hold(&button, move |taskbar| {
             if let Some(window) = taskbar.window_with(id) {
@@ -375,6 +385,10 @@ pub fn window_title(window: &Window) -> &str {
 
 fn short_title(window: &Window) -> String {
     window_title(window).chars().take(22).collect()
+}
+
+fn home_is_open() -> bool {
+    runtime_dir().join("ashlar-home.open").exists()
 }
 
 fn in_front(window: &Window) -> bool {

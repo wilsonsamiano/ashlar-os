@@ -239,6 +239,12 @@ unsafe extern "C" {
     fn gdk_event_get_position(event: Ptr, x: *mut f64, y: *mut f64) -> c_int;
     fn gtk_gesture_click_new() -> Ptr;
     fn gtk_gesture_long_press_new() -> Ptr;
+    fn gtk_gesture_long_press_set_delay_factor(gesture: Ptr, factor: f64);
+    fn gtk_gesture_group(gesture: Ptr, with: Ptr);
+    fn gtk_event_controller_get_current_event_device(controller: Ptr) -> Ptr;
+    fn gdk_device_get_source(device: Ptr) -> c_int;
+    fn gtk_widget_set_focus_on_click(widget: Ptr, on: c_int);
+    fn gtk_widget_set_focusable(widget: Ptr, on: c_int);
 }
 
 #[link(name = "gobject-2.0")]
@@ -562,6 +568,31 @@ impl Object {
     pub fn claim(&self) {
         unsafe { gtk_gesture_set_state(self.0, 1) };
     }
+    /// For two gestures: a finger that one of them claims stays with the other, too.
+    pub fn together_with(&self, other: &Object) {
+        unsafe { gtk_gesture_group(self.0, other.0) }
+    }
+    /// For a long press: how long the finger has to stay, compared to the usual half second
+    pub fn delay(&self, factor: f64) {
+        unsafe { gtk_gesture_long_press_set_delay_factor(self.0, factor) }
+    }
+    /// For a gesture: whether it is a finger on the screen, and not a mouse or a touchpad
+    pub fn is_finger(&self) -> bool {
+        unsafe {
+            let device = gtk_event_controller_get_current_event_device(self.0);
+            !device.is_null() && gdk_device_get_source(device) == 3 // GDK_SOURCE_TOUCHSCREEN
+        }
+    }
+    /// A tap does not give it the focus, which would scroll the page to it. Keys still reach it.
+    pub fn no_focus_on_tap(self) -> Self {
+        unsafe { gtk_widget_set_focus_on_click(self.0, 0) };
+        self
+    }
+    /// It never gets the focus, so nothing jumps when it goes away.
+    pub fn never_focused(self) -> Self {
+        unsafe { gtk_widget_set_focusable(self.0, 0) };
+        self
+    }
     /// How wide it is on the screen, 0 before it is shown
     pub fn width(&self) -> i32 {
         unsafe { gtk_widget_get_width(self.0) }
@@ -679,6 +710,9 @@ impl Object {
             let most = gtk_adjustment_get_upper(down) - gtk_adjustment_get_page_size(down);
             (gtk_adjustment_get_value(down), most.max(0.0))
         }
+    }
+    pub fn scroll_to(&self, down: f64) {
+        unsafe { gtk_adjustment_set_value(gtk_scrolled_window_get_vadjustment(self.0), down) }
     }
     pub fn scroll_to_top(&self) {
         unsafe { gtk_adjustment_set_value(gtk_scrolled_window_get_vadjustment(self.0), 0.0) }

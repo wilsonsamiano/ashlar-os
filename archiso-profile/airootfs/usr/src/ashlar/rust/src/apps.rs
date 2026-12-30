@@ -44,6 +44,8 @@ pub struct App {
     pub command: String,
     /// What its windows call themselves, if the launcher tells
     pub window_class: String,
+    /// What kind of app it is, in the words of its launcher: `Network;WebBrowser;`
+    pub categories: String,
 }
 
 impl App {
@@ -123,6 +125,7 @@ pub fn read_launcher(path: &Path) -> Option<App> {
         title: get("Name").to_string(),
         command,
         window_class: get("StartupWMClass").to_lowercase(),
+        categories: get("Categories").to_string(),
     })
 }
 

@@ -200,6 +200,10 @@ impl Shell {
                 if gtk::start() {
                     self.load_style(false);
                 }
+                // The taskbar is there before Home, which ends above it. So the windows behind keep their size.
+                if cover::taskbar_belongs() {
+                    self.open_taskbar();
+                }
                 let shell = Rc::downgrade(self);
                 let home = Home::open(action == "search", move || {
                     if let Some(shell) = shell.upgrade() {
@@ -244,19 +248,24 @@ impl Shell {
                 return "ok no-keyboard".into();
             }
             "toggle" if open => self.close(&self.taskbar),
-            _ if open => {}
             _ => {
-                if gtk::start() {
-                    self.load_style(false);
-                }
-                let taskbar = Taskbar::open();
-                if taskbar.is_none() {
+                if !self.open_taskbar() {
                     return "err no-screen".into();
                 }
-                self.taskbar.replace(taskbar);
             }
         }
         "ok".into()
+    }
+
+    /// Also behind the lock screen, which is in front of everything
+    fn open_taskbar(&self) -> bool {
+        if self.taskbar.borrow().is_none() {
+            if gtk::start() {
+                self.load_style(false);
+            }
+            self.taskbar.replace(Taskbar::open());
+        }
+        self.taskbar.borrow().is_some()
     }
 
     /// `drag` opens it for a finger that has just begun to pull it in.

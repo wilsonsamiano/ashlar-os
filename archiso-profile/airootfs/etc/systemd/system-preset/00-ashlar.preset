@@ -1,0 +1,12 @@
+# The first start of a new installation switches on what these lists say. NetworkManager looks after the network:
+# systemd-networkd next to it manages nothing, and its wait-online keeps the search for updates waiting for two
+# minutes. Nobody here has a home folder of systemd-homed.
+disable systemd-networkd.service
+disable systemd-networkd.socket
+disable systemd-networkd-resolve-hook.socket
+disable systemd-networkd-varlink.socket
+disable systemd-networkd-varlink-metrics.socket
+disable systemd-networkd-wait-online.service
+disable systemd-network-generator.service
+disable systemd-homed.service
+disable systemd-homed-activate.service

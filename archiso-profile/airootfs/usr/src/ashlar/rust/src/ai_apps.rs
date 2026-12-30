@@ -512,6 +512,7 @@ pub fn tools() -> Vec<App> {
         icon: "foot".into(),
         command: format!("foot -e ashlar-ai run {id}"),
         window_class: String::new(),
+        categories: String::new(),
     };
     ids.into_iter().map(app).collect()
 }

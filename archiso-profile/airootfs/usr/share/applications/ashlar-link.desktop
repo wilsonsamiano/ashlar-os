@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Ashlar Link
+Comment=Use your other Ashlar computers, and send files and text to them
+Exec=/usr/local/bin/ashlar-link-window
+Icon=/usr/share/ashlar/icons/app-link.svg
+Terminal=false
+Categories=Network;System;
+StartupWMClass=com.ashlar.Link

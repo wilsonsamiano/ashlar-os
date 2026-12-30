@@ -33,6 +33,8 @@ archiso-profile/airootfs/usr/local/sbin/ashlar-disk
 archiso-profile/airootfs/usr/local/bin/ashlar-agents
 archiso-profile/airootfs/usr/local/bin/ashlar-pkg-install
 archiso-profile/airootfs/usr/local/bin/ashlar-play
+archiso-profile/airootfs/usr/local/bin/ashlar-link
+archiso-profile/airootfs/usr/local/bin/ashlar-link-window
 archiso-profile/airootfs/usr/local/bin/ashlar-wallpaper
 archiso-profile/airootfs/usr/local/bin/ashlar-open
 archiso-profile/airootfs/usr/local/bin/ashlar-home

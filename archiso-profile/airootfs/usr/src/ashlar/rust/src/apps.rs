@@ -27,6 +27,7 @@ fn known_icon(name: &str) -> Option<String> {
         "desktop" | "__desktop__" => own("app-desktop.svg"),
         "blackout" | "ashlar-blackout" => own("app-blackout.svg"),
         "cascade" | "ashlar-cascade" | "com.ashlar.cascade" => own("app-cascade.svg"),
+        "link" | "ashlar-link" | "com.ashlar.link" => own("app-link.svg"),
         "keyboard" | "keyboardpop" => own("app-keyboard.svg"),
         "home" | "ashlar-home" | "ashlar" => own("ashlar-logo.svg"),
         _ => None,

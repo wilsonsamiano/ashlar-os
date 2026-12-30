@@ -125,6 +125,17 @@ pub fn capital(word: &str) -> String {
     chars.next().map(|first| first.to_uppercase().chain(chars).collect()).unwrap_or_default()
 }
 
+/// The size of the on-screen keyboard, as its commands call it, from its own settings
+pub fn keyboard_size(settings: &str) -> &'static str {
+    let on = |name: &str| settings.lines().any(|line| line.trim() == format!("{name}=true"));
+    match (on("floating"), on("micro"), on("split")) {
+        (true, true, _) => "micro",
+        (true, ..) => "float",
+        (_, _, true) => "split",
+        _ => "dock",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -168,5 +179,11 @@ mod tests {
         assert_eq!(power("sudo: no").0, "balanced");
         let database = "# version\nR A 1 2\nZ Europe/Berlin 0:53 - LMT\n1 E CE%sT\nZ Etc/UTC 0 - UTC\nL Europe/Berlin Arctic/Longyearbyen\nL Etc/UTC UTC\n";
         assert_eq!(zones(database), ["Arctic/Longyearbyen", "Europe/Berlin"]);
+    }
+
+    #[test]
+    fn the_keyboard_tells_its_size() {
+        let size = |text: &str| keyboard_size(&format!("[General]\n{text}"));
+        assert_eq!([size(""), size("split=true"), size("floating=true\nmicro=false"), size("floating=true\nmicro=true\nsplit=true")], ["dock", "split", "float", "micro"]);
     }
 }

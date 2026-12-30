@@ -122,6 +122,15 @@ fn apply(theme: &Theme, day: bool, restoring: bool) {
         write(&folder.join("settings.ini"), &ini);
     }
     write(&home(".config/ashlar/theme.css"), &theme.shell_css());
+    let keyboard = home(".config/ashlar/colors.toml");
+    if !keyboard.exists() {
+        // The first time: before there were these colors, AshlarOS set the keyboard to its plain grey ones.
+        let settings = home(".config/keyboardpop/keyboardpop.conf");
+        if let Ok(before) = fs::read_to_string(&settings) {
+            write(&settings, &before.replace("style=classic", "style=omarchy"));
+        }
+    }
+    write(&keyboard, &theme.keyboard(day));
 
     let wayfire = home(".config/wayfire.ini");
     if let Ok(before) = fs::read_to_string(&wayfire) {

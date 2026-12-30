@@ -1,0 +1,124 @@
+//! ashlar-link — the user's own Ashlar computers reach each other. What it does is in ../link.rs and ../link_serve.rs,
+//! and its window in ashlar-link-window.
+//!
+//!   on | off | status             Whether others can reach this computer
+//!   list                          The paired computers, and which are there
+//!   ask <computer> <request>      status, lock, restart, update, mute, volume 40, apps, open <app>, clipboard
+//!   text <computer> <text>        Onto its clipboard. A link is opened.
+//!   send <computer> <file>…       Into its Downloads
+//!   start                         Starts the background program if it is on (after the desktop)
+//!   run                           The background program: about 1 MB, and the SSH server
+//!   serve <id>                    For the SSH server: answers a paired computer
+
+use ashlar_native::link::{self, Device};
+use ashlar_native::{link_serve, lock, runtime_dir, settings, stop_on_signals, stopping, terminate};
+use std::error::Error;
+use std::fs;
+use std::io::{self, Write};
+use std::path::Path;
+use std::process::{Child, Command, ExitCode, Stdio};
+use std::time::{Duration, Instant};
+
+/// Must be started by its whole path, as it starts itself again for every connection.
+const SERVER: &str = "/usr/bin/sshd";
+
+fn start_server(folder: &Path) -> io::Result<Child> {
+    Command::new(SERVER).args(["-D", "-f"]).arg(folder.join("sshd_config")).stdin(Stdio::null()).spawn()
+}
+
+fn run() -> Result<(), Box<dyn Error>> {
+    if link::is_running() {
+        return Ok(());
+    }
+    stop_on_signals();
+    let own = link::Card::own()?;
+    let folder = link::folder();
+    let runtime = runtime_dir();
+    let mut desktop: Vec<(&str, String)> = ["PATH", "WAYLAND_DISPLAY", "DISPLAY", "WAYFIRE_SOCKET", "XDG_CURRENT_DESKTOP", "LANG", "GDK_BACKEND", "QT_QPA_PLATFORM"]
+        .into_iter()
+        .filter_map(|name| Some((name, std::env::var(name).ok()?)))
+        .collect();
+    desktop.push(("XDG_RUNTIME_DIR", runtime.display().to_string()));
+    desktop.push(("DBUS_SESSION_BUS_ADDRESS", format!("unix:path={}/bus", runtime.display())));
+    lock::write_whole(&folder.join("sshd_config"), &link::server_config(&folder, &desktop))?;
+    if !folder.join("authorized_keys").exists() {
+        lock::write_whole(&folder.join("authorized_keys"), "")?;
+    }
+    let socket = link::answering_socket()?;
+    fs::write(runtime.join(link::PID), std::process::id().to_string())?;
+    let (mut server, mut started) = (start_server(&folder)?, Instant::now());
+    while !stopping() {
+        link::answer(&socket, &own.id()); // waits up to 5 s
+        if server.try_wait()?.is_some() && started.elapsed() > Duration::from_secs(5) {
+            (server, started) = (start_server(&folder)?, Instant::now());
+        }
+    }
+    terminate(&server);
+    let _ = server.wait();
+    let _ = fs::remove_file(runtime.join(link::PID));
+    Ok(())
+}
+
+fn serve(id: &str) -> Result<String, String> {
+    let device = link::devices().into_iter().find(|device| device.id() == id).ok_or("These computers are not paired anymore.")?;
+    let request = std::env::var("SSH_ORIGINAL_COMMAND").unwrap_or_default();
+    link_serve::serve(&device.card.name, &request, io::stdin().lock())
+}
+
+/// The computer with this name or id
+fn named(name: &str) -> Result<Device, String> {
+    let all = link::devices();
+    let is = |device: &&Device| device.id() == name || device.card.name.eq_ignore_ascii_case(name);
+    all.iter().find(is).cloned().ok_or_else(|| format!("There is no paired computer called {name}."))
+}
+
+fn list() -> Result<String, String> {
+    let there = link::find(Duration::from_millis(1200)).map_err(|error| error.to_string())?;
+    let line = |device: Device| {
+        let is_there = there.iter().any(|found| found.id == device.id());
+        format!("{}  {}  {}\n", device.id(), if is_there { "there" } else { "away " }, device.card.name)
+    };
+    let all: String = link::devices().into_iter().map(line).collect();
+    Ok(if all.is_empty() { "No computer is paired yet. Open Ashlar Link to add one.".into() } else { all.trim_end().into() })
+}
+
+fn switch(on: bool) -> Result<String, String> {
+    settings::save(link::ON, on);
+    link::apply();
+    Ok(if on { "On" } else { "Off" }.into())
+}
+
+fn main() -> ExitCode {
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let answer = match words[..] {
+        ["run"] => run().map(|()| String::new()).map_err(|error| error.to_string()),
+        ["serve", id] => serve(id),
+        ["start"] => {
+            link::apply();
+            Ok(String::new())
+        }
+        ["on"] => switch(true),
+        ["off"] => switch(false),
+        ["status"] => Ok(if link::is_running() { "On" } else { "Off" }.into()),
+        ["list"] => list(),
+        ["ask", name, ref request @ ..] if !request.is_empty() => named(name).and_then(|device| link::ask_simply(&device, &request.join(" "))),
+        ["text", name, ref text @ ..] if !text.is_empty() => named(name).and_then(|device| link::send_text(&device, &text.join(" "))),
+        ["send", name, ref files @ ..] if !files.is_empty() => named(name).and_then(|device| {
+            let sent: Result<Vec<String>, String> = files.iter().map(|file| link::send_file(&device, Path::new(file), |_| ())).collect();
+            Ok(sent?.join("\n"))
+        }),
+        _ => Err("Usage: ashlar-link <on | off | status | list | ask <computer> <request> | text <computer> <text> | send <computer> <file>…>".into()),
+    };
+    // For another computer both are the answer, and only the exit code tells them apart.
+    let (text, worked) = match answer {
+        Ok(text) => (text, true),
+        Err(text) => (text, false),
+    };
+    if worked || words.first() == Some(&"serve") {
+        let _ = io::stdout().write_all(if text.is_empty() { String::new() } else { format!("{text}\n") }.as_bytes());
+    } else {
+        eprintln!("{text}");
+    }
+    if worked { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}

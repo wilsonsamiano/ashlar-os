@@ -46,7 +46,7 @@ def rust_programs() -> Path:
     """The folder with AshlarOS's Rust programs, compiled from this repository."""
     target = Path(tempfile.gettempdir(), f"ashlar-rust-tests-{os.getuid()}")
     # The shell needs GTK's libraries, which a computer that only runs the tests does not have.
-    small = ("ashlar-gestures", "ashlar-palm", "ashlar-toplevel", "ashlar-autobrightness", "ashlar-theme", "ashlar-wallpaper", "ashlar-open", "ashlar-ai", "ashlar-games", "ashlar-ctl", "ashlar-agents", "ashlar-timesync", "ashlar-changes", "ashlar-sync-repo", "faceunlock", "ashlar-stand-in", "ashlar-disk", "ashlar-lock-first", "ashlar-nightlight", "airborne-mcp",
+    small = ("ashlar-gestures", "ashlar-palm", "ashlar-toplevel", "ashlar-autobrightness", "ashlar-theme", "ashlar-wallpaper", "ashlar-open", "ashlar-ai", "ashlar-games", "ashlar-ctl", "ashlar-agents", "ashlar-timesync", "ashlar-changes", "ashlar-sync-repo", "faceunlock", "ashlar-stand-in", "ashlar-disk", "ashlar-lock-first", "ashlar-nightlight", "ashlar-link", "airborne-mcp",
              "airborne-web")
     cargo(target, "build", *(f"--bin={name}" for name in small))
     return target / "release"
@@ -69,7 +69,7 @@ class RustPrograms(unittest.TestCase):
     def test_the_shell_and_the_lock_screen_compile(self):
         # Without the libraries it can be checked, but not linked.
         cargo(rust_programs().parent, "check", "--bin=ashlar-shell-host", "--bin=ashlar-lock-screen", "--bin=ashlar-autorotate",
-              "--bin=ashlar-settings", "--bin=ashlar-store", "--bin=ashlar-webapp", "--bin=ashlar-pkg-install", "--bin=ashlar-play", "--bin=ashlar-installer")
+              "--bin=ashlar-settings", "--bin=ashlar-store", "--bin=ashlar-webapp", "--bin=ashlar-pkg-install", "--bin=ashlar-play", "--bin=ashlar-link-window", "--bin=ashlar-installer")
 
     def test_the_ais_get_an_answer_to_every_request(self):
         requests = [{"id": 1, "method": "initialize"}, {"method": "notifications/initialized"},

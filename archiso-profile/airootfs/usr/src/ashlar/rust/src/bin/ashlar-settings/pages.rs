@@ -271,7 +271,13 @@ pub fn keyboard() -> Object {
     let steps = Pick::new(&[("2", "Small (2 %)"), ("5", "Normal (5 %)"), ("10", "Large (10 %)")], &chosen, |step| {
         settings::save("brightness_step", step.parse().unwrap_or(5.0));
     });
+    let sizes = [("dock", "Across the screen"), ("split", "Split, for two thumbs"), ("float", "Floating"), ("micro", "Small")];
+    let size = Pick::new(&sizes, settings::keyboard_size(&std::fs::read_to_string(ashlar_native::home(".config/keyboardpop/keyboardpop.conf")).unwrap_or_default()), |size| {
+        spawn_shell(&format!("/usr/local/bin/keyboardpop {size}; /usr/local/bin/keyboardpop show"));
+    });
     page()
+        .with(&title("On-Screen Keyboard"))
+        .with(&group(&[&line("Size", "The button beside its arrow changes it, too. A floating one is moved by its top bar.", &size.list)]))
         .with(&title("Top Row of the Type Cover"))
         .with(&note(
             "Look at the small light on the Fn key. Off: the top row does what is printed on it, such as volume and \
@@ -387,6 +393,7 @@ pub fn wifi() -> Object {
     let all = bluetooth.clone();
     app::on_click(bluetooth.search.clone(), move || all.search());
     let share = button("Open", || spawn(&["/usr/local/bin/localsend"]));
+    let link = button("Open", || spawn(&["/usr/local/bin/ashlar-link-window"]));
     page()
         .with(&title("Wi-Fi"))
         .with(&list)
@@ -394,6 +401,7 @@ pub fn wifi() -> Object {
         .with(&group(&[
             &line("Bluetooth", "Connect headphones, a mouse or a controller", &bluetooth.search),
             &line("LocalSend", "Send files to phones and computers near you", &share),
+            &line("Ashlar Link", "Use your other Ashlar computers from here", &link),
         ]))
         .with(&bluetooth.state)
         .with(&bluetooth.list)

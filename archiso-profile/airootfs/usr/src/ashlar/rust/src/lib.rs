@@ -21,6 +21,8 @@ pub mod ember_touch;
 pub mod face;
 pub mod games;
 pub mod json;
+pub mod link;
+pub mod link_serve;
 pub mod lock;
 pub mod media;
 pub mod network;

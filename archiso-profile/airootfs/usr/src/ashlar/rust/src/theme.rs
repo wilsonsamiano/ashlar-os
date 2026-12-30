@@ -228,6 +228,35 @@ impl Theme {
         fill(&soften(&fill(SHELL, &words)), &frost)
     }
 
+    /// The colors of the on-screen keyboard, which it reads from colors.toml. The last two digits are how solid they are:
+    /// a floating one is of the same frosted glass as the menus.
+    pub fn keyboard(&self, day: bool) -> String {
+        let (hue, _, saturation) = to_hls(parts(&self.accent));
+        let tone = |light: f64, times: f64| hex(to_rgb(hue, light, saturation.min(0.42) * times));
+        // Night, day
+        let colors = [
+            ("background", (0.13, 0.45), (0.88, 0.45), ""),
+            ("foreground", (0.93, 0.30), (0.16, 0.45), ""),
+            ("keyboard", (0.13, 0.50), (0.84, 0.50), "d4"),
+            ("strip", (0.40, 0.50), (0.97, 0.50), "38"),
+            ("key_top", (0.36, 0.45), (0.98, 0.50), "e6"),
+            ("key_bottom", (0.27, 0.45), (0.92, 0.50), "e6"),
+            ("action_top", (0.25, 0.50), (0.80, 0.45), "e6"),
+            ("action_bottom", (0.19, 0.50), (0.74, 0.45), "e6"),
+            ("pressed_top", (0.52, 0.55), (0.72, 0.60), ""),
+            ("pressed_bottom", (0.44, 0.55), (0.66, 0.60), ""),
+            ("key_edge", (0.06, 0.50), (0.55, 0.40), "b0"),
+            ("gloss", (0.95, 0.30), (1.00, 0.00), "38"),
+            ("dark_foreground", (0.70, 0.35), (0.40, 0.35), ""),
+            ("accent", (0.60, 0.85), (0.38, 1.00), ""),
+        ];
+        let line = |(name, night, bright, alpha): (&str, (f64, f64), (f64, f64), &str)| {
+            let (light, times) = if day { bright } else { night };
+            format!("{name} = \"{}{alpha}\"\n", tone(light, times))
+        };
+        format!("# Written by ashlar-theme for KeyboardPOP\n{}", colors.map(line).concat())
+    }
+
     /// What the styles for GTK 3 and GTK 4 share, so that every window looks the same
     fn window_words(&self, day: bool) -> Words {
         let shade = |light| shade(&self.accent, light);
@@ -450,6 +479,23 @@ mod tests {
         assert_eq!(soften("x: rgba(255,255,255,0.5), rgba(0, 0, 0, 0.4), #000000 100%"), "x: rgba(255, 255, 255, 0.275), rgba(14, 14, 14, 0.4), #0e0e0e 100%");
         let calm = named("emerald").calm([255; 3]);
         assert!(calm.iter().all(|part| (200..230).contains(part)), "{calm:?}");
+    }
+
+    #[test]
+    fn the_keyboard_can_be_read_in_every_theme() {
+        for theme in themes().into_iter().chain([custom("#ff0000")]) {
+            for day in [false, true] {
+                let text = theme.keyboard(day);
+                let color = |name: &str| {
+                    let line = text.lines().find_map(|line| line.strip_prefix(name)?.strip_prefix(" = \"#")).unwrap();
+                    i32::from(gray(bytes(&line[..6])))
+                };
+                for key in ["key_top", "key_bottom", "action_top", "action_bottom", "keyboard"] {
+                    assert!((color("foreground") - color(key)).abs() > 110, "{} {day} {key}", theme.id);
+                }
+                assert!((color("accent") - color("keyboard")).abs() > 80, "{} {day}", theme.id);
+            }
+        }
     }
 
     #[test]

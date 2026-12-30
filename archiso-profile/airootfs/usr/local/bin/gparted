@@ -1,0 +1,28 @@
+#!/bin/sh
+# GParted needs administrator rights, and sudo takes away what says where the screen is.
+# This asks for the PIN or the face, and then gives GParted the screen of the one who asked.
+[ "$(id -u)" = 0 ] || exec sudo /usr/local/bin/gparted "$@"
+if [ ! -x /usr/bin/gparted ]; then
+    echo "GParted is not installed. Get it in the App Store." >&2
+    exit 1
+fi
+for screen in "/run/user/${SUDO_UID:-1000}"/wayland-[0-9]; do
+    [ -S "$screen" ] && export WAYLAND_DISPLAY="$screen" GDK_BACKEND=wayland && break
+done
+# It also gets the look of the other windows: only the style sheet and its pictures, read with the rights of the user,
+# as other settings of GTK could load programs.
+look=/run/ashlar-gparted
+home=$(getent passwd "${SUDO_UID:-1000}" | cut -d: -f6)
+rm -rf "$look"
+if mkdir -m 700 "$look" && mkdir -p "$look/gtk-3.0/ashlar"; then
+    as_user() { setpriv --reuid "${SUDO_UID:-1000}" --regid "${SUDO_GID:-1000}" --clear-groups "$@" 2>/dev/null; }
+    as_user cat "$home/.config/gtk-3.0/gtk.css" >"$look/gtk-3.0/gtk.css"
+    for symbol in minimize maximize restore close; do
+        as_user cat "$home/.config/gtk-3.0/ashlar/win-$symbol.svg" >"$look/gtk-3.0/ashlar/win-$symbol.svg"
+    done
+    dark=0
+    as_user grep -q '"color_mode": *"night"' "$home/.config/ashlar/settings.json" && dark=1
+    printf '[Settings]\ngtk-application-prefer-dark-theme=%s\ngtk-decoration-layout=:minimize,maximize,close\n' "$dark" >"$look/gtk-3.0/settings.ini"
+    export XDG_CONFIG_HOME="$look"
+fi
+exec /usr/bin/gparted "$@"

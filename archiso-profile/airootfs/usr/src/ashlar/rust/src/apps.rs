@@ -109,7 +109,12 @@ pub fn read_launcher(path: &Path) -> Option<App> {
     }
     // Without places for files, like %U, and Flatpak's marks around them, @@u … @@
     let words = split_words(get("Exec"))?.into_iter().filter(|word| !word.starts_with('%') && !word.starts_with("@@"));
-    let command = words.map(|word| quote_word(&word)).collect::<Vec<_>>().join(" ");
+    let mut words: Vec<String> = words.collect();
+    // GParted cannot ask for administrator rights by itself, so AshlarOS has a script that does.
+    if words.first().is_some_and(|program| program == "/usr/bin/gparted") {
+        words[0] = "/usr/local/bin/gparted".into();
+    }
+    let command = words.iter().map(|word| quote_word(word)).collect::<Vec<_>>().join(" ");
     let id = path.file_stem()?.to_string_lossy().to_lowercase();
     (!command.is_empty()).then(|| App {
         icon: known_icon(&id).unwrap_or(get("Icon").to_string()),

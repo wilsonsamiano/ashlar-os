@@ -32,7 +32,7 @@ fn read(file: &Path) -> Json {
             ("theme", "crystal".into()),
             ("color_mode", "day".into()),
             ("start_bg", "#001f33".into()),
-            ("custom_hex", "#0d9488".into()),
+            ("custom_hex", "#47857c".into()),
             ("night_light_mode", "off".into()),
             ("night_light_temp", 3400.0.into()),
             ("portrait_game_transform", "90".into()),

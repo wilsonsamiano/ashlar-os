@@ -241,9 +241,9 @@ cairo_surface_t*decoration_theme_t::get_button_surface(button_type_t button,
         return {std::clamp(r + m, 0.0, 1.0), std::clamp(g + m, 0.0, 1.0), std::clamp(b + m, 0.0, 1.0)};
     };
     double sat = std::min(s_in, 0.50); // the color is softened already, as in theme.rs
-    auto s0 = hsl_rgb(0.74, sat * 0.85);
-    auto s1 = hsl_rgb(0.49, sat);
-    auto s2 = hsl_rgb(0.25, sat);
+    auto s0 = hsl_rgb(0.60, sat * 0.85);
+    auto s1 = hsl_rgb(0.475, sat);
+    auto s2 = hsl_rgb(0.37, sat);
     auto s3 = hsl_rgb(0.42, sat);
 
     auto face = cairo_pattern_create_linear(0, 0, 0, h);

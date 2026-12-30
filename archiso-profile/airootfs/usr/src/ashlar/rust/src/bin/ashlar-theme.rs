@@ -160,7 +160,7 @@ fn main() -> ExitCode {
     let saved = settings();
     let kept = |key: &str, otherwise: &str| Some(saved.text(key)).filter(|text| !text.is_empty()).unwrap_or(otherwise).to_string();
     let word = |at: usize, key, otherwise| words.get(at).map_or_else(|| kept(key, otherwise), |word| word.to_string());
-    let find = |id: &str| if id == "custom" { theme::custom(&kept("custom_hex", "#0d9488")) } else { theme::named(id) };
+    let find = |id: &str| if id == "custom" { theme::custom(&kept("custom_hex", "#47857c")) } else { theme::named(id) };
     match words.first().copied().unwrap_or("list") {
         "list" => {
             let entry = |theme: Theme| {
@@ -171,7 +171,7 @@ fn main() -> ExitCode {
         }
         "restore" => apply(&find(&kept("theme", "crystal")), kept("color_mode", "day") == "day", true),
         "custom" => {
-            let (color, mode) = (word(1, "custom_hex", "#0d9488"), word(2, "color_mode", "day"));
+            let (color, mode) = (word(1, "custom_hex", "#47857c"), word(2, "color_mode", "day"));
             apply(&theme::custom(&color), mode == "day", false);
             println!("Applied custom color '{color}' in {mode} mode.");
         }

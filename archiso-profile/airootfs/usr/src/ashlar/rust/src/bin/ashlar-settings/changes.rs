@@ -1,6 +1,6 @@
 //! Which files of AshlarOS were edited on this tablet, and the chosen ones saved as one file to send
 
-use crate::app::{button, main_button, note, text, title};
+use crate::app::{button, group, line, main_button, note, text};
 use crate::gtk::{self, Object, app as window};
 use crate::pages::{at_top, has};
 use ashlar_native::json::Json;
@@ -157,7 +157,7 @@ pub fn part() -> Object {
             }
         };
         Changes {
-            show: button("Show my changes", on(Changes::compare)),
+            show: button("Show", on(Changes::compare)),
             rows: gtk::column(6),
             shown: RefCell::default(),
             save: main_button("Save to Downloads", on(Changes::save)),
@@ -169,12 +169,12 @@ pub fn part() -> Object {
     changes.save.show(false);
     changes.folder.show(false);
     let part = gtk::column(10)
-        .with(&title("Changes Made on This Tablet"))
-        .with(&note(
-            "If you or an AI changed AshlarOS here, save those changes as one file and attach it in the Claude chat. You \
-             see everything first. Passwords, Wi-Fi details, sign-ins and personal files are left out.",
-        ))
-        .with(&changes.show)
+        .with(&group(&[&line(
+            "Your changes to AshlarOS",
+            "Save them as one file for the Claude chat. You see everything first. Passwords, Wi-Fi details, sign-ins and personal files \
+             are left out.",
+            &changes.show,
+        )]))
         .with(&changes.rows)
         .with(&changes.save)
         .with(&changes.state)

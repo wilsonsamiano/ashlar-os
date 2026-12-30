@@ -9,6 +9,7 @@ use crate::gtk::{self, Align, Layer, Object, Screen, Style};
 use ashlar_native::apps::{self, App, Icons};
 use ashlar_native::json::Json;
 use ashlar_native::network::{Network, network};
+use ashlar_native::theme;
 use ashlar_native::tiles::{self, GAP, UNIT, length};
 use ashlar_native::{home, spawn_shell};
 use std::cell::{Cell, OnceCell, RefCell};
@@ -17,7 +18,7 @@ use std::path::Path;
 use std::rc::{Rc, Weak};
 
 const PIN_COLORS: [&str; 8] =
-    ["#0078d7", "#008299", "#00a300", "#b91d47", "#da532c", "#603cba", "#2d89ef", "#5133ab"];
+    ["#4d7ca8", "#437a85", "#4c7f55", "#96566a", "#a56b54", "#75659c", "#5f86a8", "#665c94"];
 const ESCAPE: u32 = 0xff1b;
 
 // GtkPositionType, the edge at which the user tries to scroll on
@@ -553,7 +554,9 @@ fn cover(tile: &Json) -> Option<&str> {
 
 fn tile_css(i: usize, tile: &Json) -> String {
     let color = Some(tile.text("color")).filter(|color| !color.is_empty() && !color.contains(['{', '}', ';']));
-    let color = color.unwrap_or("#0078d7");
+    // Also the tiles somebody has from before get calm colors.
+    let color = color.unwrap_or("#4d7ca8");
+    let color = if color.len() == 7 && color.starts_with('#') { theme::quiet(color) } else { color.into() };
     let picture = match cover(tile) {
         Some(path) => format!(
             "background-image: url(\"file://{path}\"); background-size: cover; background-position: center; \

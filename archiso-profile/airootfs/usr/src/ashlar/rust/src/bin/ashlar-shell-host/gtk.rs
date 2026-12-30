@@ -1854,6 +1854,10 @@ pub mod app {
                 }
             }
         }
+        /// Chooses this one of a `choice`, or none of them.
+        pub fn choose(&self, position: Option<usize>) {
+            unsafe { gtk_drop_down_set_selected(self.0, position.map_or(c_uint::MAX, |position| position as c_uint)) }
+        }
         /// A `choice` with a search field, which finds every text that has the typed one in it
         pub fn searchable(self) -> Self {
             unsafe {
@@ -1879,7 +1883,7 @@ pub mod app {
                 gtk_text_view_set_monospace(self.0, 1);
                 let (color, bold) = (c"foreground".as_ptr(), c"weight".as_ptr());
                 let buffer = gtk_text_view_get_buffer(self.0);
-                gtk_text_buffer_create_tag(buffer, c"done".as_ptr(), color, c"#2fb457".as_ptr(), bold, 700 as c_int, null_mut::<c_void>());
+                gtk_text_buffer_create_tag(buffer, c"done".as_ptr(), color, c"#5aa574".as_ptr(), bold, 700 as c_int, null_mut::<c_void>());
             }
             self
         }

@@ -25,12 +25,12 @@ pub struct Theme {
 }
 
 const THEMES: [(&str, [&str; 9]); 6] = [
-    ("crystal", ["Crystal Blue", "#001f33", "#0078d7", "rgba(198, 232, 255, 0.54)", "rgba(66, 134, 194, 0.48)", "rgba(12, 50, 88, 0.60)", "rgba(28, 92, 148, 0.54)", "rgba(188, 232, 255, 0.80)", "#1b4d7e9e"]),
-    ("obsidian", ["Midnight Obsidian", "#0f172a", "#38bdf8", "rgba(148, 168, 192, 0.44)", "rgba(42, 56, 76, 0.50)", "rgba(10, 16, 26, 0.64)", "rgba(24, 36, 54, 0.58)", "rgba(165, 196, 224, 0.70)", "#1522369e"]),
-    ("emerald", ["Dark Emerald", "#042f2e", "#0d9488", "rgba(156, 240, 226, 0.52)", "rgba(38, 138, 128, 0.48)", "rgba(8, 56, 54, 0.60)", "rgba(18, 94, 88, 0.54)", "rgba(160, 244, 232, 0.78)", "#0e5a569e"]),
-    ("amethyst", ["Royal Amethyst", "#2e1065", "#7c3aed", "rgba(218, 188, 255, 0.52)", "rgba(108, 66, 178, 0.48)", "rgba(38, 16, 82, 0.60)", "rgba(68, 34, 128, 0.54)", "rgba(220, 192, 255, 0.76)", "#3d1d789e"]),
-    ("ruby", ["Ruby Sunset", "#4c0519", "#e11d48", "rgba(255, 186, 206, 0.52)", "rgba(168, 46, 82, 0.48)", "rgba(68, 10, 28, 0.60)", "rgba(116, 24, 52, 0.54)", "rgba(255, 194, 212, 0.76)", "#6e132f9e"]),
-    ("slate", ["Slate Frost", "#1e293b", "#64748b", "rgba(218, 232, 246, 0.50)", "rgba(100, 118, 138, 0.48)", "rgba(36, 48, 64, 0.58)", "rgba(62, 78, 98, 0.54)", "rgba(220, 236, 250, 0.78)", "#384b619e"]),
+    ("crystal", ["Crystal Blue", "#0d1c26", "#4d7ca8", "rgba(212, 229, 241, 0.54)", "rgba(98, 132, 162, 0.48)", "rgba(31, 50, 69, 0.60)", "rgba(58, 90, 118, 0.54)", "rgba(205, 227, 238, 0.80)", "#344d659e"]),
+    ("obsidian", ["Midnight Obsidian", "#161a23", "#6f94a6", "rgba(159, 169, 181, 0.44)", "rgba(51, 58, 68, 0.50)", "rgba(14, 17, 22, 0.64)", "rgba(32, 38, 47, 0.58)", "rgba(180, 195, 209, 0.70)", "#1d242e9e"]),
+    ("emerald", ["Dark Emerald", "#0f2424", "#47857c", "rgba(177, 219, 212, 0.52)", "rgba(63, 113, 108, 0.48)", "rgba(20, 44, 43, 0.60)", "rgba(37, 75, 72, 0.54)", "rgba(181, 223, 217, 0.78)", "#2147459e"]),
+    ("amethyst", ["Royal Amethyst", "#342550", "#7f6fa6", "rgba(220, 205, 238, 0.52)", "rgba(115, 94, 150, 0.48)", "rgba(44, 32, 66, 0.60)", "rgba(74, 57, 104, 0.54)", "rgba(222, 208, 239, 0.76)", "#4434619e"]),
+    ("ruby", ["Ruby Sunset", "#3a1721", "#a8606f", "rgba(238, 203, 213, 0.52)", "rgba(138, 76, 94, 0.48)", "rgba(54, 25, 33, 0.60)", "rgba(93, 47, 61, 0.54)", "rgba(240, 209, 218, 0.76)", "#572a389e"]),
+    ("slate", ["Slate Frost", "#252b34", "#707b88", "rgba(225, 232, 239, 0.50)", "rgba(110, 118, 128, 0.48)", "rgba(43, 49, 57, 0.58)", "rgba(71, 79, 89, 0.54)", "rgba(228, 236, 243, 0.78)", "#424c579e"]),
 ];
 
 pub fn themes() -> Vec<Theme> {
@@ -53,10 +53,17 @@ pub fn named(id: &str) -> Theme {
     all.swap_remove(at)
 }
 
-/// A theme made from one color, such as "#0d9488"
+/// The same color, but never a loud one: this is as colorful as anything large gets.
+pub fn quiet(color: &str) -> String {
+    let (hue, light, saturation) = to_hls(parts(color));
+    hex(to_rgb(hue, light, saturation.min(0.42)))
+}
+
+/// A theme made from one color, such as "#47857c". A loud one is made quiet.
 pub fn custom(color: &str) -> Theme {
     let hex = color.trim().trim_start_matches('#').to_lowercase();
-    let hex = if hex.len() == 6 && hex.bytes().all(|c| c.is_ascii_hexdigit()) { hex } else { "0d9488".into() };
+    let hex = if hex.len() == 6 && hex.bytes().all(|c| c.is_ascii_hexdigit()) { hex } else { "47857c".into() };
+    let hex = quiet(&hex).trim_start_matches('#').to_string();
     let (hue, _, saturation) = to_hls(parts(&hex));
     let tone = |light: f64, times: f64| to_rgb(hue, light.clamp(0.04, 0.95), (saturation * times).clamp(0.0, 1.0)).map(|part| (part * 255.0) as u8);
     let glass = |light, times, alpha: f64| {
@@ -275,7 +282,9 @@ impl Theme {
             ("heading", shade(if day { 0.27 } else { 0.78 })),
             ("under_glass", shade(0.20)),
             ("shade_acc_0_24", shade(0.24)),
-            ("primary", face([&shade(0.66), &shade(0.50), &shade(0.34), &shade(0.46)])),
+            // A quiet tint: the main button is seen, but does not shine
+            ("primary", if day { gradient([&shade(0.44), &shade(0.41), &shade(0.39), &shade(0.36)], [48, 50]) } else { gradient([&shade(0.36), &shade(0.32), &shade(0.30), &shade(0.27)], [48, 50]) }),
+            ("danger", pick("linear-gradient(180deg, #b4574d 0%, #9c4138 100%)", "linear-gradient(180deg, #7c3c36 0%, #642c27 100%)")),
         ]);
         words
     }
@@ -288,8 +297,8 @@ impl Theme {
         let (hue, _, saturation) = to_hls(parts(&self.accent));
         let saturation = saturation.min(0.72);
         let tone = |light: f64, times: f64| hex(to_rgb(hue, light, (saturation * times).min(1.0)));
-        let at_rest = gradient([&tone(0.78, 0.85), &tone(0.50, 1.0), &tone(0.22, 1.0), &tone(0.42, 1.0)], [46, 50]);
-        let hover = gradient([&tone(0.88, 0.90), &tone(0.64, 1.08), &tone(0.34, 1.05), &tone(0.56, 1.08)], [46, 50]);
+        let at_rest = gradient([&tone(0.62, 0.85), &tone(0.48, 1.0), &tone(0.36, 1.0), &tone(0.42, 1.0)], [46, 50]);
+        let hover = gradient([&tone(0.72, 0.90), &tone(0.58, 1.08), &tone(0.46, 1.05), &tone(0.52, 1.08)], [46, 50]);
         // All three look alike at rest. Close glows red under the pointer.
         let red = ["#ffcfc8", "#f0685b", "#be1a14", "#e63c2d"].map(|color| mixed(color, &self.accent, 0.14));
         let close_hover = gradient([&red[0], &red[1], &red[2], &red[3]], [46, 50]);
@@ -430,8 +439,8 @@ mod tests {
     #[test]
     fn colors_keep_their_hue() {
         assert_eq!(shade("#0078d7", 0.5), "#008eff");
-        assert_eq!((shade("#808080", 0.2), custom("nonsense").accent), ("#333333".into(), "#0d9488".into()));
-        assert_eq!(custom("#0D9488").accent, "#0d9488");
+        assert_eq!((shade("#808080", 0.2), custom("nonsense").accent), ("#333333".into(), "#47857c".into()));
+        assert_eq!((custom("#47857C").accent, custom("#0d9488").accent), ("#47857c".into(), quiet("#0d9488")));
         assert_eq!((named("ruby").name, named("unknown").id), ("Ruby Sunset".into(), "crystal".into()));
     }
 
@@ -444,12 +453,20 @@ mod tests {
     }
 
     #[test]
+    fn no_theme_is_loud() {
+        for theme in themes().into_iter().chain([custom("#1a5fb4"), custom("#ff0000")]) {
+            assert!(to_hls(parts(&theme.accent)).2 < 0.43, "{}", theme.id);
+        }
+        assert_eq!((quiet("#707b88"), quiet("#ff0000")), ("#707b88".into(), "#b54a4a".into()));
+    }
+
+    #[test]
     fn the_tint_goes_from_dark_to_light() {
         let theme = named("emerald");
         let tints = theme.tints();
         assert_eq!(tints[127], bytes(&theme.accent));
         assert_eq!((tints[0], tints[255]), (bytes(&shade(&theme.accent, 0.05)), bytes(&shade(&theme.accent, 0.82))));
         assert_eq!((gray([255; 3]), gray([0; 3])), (255, 0));
-        assert_eq!(theme.wayfire("a = 1\nactive_color = 0 0 0 1\nb"), "a = 1\nactive_color = 0.117 0.349 0.337 0.620\nb\n");
+        assert_eq!(theme.wayfire("a = 1\nactive_color = 0 0 0 1\nb"), "a = 1\nactive_color = 0.175 0.291 0.285 0.620\nb\n");
     }
 }

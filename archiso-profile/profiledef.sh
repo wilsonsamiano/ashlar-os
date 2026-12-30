@@ -66,6 +66,7 @@ file_permissions=(
   ["/usr/local/bin/ashlar-shell-run"]="0:0:0755"
   ["/usr/local/bin/ashlar-shell-host"]="0:0:0755"
   ["/usr/local/bin/foot"]="0:0:0755"
+  ["/usr/local/bin/gparted"]="0:0:0755"
   ["/usr/local/bin/thunar"]="0:0:0755"
   ["/usr/local/bin/ashlar-toplevel"]="0:0:0755"
   ["/usr/local/bin/ashlar-desktop"]="0:0:0755"

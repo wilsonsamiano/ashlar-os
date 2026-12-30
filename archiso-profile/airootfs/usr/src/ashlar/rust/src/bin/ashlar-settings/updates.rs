@@ -1,6 +1,6 @@
 //! The updater: AshlarOS itself, packages of Arch, Brave, the games and Flathub apps
 
-use crate::app::{self, button, main_button, note, text, title};
+use crate::app::{self, button, group, line_with, main_button, note};
 use crate::gtk::{self, Line, Object, app as window};
 use ashlar_native::recipes::there_is;
 use ashlar_native::{each_line, output, spawn};
@@ -23,6 +23,10 @@ struct Updater {
     log: Object,
     confirm: Object,
     restart: Object,
+    /// Only there once it is known what is new
+    os: Object,
+    all: Object,
+    details: Object,
     busy: Cell<bool>,
     /// What to do after "Confirm"
     only_os: Cell<bool>,
@@ -35,7 +39,7 @@ fn check() -> News {
     let answer = output(90, &["/usr/local/sbin/ashlar-self-update", "--check"]).1;
     let answer = answer.lines().last().unwrap_or_default().trim();
     if answer == "update" {
-        found.push("[AshlarOS] New version — tap Update AshlarOS".to_string());
+        found.push("[AshlarOS] New version — a small download".to_string());
     }
     let mut failed = answer == "unknown";
     let mut add = |name: &str, printed: &str| {
@@ -96,6 +100,11 @@ impl Updater {
         self.state.set_class("update-done", says.starts_with('✓'));
         self.confirm.show(false);
         self.bar.show(busy);
+        self.details.show(true);
+        if busy {
+            self.os.show(false);
+            self.all.show(false);
+        }
         if busy {
             let updater = self.clone();
             gtk::every(120, move || {
@@ -131,15 +140,18 @@ impl Updater {
                 for line in found.iter().take(40) {
                     self.log(&format!("  • {line}"));
                 }
+                let only = found.iter().filter(|line| line.starts_with("[AshlarOS]")).count();
                 if !found.is_empty() {
                     let updates = if found.len() == 1 { "update" } else { "updates" };
                     self.set_busy(false, &format!("{} {updates} available.", found.len()));
+                    self.os.show(only > 0);
+                    self.all.show(true);
                 } else if failed {
                     self.log("✗ Could not reach the package servers.");
                     self.set_busy(false, "Update check failed. Check Wi-Fi, then try again.");
                 } else {
                     self.log("✓ Nothing to update.");
-                    self.set_busy(false, "✓ Everything is up to date. Update All can still refresh Brave and the games.");
+                    self.set_busy(false, "✓ Everything is up to date.");
                 }
             }
             News::Asks { only_os } => {
@@ -162,9 +174,12 @@ impl Updater {
 
 pub fn part() -> Object {
     let updater = Rc::new(Updater {
-        state: text("Tap Check Updates to see what is new."),
+        state: note("Your files and your own changes to AshlarOS are kept."),
         bar: gtk::meter(),
         log: gtk::text_view().as_log(),
+        os: gtk::button("Only AshlarOS"),
+        all: gtk::button("Update Everything").class("suggested-action"),
+        details: gtk::column(0),
         confirm: gtk::button("Confirm").class("suggested-action"),
         restart: main_button("Restart now", || spawn(&["systemctl", "reboot"])),
         busy: Cell::new(false),
@@ -177,31 +192,21 @@ pub fn part() -> Object {
         true
     });
     updater.news.replace(line.ok());
-    for hidden in [&updater.bar, &updater.confirm, &updater.restart] {
+    for hidden in [&updater.bar, &updater.confirm, &updater.restart, &updater.os, &updater.all, &updater.details] {
         hidden.show(false);
     }
-    updater.log.add_line("Updater ready.", false);
     let all = updater.clone();
     app::on_click(updater.confirm.clone(), move || all.update(all.only_os.get(), false));
     let all = updater.clone();
-    let os = main_button("⬇ Update AshlarOS", move || all.update(true, true));
+    app::on_click(updater.os.clone(), move || all.update(true, true));
     let all = updater.clone();
-    let look = button("🔍 Check Updates", move || all.start("Checking for updates…", "→ Checking for available updates…", |_| check()));
+    app::on_click(updater.all.clone(), move || all.update(false, true));
     let all = updater.clone();
-    let everything = button("⬇ Update All", move || all.update(false, true));
-    let store = button("🛒 Store Updates", || spawn(&["/usr/local/bin/ashlar-store", "--updates"]));
+    let look = button("Check Now", move || all.start("Checking for updates…", "→ Checking for available updates…", |_| check()));
+    updater.details.clone().with(&gtk::scroller(&updater.log, false).at_least(150));
     gtk::column(12)
-        .with(&title("Graphical System & App Updates"))
-        .with(&note(
-            "Update AshlarOS brings in the newest fixes. It is a small download. Your files, and changes you made to \
-             AshlarOS on this tablet, are kept. Update All also updates every app and system package, which can be a \
-             large download.",
-        ))
-        .with(&os)
-        .with(&window::wrapping_row(8).wrap(&look.hexpand()).wrap(&everything.hexpand()).wrap(&store))
+        .with(&group(&[&line_with("AshlarOS, apps and games", Some(&updater.state), &look)]))
         .with(&updater.bar)
-        .with(&updater.state)
-        .with(&updater.confirm)
-        .with(&updater.restart)
-        .with(&gtk::scroller(&updater.log, false).at_least(150))
+        .with(&window::wrapping_row(8).wrap(&updater.all).wrap(&updater.os).wrap(&updater.confirm).wrap(&updater.restart))
+        .with(&updater.details)
 }

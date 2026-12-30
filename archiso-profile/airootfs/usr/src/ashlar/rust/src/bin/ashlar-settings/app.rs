@@ -1,6 +1,6 @@
 //! What Settings and the App Store share: one window per program, the theme, and the parts their pages are made of
 
-use crate::gtk::{self, Object, Style, app};
+use crate::gtk::{self, Align, Object, Style, app};
 use ashlar_native::{home, runtime_dir, settings, spawn, tell_shell};
 use std::cell::Cell;
 use std::io::{Read, Write};
@@ -151,7 +151,69 @@ pub fn on_click(button: Object, call: impl Fn() + 'static) -> Object {
     button
 }
 
-/// Buttons of which one is chosen
+/// Settings that belong together, one line for each
+pub fn group(lines: &[&Object]) -> Object {
+    lines.iter().fold(gtk::column(0).class("group"), |group, line| group.with(line))
+}
+
+/// One setting: its name, a few words about it, and what changes it on the right
+pub fn line(name: &str, about: &str, control: &Object) -> Object {
+    line_with(name, (!about.is_empty()).then(|| note(about)).as_ref(), control)
+}
+
+/// The same with words that change
+pub fn line_with(name: &str, about: Option<&Object>, control: &Object) -> Object {
+    let words = gtk::column(2).hexpand().valign(Align::Center).with(&text(name).class("line-name"));
+    let words = match about {
+        Some(about) => words.with(about),
+        None => words,
+    };
+    gtk::row(14).class("line").with(&words).with(&control.clone().valign(Align::Center))
+}
+
+/// A switch that calls the function when the user turns it
+pub fn switch(on: bool, call: impl Fn(bool) + 'static) -> Object {
+    let switch = gtk::switch(on);
+    let turned = switch.clone();
+    switch.on("notify::active", move |_| {
+        call(turned.is_switched_on());
+        true
+    });
+    switch
+}
+
+/// A list of which one is chosen
+pub struct Pick {
+    pub list: Object,
+    ids: Vec<&'static str>,
+    /// While the program itself chooses
+    quiet: Cell<bool>,
+}
+
+impl Pick {
+    pub fn new(options: &[(&'static str, &str)], chosen: &str, call: impl Fn(&'static str) + 'static) -> Rc<Pick> {
+        let texts: Vec<String> = options.iter().map(|(_, text)| text.to_string()).collect();
+        let pick = Rc::new(Pick { list: gtk::choice(&texts, 0), ids: options.iter().map(|(id, _)| *id).collect(), quiet: Cell::new(false) });
+        pick.mark(chosen);
+        // The list needs it for as long as it is there, and nobody else has to keep it.
+        let all = pick.clone();
+        pick.list.on("notify::selected", move |_| {
+            if let Some(id) = all.ids.get(all.list.chosen()).filter(|_| !all.quiet.get()) {
+                call(id);
+            }
+            true
+        });
+        pick
+    }
+
+    pub fn mark(&self, chosen: &str) {
+        self.quiet.set(true);
+        self.list.choose(self.ids.iter().position(|id| *id == chosen));
+        self.quiet.set(false);
+    }
+}
+
+/// Buttons of which one is chosen, for the games
 pub struct Choices(Vec<(&'static str, Object)>);
 
 impl Choices {

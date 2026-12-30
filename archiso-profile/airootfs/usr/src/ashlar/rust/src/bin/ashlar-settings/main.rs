@@ -7,8 +7,11 @@
 //!   --wifi      Wi-Fi, Bluetooth, LocalSend
 //!   --power     Battery and power profiles
 //!   --security  Face unlock, the PIN, encryption, Secure Boot, the firewall, who is administrator
-//!   --apps      App Store, games, Airborne and the AI agents
-//!   --system    Memory, time zone, updates, changes made on this tablet, support, restart
+//!   --apps      App Store, Airborne and the AI agents
+//!   --system    Updates, memory, time zone, changes made on this tablet, support
+//!
+//! Each setting is one line with a switch, a list or a slider (`line` in `app.rs`). A button only starts something, and
+//! nothing is here that the Start menu, the side rail or a key already does.
 //!
 //! There is only one Settings window. Started again, it shows the page that was asked for.
 
@@ -18,6 +21,7 @@ mod gtk;
 #[path = "../ashlar-shell-host/wifi.rs"]
 mod wifi;
 
+#[allow(dead_code)] // The games use the rest of it.
 mod app;
 mod changes;
 mod pages;
@@ -33,14 +37,14 @@ const ID: &str = "com.ashlar.Settings";
 /// The pages in the order of `settings::PAGES`: icon, name, and what makes it
 type Page = (&'static str, &'static str, fn() -> Object);
 const PAGES: [Page; 9] = [
-    ("set-look.svg", "Appearance & Themes", pages::look),
-    ("set-display.svg", "Display & Eye Care", pages::display),
+    ("set-look.svg", "Appearance", pages::look),
+    ("set-display.svg", "Display", pages::display),
     ("set-keyboard.svg", "Keyboard", pages::keyboard),
-    ("set-audio.svg", "Sound & Speaker DSP", pages::audio),
-    ("set-wifi.svg", "Network & LocalSend", pages::wifi),
-    ("set-battery.svg", "Battery & Power", pages::power),
+    ("set-audio.svg", "Sound", pages::audio),
+    ("set-wifi.svg", "Network", pages::wifi),
+    ("set-battery.svg", "Battery", pages::power),
     ("set-face.svg", "Security & PIN", pages::security),
-    ("set-apps.svg", "Apps, AI & Gaming", pages::apps),
+    ("set-apps.svg", "Apps & AI", pages::apps),
     ("set-system.svg", "System & Updates", pages::system),
 ];
 
@@ -72,7 +76,7 @@ fn main() {
     for (icon, name, _) in PAGES {
         let row = gtk::row(10).margins(0, 10, 0);
         let row = match gtk::icon(&format!("/usr/share/ashlar/icons/{icon}"), 18) {
-            Some(icon) => row.with(&icon),
+            Some(icon) => row.with(&icon.class("page-icon")),
             None => row,
         };
         names = names.list_row(&row.with(&gtk::label(name).left()));

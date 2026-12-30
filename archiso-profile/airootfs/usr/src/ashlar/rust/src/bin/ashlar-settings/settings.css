@@ -1,11 +1,11 @@
 .settings-content button { min-height: 40px; }
 .navigation-sidebar > row { min-height: 36px; padding: 4px 0; font-weight: 500; }
-.theme-dot { min-width: 12px; min-height: 12px; border-radius: 99px; border: 1.5px solid rgba(255,255,255,0.75); }
-.update-done { color: #2fb457; font-weight: 700; }
-.support-url { font-family: monospace; }
-.dot-crystal { background-color: #0078d7; }
-.dot-obsidian { background-color: #38bdf8; }
-.dot-emerald { background-color: #0d9488; }
-.dot-amethyst { background-color: #7c3aed; }
-.dot-ruby { background-color: #e11d48; }
-.dot-slate { background-color: #64748b; }
+.page-icon { filter: grayscale(1); }
+.group { border-radius: 10px; background-color: alpha(currentColor, 0.05); }
+.line { padding: 11px 14px; min-height: 40px; }
+.line + .line { border-top: 1px solid alpha(currentColor, 0.09); }
+.line-name { font-weight: 500; }
+.settings-content .title-2 { font-size: 17px; margin-top: 8px; }
+button.theme-dot { min-width: 40px; min-height: 40px; padding: 0; border-radius: 99px; border: 2px solid transparent; outline: 2px solid transparent; outline-offset: 1px; }
+button.theme-dot.chosen { outline-color: currentColor; }
+.update-done { color: #5aa574; font-weight: 700; }

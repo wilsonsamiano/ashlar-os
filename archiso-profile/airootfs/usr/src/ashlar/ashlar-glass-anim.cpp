@@ -5,6 +5,7 @@
  *   - glass-pop  (open_animation / close_animation):
  *       Open:  gentle scale 0.90 -> 1.00, subtle lift +14px -> 0, alpha 0 -> 1 (240ms)
  *       Close: gentle scale 1.00 -> 0.91, subtle recede 0 -> +10px, alpha 1 -> 0 (210ms)
+ *       The shell's menus (Start, search, taskbar menus) cover the whole screen, so they only rise and fade.
  *   - glass-dock (minimize_animation):
  *       Minimize: glides & shrinks smoothly down into the bottom Prism Bar (scale 1.0 -> 0.28,
  *                 y -> bottom of output, alpha 1 -> 0, 260ms)
@@ -83,12 +84,15 @@ class glass_pop_animation_t : public wf::animate::animation_base_t {
     wf::animation::duration_t prog;
     bool hiding = false;
     bool initialized = false;
+    bool is_menu = false;
 
   public:
     void init(wayfire_view v, wf::animation_description_t dur, wf::animate::animation_type type) override {
         view = v;
+        is_menu = !wf::toplevel_cast(view);
         hiding = (type & WF_ANIMATE_HIDING_ANIMATION) != 0;
         if (dur.length_ms <= 0) dur.length_ms = hiding ? 210 : 240;
+        if (is_menu) dur.length_ms = hiding ? 130 : 200;
         prog = wf::animation::duration_t(
             std::make_shared<wf::config::option_t<wf::animation_description_t>>("glass_pop_dur", dur)
         );
@@ -120,6 +124,7 @@ class glass_pop_animation_t : public wf::animate::animation_base_t {
             ty = 10.0 * e;
             a  = std::clamp(1.0 - e, 0.0, 1.0);
         }
+        if (is_menu) s = 1.0;
 
         view->get_transformed_node()->begin_transform_update();
         tr->scale_x = static_cast<float>(s);

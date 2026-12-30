@@ -84,10 +84,10 @@ cairo_surface_t*decoration_theme_t::render_titlebar(int width, int height, doubl
 
     auto gloss = cairo_pattern_create_linear(0, 0, 0, height);
     add_stops(gloss, {
-        {0.00, 1, 1, 1, 0.50}, {0.47, 1, 1, 1, 0.20}, {0.50, 0, 0, 0, 0.16}, {1.00, 1, 1, 1, 0.10}});
+        {0.00, 1, 1, 1, 0.28}, {0.47, 1, 1, 1, 0.11}, {0.50, 0, 0, 0, 0.12}, {1.00, 1, 1, 1, 0.06}});
     fill_and_free(cr, gloss);
 
-    const double shine = active ? 0.28 : 0.14;
+    const double shine = active ? 0.16 : 0.08;
     for (double start : {0.11, 0.50})
     {
         const double x = width * start, span = std::min(width * 0.16, 150.0) / 2;
@@ -97,7 +97,7 @@ cairo_surface_t*decoration_theme_t::render_titlebar(int width, int height, doubl
     }
 
     cairo_set_line_width(cr, 1);
-    cairo_set_source_rgba(cr, 1, 1, 1, active ? 0.75 : 0.40);
+    cairo_set_source_rgba(cr, 1, 1, 1, active ? 0.42 : 0.24);
     cairo_move_to(cr, 0, 0.5);
     cairo_line_to(cr, width, 0.5);
     cairo_stroke(cr);
@@ -240,10 +240,10 @@ cairo_surface_t*decoration_theme_t::get_button_surface(button_type_t button,
         else                  { r = c; b = x; }
         return {std::clamp(r + m, 0.0, 1.0), std::clamp(g + m, 0.0, 1.0), std::clamp(b + m, 0.0, 1.0)};
     };
-    double sat = std::min(s_in, 0.72);
-    auto s0 = hsl_rgb(0.78, sat * 0.85);
-    auto s1 = hsl_rgb(0.50, sat);
-    auto s2 = hsl_rgb(0.22, sat);
+    double sat = std::min(s_in, 0.50); // the color is softened already, as in theme.rs
+    auto s0 = hsl_rgb(0.74, sat * 0.85);
+    auto s1 = hsl_rgb(0.49, sat);
+    auto s2 = hsl_rgb(0.25, sat);
     auto s3 = hsl_rgb(0.42, sat);
 
     auto face = cairo_pattern_create_linear(0, 0, 0, h);
@@ -282,10 +282,10 @@ cairo_surface_t*decoration_theme_t::get_button_surface(button_type_t button,
     cairo_set_source_rgba(cr, 0.04, 0.11, 0.19, 0.55);
     cairo_rectangle(cr, 0, 0, unit, h);
     cairo_fill(cr);
-    cairo_set_source_rgba(cr, 0.78, 0.92, 1, 0.45);
+    cairo_set_source_rgba(cr, 0.78, 0.92, 1, 0.28);
     cairo_rectangle(cr, unit, 0, unit, h);
     cairo_fill(cr);
-    cairo_set_source_rgba(cr, 1, 1, 1, 0.80);
+    cairo_set_source_rgba(cr, 1, 1, 1, 0.44);
     cairo_rectangle(cr, 0, 0, w, unit);
     cairo_fill(cr);
 

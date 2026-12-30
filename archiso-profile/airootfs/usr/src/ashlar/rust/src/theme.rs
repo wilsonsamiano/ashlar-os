@@ -166,6 +166,12 @@ fn fill(template: &str, words: &Words) -> String {
     out + rest
 }
 
+/// A button's face, with a mild step in the middle
+fn face(colors: [&str; 4]) -> String {
+    let [a, b, c, d] = colors;
+    gradient([a, &mixed(b, c, 0.36), &mixed(c, b, 0.36), d], [48, 50])
+}
+
 fn gradient(colors: [&str; 4], middle: [u32; 2]) -> String {
     let [a, b, c, d] = colors;
     format!("linear-gradient(180deg, {a} 0%, {b} {}%, {c} {}%, {d} 100%)", middle[0], middle[1])
@@ -205,7 +211,14 @@ impl Theme {
             ("shade_acc_0_7", shade(0.7)),
             ("shade_acc_0_72", shade(0.72)),
         ]);
-        fill(SHELL, &words)
+        // The frosted glass of the menus is made for this softness already. It keeps its marks until then.
+        let (hue, _, saturation) = to_hls(parts(&self.accent));
+        let frost = |light: f64, times: f64, alpha: f64| format!("alpha({}, {alpha})", hex(to_rgb(hue, light, saturation * times)));
+        let frost = HashMap::from([
+            ("frost", format!("linear-gradient(180deg, {} 0%, {} 100%)", frost(0.27, 0.60, 0.56), frost(0.114, 0.56, 0.66))),
+            ("frost_text", "#eef1f3".into()),
+        ]);
+        fill(&soften(&fill(SHELL, &words)), &frost)
     }
 
     /// What the styles for GTK 3 and GTK 4 share, so that every window looks the same
@@ -220,10 +233,10 @@ impl Theme {
                 ("fg", "#1a1a1a".into()),
                 ("dim", "#5a6672".into()),
                 ("side", "linear-gradient(180deg, #fcfdfe 0%, #dfe9f5 100%)".into()),
-                ("bar_glass", gradient(["#ffffff", "#e8eff8", "#d5e1f0", "#e4edf8"], [48, 50])),
-                ("btn", gradient(["#f6f6f6", "#ebebeb", "#dddddd", "#cfcfcf"], [48, 50])),
-                ("btn_hot", gradient(["#eaf6fd", "#d9f0fc", "#bee6fd", "#a7d9f5"], [48, 50])),
-                ("btn_down", gradient(["#c2e4f6", "#a9d9f2", "#90cbeb", "#72b3da"], [48, 50])),
+                ("bar_glass", face(["#ffffff", "#e8eff8", "#d5e1f0", "#e4edf8"])),
+                ("btn", face(["#f6f6f6", "#ebebeb", "#dddddd", "#cfcfcf"])),
+                ("btn_hot", face(["#eaf6fd", "#d9f0fc", "#bee6fd", "#a7d9f5"])),
+                ("btn_down", face(["#c2e4f6", "#a9d9f2", "#90cbeb", "#72b3da"])),
                 ("line", "#8e98a3".into()),
                 ("soft", "#c9d3de".into()),
                 ("hot_line", "#3c7fb1".into()),
@@ -238,9 +251,9 @@ impl Theme {
                 ("fg", "#eef4fc".into()),
                 ("dim", "#a5b4c5".into()),
                 ("side", "linear-gradient(180deg, #26313f 0%, #1a222d 100%)".into()),
-                ("bar_glass", gradient(["#3a4859", "#2b3745", "#1d2733", "#283442"], [48, 50])),
-                ("btn", gradient(["#4a596b", "#38465a", "#263242", "#314053"], [48, 50])),
-                ("btn_hot", gradient(["#5c6d82", "#48586d", "#344356", "#425368"], [48, 50])),
+                ("bar_glass", face(["#3a4859", "#2b3745", "#1d2733", "#283442"])),
+                ("btn", face(["#4a596b", "#38465a", "#263242", "#314053"])),
+                ("btn_hot", face(["#5c6d82", "#48586d", "#344356", "#425368"])),
                 ("btn_down", format!("linear-gradient(180deg, {} 0%, {} 100%)", shade(0.24), shade(0.30))),
                 ("line", "#0c1219".into()),
                 ("soft", "#3a4859".into()),
@@ -262,7 +275,7 @@ impl Theme {
             ("heading", shade(if day { 0.27 } else { 0.78 })),
             ("under_glass", shade(0.20)),
             ("shade_acc_0_24", shade(0.24)),
-            ("primary", gradient([&shade(0.66), &shade(0.50), &shade(0.34), &shade(0.46)], [48, 50])),
+            ("primary", face([&shade(0.66), &shade(0.50), &shade(0.34), &shade(0.46)])),
         ]);
         words
     }
@@ -301,7 +314,7 @@ impl Theme {
         words.extend([("plain", format!("{prefix}{plain}")), ("rows", rows.into())]);
         words.insert("controls", fill(CONTROLS, &words));
         words.insert("buttons", self.window_buttons(button));
-        fill(template, &words)
+        soften(&fill(template, &words))
     }
 
     pub fn gtk4_css(&self, day: bool) -> String {
@@ -317,9 +330,20 @@ impl Theme {
     /// wayfire.ini with the title bars in this theme's color
     pub fn wayfire(&self, ini: &str) -> String {
         let alpha = self.frame.get(7..9).and_then(|part| u8::from_str_radix(part, 16).ok()).unwrap_or(255);
-        let [r, g, b] = parts(&self.frame);
+        let [r, g, b] = soft(parts(&self.frame));
         let color = format!("active_color = {r:.3} {g:.3} {b:.3} {:.3}", f64::from(alpha) / 255.0);
         ini.lines().map(|line| if line.starts_with("active_color =") { &color } else { line }).collect::<Vec<_>>().join("\n") + "\n"
+    }
+
+    /// This color of the wallpaper: a little grayer and darker, so that it stays behind everything
+    pub fn calm(&self, color: [u8; 3]) -> [u8; 3] {
+        let (hue, _, saturation) = to_hls(parts(&self.accent));
+        let dark = to_rgb(hue, 0.106, saturation * 0.25);
+        let gray = f64::from(gray(color)) / 255.0;
+        std::array::from_fn(|i| {
+            let part = gray + (f64::from(color[i]) / 255.0 - gray) * 0.72;
+            ((dark[i] + (part - dark[i]) * 0.8) * 255.0).round() as u8
+        })
     }
 
     /// The color for each of the 256 shades of gray, from almost black over the theme's color to almost white
@@ -340,6 +364,48 @@ impl Theme {
     }
 }
 
+// ---- Easier on the eyes
+
+/// The color, a little grayer, and never quite black or quite white
+fn soft(color: [f64; 3]) -> [f64; 3] {
+    let (hue, light, saturation) = to_hls(color);
+    to_rgb(hue, 0.055 + light * 0.875, saturation * 0.68)
+}
+
+/// The style sheet with all its colors made softer. White that only shines through a little, the gloss, gets
+/// weaker instead.
+fn soften(css: &str) -> String {
+    let mut out = String::with_capacity(css.len());
+    let mut rest = css;
+    while let Some(start) = rest.find(['#', 'r']) {
+        out.push_str(&rest[..start]);
+        rest = &rest[start..];
+        let (new, length) = soft_hex(rest).or_else(|| soft_rgba(rest)).unwrap_or((rest[..1].into(), 1));
+        out.push_str(&new);
+        rest = &rest[length..];
+    }
+    out + rest
+}
+
+/// The softer color for a text that starts with one such as "#0078d7", and how long that was
+fn soft_hex(text: &str) -> Option<(String, usize)> {
+    let digits = text.strip_prefix('#')?.bytes().take_while(u8::is_ascii_hexdigit).count();
+    (digits == 6).then(|| (hex(soft(parts(&text[..7]))), 7))
+}
+
+/// The same for "rgba(1, 2, 3, 0.5)"
+fn soft_rgba(text: &str) -> Option<(String, usize)> {
+    let inside = text.strip_prefix("rgba(")?.split_once(')')?.0;
+    let numbers: Vec<f64> = inside.split(',').map_while(|part| part.trim().parse().ok()).collect();
+    let [r, g, b, alpha] = numbers[..] else { return None };
+    let length = "rgba()".len() + inside.len();
+    if r.min(g).min(b) >= 250.0 {
+        return Some((format!("rgba(255, 255, 255, {:.3})", alpha * 0.55), length));
+    }
+    let [r, g, b] = soft([r, g, b].map(|part| part / 255.0)).map(|part| (part * 255.0).round() as u8);
+    Some((format!("rgba({r}, {g}, {b}, {alpha})"), length))
+}
+
 /// How bright this color looks
 pub fn gray([r, g, b]: [u8; 3]) -> u8 {
     ((u32::from(r) * 19595 + u32::from(g) * 38470 + u32::from(b) * 7471 + 0x8000) >> 16) as u8
@@ -356,7 +422,7 @@ mod tests {
                 let words = css.split('@').skip(1).filter(|word| !word.starts_with("define-color"));
                 assert_eq!(words.count(), 0, "{}", theme.id);
                 assert_eq!(css.matches('{').count(), css.matches('}').count());
-                assert!(css.contains(&theme.accent));
+                assert!(css.contains(&hex(soft(parts(&theme.accent)))) && !css.contains("#ffffff"));
             }
         }
     }
@@ -370,12 +436,20 @@ mod tests {
     }
 
     #[test]
+    fn colors_are_easy_on_the_eyes() {
+        assert_eq!(soften("a { color: #ffffff; } #name { color: red; } /* #12 */"), "a { color: #ededed; } #name { color: red; } /* #12 */");
+        assert_eq!(soften("x: rgba(255,255,255,0.5), rgba(0, 0, 0, 0.4), #000000 100%"), "x: rgba(255, 255, 255, 0.275), rgba(14, 14, 14, 0.4), #0e0e0e 100%");
+        let calm = named("emerald").calm([255; 3]);
+        assert!(calm.iter().all(|part| (200..230).contains(part)), "{calm:?}");
+    }
+
+    #[test]
     fn the_tint_goes_from_dark_to_light() {
         let theme = named("emerald");
         let tints = theme.tints();
         assert_eq!(tints[127], bytes(&theme.accent));
         assert_eq!((tints[0], tints[255]), (bytes(&shade(&theme.accent, 0.05)), bytes(&shade(&theme.accent, 0.82))));
         assert_eq!((gray([255; 3]), gray([0; 3])), (255, 0));
-        assert_eq!(theme.wayfire("a = 1\nactive_color = 0 0 0 1\nb"), "a = 1\nactive_color = 0.055 0.353 0.337 0.620\nb\n");
+        assert_eq!(theme.wayfire("a = 1\nactive_color = 0 0 0 1\nb"), "a = 1\nactive_color = 0.117 0.349 0.337 0.620\nb\n");
     }
 }

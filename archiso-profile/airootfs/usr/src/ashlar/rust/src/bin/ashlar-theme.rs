@@ -42,17 +42,34 @@ fn write(path: &Path, content: &str) {
     }
 }
 
+fn wallpaper_file() -> PathBuf {
+    home(".config/ashlar/wallpaper.png")
+}
+
+/// The wallpaper's color in this theme, without the calm. The original is blue already.
+fn tinted(theme: &Theme, tints: &[[u8; 3]; 256], pixel: &[u8]) -> [u8; 3] {
+    let color = [pixel[0], pixel[1], pixel[2]];
+    if theme.id == "crystal" { color } else { tints[usize::from(gray(color))] }
+}
+
+/// Whether the wallpaper is one that this program made before there were the calmer colors, and nobody's own
+fn has_old_wallpaper(theme: &Theme) -> bool {
+    let Some(now) = png::read(&wallpaper_file(), Pixels::Rgb) else { return !wallpaper_file().exists() };
+    let tints = theme.tints();
+    png::read(Path::new(AURORA), Pixels::Rgb).is_some_and(|aurora| {
+        aurora.pixels.len() == now.pixels.len()
+            && aurora.pixels.chunks_exact(3).zip(now.pixels.chunks_exact(3)).step_by(997).all(|(from, now)| tinted(theme, &tints, from) == now)
+    })
+}
+
 /// Colors the wallpaper to fit the theme, and shows it.
 fn tint_wallpaper(theme: &Theme) {
-    let tinted = home(".config/ashlar/wallpaper.png");
-    if theme.id == "crystal" {
-        let _ = fs::remove_file(&tinted); // the original is blue already
-    } else if let Some(mut picture) = png::read(Path::new(AURORA), Pixels::Rgb) {
+    if let Some(mut picture) = png::read(Path::new(AURORA), Pixels::Rgb) {
         let tints = theme.tints();
         for pixel in picture.pixels.chunks_exact_mut(3) {
-            pixel.copy_from_slice(&tints[usize::from(gray([pixel[0], pixel[1], pixel[2]]))]);
+            pixel.copy_from_slice(&theme.calm(tinted(theme, &tints, pixel)));
         }
-        save_picture(&tinted, &picture);
+        save_picture(&wallpaper_file(), &picture);
     }
     let quiet = |program: &mut Command| drop(program.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status());
     if let Some(pid) = running_program("ashlar-wallpaper.pid", "ashlar-wallpaper") {
@@ -81,6 +98,9 @@ fn apply(theme: &Theme, day: bool, restoring: bool) {
     let start = if day { shade(&theme.accent, 0.34) } else { theme.start_bg.clone() };
     saved.set("start_bg", start.as_str().into());
     saved.set("accent", theme.accent.as_str().into());
+    // Once after the update that brought the calmer colors
+    let renew = !restoring || (saved.text("wallpaper_look") != "calm" && has_old_wallpaper(theme));
+    saved.set("wallpaper_look", "calm".into());
     write(&settings_file(), &saved.pretty());
 
     let icons = if day { "Papirus" } else { "Papirus-Dark" };
@@ -120,7 +140,7 @@ fn apply(theme: &Theme, day: bool, restoring: bool) {
         });
         all.spawn(app_look::set_up_flatpak);
         all.spawn(|| {
-            if !restoring {
+            if renew {
                 tint_wallpaper(theme);
             }
             app_look::set_up_apps(); // after the wallpaper, of which Brave gets a copy

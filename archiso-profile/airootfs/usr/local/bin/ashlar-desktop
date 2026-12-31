@@ -1,43 +1,29 @@
 #!/usr/bin/env bash
-# ashlar-desktop — Switch between taskbar-free Tile Mode and Glass Desktop Mode
-# (glowing Ashlar Jewel, glossy Prism Bar, Aurora wallpaper, and Glass frames
-# with 3 square candy Minimize/Maximize/Close buttons).
+# ashlar-desktop — Switch between the desktop and Home, which opens above it.
 #
 # Usage:
-#   ashlar-desktop enter [cmd...]   Enter Glass Desktop Mode (and optionally run app)
-#   ashlar-desktop tile [cmd...]    Return to taskbar-free Tile Mode (and optionally run app)
-#   ashlar-desktop exit             Show Tile Home above the taskbar
-#   ashlar-desktop toggle           Toggle Glass Desktop Mode Prism Bar
-#   ashlar-desktop status           Print "desktop" or "tile"
+#   ashlar-desktop enter [cmd...]   Show the desktop (and optionally run an app)
+#   ashlar-desktop exit             Show Home above the taskbar
+#   ashlar-desktop toggle           Go from one to the other
+#   ashlar-desktop status           Print "desktop" or "home"
 set -u
 
 RUNTIME="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 MODE_FILE="$RUNTIME/ashlar-desktop-mode"
-# Without a taskbar. It stays below Home otherwise: without it, all windows behind Home would change their size.
-TILE_FILE="$RUNTIME/ashlar-tile-mode"
 cmd="${1:-enter}"
 shift || true
 
 case "$cmd" in
     status)
-        [[ -e "$MODE_FILE" ]] && echo "desktop" || echo "tile"
+        [[ -e "$MODE_FILE" ]] && echo "desktop" || echo "home"
         exit 0
         ;;
-    enter)
+    enter|tile) # older tiles say tile
         # The shortcut for the terminal also works while the screen is locked. Nothing may open behind the lock.
         [[ ! -e "$RUNTIME/ashlar-lock-first.pid" && ! -e "$RUNTIME/ashlar-lock.pid" ]] || exit 0
         touch "$MODE_FILE"
-        rm -f "$TILE_FILE"
         /usr/local/bin/ashlar-home close >/dev/null 2>&1 || true
         /usr/local/bin/ashlar-prism-bar open >/dev/null 2>&1 &
-        if [[ $# -gt 0 ]]; then
-            "$@" >/dev/null 2>&1 &
-        fi
-        ;;
-    tile|modern)
-        rm -f "$MODE_FILE"
-        touch "$TILE_FILE"
-        /usr/local/bin/ashlar-prism-bar close >/dev/null 2>&1 || true
         if [[ $# -gt 0 ]]; then
             "$@" >/dev/null 2>&1 &
         fi
@@ -54,7 +40,7 @@ case "$cmd" in
         fi
         ;;
     *)
-        echo "Usage: ashlar-desktop <enter|tile|exit|toggle|status> [cmd...]" >&2
+        echo "Usage: ashlar-desktop <enter|exit|toggle|status> [cmd...]" >&2
         exit 1
         ;;
 esac

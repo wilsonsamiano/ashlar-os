@@ -28,10 +28,9 @@ pub fn switch_on(bits: &[u8], code: u16) -> bool {
     bits.get(usize::from(code / 8)).is_some_and(|byte| byte & (1 << (code % 8)) != 0)
 }
 
-/// Glass Desktop keeps the taskbar while a keyboard is there to use it.
-/// Tile Mode, a game, and a cover that is off or folded back leave it away.
-pub fn show_taskbar(desktop: bool, game: bool, keyboard_away: bool) -> bool {
-    desktop && !game && !keyboard_away
+/// The taskbar is there while a keyboard is there to use it. A game, and a cover that is off or folded back, leave it away.
+pub fn show_taskbar(game: bool, keyboard_away: bool) -> bool {
+    !game && !keyboard_away
 }
 
 /// True when the cover is off or folded back. False when it is on, or when this machine has no
@@ -128,10 +127,7 @@ mod tests {
 
     #[test]
     fn the_taskbar_needs_a_keyboard() {
-        assert!(show_taskbar(true, false, false));
-        assert!(!show_taskbar(true, false, true));
-        assert!(!show_taskbar(false, false, false));
-        assert!(!show_taskbar(true, true, false));
-        assert!(!show_taskbar(true, true, true));
+        assert!(show_taskbar(false, false));
+        assert!(!show_taskbar(false, true) && !show_taskbar(true, false) && !show_taskbar(true, true));
     }
 }

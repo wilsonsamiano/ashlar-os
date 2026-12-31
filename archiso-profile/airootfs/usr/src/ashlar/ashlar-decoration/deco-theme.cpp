@@ -43,7 +43,38 @@ void decoration_theme_t::render_background(const wf::scene::render_instruction_t
     wf::geometry_t rectangle, bool active) const
 {
     wf::color_t color = active ? active_color : inactive_color;
-    data.pass->add_rect(color, data.target, rectangle, data.damage);
+    const double edge = maximized ? 0 : border_size;
+    auto rect = [&] (double x, double y, double width, double height, wf::color_t color)
+    {
+        // It wants the color multiplied by how solid it is.
+        color.r *= color.a;
+        color.g *= color.a;
+        color.b *= color.a;
+        data.pass->add_rect(color, data.target,
+            wf::geometry_t{rectangle.x + x, rectangle.y + y, width, height}, data.damage);
+    };
+    const double width = rectangle.width, height = rectangle.height;
+    rect(edge, 0, width - 2 * edge, height - edge, color);
+    if (edge < 3)
+    {
+        return;
+    }
+
+    // The strip of glass around the window: brighter and clearer than its title bar, with a line of light on both sides.
+    // The same as "strip" and "rim" in theme.rs.
+    auto light = [] (double alpha) { return wf::color_t{1, 1, 1, alpha}; };
+    auto frame = [&] (double from, double size, wf::color_t color)
+    {
+        rect(from, 0, size, height - from, color);
+        rect(width - from - size, 0, size, height - from, color);
+        rect(from + size, height - from - size, width - 2 * (from + size), size, color);
+    };
+    const double part = active ? 1.0 : 0.5;
+    wf::color_t glass{color.r + (1 - color.r) * 0.45, color.g + (1 - color.g) * 0.45,
+        color.b + (1 - color.b) * 0.45, color.a * 0.75};
+    frame(0, 1, light(0.62 * part));
+    frame(1, edge - 2, glass);
+    frame(edge - 1, 1, light(0.36 * part));
 }
 
 static void add_stops(cairo_pattern_t *pattern, std::initializer_list<std::array<double, 5>> stops)
@@ -77,9 +108,9 @@ cairo_surface_t*decoration_theme_t::render_titlebar(int width, int height, doubl
     cairo_close_path(cr);
     cairo_clip(cr);
 
-    // The theme's own colour, then the glossy upper half, then two 45 degree glints
+    // The theme's own colour and the glossy upper half
     wf::color_t color = active ? active_color : inactive_color;
-    cairo_set_source_rgba(cr, color.r, color.g, color.b, std::max(color.a, 0.72));
+    cairo_set_source_rgba(cr, color.r, color.g, color.b, color.a);
     cairo_paint(cr);
 
     auto gloss = cairo_pattern_create_linear(0, 0, 0, height);
@@ -87,21 +118,21 @@ cairo_surface_t*decoration_theme_t::render_titlebar(int width, int height, doubl
         {0.00, 1, 1, 1, 0.28}, {0.47, 1, 1, 1, 0.11}, {0.50, 0, 0, 0, 0.12}, {1.00, 1, 1, 1, 0.06}});
     fill_and_free(cr, gloss);
 
-    const double shine = active ? 0.16 : 0.08;
-    for (double start : {0.11, 0.50})
-    {
-        const double x = width * start, span = std::min(width * 0.16, 150.0) / 2;
-        auto glint = cairo_pattern_create_linear(x, 0, x + span, span);
-        add_stops(glint, {{0.0, 1, 1, 1, 0.0}, {0.4, 1, 1, 1, shine}, {0.7, 1, 1, 1, shine / 3}, {1.0, 1, 1, 1, 0.0}});
-        fill_and_free(cr, glint);
-    }
-
     cairo_set_line_width(cr, 1);
-    cairo_set_source_rgba(cr, 1, 1, 1, active ? 0.42 : 0.24);
+    cairo_set_source_rgba(cr, 1, 1, 1, active ? 0.62 : 0.30);
     cairo_move_to(cr, 0, 0.5);
     cairo_line_to(cr, width, 0.5);
     cairo_stroke(cr);
-    cairo_set_source_rgba(cr, 0.04, 0.11, 0.19, 0.56);
+    if (!maximized)
+    {
+        // The line of light goes on down both sides, to the strip around the window.
+        cairo_move_to(cr, 0.5, radius);
+        cairo_line_to(cr, 0.5, height);
+        cairo_move_to(cr, width - 0.5, radius);
+        cairo_line_to(cr, width - 0.5, height);
+        cairo_stroke(cr);
+    }
+    cairo_set_source_rgba(cr, 0.04, 0.11, 0.19, 0.40);
     cairo_move_to(cr, 0, height - 0.5);
     cairo_line_to(cr, width, height - 0.5);
     cairo_stroke(cr);

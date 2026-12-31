@@ -33,6 +33,29 @@ pub fn about(id: &str) -> Option<&'static About> {
 const ABOUT: &[About] = &[
     // ---- Wilson's own
     app(
+        "calculator",
+        "Wilson Samiano",
+        "https://github.com/wilsonsamiano/meridian-calculator",
+        "A calculator with functions and graphs, made after Meridian.\n\n\
+         • Sums with brackets, powers, roots, percent, sine, logarithm and more, in degrees or radians\n\
+         • Shows the result while you type, and keeps a history\n\
+         • Up to four graphs: drag to move, pinch to zoom, tap to read a value\n\
+         • A table of values\n\
+         • Follows your color theme, upright, sideways or beside another window",
+        "",
+    ),
+    app(
+        "notepad",
+        "Wilson Samiano",
+        "https://github.com/wilsonsamiano/ashlar-os",
+        "A simple editor for plain text.\n\n\
+         • Opens text files from the file manager\n\
+         • Find, undo and redo, and the size of the letters\n\
+         • Counts lines, words and characters\n\
+         • Asks before it closes a text that is not saved",
+        "",
+    ),
+    app(
         "felt-solitaire",
         "Wilson Samiano",
         "https://github.com/wilsonsamiano/felt-solitaire",

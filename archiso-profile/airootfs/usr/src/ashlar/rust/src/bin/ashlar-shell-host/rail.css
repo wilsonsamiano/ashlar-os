@@ -8,8 +8,8 @@
 .rail-hud {
     background-color: rgba(17, 17, 17, 0.96);
     border: 1px solid rgba(255,255,255,0.14);
-    border-radius: 0px;
-    padding: 18px 24px;
+    border-radius: 16px;
+    padding: 14px 22px;
     color: #ffffff;
     opacity: 0;
     transform: translateX(-24px);
@@ -27,7 +27,7 @@
     background: transparent;
     color: #ffffff;
     border: none;
-    border-radius: 0px;
+    border-radius: 14px;
     min-width: 96px;
     min-height: 82px;
     padding: 8px;
@@ -41,7 +41,7 @@
     background: #20242c;
     color: #ffffff;
     border: 1px solid rgba(255,255,255,0.12);
-    border-radius: 0px;
+    border-radius: 12px;
     min-height: 46px;
     padding: 8px 12px;
     font-weight: 600;

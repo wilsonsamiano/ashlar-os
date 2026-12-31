@@ -1,7 +1,7 @@
 //! Where the cards of Cascade 3D are, at every moment of a flip. Free of GTK, so that it can be tested.
 
 /// The front card, as a part of the screen. The stack is in the middle.
-const CARD: f64 = 0.7;
+const CARD: f64 = 0.62;
 /// Room for the title above the cards
 const TOP: f64 = 46.0;
 /// This many cards show behind the front one. The next fades out.
@@ -16,15 +16,20 @@ const EXIT_DX: f64 = 0.46;
 const EXIT_DY: f64 = 0.02;
 const EXIT_GROW: f64 = 0.06;
 pub const OPEN_MS: f64 = 240.0;
-pub const FLIP_MS: f64 = 380.0;
+pub const FLIP_MS: f64 = 300.0;
 pub const CLOSE_MS: f64 = 200.0;
 const OPEN_SCALE: f64 = 0.88;
 /// A finger that lets go moves the stack on as if it had gone on for this many seconds.
 const GLIDE_S: f64 = 0.16;
 /// Momentum adds at most this many cards. A fast flick must not skip a row of windows.
-const GLIDE_CARDS: f64 = 1.0;
+const GLIDE_CARDS: f64 = 0.45;
 /// A swipe of this length always goes to another card.
-const SWIPE: f64 = 55.0;
+const SWIPE: f64 = 26.0;
+/// A finger flips a card for each such part of the screen's long side, about 35 mm. The cards run ahead of the finger:
+/// when they stayed under it, one card took 7 cm.
+const TRAVEL: f64 = 0.165;
+/// Up closes a window, so that has to be meant.
+const CLOSE_SWIPE: f64 = 55.0;
 
 /// How big the cards are, and where the front one is. The stack fills most of the screen.
 #[derive(Clone, Copy, Debug)]
@@ -35,6 +40,8 @@ pub struct Layout {
     front_y: f64,
     back_dx: f64,
     back_dy: f64,
+    /// How far a finger moves for one card
+    travel: f64,
 }
 
 impl Layout {
@@ -48,12 +55,13 @@ impl Layout {
             front_y: ((height + TOP - card_h + BEHIND * back_dy) / 2.0).floor(),
             back_dx,
             back_dy,
+            travel: width.max(height) * TRAVEL,
         }
     }
 
-    /// How many cards a finger flips that moves this far. The front card stays under it.
+    /// How many cards a finger flips that moves this far
     pub fn flips(&self, distance: f64) -> f64 {
-        distance / (self.card_w * EXIT_DX)
+        distance / self.travel
     }
 
     /// The card at rest after a swipe that began at `start` and has come to `position`. `distance` and `speed` are those
@@ -114,7 +122,7 @@ pub fn closing_card(up: f64, card_h: f64) -> (f64, f64) {
 /// A swipe up closes the front window when it has travelled this far, or when it was a flick
 /// that had already left the card.
 pub fn should_close(up: f64, speed_up: f64) -> bool {
-    up >= SWIPE || (up >= 24.0 && speed_up >= 700.0)
+    up >= CLOSE_SWIPE || (up >= 24.0 && speed_up >= 700.0)
 }
 
 /// Which card is in front after the one at `front` is removed. The card that was behind it takes its place.
@@ -246,7 +254,7 @@ mod tests {
     fn is_large_and_in_the_middle() {
         for (width, height) in [(1280.0, 853.0), (853.0, 1280.0)] {
             let layout = Layout::of_screen(width, height);
-            assert!(layout.card_w > width * 0.65 && layout.card_h > height * 0.65, "{layout:?}");
+            assert!(layout.card_w > width * 0.6 && layout.card_h > height * 0.6, "{layout:?}");
             let back = &poses(&layout, 0.0, 4, 1.0, 1.0)[3];
             let (left, right) = (back.x, width - layout.front_x - layout.card_w);
             assert!((left - right).abs() < width * 0.03, "{left} {right}");
@@ -260,13 +268,16 @@ mod tests {
     #[test]
     fn a_swipe_follows_the_finger_and_goes_on() {
         let layout = wide();
-        // The front card moves exactly as far as the finger.
-        let moved = poses(&layout, layout.flips(200.0), 4, 1.0, 1.0);
-        assert!((moved[0].x - (layout.front_x + 200.0)).abs() < 0.01);
+        // Never less than the finger moves, held either way
+        for layout in [layout, Layout::of_screen(853.0, 1280.0)] {
+            let moved = poses(&layout, layout.flips(100.0), 4, 1.0, 1.0);
+            assert!((100.0..200.0).contains(&(moved[0].x - layout.front_x)), "{moved:?}");
+        }
         let settle = |distance: f64, speed| layout.settle(0.0, layout.flips(distance), distance, speed);
         assert_eq!([settle(60.0, 10.0), settle(-60.0, -10.0), settle(20.0, 0.0), settle(30.0, 2500.0)], [1.0, -1.0, 0.0, 1.0]);
-        assert_eq!([settle(150.0, -400.0), settle(900.0, 100.0)], [0.0, 2.0]); // taken back; two cards on
-        // A very fast flick adds one card. It does not run through the stack.
+        assert_eq!([settle(90.0, -400.0), settle(420.0, 100.0)], [0.0, 2.0]); // taken back; two cards on
+        // A very fast flick goes one card on, also when it is a longer one. It does not run through the stack.
+        assert_eq!([settle(200.0, 20_000.0), settle(-220.0, -20_000.0)], [1.0, -1.0]);
         assert_eq!([settle(30.0, 20_000.0), settle(-40.0, -20_000.0)], [1.0, -1.0]);
     }
 
@@ -295,10 +306,10 @@ mod tests {
         let poses = poses(&layout, 0.0, 4, 1.0, 1.0);
         let whole = (layout.card_w, layout.card_h);
         let at = |x, y| card_at(&layout, &poses, &[whole; 4], x, y);
-        assert_eq!([at(600.0, 500.0), at(240.0, 500.0), at(600.0, 175.0), at(5.0, 5.0)], [Some(0), Some(1), Some(1), None]);
+        assert_eq!([at(600.0, 500.0), at(poses[1].x + 5.0, 500.0), at(600.0, poses[1].y + 5.0), at(5.0, 5.0)], [Some(0), Some(1), Some(1), None]);
         // The front window is wide and low: above and below it, the one behind it is what can be seen.
         let at = |x, y| card_at(&layout, &poses, &[(whole.0, 300.0), whole, whole, whole], x, y);
-        assert_eq!([at(600.0, 500.0), at(600.0, 250.0), at(600.0, 700.0)], [Some(0), Some(1), Some(1)]);
+        assert_eq!([at(600.0, 500.0), at(600.0, 250.0), at(600.0, poses[1].y + layout.card_h * poses[1].scale - 5.0)], [Some(0), Some(1), Some(1)]);
     }
 
     #[test]

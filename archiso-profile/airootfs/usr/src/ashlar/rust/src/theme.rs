@@ -22,17 +22,27 @@ pub struct Theme {
     /// The two halves of the glass, from top to bottom
     glass: [String; 4],
     trim: String,
-    /// The title bars that Wayfire draws, with how much of them shows
+    /// The title bars that Wayfire draws
     frame: String,
+    /// What the user chose in Settings: 0 is clear glass, 1 is frosted glass that hides almost everything behind it.
+    frost: f64,
+}
+
+/// Until the user chooses
+pub const FROST: f64 = 0.35;
+
+/// What the slider in Settings has saved (`glass`, 0 to 100), from 0 to 1
+pub fn frost(settings: &crate::json::Json) -> f64 {
+    settings.number("glass").map_or(FROST, |glass| (glass / 100.0).clamp(0.0, 1.0))
 }
 
 const THEMES: [(&str, [&str; 9]); 6] = [
-    ("crystal", ["Crystal Blue", "#0d1c26", "#4d7ca8", "rgba(212, 229, 241, 0.54)", "rgba(98, 132, 162, 0.48)", "rgba(31, 50, 69, 0.60)", "rgba(58, 90, 118, 0.54)", "rgba(205, 227, 238, 0.80)", "#344d659e"]),
-    ("obsidian", ["Midnight Obsidian", "#161a23", "#6f94a6", "rgba(159, 169, 181, 0.44)", "rgba(51, 58, 68, 0.50)", "rgba(14, 17, 22, 0.64)", "rgba(32, 38, 47, 0.58)", "rgba(180, 195, 209, 0.70)", "#1d242e9e"]),
-    ("emerald", ["Dark Emerald", "#0f2424", "#47857c", "rgba(177, 219, 212, 0.52)", "rgba(63, 113, 108, 0.48)", "rgba(20, 44, 43, 0.60)", "rgba(37, 75, 72, 0.54)", "rgba(181, 223, 217, 0.78)", "#2147459e"]),
-    ("amethyst", ["Royal Amethyst", "#342550", "#7f6fa6", "rgba(220, 205, 238, 0.52)", "rgba(115, 94, 150, 0.48)", "rgba(44, 32, 66, 0.60)", "rgba(74, 57, 104, 0.54)", "rgba(222, 208, 239, 0.76)", "#4434619e"]),
-    ("ruby", ["Ruby Sunset", "#3a1721", "#a8606f", "rgba(238, 203, 213, 0.52)", "rgba(138, 76, 94, 0.48)", "rgba(54, 25, 33, 0.60)", "rgba(93, 47, 61, 0.54)", "rgba(240, 209, 218, 0.76)", "#572a389e"]),
-    ("slate", ["Slate Frost", "#252b34", "#707b88", "rgba(225, 232, 239, 0.50)", "rgba(110, 118, 128, 0.48)", "rgba(43, 49, 57, 0.58)", "rgba(71, 79, 89, 0.54)", "rgba(228, 236, 243, 0.78)", "#424c579e"]),
+    ("crystal", ["Crystal Blue", "#0d1c26", "#3f7fbd", "rgba(212, 229, 241, 0.54)", "rgba(98, 132, 162, 0.48)", "rgba(31, 50, 69, 0.60)", "rgba(58, 90, 118, 0.54)", "rgba(205, 227, 238, 0.80)", "#2c5578"]),
+    ("obsidian", ["Midnight Obsidian", "#161a23", "#5c93b0", "rgba(159, 169, 181, 0.44)", "rgba(51, 58, 68, 0.50)", "rgba(14, 17, 22, 0.64)", "rgba(32, 38, 47, 0.58)", "rgba(180, 195, 209, 0.70)", "#1b2836"]),
+    ("emerald", ["Dark Emerald", "#0f2424", "#349080", "rgba(177, 219, 212, 0.52)", "rgba(63, 113, 108, 0.48)", "rgba(20, 44, 43, 0.60)", "rgba(37, 75, 72, 0.54)", "rgba(181, 223, 217, 0.78)", "#1a504a"]),
+    ("amethyst", ["Royal Amethyst", "#342550", "#8066bd", "rgba(220, 205, 238, 0.52)", "rgba(115, 94, 150, 0.48)", "rgba(44, 32, 66, 0.60)", "rgba(74, 57, 104, 0.54)", "rgba(222, 208, 239, 0.76)", "#46307a"]),
+    ("ruby", ["Ruby Sunset", "#3a1721", "#bb5469", "rgba(238, 203, 213, 0.52)", "rgba(138, 76, 94, 0.48)", "rgba(54, 25, 33, 0.60)", "rgba(93, 47, 61, 0.54)", "rgba(240, 209, 218, 0.76)", "#66273a"]),
+    ("slate", ["Slate Frost", "#252b34", "#647d9b", "rgba(225, 232, 239, 0.50)", "rgba(110, 118, 128, 0.48)", "rgba(43, 49, 57, 0.58)", "rgba(71, 79, 89, 0.54)", "rgba(228, 236, 243, 0.78)", "#3c4a5c"]),
 ];
 
 pub fn themes() -> Vec<Theme> {
@@ -44,6 +54,7 @@ pub fn themes() -> Vec<Theme> {
         glass: [a, b, c, d].map(Into::into),
         trim: trim.into(),
         frame: frame.into(),
+        frost: FROST,
     };
     THEMES.into_iter().map(theme).collect()
 }
@@ -58,7 +69,7 @@ pub fn named(id: &str) -> Theme {
 /// The same color, but never a loud one: this is as colorful as anything large gets.
 pub fn quiet(color: &str) -> String {
     let (hue, light, saturation) = to_hls(parts(color));
-    hex(to_rgb(hue, light, saturation.min(0.42)))
+    hex(to_rgb(hue, light, saturation.min(0.55)))
 }
 
 /// A theme made from one color, such as "#47857c". A loud one is made quiet.
@@ -83,7 +94,8 @@ pub fn custom(color: &str) -> Theme {
         accent: format!("#{hex}"),
         glass: [glass(0.84, 0.80, 0.54), glass(0.46, 0.85, 0.48), glass(0.16, 0.92, 0.62), glass(0.28, 0.88, 0.56)],
         trim: glass(0.84, 0.75, 0.80),
-        frame: solid(0.24, 0.88) + "9e",
+        frame: solid(0.26, 1.0),
+        frost: FROST,
     }
 }
 
@@ -186,13 +198,38 @@ fn gradient(colors: [&str; 4], middle: [u32; 2]) -> String {
     format!("linear-gradient(180deg, {a} 0%, {b} {}%, {c} {}%, {d} 100%)", middle[0], middle[1])
 }
 
+/// How solid a piece of glass is: this much when it is clear, and that much when it is frosted
+pub fn solid(frost: f64, clear: f64, frosted: f64) -> f64 {
+    ((clear + (frosted - clear) * frost.clamp(0.0, 1.0)) * 1000.0).round() / 1000.0
+}
+
+/// "rgba(1, 2, 3, 0.5)" with its last number times this
+fn thinner(color: &str, times: f64) -> String {
+    let parts = color.trim_end_matches(')').rsplit_once(',').and_then(|(start, alpha)| Some((start, alpha.trim().parse::<f64>().ok()?)));
+    parts.map_or_else(|| color.into(), |(start, alpha)| format!("{start}, {:.3})", (alpha * times).min(0.96)))
+}
+
 impl Theme {
+    pub fn with_frost(self, frost: f64) -> Theme {
+        Theme { frost, ..self }
+    }
+
+    fn solid(&self, clear: f64, frosted: f64) -> f64 {
+        solid(self.frost, clear, frosted)
+    }
+
     fn words(&self) -> Words {
-        let [top_a, top_b, bot_a, bot_b] = self.glass.clone();
+        let [top_a, top_b, bot_a, bot_b] = self.glass.each_ref().map(|color| thinner(color, self.solid(0.40, 1.50)));
+        let shade = |light| shade(&self.accent, light);
         HashMap::from([
             ("name", self.name.clone()),
             ("acc", self.accent.clone()),
             ("trim", self.trim.clone()),
+            // The strip of glass around windows and menus: brighter and clearer than what it holds, with a line of light
+            // on both sides
+            ("strip", format!("alpha({}, {})", shade(0.66), self.solid(0.20, 0.62))),
+            ("rim", "rgba(255,255,255,0.62)".into()),
+            ("under", format!("alpha({}, {})", shade(0.20), self.solid(0.10, 0.80))),
             ("top_a", top_a),
             ("top_b", top_b),
             ("bot_a", bot_a),
@@ -205,11 +242,10 @@ impl Theme {
     /// For the taskbar, Start, the side panels and the window switchers
     pub fn shell_css(&self) -> String {
         let shade = |light| shade(&self.accent, light);
-        let [top_a, top_b, bot_a, bot_b] = &self.glass;
         let mut words = self.words();
+        let glass = ["top_a", "top_b", "bot_a", "bot_b"].map(|name| words[name].clone());
         words.extend([
-            ("glare", "linear-gradient(135deg, transparent 10%, rgba(255,255,255,0.24) 16%, transparent 22%, transparent 48%, rgba(255,255,255,0.18) 54%, transparent 60%)".into()),
-            ("glass", gradient([top_a, top_b, bot_a, bot_b], [47, 50])),
+            ("glass", gradient(glass.each_ref().map(String::as_str), [47, 50])),
             ("dark", shade(0.22)),
             ("deep", shade(0.11)),
             ("glow", shade(0.72)),
@@ -224,27 +260,29 @@ impl Theme {
         let (hue, _, saturation) = to_hls(parts(&self.accent));
         let frost = |light: f64, times: f64, alpha: f64| format!("alpha({}, {alpha})", hex(to_rgb(hue, light, saturation * times)));
         let frost = HashMap::from([
-            ("frost", format!("linear-gradient(180deg, {} 0%, {} 100%)", frost(0.27, 0.60, 0.56), frost(0.114, 0.56, 0.66))),
+            ("frost", format!("linear-gradient(180deg, {} 0%, {} 100%)", frost(0.27, 0.85, self.solid(0.24, 0.84)), frost(0.12, 0.80, self.solid(0.44, 0.92)))),
             ("frost_text", "#eef1f3".into()),
         ]);
         fill(&soften(&fill(SHELL, &words)), &frost)
     }
 
     /// The colors of the on-screen keyboard, which it reads from colors.toml. The last two digits are how solid they are:
-    /// a floating one is of the same frosted glass as the menus.
+    /// it is of the same glass as the menus.
     pub fn keyboard(&self, day: bool) -> String {
         let (hue, _, saturation) = to_hls(parts(&self.accent));
-        let tone = |light: f64, times: f64| hex(to_rgb(hue, light, saturation.min(0.42) * times));
+        let tone = |light: f64, times: f64| hex(to_rgb(hue, light, saturation.min(0.55) * times * 1.2));
+        let last = |clear, frosted| format!("{:02x}", (self.solid(clear, frosted) * 255.0) as u8);
+        let (base, keys) = (last(0.26, 0.90), last(0.40, 0.96));
         // Night, day
         let colors = [
             ("background", (0.13, 0.45), (0.88, 0.45), ""),
             ("foreground", (0.93, 0.30), (0.16, 0.45), ""),
-            ("keyboard", (0.13, 0.50), (0.84, 0.50), "d4"),
+            ("keyboard", (0.13, 0.50), (0.84, 0.50), base.as_str()),
             ("strip", (0.40, 0.50), (0.97, 0.50), "38"),
-            ("key_top", (0.36, 0.45), (0.98, 0.50), "e6"),
-            ("key_bottom", (0.27, 0.45), (0.92, 0.50), "e6"),
-            ("action_top", (0.25, 0.50), (0.80, 0.45), "e6"),
-            ("action_bottom", (0.19, 0.50), (0.74, 0.45), "e6"),
+            ("key_top", (0.36, 0.45), (0.98, 0.50), keys.as_str()),
+            ("key_bottom", (0.27, 0.45), (0.92, 0.50), keys.as_str()),
+            ("action_top", (0.25, 0.50), (0.80, 0.45), keys.as_str()),
+            ("action_bottom", (0.19, 0.50), (0.74, 0.45), keys.as_str()),
             ("pressed_top", (0.52, 0.55), (0.72, 0.60), ""),
             ("pressed_bottom", (0.44, 0.55), (0.66, 0.60), ""),
             ("key_edge", (0.06, 0.50), (0.55, 0.40), "b0"),
@@ -321,7 +359,6 @@ impl Theme {
             ("log_fg", pick("#101c2a", "#d6e8ff")),
             ("accent_text", shade(if day { 0.38 } else { 0.70 })),
             ("heading", shade(if day { 0.27 } else { 0.78 })),
-            ("under_glass", shade(0.20)),
             ("shade_acc_0_24", shade(0.24)),
             // A quiet tint: the main button is seen, but does not shine
             ("primary", if day { gradient([&shade(0.44), &shade(0.41), &shade(0.39), &shade(0.36)], [48, 50]) } else { gradient([&shade(0.36), &shade(0.32), &shade(0.30), &shade(0.27)], [48, 50]) }),
@@ -377,22 +414,33 @@ impl Theme {
         self.gtk_css(day, GTK3, "headerbar button.titlebutton", "", rows)
     }
 
-    /// wayfire.ini with the title bars in this theme's color
+    /// wayfire.ini with the title bars in this theme's color, and the blur of this glass
     pub fn wayfire(&self, ini: &str) -> String {
-        let alpha = self.frame.get(7..9).and_then(|part| u8::from_str_radix(part, 16).ok()).unwrap_or(255);
         let [r, g, b] = soft(parts(&self.frame));
-        let color = format!("active_color = {r:.3} {g:.3} {b:.3} {:.3}", f64::from(alpha) / 255.0);
-        ini.lines().map(|line| if line.starts_with("active_color =") { &color } else { line }).collect::<Vec<_>>().join("\n") + "\n"
+        let gray = (r + g + b) / 3.0;
+        let [x, y, z] = [r, g, b].map(|part| gray + (part - gray) * 0.4 + 0.06);
+        let new = [
+            ("active_color =", format!("{r:.3} {g:.3} {b:.3} {:.3}", self.solid(0.22, 0.84))),
+            ("inactive_color =", format!("{x:.3} {y:.3} {z:.3} {:.3}", self.solid(0.26, 0.80))),
+            ("kawase_offset =", format!("{:.2}", self.solid(1.8, 3.4))),
+        ];
+        let line = |line: &str| new.iter().find(|(name, _)| line.starts_with(name)).map_or_else(|| line.into(), |(name, value)| format!("{name} {value}"));
+        ini.lines().map(line).collect::<Vec<String>>().join("\n") + "\n"
     }
 
     /// This color of the wallpaper: a little grayer and darker, so that it stays behind everything
     pub fn calm(&self, color: [u8; 3]) -> [u8; 3] {
+        self.calmer(color, 0.92, 0.86)
+    }
+
+    /// `colors` is how much of the color stays, and `light` how much of the light.
+    pub fn calmer(&self, color: [u8; 3], colors: f64, light: f64) -> [u8; 3] {
         let (hue, _, saturation) = to_hls(parts(&self.accent));
         let dark = to_rgb(hue, 0.106, saturation * 0.25);
         let gray = f64::from(gray(color)) / 255.0;
         std::array::from_fn(|i| {
-            let part = gray + (f64::from(color[i]) / 255.0 - gray) * 0.72;
-            ((dark[i] + (part - dark[i]) * 0.8) * 255.0).round() as u8
+            let part = gray + (f64::from(color[i]) / 255.0 - gray) * colors;
+            ((dark[i] + (part - dark[i]) * light) * 255.0).round() as u8
         })
     }
 
@@ -419,7 +467,7 @@ impl Theme {
 /// The color, a little grayer, and never quite black or quite white
 fn soft(color: [f64; 3]) -> [f64; 3] {
     let (hue, light, saturation) = to_hls(color);
-    to_rgb(hue, 0.055 + light * 0.875, saturation * 0.68)
+    to_rgb(hue, 0.055 + light * 0.875, saturation * 0.88)
 }
 
 /// The style sheet with all its colors made softer. White that only shines through a little, the gloss, gets
@@ -450,7 +498,7 @@ fn soft_rgba(text: &str) -> Option<(String, usize)> {
     let [r, g, b, alpha] = numbers[..] else { return None };
     let length = "rgba()".len() + inside.len();
     if r.min(g).min(b) >= 250.0 {
-        return Some((format!("rgba(255, 255, 255, {:.3})", alpha * 0.55), length));
+        return Some((format!("rgba(255, 255, 255, {:.3})", alpha * 0.85), length));
     }
     let [r, g, b] = soft([r, g, b].map(|part| part / 255.0)).map(|part| (part * 255.0).round() as u8);
     Some((format!("rgba({r}, {g}, {b}, {alpha})"), length))
@@ -488,7 +536,7 @@ mod tests {
     #[test]
     fn colors_are_easy_on_the_eyes() {
         assert_eq!(soften("a { color: #ffffff; } #name { color: red; } /* #12 */"), "a { color: #ededed; } #name { color: red; } /* #12 */");
-        assert_eq!(soften("x: rgba(255,255,255,0.5), rgba(0, 0, 0, 0.4), #000000 100%"), "x: rgba(255, 255, 255, 0.275), rgba(14, 14, 14, 0.4), #0e0e0e 100%");
+        assert_eq!(soften("x: rgba(255,255,255,0.5), rgba(0, 0, 0, 0.4), #000000 100%"), "x: rgba(255, 255, 255, 0.425), rgba(14, 14, 14, 0.4), #0e0e0e 100%");
         let calm = named("emerald").calm([255; 3]);
         assert!(calm.iter().all(|part| (200..230).contains(part)), "{calm:?}");
     }
@@ -518,9 +566,9 @@ mod tests {
     #[test]
     fn no_theme_is_loud() {
         for theme in themes().into_iter().chain([custom("#1a5fb4"), custom("#ff0000")]) {
-            assert!(to_hls(parts(&theme.accent)).2 < 0.43, "{}", theme.id);
+            assert!(to_hls(parts(&theme.accent)).2 < 0.56, "{}", theme.id);
         }
-        assert_eq!((quiet("#707b88"), quiet("#ff0000")), ("#707b88".into(), "#b54a4a".into()));
+        assert_eq!((quiet("#707b88"), quiet("#ff0000")), ("#707b88".into(), "#c63939".into()));
     }
 
     #[test]
@@ -530,6 +578,24 @@ mod tests {
         assert_eq!(tints[127], bytes(&theme.accent));
         assert_eq!((tints[0], tints[255]), (bytes(&shade(&theme.accent, 0.05)), bytes(&shade(&theme.accent, 0.82))));
         assert_eq!((gray([255; 3]), gray([0; 3])), (255, 0));
-        assert_eq!(theme.wayfire("a = 1\nactive_color = 0 0 0 1\nb"), "a = 1\nactive_color = 0.175 0.291 0.285 0.620\nb\n");
+    }
+
+    #[test]
+    fn frosted_glass_hides_more_than_clear_glass() {
+        let ini = "a = 1\nactive_color = 0 0 0 1\ninactive_color = 0 0 0 1\nkawase_offset = 1\nb";
+        let last = |theme: &Theme, name: &str| -> f64 {
+            let made = theme.wayfire(ini);
+            assert_eq!((made.lines().count(), made.lines().next(), made.lines().last()), (5, Some("a = 1"), Some("b")));
+            made.lines().find_map(|line| line.strip_prefix(name)).unwrap().rsplit(' ').next().unwrap().parse().unwrap()
+        };
+        let [clear, usual, frosted] = [0.0, FROST, 1.0].map(|frost| named("emerald").with_frost(frost));
+        for name in ["active_color =", "inactive_color =", "kawase_offset ="] {
+            let [clear, usual, frosted] = [&clear, &usual, &frosted].map(|theme| last(theme, name));
+            assert!(clear < usual && usual < frosted, "{name} {clear} {usual} {frosted}");
+        }
+        assert!(clear.shell_css() != frosted.shell_css() && clear.gtk4_css(true) != frosted.gtk4_css(true) && clear.keyboard(true) != frosted.keyboard(true));
+        assert_eq!((thinner("rgba(1, 2, 3, 0.5)", 0.5), thinner("rgba(1, 2, 3, 0.9)", 2.0)), ("rgba(1, 2, 3, 0.250)".into(), "rgba(1, 2, 3, 0.960)".into()));
+        let saved = |text| frost(&crate::json::Json::parse(text).unwrap());
+        assert_eq!([saved("{}"), saved(r#"{"glass": 0}"#), saved(r#"{"glass": 80}"#), saved(r#"{"glass": 900}"#)], [FROST, 0.0, 0.8, 1.0]);
     }
 }

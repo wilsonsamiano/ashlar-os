@@ -80,19 +80,13 @@ struct Shell {
     wayfire: RefCell<Wayfire>,
     /// The style sheet of the theme and the user's changes, and when these were made
     style: RefCell<Option<(gtk::Style, Option<SystemTime>)>>,
-    /// The window under the finger hangs from the top edge (Tile Mode)
-    pulling: Cell<bool>,
-    /// The finger has picked the window up (Glass Desktop Mode)
+    /// The finger has picked the window up
     carrying: Cell<bool>,
     pull_y: Cell<f64>,
     /// A cover-off bottom swipe is sliding the windows in the compositor
     sliding: Cell<bool>,
     /// Where that swipe began, as a fraction of the screen width
     slide_from: Cell<f64>,
-}
-
-fn glass_desktop() -> bool {
-    runtime_dir().join("ashlar-desktop-mode").exists()
 }
 
 fn command(surface: &str, action: &str) -> String {
@@ -110,8 +104,9 @@ impl Shell {
             ("ping", _) => "ok pong".into(),
             ("css", "reload") => {
                 self.load_style(true);
-                if self.home.borrow().is_some() {
+                if let Some(home) = self.home.borrow().as_ref() {
                     home::load_style();
+                    home.color_tiles();
                 }
                 "ok css".into()
             }
@@ -193,9 +188,12 @@ impl Shell {
             _ if action != "start" && screen_locked() => return "ok locked".into(),
             // A swipe up from the bottom. Home deals with it by itself; elsewhere it is for the keyboard.
             "edge-up" => return if open { "ok" } else { "err closed" }.into(),
+            // Cascade is on top of Home, which was open below it and could not be seen.
+            "open" | "toggle" if open && self.cascade.borrow().is_some() => self.close_cascade(),
             "toggle" if open => self.leave_home(),
             "open" if open => {}
             _ => {
+                self.close_cascade();
                 self.close_home();
                 if gtk::start() {
                     self.load_style(false);
@@ -287,8 +285,15 @@ impl Shell {
                     "drag" => rail::Start::Finger,
                     _ => rail::Start::Buttons,
                 };
-                let shell = Rc::downgrade(self);
-                let rail = Rail::open(start, self.home.borrow().is_some(), move || {
+                let (shell, starting) = (Rc::downgrade(self), Rc::downgrade(self));
+                let bar = self.taskbar.borrow().as_ref().map_or(0, |taskbar| taskbar.height());
+                let on_start = move || {
+                    // What the rail opens would be hidden behind Cascade.
+                    if let Some(shell) = starting.upgrade() {
+                        shell.close_cascade();
+                    }
+                };
+                let rail = Rail::open(start, self.home.borrow().is_some(), bar, on_start, move || {
                     if let Some(shell) = shell.upgrade() {
                         shell.close(&shell.rail);
                     }
@@ -437,9 +442,9 @@ impl Shell {
             }
             let words: Vec<_> = message.split_whitespace().collect();
             match words[..] {
-                ["window", phase, y, x] => {
-                    if let (Ok(x), Ok(y)) = (x.parse(), y.parse()) {
-                        self.pull_window(phase, x, y);
+                ["window", phase, y, _] => {
+                    if let Ok(y) = y.parse() {
+                        self.pull_window(phase, y);
                     }
                 }
                 ["slide", phase, x, speed] => {
@@ -511,25 +516,15 @@ impl Shell {
         screen_locked() || self.home.borrow().is_some() || self.cascade.borrow().is_some()
     }
 
-    fn pull_window(&self, phase: &str, x: f64, y: f64) {
+    fn pull_window(&self, phase: &str, y: f64) {
         self.pull_y.set(y);
         let mut wayfire = self.wayfire.borrow_mut();
-        let mut pull = |phase: &str| {
-            let data = object([("phase", phase.into()), ("x", x.into()), ("y", y.into())]);
-            wayfire.call("ashlar/pull-window", data)
-        };
         if phase == "begin" {
-            // On the glass desktop the finger picks the window up, as on iPadOS. In Tile Mode it hangs
-            // from the top edge, to be closed or snapped.
-            let allowed = !self.over_windows();
-            self.carrying.set(allowed && glass_desktop());
-            self.pulling.set(allowed && !glass_desktop() && pull("begin").is_some());
+            // The finger picks the window up, as on iPadOS.
+            self.carrying.set(!self.over_windows());
             if self.carrying.get() {
                 wayfire.call("ashlar/grab-window", object([]));
             }
-        } else if self.pulling.get() {
-            pull(phase);
-            self.pulling.set(phase == "move");
         } else if phase == "cancel" {
             self.carrying.set(false);
         }
@@ -544,12 +539,9 @@ impl Shell {
         if wayfire::stays_where_dropped(self.carrying.replace(false), action, self.pull_y.get()) {
             return "ok".into();
         }
-        // A snap needs the window back at its real size at once; a closing one stays where it is.
         if action == "close" {
-            self.pull_window("close", 0.0, 0.0);
             spawn_shell("/usr/local/bin/ashlar-toplevel close-active || /usr/local/bin/ashlar-ctl key alt+F4");
         } else {
-            self.pull_window("drop", 0.0, 0.0);
             spawn_shell(&format!("/usr/local/bin/ashlar-ctl snap {action}"));
         }
         "ok".into()
@@ -673,7 +665,6 @@ fn main() -> std::io::Result<()> {
         touchpad: RefCell::new(None),
         wayfire: RefCell::default(),
         style: RefCell::new(None),
-        pulling: Cell::new(false),
         carrying: Cell::new(false),
         pull_y: Cell::new(0.0),
         sliding: Cell::new(false),

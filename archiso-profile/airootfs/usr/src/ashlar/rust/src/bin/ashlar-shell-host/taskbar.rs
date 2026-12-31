@@ -134,6 +134,10 @@ impl Taskbar {
         Some(taskbar)
     }
 
+    pub fn height(&self) -> i32 {
+        self.window.height()
+    }
+
     fn build(&self) {
         let icon = |file: &str, size, otherwise| gtk::icon_or(&format!("/usr/share/ashlar/icons/{file}"), size, otherwise);
         let jewel = gtk::overlay(&gtk::row(0)).class("ashlar-jewel").size(34, 34).centered();

@@ -3,11 +3,11 @@
 use crate::app::{self, Pick, button, group, line, line_with, main_button, note, switch, text, title};
 use crate::gtk::{self, Align, Object, Style, app as window};
 use crate::wifi::WifiPanel;
-use crate::{changes, updates};
+use crate::{changes, face, updates};
 use ashlar_native::settings::{self, capital};
 use ashlar_native::approve::{self, Safe};
 use ashlar_native::rest;
-use ashlar_native::{clock, disk, json::Json, output, power, runtime_dir, spawn, spawn_shell, theme, volume};
+use ashlar_native::{clock, disk, json::Json, output, power, spawn, spawn_shell, theme, volume};
 use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::process::Command;
@@ -142,10 +142,23 @@ pub fn look() -> Object {
         true
     });
 
-    let desktop = if runtime_dir().join("ashlar-desktop-mode").exists() { "enter" } else { "tile" };
-    let desktop = Pick::new(&[("enter", "Glass Desktop"), ("tile", "Tile Mode")], desktop, |mode| {
-        spawn(&["/usr/local/bin/ashlar-desktop", mode]);
+    let glass = gtk::slider(0.0, 100.0, 5.0, (theme::frost(&saved) * 100.0).round()).hexpand().size(200, -1);
+    let moves = Rc::new(Cell::new(0_u32));
+    when_moved(&glass, move |glass| {
+        moves.set(moves.get() + 1);
+        let (moves, this) = (moves.clone(), moves.get());
+        // Every window gets its new glass, so not at each step of the finger.
+        gtk::once_after(180, move || {
+            if moves.get() == this {
+                gtk::in_background(move || {
+                    let _one = APPLYING.lock();
+                    let _ = Command::new("/usr/local/bin/ashlar-theme").args(["glass", &glass.to_string()]).status();
+                }, |_| ());
+            }
+        });
     });
+    let small = |words: &str| gtk::label(words).class("dim-label");
+    let glass = gtk::row(8).with(&small("Clear")).with(&glass).with(&small("Frosted"));
     let angle = Pick::new(&[("90", "USB-C at the bottom"), ("270", "Left side at the bottom")], &or("portrait_game_transform", "90"), |angle| {
         settings::save("portrait_game_transform", angle);
     });
@@ -156,10 +169,10 @@ pub fn look() -> Object {
         .with(&group(&[
             &line("Night Mode", "Dark windows, easier on the eyes in the evening", &night),
             &line("Your own color", "Pick any color. A loud one is made calm.", &picker),
+            &line("Glass", "How much shows through", &glass),
         ]))
-        .with(&title("Desktop"))
+        .with(&title("Games"))
         .with(&group(&[
-            &line("Style", "Windows with a taskbar, or large tiles", &desktop.list),
             &line("Upright games", "How you hold the tablet in Portrait Game Mode", &angle.list),
         ]))
 }
@@ -248,7 +261,7 @@ const TOP_ROW: [(&str, &str); 6] = [
 
 /// What `wayfire.ini` has with the Windows key
 const SHORTCUTS: [(&str, &str); 10] = [
-    ("❖", "Start on the desktop, Home in Tile Mode"),
+    ("❖", "Start on the desktop, or back from Home"),
     ("❖ Space", "Search"),
     ("❖ Enter", "Terminal"),
     ("❖ D", "Glass Desktop on and off"),
@@ -499,10 +512,15 @@ pub fn security() -> Object {
             shown.set_text(if Path::new(FACE_FILE).exists() { "Your face was not removed." } else { "Removed" });
         });
     });
-    let test = button("Test", || in_terminal("sudo /usr/local/bin/ashlar-approve face-check >/dev/null && echo 'MATCHED!' || echo 'NO MATCH'"));
-    let enroll = button("Set Up", || in_terminal("sudo /usr/local/bin/ashlar-approve face-enroll"));
+    let shown = face.clone();
+    let test = button("Test", move || {
+        shown.set_text("Look at the camera…");
+        let shown = shown.clone();
+        gtk::in_background(face::is_recognized, move |yes| shown.set_text(if yes { "Recognized ✓" } else { "Not recognized. Try again, or remove it and set it up again." }));
+    });
+    let enroll = button("Set Up", face::set_up);
     let faces = gtk::row(8).with(&test).with(&remove).with(&enroll);
-    // It is set up in a terminal, and removed in another window.
+    // It is set up and removed in windows of their own.
     let (shown, was) = (face.clone(), Cell::new(None));
     let look = move || {
         let on = enrolled();

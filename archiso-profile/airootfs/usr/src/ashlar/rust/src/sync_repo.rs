@@ -17,8 +17,9 @@ const AUTHOR: [(&str, &str); 2] =
     [("user.name", "wilsonsamiano"), ("user.email", "163815440+wilsonsamiano@users.noreply.github.com")];
 /// The theme and the rotation write into this one, too, and that is no edit.
 const WAYFIRE: &str = "home/ashlar/.config/wayfire.ini";
-/// Files of this tablet alone, like launchers the App Store made. They are only in the saved list of changes.
-const STAYS_HERE: [&str; 3] = ["home/ashlar/ashlar-changes.md", "home/ashlar/.local/share/applications/", "home/ashlar/.local/bin/"];
+/// Files of this tablet alone, like launchers the App Store made, and .bashrc, where every installer adds its lines. They are only in the saved list of changes.
+const STAYS_HERE: [&str; 4] =
+    ["home/ashlar/ashlar-changes.md", "home/ashlar/.bashrc", "home/ashlar/.local/share/applications/", "home/ashlar/.local/bin/"];
 /// How often to try again when somebody else published in the meantime
 const TRIES: usize = 3;
 

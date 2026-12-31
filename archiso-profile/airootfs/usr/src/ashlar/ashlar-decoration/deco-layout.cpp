@@ -249,6 +249,8 @@ decoration_layout_t::action_response_t decoration_layout_t::handle_press_event(
             if (timer.is_connected())
             {
                 double_click_at_release = true;
+                // A third click begins anew.
+                timer.disconnect();
             } else
             {
                 timer.set_timeout(300, [] () { return false; });
@@ -272,6 +274,8 @@ decoration_layout_t::action_response_t decoration_layout_t::handle_press_event(
     if (!pressed && double_click_at_release)
     {
         double_click_at_release = false;
+        // The button is up: without this the window went along with the mouse afterwards.
+        is_grabbed = false;
         if (button == BTN_LEFT)
         {
             return {DECORATION_ACTION_TOGGLE_MAXIMIZE, 0};

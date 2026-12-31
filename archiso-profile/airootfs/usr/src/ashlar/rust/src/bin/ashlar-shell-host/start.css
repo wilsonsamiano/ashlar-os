@@ -1,11 +1,12 @@
 /* The theme puts its frosted glass over the menu (theme/shell.css). */
 .start-window { background: transparent; }
 .start-menu { border-radius: 14px 14px 0 0; background-color: rgba(19, 32, 39, 0.92); padding: 10px; }
-.start-left { background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.10); border-radius: 10px; color: #eef1f3; }
+.start-left, .start-right { background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.10); border-radius: 10px; color: #eef1f3; }
 .start-row { background: transparent; border-radius: 8px; border: 1px solid transparent; box-shadow: none;
     color: #eef1f3; font-weight: 400; min-height: 42px; padding: 0 8px; }
+.start-right { padding: 6px 4px; }
 .start-all { font-weight: 700; }
-.start-search { border-radius: 10px; min-height: 38px; background: rgba(0,0,0,0.22); color: #eef1f3; border: 1px solid rgba(255,255,255,0.12); }
+.start-search { border-radius: 10px; min-height: 38px; color: #eef1f3; border: 1px solid rgba(255,255,255,0.12); }
 .start-place { background: transparent; box-shadow: none; border: 1px solid transparent; border-radius: 8px;
     color: #eef1f3; font-weight: 400; min-height: 40px; padding: 0 12px; }
 .start-row, .start-place, .start-power { transition: background-color 120ms linear; }

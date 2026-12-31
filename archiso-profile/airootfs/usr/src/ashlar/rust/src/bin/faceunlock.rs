@@ -5,14 +5,20 @@
 //!   faceunlock test            saves what the camera sees as faceunlock-test.png, for checking the light
 //!   faceunlock remove [user]   forgets the face (run as root)
 //!
+//! In a terminal `enroll` counts. For another program (Settings) it sends what the camera sees: a line
+//! `picture <width> <height> <samples> <far> <x> <y> <face width>`, the face as parts of the picture's width or 0 0 0, and
+//! then a byte for each point. The picture is turned so that the last face was upright. Other lines are for the user. It ends when nobody reads them anymore.
+//!
 //! A photo on a screen does not work, as screens give off no infrared light. `verify` is what the PAM service
 //! keyboardpop-face runs. Its user is then in PAM_USER.
 
-use ashlar_native::face::{Camera, FACES, Faces, Gray, Light, MATCH, MODELS, log, save, saved, similarity};
+use ashlar_native::face::{Camera, FACES, Faces, Gray, Light, MATCH, MODELS, Newer, log, save, saved, similarity};
 use ashlar_native::png::{self, Picture};
-use std::io::ErrorKind;
+use std::io::{ErrorKind, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
 const USAGE: &str = "Usage: faceunlock enroll [user] | verify [user] | test | remove [user]";
@@ -21,7 +27,9 @@ const IN_A_ROW: usize = 2;
 const LOOK_FOR: Duration = Duration::from_secs(5);
 /// Pictures of a face that are saved
 const SAMPLES: usize = 8;
-const ENROLL_FOR: Duration = Duration::from_secs(40);
+/// Not all at once, so that they differ a little
+const BETWEEN: Duration = Duration::from_millis(300);
+const ENROLL_FOR: Duration = Duration::from_secs(60);
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -29,37 +37,111 @@ unsafe extern "C" {
     safe fn geteuid() -> u32;
 }
 
-/// Shows pictures of the camera to `look` until that has an answer or the time is up.
-fn watch<T>(time: Duration, at_once: usize, mut look: impl FnMut(&Gray) -> Result<Option<T>>) -> Result<Option<T>> {
+/// What was found in a picture: how bright the face is, if there is one, and the answer, if that is all
+type Looked<T> = (Option<f32>, Option<T>);
+
+/// Shows pictures of the camera to `look` until that has an answer or the time is up. `begun` gets them all.
+fn watch<T>(time: Duration, begun: impl FnOnce(Newer), mut look: impl FnMut(&Gray) -> Result<Looked<T>>) -> Result<Option<T>> {
     let mut camera = Camera::open()?;
     let mut light = Light::on();
+    let mut stream = camera.start()?;
+    begun(stream.newer());
     let start = Instant::now();
     while start.elapsed() < time {
-        light.keep();
-        for picture in camera.pictures(at_once)? {
-            camera.adjust(&picture)?;
-            if let Some(answer) = look(&picture)? {
-                return Ok(Some(answer));
-            }
+        if light.keep() {
+            stream.skip();
+        }
+        let picture = stream.next()?;
+        let (face, answer) = look(&picture)?;
+        if answer.is_some() {
+            return Ok(answer);
+        }
+        if camera.adjust(face, &picture)? {
+            stream.skip();
         }
     }
     Ok(None)
 }
 
+/// What Settings shows next to the picture
+#[derive(Clone, Copy, Default)]
+struct Shown {
+    samples: usize,
+    is_far: bool,
+    /// How often the picture has to be turned by a quarter for the face to be upright
+    turn: usize,
+    face: [f32; 3],
+}
+
+/// Sends the pictures to the program that shows them, until `done`. Ends early when that is gone.
+fn send(pictures: &Newer, shown: &Mutex<Shown>, done: &AtomicBool) {
+    while !done.load(Relaxed) {
+        if let Some(picture) = pictures.small() {
+            let Shown { samples, is_far, turn, face: [x, y, width] } = shown.lock().map(|shown| *shown).unwrap_or_default();
+            let picture = picture.turned(turn);
+            let mut out = std::io::stdout().lock();
+            let sent = writeln!(out, "picture {} {} {samples} {} {x:.3} {y:.3} {width:.3}", picture.width, picture.height, u8::from(is_far))
+                .and_then(|()| out.write_all(&picture.points))
+                .and_then(|()| out.flush());
+            if sent.is_err() {
+                done.store(true, Relaxed);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(80));
+    }
+}
+
 fn enroll(file: &Path, user: &str) -> Result<()> {
     let mut faces = Faces::new(Path::new(MODELS))?;
     let mut samples = Vec::new();
-    println!("Look at the camera…");
-    let done = watch(ENROLL_FOR, 3, |picture| {
-        if let Some(face) = faces.read(picture)? {
-            samples.push(face);
-            println!("  {}/{SAMPLES}", samples.len());
-        }
-        Ok((samples.len() == SAMPLES).then_some(()))
+    let (mut last, mut turn) = (Instant::now(), 0);
+    let is_shown = !std::io::stdout().is_terminal();
+    if !is_shown {
+        println!("Look at the camera…");
+    }
+    let (shown, done) = (Mutex::new(Shown::default()), AtomicBool::new(false));
+    let found = std::thread::scope(|scope| {
+        let begun = |pictures: Newer| {
+            if is_shown {
+                let (shown, done) = (&shown, &done);
+                scope.spawn(move || send(&pictures, shown, done));
+            }
+        };
+        let found = watch(ENROLL_FOR, begun, |picture| {
+            if done.load(Relaxed) {
+                return Err("stopped".into());
+            }
+            let seen = faces.read(picture)?;
+            let mut now = Shown { samples: samples.len(), turn, ..Shown::default() };
+            let light = seen.as_ref().map(|seen| seen.light);
+            if let Some(seen) = seen {
+                turn = seen.turn;
+                now.turn = turn;
+                now.face = [seen.x, seen.y, seen.width];
+                now.is_far = seen.numbers.is_none();
+                // One that is too bright or dark would be hard to compare later.
+                if let Some(numbers) = seen.numbers.filter(|_| (60.0..235.0).contains(&seen.light) && last.elapsed() > BETWEEN) {
+                    samples.push(numbers);
+                    last = Instant::now();
+                    now.samples = samples.len();
+                    if !is_shown {
+                        println!("  {}/{SAMPLES}", samples.len());
+                    }
+                }
+            }
+            if let Ok(mut shown) = shown.lock() {
+                *shown = now;
+            }
+            Ok((light, (samples.len() == SAMPLES).then_some(())))
+        });
+        done.store(true, Relaxed);
+        found
     })?;
-    done.ok_or("could not see a face clearly. Try again, facing the camera")?;
+    found.ok_or("could not see a face clearly. Try again, facing the camera")?;
     save(file, &samples)?;
-    println!("Enrolled {user}.");
+    if !is_shown {
+        println!("Enrolled {user}.");
+    }
     Ok(())
 }
 
@@ -70,27 +152,30 @@ fn verify(file: &Path) -> Result<ExitCode> {
     };
     let mut faces = Faces::new(Path::new(MODELS))?;
     let mut in_a_row = 0;
-    let found = watch(LOOK_FOR, 2, |picture| {
-        let Some(face) = faces.read(picture)? else {
+    let found = watch(LOOK_FOR, |_| (), |picture| {
+        let seen = faces.read(picture)?;
+        let light = seen.as_ref().map(|seen| seen.light);
+        let Some(face) = seen.and_then(|seen| seen.numbers) else {
             in_a_row = 0;
-            return Ok(None);
+            return Ok((light, None));
         };
         let best = known.iter().map(|known| similarity(&face, known)).fold(-1.0, f32::max);
         log(&format!("similarity {best:.3}"));
         in_a_row = if best >= MATCH { in_a_row + 1 } else { 0 };
-        Ok((in_a_row == IN_A_ROW).then_some(()))
+        Ok((light, (in_a_row == IN_A_ROW).then_some(())))
     })?;
     Ok(if found.is_some() { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }
 
 fn test() -> Result<()> {
-    let mut seen = 0;
-    let picture = watch(Duration::from_secs(20), 2, |picture| {
-        seen += 1;
-        Ok((seen == 9).then(|| picture.clone()))
+    let mut faces = Faces::new(Path::new(MODELS))?;
+    let mut count = 0;
+    let picture = watch(Duration::from_secs(20), |_| (), |picture| {
+        count += 1;
+        let light = faces.read(picture)?.map(|seen| seen.light);
+        Ok((light, (count == 9).then(|| (picture.clone(), light))))
     })?;
-    let picture = picture.ok_or("the infrared camera is too slow")?;
-    let face = Faces::new(Path::new(MODELS))?.read(&picture)?;
+    let (picture, face) = picture.ok_or("the infrared camera is too slow")?;
     let file = std::env::current_dir().unwrap_or_default().join("faceunlock-test.png");
     let pixels = picture.points.iter().flat_map(|point| [*point; 3]).collect();
     png::write(&file, &Picture { width: picture.width, height: picture.height, pixels }).ok_or("could not save the picture")?;

@@ -1,7 +1,7 @@
 //! Hides the taskbar while no keyboard is attached.
 //!
 //! The Intel HID switch SW_TABLET_MODE is on when the cover is off or folded behind the screen.
-//! Attaching it again brings the taskbar back, also below Home. Tile Mode and a game leave it away.
+//! Attaching it again brings the taskbar back, also below Home. A game leaves it away.
 
 use crate::{Shell, gtk};
 use ashlar_native::tablet;
@@ -47,7 +47,7 @@ pub fn start(shell: &Rc<Shell>) {
 }
 
 pub fn taskbar_belongs() -> bool {
-    tablet::show_taskbar(!tile_mode(), game_mode(), keyboard_away())
+    tablet::show_taskbar(game_mode(), keyboard_away())
 }
 
 /// Opens the taskbar when the cover is back, and closes it when the cover goes away.
@@ -74,11 +74,6 @@ fn follow(shell: &Rc<Shell>) {
         return;
     }
     shell.taskbar_command("open");
-}
-
-/// Chosen in Settings, until the next start or until an app opens on the desktop
-fn tile_mode() -> bool {
-    runtime_dir().join("ashlar-tile-mode").exists()
 }
 
 fn game_mode() -> bool {

@@ -76,7 +76,7 @@ class EncryptedInstallTests(unittest.TestCase):
         self.assertIn('[[ "$uki" == /boot/EFI/Linux/ashlar.efi ]] || exit 0', self.hook)
 
     def test_the_chip_checks_secure_boot_and_that_nothing_was_opened(self) -> None:
-        self.assertIn("--tpm2-pcrs=7+15:sha256=", self.disk)
+        self.assertIn("--tpm2-pcrs=7:{bank}+15:{bank}={}", self.disk)
         self.assertIn("tpm2-measure-pcr=yes", self.src)
 
     def test_an_encrypted_drive_needs_a_pin(self) -> None:

@@ -2,17 +2,18 @@
 
 **Website: https://wilsonsamiano.github.io/ashlar-os/**
 
-A lightweight (**under 512 MB RAM on idle**), multipurpose, **touch-first** Arch Linux OS crafted for the **Surface Go 2** (`8 GB RAM`, `128 GB SSD`, `1920×1280` 10.5" touch display, Intel UHD 615, Intel AX200 Wi-Fi 6, OV7251 IR camera) — pairing a **taskbar-free Tile Mode** with a luminous **Glass Desktop Mode**, graphical **App Store + Download Installer**, studio-tuned **PipeWire Speaker DSP**, and **full AI agent live hackability**.
+A lightweight (**under 512 MB RAM on idle**), multipurpose, **touch-first** Arch Linux OS crafted for the **Surface Go 2** (`8 GB RAM`, `128 GB SSD`, `1920×1280` 10.5" touch display, Intel UHD 615, Intel AX200 Wi-Fi 6, OV7251 IR camera) — with one luminous **glass look** for Home, the desktop and every window, a graphical **App Store + Download Installer**, studio-tuned **PipeWire Speaker DSP**, and **full AI agent live hackability**.
 
 ---
 
 ## Highlights
 
-- **Taskbar-Free Tile Mode (`ashlar-home` + `ashlar-rail`)**
+- **Home, side rail and lock screen (`ashlar-home` + `ashlar-rail`)**
   - **Zero top taskbar**: the top edge is 100% clear for **drag down from top edge to close** (straight down) or **split-snap** (drag down and veer left/right via native Wayfire `$WAYFIRE_SOCKET` IPC).
-  - **Pure flat static 1:1 square tiles (`ashlar-home`)**: sharp corners, fluid `cubic-bezier(0.1, 0.9, 0.2, 1.0)` staggered band entrance, tactile `80ms` press depression, and bottom-left circular `↓` A–Z All Apps slide.
-  - **Bottom-edge windows, with the keyboard cover off**: swipe left or right along the bottom edge to move to the next or previous window, and swipe up to open Cascade 3D and pick one. With the cover on, a quick swipe up still opens the on-screen keyboard and a held swipe up opens Tile Home.
-  - **Right-Edge Side Rail (`ashlar-rail`)**: sleek 108 px matte-black rail (Search, Airborne, Home, Desktop, Controls, Settings) + simultaneous bottom-left Clock / Date / Wi-Fi / Battery / live RAM HUD.
+  - **Glass tiles (`ashlar-home`)**: each in its own color over the softened wallpaper, moved and sized with a finger, with an A–Z list of all apps one swipe away.
+  - **Clear or frosted**: one slider in Settings → Appearance decides how much shows through all the glass, from the title bars to the on-screen keyboard.
+  - **Bottom-edge windows, with the keyboard cover off**: swipe left or right along the bottom edge to move to the next or previous window, and swipe up to open Cascade 3D and pick one. With the cover on, a quick swipe up still opens the on-screen keyboard and a held swipe up opens Home.
+  - **Right-Edge Side Rail (`ashlar-rail`)**: glass rail (Search, Airborne, Home, Desktop, Controls, Settings) + simultaneous bottom-left Clock / Date / Wi-Fi / Battery / live RAM HUD.
   - **Swipe-Up Lock Curtain + Auto-Lock on Boot + IR Face Unlock (`ashlar-lock` + `faceunlock`)**: hands-free IR facial recognition via OV7251 + `tps68470-irled` DKMS plus a built-in touch PIN keypad.
 - **Luminous Glass Desktop Mode (`ashlar-desktop` + `wayfire` + `libashlar-glass-anim.so`)**
   - **Bespoke C++ GPU Window Animations (`ashlar-glass-anim.cpp`)**:
@@ -20,12 +21,13 @@ A lightweight (**under 512 MB RAM on idle**), multipurpose, **touch-first** Arch
     - **Minimize & Restore (`glass-dock`)**: smooth glide & shrink down into the bottom Prism Bar and rise back up on restore (`260ms`).
     - **Side-by-side windows like iPadOS (`ashlar-snap`)**: flick a window left or right to fill that half, flick it up to fill the screen. It keeps the speed of the finger and settles like a spring. The window behind takes the other half, flicking across swaps the two, and a handle between them shares the width.
     - **Drag from the top edge**: picks up a full-screen window and floats it. Drop it on the taskbar to close it.
-  - **See-Through Frosted Top Bezels + 45° Glassy Glare + Luminous Window Trim**: live Kawase GPU blur shining behind translucent 45°-glare top bezels, glowing glass outer borders, and **1:1 square glossy candy Minimize, Maximize & Ruby-Red Close buttons** (`ashlar-theme`).
-  - **Prism Bar (`ashlar-prism-bar`)**: glossy 45°-glare bottom bar with the **3D glowing Ashlar Jewel**, **Cascade 3D** Quick Launch button, live window pills, 2-line clock, and Show Desktop sliver over the **Aurora** wallpaper.
+  - **See-Through Frosted Top Bezels + Luminous Window Trim**: live Kawase GPU blur shining behind translucent top bezels, glowing glass outer borders, and **1:1 square glossy candy Minimize, Maximize & Ruby-Red Close buttons** (`ashlar-theme`).
+  - **Prism Bar (`ashlar-prism-bar`)**: glossy bottom bar with the **3D glowing Ashlar Jewel**, **Cascade 3D** Quick Launch button, live window pills, 2-line clock, and Show Desktop sliver over the **Aurora** wallpaper.
   - **Cascade 3D (`ashlar-cascade`)**: cascading diagonal 3D glass window stack over the clean Aurora backdrop (zero ghost windows behind cards).
 - **Graphical App Store (100 Popular Apps, Agent-Editable), Download Installer & Baked-In LocalSend**
   - **Ashlar App Store (`ashlar-store`)**: ships pre-populated with **369 apps** across 9 categories, including 71 AI apps (official desktop apps, `agy`, Claude Code and other terminal agents), in `~/.config/ashlar/store-catalog.json` (AI agents can add/edit/remove apps anytime via `ashlar-store --add '<json>'`), live Arch + `[multilib]` (Steam) + Flathub search, and a dedicated touch-friendly **Updates tab** with graphical check + one-tap Update All (zero terminal commands).
-  - **Ashlar App Installer (`ashlar-pkg-install`)**: tap any downloaded `.AppImage`, `.flatpakref`, `.pkg.tar.zst`, or `.tar.gz` from Brave Downloads or Files to install it in one tap, with a tile on Tile Home if you like.
+  - **Calculator and Notepad (`ashlar-tools`)**: sums, functions, up to four graphs and a table of values; and a plain text editor that never loses a file.
+  - **Ashlar App Installer (`ashlar-pkg-install`)**: tap any downloaded `.AppImage`, `.flatpakref`, `.pkg.tar.zst`, or `.tar.gz` from Brave Downloads or Files to install it in one tap, with a tile on Home if you like.
   - **LocalSend (`localsend`)**: baked directly into the OS for offline Wi-Fi file sharing with iPhone, Android, macOS, and Linux.
 - **Full Touch Settings Center (`ashlar-settings`)**
   - **Day Mode / Night Mode** + **6 Glass Color Themes** (Crystal Blue, Midnight Obsidian, Emerald Aurora, Royal Amethyst, Ruby Sunset, Slate Frost).
@@ -45,13 +47,13 @@ A lightweight (**under 512 MB RAM on idle**), multipurpose, **touch-first** Arch
 
 ## Idle RAM Budget (< 512 MB)
 
-Measured on 2026-12-26 on an installed system in a virtual machine, at Tile Home with nothing open: **445 MB** as the
+Measured on 2026-12-26 on an installed system in a virtual machine, at Home with nothing open: **445 MB** as the
 side rail counts it (`MemTotal - MemAvailable`). A Surface adds its touch, Bluetooth and graphics drivers.
 
 | Component | Own memory |
 |---|---|
 | Linux, systemd, NetworkManager, PipeWire, portals and the memory the kernel keeps free | ~280 MB |
-| `ashlar-shell` with Tile Home open | ~90 MB |
+| `ashlar-shell` with Home open | ~90 MB |
 | `wayfire` with its plugins | ~50 MB |
 | `keyboardpop hide` | ~3 MB (~25 MB when this was measured, before it was rewritten in Rust) |
 
@@ -81,4 +83,4 @@ sudo ./build.sh
 sudo ./build.sh --without-voice
 ```
 
-Flash `out/ashlar-os-*.iso` to USB (`dd`), disable Secure Boot in Surface Go 2 UEFI (**Volume Up + Power**), boot USB, connect Wi-Fi, tap **Brave** (it is downloaded on the first tap, as are Brightguard and Ember OS, to keep the ISO small) and sign into **Brave Sync** for your passwords, and tap **Install Ashlar** on Tile Home (or Side Rail → Controls) to install onto your 128 GB SSD.
+Flash `out/ashlar-os-*.iso` to USB (`dd`), disable Secure Boot in Surface Go 2 UEFI (**Volume Up + Power**), boot USB, connect Wi-Fi, tap **Brave** (it is downloaded on the first tap, as are Brightguard and Ember OS, to keep the ISO small) and sign into **Brave Sync** for your passwords, and tap **Install Ashlar** on Home (or Side Rail → Controls) to install onto your 128 GB SSD.

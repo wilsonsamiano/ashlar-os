@@ -116,6 +116,7 @@ unsafe extern "C" {
     fn gtk_widget_set_size_request(widget: Ptr, width: c_int, height: c_int);
     fn gtk_widget_set_overflow(widget: Ptr, overflow: c_int);
     fn gtk_widget_set_visible(widget: Ptr, visible: c_int);
+    fn gtk_widget_get_visible(widget: Ptr) -> c_int;
     fn gtk_widget_set_can_target(widget: Ptr, can: c_int);
     fn gtk_widget_set_opacity(widget: Ptr, opacity: f64);
     fn gtk_widget_set_tooltip_text(widget: Ptr, text: *const c_char);
@@ -228,7 +229,6 @@ unsafe extern "C" {
     fn gtk_image_set_pixel_size(image: Ptr, size: c_int);
 
     fn gtk_event_controller_key_new() -> Ptr;
-    fn gtk_event_controller_focus_new() -> Ptr;
     fn gtk_event_controller_scroll_new(flags: c_int) -> Ptr;
     fn gtk_event_controller_set_propagation_phase(controller: Ptr, phase: c_int);
     fn gtk_gesture_drag_new() -> Ptr;
@@ -262,6 +262,8 @@ unsafe extern "C" {
     fn g_value_get_enum(value: *const Value) -> c_int;
     fn g_value_get_double(value: *const Value) -> f64;
     fn g_value_get_uint(value: *const Value) -> c_uint;
+    #[allow(dead_code)]
+    fn g_value_get_int(value: *const Value) -> c_int;
     fn g_value_get_flags(value: *const Value) -> c_uint;
     fn g_value_set_boolean(value: *mut Value, to: c_int);
 }
@@ -489,6 +491,10 @@ unsafe extern "C" fn drop_handler(data: Ptr, _: *mut Closure) {
 impl Value {
     pub fn double(&self) -> f64 {
         unsafe { g_value_get_double(self) }
+    }
+    #[allow(dead_code)] // The calculator uses it.
+    pub fn int(&self) -> i32 {
+        unsafe { g_value_get_int(self) }
     }
     pub fn uint(&self) -> u32 {
         unsafe { g_value_get_uint(self) }
@@ -1298,11 +1304,6 @@ pub fn key_controller() -> Object {
     first(Object::owned(unsafe { gtk_event_controller_key_new() }))
 }
 
-/// Tells `enter` when a widget, or something in it, gets the focus
-pub fn focus_controller() -> Object {
-    Object::owned(unsafe { gtk_event_controller_focus_new() })
-}
-
 /// Scrolling up and down, a step at a time
 pub fn scroll_controller() -> Object {
     Object::owned(unsafe { gtk_event_controller_scroll_new(1 | 4) })
@@ -1520,6 +1521,29 @@ pub mod app {
         fn gtk_file_dialog_set_title(dialog: Ptr, title: *const c_char);
         fn gtk_file_dialog_open(dialog: Ptr, window: Ptr, stop: Ptr, done: unsafe extern "C" fn(Ptr, Ptr, Ptr), data: Ptr);
         fn gtk_file_dialog_open_finish(dialog: Ptr, result: Ptr, error: *mut Ptr) -> Ptr;
+        fn gtk_file_dialog_set_initial_name(dialog: Ptr, name: *const c_char);
+        fn gtk_file_dialog_save(dialog: Ptr, window: Ptr, stop: Ptr, done: unsafe extern "C" fn(Ptr, Ptr, Ptr), data: Ptr);
+        fn gtk_file_dialog_save_finish(dialog: Ptr, result: Ptr, error: *mut Ptr) -> Ptr;
+        fn gtk_drawing_area_set_draw_func(area: Ptr, draw: unsafe extern "C" fn(Ptr, Ptr, c_int, c_int, Ptr), data: Ptr, free: Notify);
+        fn gtk_widget_queue_draw(widget: Ptr);
+        fn gtk_widget_compute_point(widget: Ptr, other: Ptr, at: *const Point, there: *mut Point) -> c_int;
+        fn gtk_text_view_set_top_margin(view: Ptr, margin: c_int);
+        fn gtk_text_view_set_bottom_margin(view: Ptr, margin: c_int);
+        fn gtk_text_view_set_left_margin(view: Ptr, margin: c_int);
+        fn gtk_text_view_set_right_margin(view: Ptr, margin: c_int);
+        fn gtk_text_view_scroll_to_iter(view: Ptr, at: *mut TextIter, margin: f64, align: c_int, x: f64, y: f64) -> c_int;
+        fn gtk_text_buffer_get_bounds(buffer: Ptr, start: *mut TextIter, end: *mut TextIter);
+        fn gtk_text_buffer_get_text(buffer: Ptr, start: *const TextIter, end: *const TextIter, hidden: c_int) -> *mut c_char;
+        fn gtk_text_buffer_get_iter_at_offset(buffer: Ptr, at: *mut TextIter, offset: c_int);
+        fn gtk_text_buffer_get_selection_bounds(buffer: Ptr, start: *mut TextIter, end: *mut TextIter) -> c_int;
+        fn gtk_text_buffer_select_range(buffer: Ptr, start: *const TextIter, end: *const TextIter);
+        fn gtk_text_buffer_begin_irreversible_action(buffer: Ptr);
+        fn gtk_text_buffer_end_irreversible_action(buffer: Ptr);
+        fn gtk_text_buffer_set_modified(buffer: Ptr, modified: c_int);
+        fn gtk_text_buffer_get_modified(buffer: Ptr) -> c_int;
+        fn gtk_text_buffer_undo(buffer: Ptr);
+        fn gtk_text_buffer_redo(buffer: Ptr);
+        fn gtk_text_iter_get_offset(at: *const TextIter) -> c_int;
         fn gtk_native_get_surface(window: Ptr) -> Ptr;
         fn gdk_toplevel_get_state(surface: Ptr) -> c_uint;
         fn gtk_widget_get_root(widget: Ptr) -> Ptr;
@@ -1590,6 +1614,96 @@ pub mod app {
     unsafe extern "C" {
         fn g_set_prgname(name: *const c_char);
         fn g_free(memory: *mut c_char);
+    }
+
+    // GTK itself draws with it, so it is always there.
+    #[link(name = "cairo")]
+    unsafe extern "C" {
+        fn cairo_move_to(pen: Ptr, x: f64, y: f64);
+        fn cairo_line_to(pen: Ptr, x: f64, y: f64);
+        fn cairo_rectangle(pen: Ptr, x: f64, y: f64, width: f64, height: f64);
+        fn cairo_arc(pen: Ptr, x: f64, y: f64, radius: f64, from: f64, to: f64);
+        fn cairo_set_source_rgba(pen: Ptr, red: f64, green: f64, blue: f64, alpha: f64);
+        fn cairo_set_line_width(pen: Ptr, width: f64);
+        fn cairo_set_line_join(pen: Ptr, how: c_int);
+        fn cairo_stroke(pen: Ptr);
+        fn cairo_fill(pen: Ptr);
+        fn cairo_select_font_face(pen: Ptr, name: *const c_char, slant: c_int, weight: c_int);
+        fn cairo_set_font_size(pen: Ptr, size: f64);
+        fn cairo_show_text(pen: Ptr, text: *const c_char);
+        fn cairo_text_extents(pen: Ptr, text: *const c_char, size: *mut [f64; 6]);
+    }
+
+    /// Draws on an `area`, in points from its top left corner. It is only lent for one picture.
+    pub struct Pen(Ptr);
+
+    impl Pen {
+        /// Red, green, blue and how solid, from 0 to 1
+        pub fn color(&self, [red, green, blue, alpha]: [f64; 4]) {
+            unsafe { cairo_set_source_rgba(self.0, red, green, blue, alpha) }
+        }
+        pub fn line(&self, points: &[(f64, f64)], width: f64) {
+            let Some(((x, y), rest)) = points.split_first() else { return };
+            unsafe {
+                cairo_set_line_width(self.0, width);
+                cairo_set_line_join(self.0, 1); // round
+                cairo_move_to(self.0, *x, *y);
+                for (x, y) in rest {
+                    cairo_line_to(self.0, *x, *y);
+                }
+                cairo_stroke(self.0);
+            }
+        }
+        pub fn rectangle(&self, x: f64, y: f64, width: f64, height: f64) {
+            unsafe {
+                cairo_rectangle(self.0, x, y, width, height);
+                cairo_fill(self.0);
+            }
+        }
+        pub fn dot(&self, x: f64, y: f64, radius: f64) {
+            unsafe {
+                cairo_arc(self.0, x, y, radius, 0.0, std::f64::consts::TAU);
+                cairo_fill(self.0);
+            }
+        }
+        /// The size of all text that follows
+        pub fn letters(&self, size: f64) {
+            unsafe {
+                cairo_select_font_face(self.0, c"Inter".as_ptr(), 0, 0);
+                cairo_set_font_size(self.0, size);
+            }
+        }
+        /// `part` of the text is on the left of x: 0 to begin there, 0.5 around it, 1 to end there. y is its lower edge.
+        pub fn text(&self, text: &str, x: f64, y: f64, part: f64) {
+            unsafe {
+                cairo_move_to(self.0, x - self.width_of(text) * part, y);
+                cairo_show_text(self.0, c(text).as_ptr());
+            }
+        }
+        pub fn width_of(&self, text: &str) -> f64 {
+            let mut size = [0.0; 6];
+            unsafe { cairo_text_extents(self.0, c(text).as_ptr(), &mut size) };
+            size[4]
+        }
+    }
+
+    type Draw = Box<dyn Fn(&Pen, f64, f64)>;
+
+    /// An `area` with what this function draws, which gets its width and height
+    pub fn drawing(call: impl Fn(&Pen, f64, f64) + 'static) -> Object {
+        unsafe extern "C" fn draw(_: Ptr, pen: Ptr, width: c_int, height: c_int, data: Ptr) {
+            // SAFETY: GTK keeps the box until it calls `free`, and the pen for the time of this call.
+            let call = unsafe { &*data.cast::<Draw>() };
+            guarded((), || call(&Pen(pen), f64::from(width), f64::from(height)));
+        }
+        unsafe extern "C" fn free(data: Ptr) {
+            // SAFETY: GTK calls this once, with the box from below.
+            drop(unsafe { Box::from_raw(data.cast::<Draw>()) });
+        }
+        let area = area();
+        let call: Draw = Box::new(call);
+        unsafe { gtk_drawing_area_set_draw_func(area.0, draw, Box::into_raw(Box::new(call)).cast(), free) };
+        area
     }
 
     #[repr(C)]
@@ -1733,16 +1847,26 @@ pub mod app {
         }
     }
 
-    type Picked = Box<dyn FnOnce(std::path::PathBuf)>;
+    type Finish = unsafe extern "C" fn(Ptr, Ptr, *mut Ptr) -> Ptr;
+    type Picked = (Finish, Box<dyn FnOnce(std::path::PathBuf)>);
 
     /// Lets the user pick a file.
     pub fn pick_file(window: &Object, title: &str, call: impl FnOnce(std::path::PathBuf) + 'static) {
+        ask_for_file(window, title, None, Box::new(call));
+    }
+
+    /// Lets the user choose where to save something, and under which name. A file that is there already is asked about.
+    pub fn pick_place(window: &Object, title: &str, name: &str, call: impl FnOnce(std::path::PathBuf) + 'static) {
+        ask_for_file(window, title, Some(name), Box::new(call));
+    }
+
+    fn ask_for_file(window: &Object, title: &str, save_as: Option<&str>, call: Box<dyn FnOnce(std::path::PathBuf)>) {
         unsafe extern "C" fn picked(dialog: Ptr, result: Ptr, data: Ptr) {
             // SAFETY: GTK calls this once, with the box from below.
-            let call = unsafe { Box::from_raw(data.cast::<Picked>()) };
+            let (finish, call) = *unsafe { Box::from_raw(data.cast::<Picked>()) };
             let mut error = null_mut();
             let path = unsafe {
-                let file = gtk_file_dialog_open_finish(dialog, result, &mut error);
+                let file = finish(dialog, result, &mut error);
                 if !error.is_null() {
                     g_error_free(error); // nothing was picked
                 }
@@ -1756,11 +1880,16 @@ pub mod app {
                 guarded((), || call(file));
             }
         }
-        let call: Picked = Box::new(call);
         unsafe {
             let dialog = Object::owned(gtk_file_dialog_new());
             gtk_file_dialog_set_title(dialog.0, c(title).as_ptr());
-            gtk_file_dialog_open(dialog.0, window.0, null_mut(), picked, Box::into_raw(Box::new(call)).cast());
+            let data = |finish: Finish| Box::into_raw(Box::<Picked>::new((finish, call))).cast();
+            if let Some(name) = save_as {
+                gtk_file_dialog_set_initial_name(dialog.0, c(name).as_ptr());
+                gtk_file_dialog_save(dialog.0, window.0, null_mut(), picked, data(gtk_file_dialog_save_finish));
+            } else {
+                gtk_file_dialog_open(dialog.0, window.0, null_mut(), picked, data(gtk_file_dialog_open_finish));
+            }
         }
     }
 
@@ -1808,6 +1937,10 @@ pub mod app {
         /// Shows or hides the bar of a `below_bar`.
         pub fn show_bar(&self, show: bool) {
             unsafe { adw_toolbar_view_set_reveal_top_bars(self.0, c_int::from(show)) }
+        }
+        /// Whether everything in a `row` or `column` gets the same room
+        pub fn set_even(&self, even: bool) {
+            unsafe { gtk_box_set_homogeneous(self.0, c_int::from(even)) }
         }
         /// Makes a `row` of it, or a `column`.
         pub fn set_across(&self, across: bool) {
@@ -1959,6 +2092,99 @@ pub mod app {
                 gtk_entry_set_max_length(self.0, most);
             }
             self
+        }
+        pub fn set_title(&self, title: &str) {
+            unsafe { gtk_window_set_title(self.0, c(title).as_ptr()) }
+        }
+        pub fn is_visible(&self) -> bool {
+            unsafe { gtk_widget_get_visible(self.0) != 0 }
+        }
+        /// Another size for a window that is free
+        pub fn widen(&self, width: i32, height: i32) {
+            if self.is_free() {
+                unsafe { gtk_window_set_default_size(self.0, width, height) }
+            }
+        }
+        /// Draws an area again.
+        pub fn redraw(&self) {
+            unsafe { gtk_widget_queue_draw(self.0) }
+        }
+        /// A place in the window, counted from the corner of this widget
+        pub fn from_window(&self, window: &Object, (x, y): (f64, f64)) -> (f64, f64) {
+            let (at, mut here) = (Point { x: x as f32, y: y as f32 }, Point { x: 0.0, y: 0.0 });
+            unsafe { gtk_widget_compute_point(window.0, self.0, &at, &mut here) };
+            (f64::from(here.x), f64::from(here.y))
+        }
+        /// For a `text_view`: it can be written in, with room around the text.
+        pub fn editable(self, room: i32) -> Self {
+            unsafe {
+                gtk_text_view_set_editable(self.0, 1);
+                gtk_text_view_set_cursor_visible(self.0, 1);
+                gtk_text_view_set_top_margin(self.0, room);
+                gtk_text_view_set_bottom_margin(self.0, room);
+                gtk_text_view_set_left_margin(self.0, room);
+                gtk_text_view_set_right_margin(self.0, room);
+            }
+            self
+        }
+        /// What is in a `text_view`. It tells `changed`, and `modified-changed` when it is not as saved any more.
+        pub fn text_buffer(&self) -> Object {
+            Object(unsafe { g_object_ref(gtk_text_view_get_buffer(self.0)) })
+        }
+        /// The whole text of a `text_buffer`
+        pub fn whole_text(&self) -> String {
+            let (mut start, mut end) = (TextIter([0; 80]), TextIter([0; 80]));
+            unsafe {
+                gtk_text_buffer_get_bounds(self.0, &mut start, &mut end);
+                let text = gtk_text_buffer_get_text(self.0, &start, &end, 1);
+                let copy = CStr::from_ptr(text).to_string_lossy().into_owned();
+                g_free(text);
+                copy
+            }
+        }
+        /// Another text in the `text_buffer`, as saved. Undo does not go back before it.
+        pub fn begin_text(&self, text: &str) {
+            let mut start = TextIter([0; 80]);
+            unsafe {
+                gtk_text_buffer_begin_irreversible_action(self.0);
+                gtk_text_buffer_set_text(self.0, c(text).as_ptr(), -1);
+                gtk_text_buffer_end_irreversible_action(self.0);
+                gtk_text_buffer_get_iter_at_offset(self.0, &mut start, 0);
+                gtk_text_buffer_select_range(self.0, &start, &start);
+                gtk_text_buffer_set_modified(self.0, 0);
+            }
+        }
+        /// Whether the `text_buffer` is not as saved
+        pub fn is_modified(&self) -> bool {
+            unsafe { gtk_text_buffer_get_modified(self.0) != 0 }
+        }
+        pub fn set_modified(&self, modified: bool) {
+            unsafe { gtk_text_buffer_set_modified(self.0, c_int::from(modified)) }
+        }
+        pub fn undo(&self) {
+            unsafe { gtk_text_buffer_undo(self.0) }
+        }
+        pub fn redo(&self) {
+            unsafe { gtk_text_buffer_redo(self.0) }
+        }
+        /// Where the selection of the `text_buffer` begins and ends, in letters. Without one both are at the cursor.
+        pub fn selection(&self) -> (usize, usize) {
+            let (mut start, mut end) = (TextIter([0; 80]), TextIter([0; 80]));
+            unsafe {
+                gtk_text_buffer_get_selection_bounds(self.0, &mut start, &mut end);
+                (gtk_text_iter_get_offset(&start) as usize, gtk_text_iter_get_offset(&end) as usize)
+            }
+        }
+        /// Selects these letters of a `text_view`, and scrolls there.
+        pub fn select_text(&self, (from, to): (usize, usize)) {
+            let (mut start, mut end) = (TextIter([0; 80]), TextIter([0; 80]));
+            unsafe {
+                let buffer = gtk_text_view_get_buffer(self.0);
+                gtk_text_buffer_get_iter_at_offset(buffer, &mut start, from as c_int);
+                gtk_text_buffer_get_iter_at_offset(buffer, &mut end, to as c_int);
+                gtk_text_buffer_select_range(buffer, &end, &start);
+                gtk_text_view_scroll_to_iter(self.0, &mut end, 0.1, 0, 0.0, 0.0);
+            }
         }
         /// For a `text_view`: letters of the same width, and a green style for `add_line`
         pub fn as_log(self) -> Self {

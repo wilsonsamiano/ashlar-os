@@ -9,4 +9,5 @@
 button.theme-dot { min-width: 40px; min-height: 40px; padding: 0; border-radius: 99px; border: 2px solid transparent; outline: 2px solid transparent; outline-offset: 1px; }
 button.theme-dot.chosen { outline-color: currentColor; }
 .update-done { color: #5aa574; font-weight: 700; }
+.face-picture { border-radius: 14px; background-color: black; }
 .link-digits { font-size: 44px; font-weight: 700; letter-spacing: 4px; }

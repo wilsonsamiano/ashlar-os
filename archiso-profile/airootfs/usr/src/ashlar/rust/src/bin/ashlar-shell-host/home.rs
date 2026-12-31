@@ -116,7 +116,7 @@ pub struct Home {
 thread_local! {
     /// The sheet of Home, and that with the colors and pictures of the tiles
     static STYLES: (Style, Style) = (Style::new(600), Style::new(801));
-    /// The color that the sheet of Home has been loaded with
+    /// What the sheet of Home has been loaded with
     static BACKGROUND: RefCell<String> = RefCell::default();
 }
 
@@ -411,9 +411,10 @@ impl Home {
         self.shown.borrow_mut().insert(i, shown);
     }
 
-    fn color_tiles(&self) {
+    pub fn color_tiles(&self) {
         let (tiles, shown) = (self.tiles.borrow(), self.shown.borrow());
-        let colors: Vec<_> = shown.iter().zip(tiles.iter()).map(|(shown, tile)| tile_css(shown.key, tile)).collect();
+        let solid = theme::solid(theme::frost(&settings()), 0.42, 0.95);
+        let colors: Vec<_> = shown.iter().zip(tiles.iter()).map(|(shown, tile)| tile_css(shown.key, tile, solid)).collect();
         STYLES.with(|(_, style)| style.load(&colors.join("\n")));
     }
 
@@ -902,7 +903,7 @@ fn cover(tile: &Json) -> Option<&str> {
     (!path.is_empty() && !path.contains(['"', '\\', '\n']) && Path::new(path).exists()).then_some(path)
 }
 
-fn tile_css(key: u32, tile: &Json) -> String {
+fn tile_css(key: u32, tile: &Json, solid: f64) -> String {
     let color = Some(tile.text("color")).filter(|color| !color.is_empty() && !color.contains(['{', '}', ';']));
     // Also the tiles somebody has from before get calm colors.
     let color = color.unwrap_or("#4d7ca8");
@@ -912,19 +913,28 @@ fn tile_css(key: u32, tile: &Json) -> String {
             "background-image: url(\"file://{path}\"); background-size: cover; background-position: center; \
              background-repeat: no-repeat; padding: 0px;"
         ),
-        None => "background-image: none;".into(),
+        None => String::new(),
     };
-    format!(".tile-{key} {{ background-color: {color}; {picture} }}")
+    format!(".tile-{key} {{ background-color: alpha({color}, {solid}); {picture} }}")
+}
+
+fn settings() -> Json {
+    fs::read_to_string(home(".config/ashlar/settings.json")).ok().and_then(|text| Json::parse(&text)).unwrap_or(Json::Null)
 }
 
 /// Reads the background again, which Settings can change while Home is open.
 pub fn load_style() {
-    let settings = fs::read_to_string(home(".config/ashlar/settings.json")).ok().and_then(|text| Json::parse(&text));
-    let settings = settings.unwrap_or(Json::Null);
+    let settings = settings();
     let color = Some(settings.text("start_bg")).filter(|color| !color.is_empty() && !color.contains(['{', '}', ';']));
     let color = color.unwrap_or("#001f33").to_string();
-    if BACKGROUND.replace(color.clone()) != color {
+    let picture = home(".config/ashlar/wallpaper-soft.png");
+    let changed = fs::metadata(&picture).and_then(|file| file.modified()).ok();
+    let veil = theme::solid(theme::frost(&settings), 0.12, 0.88);
+    let now = format!("{color} {veil} {changed:?}");
+    if BACKGROUND.replace(now.clone()) != now {
+        let picture = if changed.is_some() { format!("url(\"file://{}\")", picture.display()) } else { format!("linear-gradient({color}, {color})") };
         let css = include_str!("home.css").replace("%BACKGROUND%", &color);
+        let css = css.replace("%VEIL%", &veil.to_string()).replace("%PICTURE%", &picture);
         STYLES.with(|(style, _)| style.load(&css));
     }
 }

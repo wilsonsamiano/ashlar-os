@@ -3,7 +3,7 @@
 
 use crate::output;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The name of the opened drive, and a key for it that only root can read. Whoever is root on the running system could
 /// read the drive anyway.
@@ -11,7 +11,7 @@ const NAME: &str = "root";
 const KEY: &str = "/etc/ashlar/disk/key";
 /// The state of Secure Boot that the chip was last tied to
 const SEALED: &str = "/etc/ashlar/disk-sealed";
-const PCR_7: &str = "/sys/class/tpm/tpm0/pcr-sha256/7";
+const CHIP: &str = "/sys/class/tpm/tpm0";
 const VARIABLES: &str = "/sys/firmware/efi/efivars";
 const GLOBAL: &str = "8be4df61-93ca-11d2-aa0d-00e098032b8c";
 
@@ -21,8 +21,21 @@ type Result<T> = std::result::Result<T, String>;
 
 /// 7: the state and the keys of Secure Boot. 15: nothing has been opened yet. Without 15, a drive prepared by somebody
 /// else could be opened with their password, and the system on it could then ask the chip for the key of the real one.
-fn pcrs() -> String {
-    format!("--tpm2-pcrs=7+15:sha256={}", "0".repeat(64))
+fn pcrs(bank: &str) -> String {
+    let digits = if bank == "sha1" { 40 } else { 64 };
+    format!("--tpm2-pcrs=7:{bank}+15:{bank}={}", "0".repeat(digits))
+}
+
+/// Which registers the firmware fills: that of the Surface Go 2 only those with SHA-1, others SHA-256. To pretend another
+/// state, somebody would need a second text with the same SHA-1 as a given one, and nobody can make that.
+fn bank(chip: &Path) -> &'static str {
+    let is_there = |bank: &&str| chip.join(format!("pcr-{bank}/7")).exists();
+    ["sha256", "sha1"].into_iter().find(is_there).unwrap_or("sha256")
+}
+
+fn pcr_7() -> PathBuf {
+    let chip = Path::new(CHIP);
+    chip.join(format!("pcr-{}/7", bank(chip)))
 }
 
 fn variable(name: &str) -> Option<bool> {
@@ -49,9 +62,9 @@ fn is_opened(name: &str, uuid: &str) -> bool {
 
 /// Whether the chip checks Secure Boot, in the state it is in now, before it opens the drive
 pub fn is_sealed() -> bool {
-    let read = |path| fs::read_to_string(path).unwrap_or_default().trim().to_string();
-    let now = read(PCR_7);
-    !now.is_empty() && now == read(SEALED)
+    let read = |path: &Path| fs::read_to_string(path).unwrap_or_default().trim().to_string();
+    let now = read(&pcr_7());
+    !now.is_empty() && now == read(Path::new(SEALED))
 }
 
 /// How well the drive is protected, for the user
@@ -104,8 +117,8 @@ pub fn seal() -> Result<&'static str> {
         let was_tied = Path::new(SEALED).exists();
         return Ok(if was_tied { "Secure Boot is off, so the drive only opens with the recovery key." } else { OPEN });
     }
-    enroll(&["--tpm2-device=auto", &pcrs(), "--wipe-slot=tpm2"])?;
-    fs::copy(PCR_7, SEALED).map_err(|error| error.to_string())?;
+    enroll(&["--tpm2-device=auto", &pcrs(bank(Path::new(CHIP))), "--wipe-slot=tpm2"])?;
+    fs::copy(pcr_7(), SEALED).map_err(|error| error.to_string())?;
     Ok("The drive is now tied to Secure Boot.")
 }
 
@@ -118,6 +131,19 @@ pub fn new_recovery_key() -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn uses_the_registers_that_are_there() {
+        let chip = std::env::temp_dir().join(format!("ashlar-chip-{}", std::process::id()));
+        fs::create_dir_all(chip.join("pcr-sha1")).unwrap();
+        fs::write(chip.join("pcr-sha1/7"), "8C65").unwrap();
+        assert_eq!(bank(&chip), "sha1");
+        fs::create_dir_all(chip.join("pcr-sha256")).unwrap();
+        fs::write(chip.join("pcr-sha256/7"), "1F").unwrap();
+        assert_eq!(bank(&chip), "sha256");
+        fs::remove_dir_all(chip).unwrap();
+        assert_eq!(pcrs("sha1"), format!("--tpm2-pcrs=7:sha1+15:sha1={}", "0".repeat(40)));
+    }
 
     #[test]
     fn finds_the_partition() {
@@ -152,6 +178,6 @@ mod tests {
 
     #[test]
     fn ties_to_secure_boot_and_a_closed_drive() {
-        assert_eq!(pcrs(), format!("--tpm2-pcrs=7+15:sha256={}", "0".repeat(64)));
+        assert_eq!(pcrs("sha256"), format!("--tpm2-pcrs=7:sha256+15:sha256={}", "0".repeat(64)));
     }
 }

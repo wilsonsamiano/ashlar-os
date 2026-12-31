@@ -1,4 +1,4 @@
-/* Ashlar OS — Slim Translucent 45° Glare Glass Top Bezel, Luminous Trim & Corner-Flush Candy Buttons (GTK4) */
+/* Ashlar OS — Slim Translucent Glass Top Bezel, Luminous Trim & Corner-Flush Candy Buttons (GTK4) */
 /* Active Theme: @name@ (@mode_name@) */
 
 :root {
@@ -13,10 +13,13 @@
 /* See-through title bar only: below its @bar_1@px every window is solid, so text is always readable.
  * Transparent CSD shell so the wallpaper and windows shine right through the slim frosted glass bezel */
 window.csd {
-    border: 2px solid @trim@;
-    border-radius: 9px;
+    border: 4px solid @strip@;
+    border-radius: 12px;
+    /* Otherwise the window itself is painted below the strip, and that is no glass any more. */
+    background-clip: padding-box;
     box-shadow:
-        inset 0 0 0 1px rgba(255, 255, 255, 0.46),
+        inset 0 0 0 1px rgba(255, 255, 255, 0.40),
+        0 0 0 1px @rim@,
         0 14px 34px rgba(0, 0, 0, 0.50);
     background-color: transparent;
     background-image: linear-gradient(180deg, transparent @bar_1@px, @win@ @bar_1@px);
@@ -29,8 +32,8 @@ window.csd.maximized {
 }
 
 window.csd:backdrop {
-    border-color: rgba(185, 206, 224, 0.45);
-    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.34);
+    border-color: rgba(185, 206, 224, 0.26);
+    box-shadow: 0 0 0 1px rgba(220, 230, 240, 0.30), 0 8px 20px rgba(0, 0, 0, 0.34);
 }
 
 /* Solid/frosted application body below the translucent glass top bezel */
@@ -60,24 +63,11 @@ textview text {
     border-radius: 8px;
 }
 
-/* Slim (@bar@px) genuinely see-through translucent top bezel with 45° diagonal crystal glass glare */
+/* Slim (@bar@px) see-through top bezel */
 headerbar,
 window.csd > headerbar,
 headerbar.titlebar {
     background-image:
-        linear-gradient(
-            135deg,
-            transparent 0%,
-            transparent 11%,
-            rgba(255, 255, 255, 0.30) 17%,
-            rgba(255, 255, 255, 0.09) 22%,
-            transparent 27%,
-            transparent 50%,
-            rgba(255, 255, 255, 0.24) 57%,
-            rgba(255, 255, 255, 0.06) 63%,
-            transparent 69%,
-            transparent 100%
-        ),
         linear-gradient(
             180deg,
             @top_a@ 0%,
@@ -86,7 +76,7 @@ headerbar.titlebar {
             @bot_b@ 100%
         );
     /* A base tint under the glass, so titles stay readable over whatever is behind the window */
-    background-color: alpha(@under_glass@, 0.55);
+    background-color: @under@;
     border-top-left-radius: 7px;
     border-top-right-radius: 7px;
     border-bottom: 1px solid rgba(10, 28, 48, 0.56);
@@ -128,15 +118,6 @@ headerbar:backdrop,
 window.csd:backdrop > headerbar,
 headerbar.titlebar:backdrop {
     background-image:
-        linear-gradient(
-            135deg,
-            transparent 16%,
-            rgba(255, 255, 255, 0.16) 22%,
-            transparent 29%,
-            transparent 58%,
-            rgba(255, 255, 255, 0.12) 64%,
-            transparent 70%
-        ),
         linear-gradient(
             180deg,
             rgba(164, 184, 204, 0.42) 0%,

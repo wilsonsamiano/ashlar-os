@@ -88,6 +88,7 @@ file_permissions=(
   ["/usr/local/bin/ashlar-store"]="0:0:0755"
   ["/usr/local/bin/ashlar-pkg-install"]="0:0:0755"
   ["/usr/local/bin/ashlar-play"]="0:0:0755"
+  ["/usr/local/bin/ashlar-tools"]="0:0:0755"
   ["/usr/local/bin/ashlar-backup"]="0:0:0755"
   ["/usr/local/bin/ashlar-rest"]="0:0:0755"
   ["/usr/local/bin/ashlar-link"]="0:0:0755"

@@ -48,6 +48,47 @@ pub struct Picture {
     pub pixels: Vec<u8>,
 }
 
+/// Of three bytes for each pixel
+impl Picture {
+    /// Each square of this many pixels becomes one.
+    pub fn smaller(&self, by: usize) -> Picture {
+        let (width, height) = ((self.width / by).max(1), (self.height / by).max(1));
+        let mut pixels = Vec::with_capacity(width * height * 3);
+        for y in 0..height {
+            for x in 0..width {
+                for part in 0..3 {
+                    let (rows, columns) = (y * by..((y + 1) * by).min(self.height), x * by..((x + 1) * by).min(self.width));
+                    let count = rows.len() * columns.len();
+                    let sum: usize = rows.flat_map(|row| columns.clone().map(move |column| (row, column)))
+                        .map(|(row, column)| usize::from(self.pixels[(row * self.width + column) * 3 + part])).sum();
+                    pixels.push((sum / count.max(1)) as u8);
+                }
+            }
+        }
+        Picture { width, height, pixels }
+    }
+
+    /// Each pixel becomes the average of those this far around it, twice, which looks like frosted glass.
+    pub fn blurred(self, radius: usize) -> Picture {
+        let Picture { width, height, mut pixels } = self;
+        for _ in 0..2 {
+            for (length, step, lines, next) in [(width, 1, height, width), (height, width, width, 1)] {
+                for line in 0..lines {
+                    let at = |i: usize| (line * next + i * step) * 3;
+                    let before: Vec<[usize; 3]> = (0..length).map(|i| [0, 1, 2].map(|part| usize::from(pixels[at(i) + part]))).collect();
+                    for i in 0..length {
+                        let around = &before[i.saturating_sub(radius)..(i + radius + 1).min(length)];
+                        for part in 0..3 {
+                            pixels[at(i) + part] = (around.iter().map(|pixel| pixel[part]).sum::<usize>() / around.len()) as u8;
+                        }
+                    }
+                }
+            }
+        }
+        Picture { width, height, pixels }
+    }
+}
+
 fn function(name: &CStr) -> Option<*mut c_void> {
     // SAFETY: both get text that ends with a zero. dlopen gives the same library when it is loaded already.
     let found = unsafe {
@@ -119,5 +160,16 @@ mod tests {
         assert_eq!(fitting((1920, 1280), (1280, 853)).map(f64::round), [0.0, 0.0, 1920.0, 1280.0]);
         let [x, y, width, height] = fitting((1920, 1280), (853, 1280));
         assert_eq!((x.round(), y, width.round(), height), (534.0, 0.0, 853.0, 1280.0));
+    }
+
+    #[test]
+    fn a_blurred_picture_keeps_its_size_and_light() {
+        let pixels = (0..64 * 32).flat_map(|i| if i % 64 < 32 { [200, 100, 0] } else { [0, 100, 200] }).collect();
+        let small = super::Picture { width: 64, height: 32, pixels }.smaller(4);
+        assert_eq!((small.width, small.height, small.pixels.len()), (16, 8, 16 * 8 * 3));
+        assert_eq!((&small.pixels[..3], &small.pixels[45..48]), (&[200, 100, 0][..], &[0, 100, 200][..]));
+        let soft = small.blurred(2);
+        assert_eq!((soft.width, soft.height, soft.pixels[1]), (16, 8, 100));
+        assert!((60..140).contains(&soft.pixels[7 * 3]) && soft.pixels[0] > 180, "{:?}", &soft.pixels[..48]);
     }
 }

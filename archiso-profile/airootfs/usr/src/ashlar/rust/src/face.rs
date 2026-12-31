@@ -5,10 +5,11 @@
 
 use crate::neural::{Network, Result, Tensor};
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 pub const MODELS: &str = "/usr/share/keyboardpop/face";
@@ -39,7 +40,12 @@ pub struct Gray {
 
 impl Gray {
     /// Turned clockwise by this many quarters
-    fn turned(&self, quarters: usize) -> Gray {
+    /// The part of it that is all white
+    fn white(&self) -> f32 {
+        self.points.iter().filter(|point| **point > 245).count() as f32 / self.points.len().max(1) as f32
+    }
+
+    pub fn turned(&self, quarters: usize) -> Gray {
         let (width, height) = (self.width, self.height);
         let at = |x: usize, y: usize| self.points[y * width + x];
         let (wide, high) = if quarters % 2 == 1 { (height, width) } else { (width, height) };
@@ -102,10 +108,27 @@ fn find(network: &Network, picture: &Gray) -> Result<Option<Found>> {
     Ok(best)
 }
 
+fn middle(places: &[[f32; 2]; 5]) -> [f32; 2] {
+    [0, 1].map(|side| places.iter().map(|place| place[side]).sum::<f32>() / 5.0)
+}
+
+/// How bright a face is: the skin between the eyes and the mouth, not what is behind it
+fn brightness(picture: &Gray, [x, y]: [f32; 2], width: f32) -> f32 {
+    let around = |at: f32, end: usize| ((at - width * 0.35).max(0.0) as usize).min(end)..((at + width * 0.35).max(0.0) as usize).min(end);
+    let columns = around(x, picture.width);
+    let (mut sum, mut count) = (0.0, 0.0);
+    for row in around(y, picture.height) {
+        for point in &picture.points[row * picture.width..][columns.clone()] {
+            sum += f32::from(*point);
+            count += 1.0;
+        }
+    }
+    if count > 0.0 { sum / count } else { 0.0 }
+}
+
 /// The face, cut out so that its eyes, nose and mouth are where SFace expects them
 fn cut_out(picture: &Gray, places: &[[f32; 2]; 5]) -> Gray {
     // The turn, size and shift that bring the places closest to where they belong (least squares)
-    let middle = |places: &[[f32; 2]; 5]| [0, 1].map(|side| places.iter().map(|place| place[side]).sum::<f32>() / 5.0);
     let (here, there) = (middle(places), middle(&PLACES));
     let (mut along, mut turned, mut spread) = (0.0, 0.0, 0.0);
     for (from, to) in places.iter().zip(&PLACES) {
@@ -133,6 +156,19 @@ fn cut_out(picture: &Gray, places: &[[f32; 2]; 5]) -> Gray {
     Gray { width: CROP, height: CROP, points }
 }
 
+/// A face in a picture
+pub struct Seen {
+    /// Its middle and width, in parts of the picture's width, after the picture was turned this many quarters
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub turn: usize,
+    /// How bright it is, 0 to 255
+    pub light: f32,
+    /// None when it is too far away
+    pub numbers: Option<Vec<f32>>,
+}
+
 pub struct Faces {
     finder: Network,
     reader: Network,
@@ -157,8 +193,8 @@ impl Faces {
         Ok(Faces { finder: finder.map_err(|_| "yunet.onnx is damaged")??, reader: reader?, turn: 0 })
     }
 
-    /// The numbers of the face in the picture, or None when no clear one is there
-    pub fn read(&mut self, picture: &Gray) -> Result<Option<Vec<f32>>> {
+    /// The face in the picture, or None when no clear one is there
+    pub fn read(&mut self, picture: &Gray) -> Result<Option<Seen>> {
         let mut best: Option<(usize, Gray, Found)> = None;
         for turn in [self.turn].into_iter().chain((0..4).filter(|turn| *turn != self.turn)) {
             let turned = picture.turned(turn);
@@ -173,16 +209,19 @@ impl Faces {
             }
         }
         let Some((turn, turned, face)) = best else { return Ok(None) };
-        if face.width < NARROWEST {
-            return Ok(None);
-        }
         self.turn = turn;
-        let numbers = self.reader.run(cut_out(&turned, &face.places).tensor())?;
-        let numbers = numbers.into_values().next().map(|tensor| tensor.data).unwrap_or_default();
-        if numbers.len() != NUMBERS {
-            return Err("the network for comparing faces is a different one".into());
+        let [x, y] = middle(&face.places);
+        let wide = turned.width as f32;
+        let mut seen = Seen { x: x / wide, y: y / wide, width: face.width / wide, turn, light: brightness(&turned, [x, y], face.width), numbers: None };
+        if face.width >= NARROWEST {
+            let numbers = self.reader.run(cut_out(&turned, &face.places).tensor())?;
+            let numbers = numbers.into_values().next().map(|tensor| tensor.data).unwrap_or_default();
+            if numbers.len() != NUMBERS {
+                return Err("the network for comparing faces is a different one".into());
+            }
+            seen.numbers = Some(numbers);
         }
-        Ok(Some(numbers))
+        Ok(Some(seen))
     }
 }
 
@@ -261,11 +300,16 @@ impl Light {
         Light(Instant::now())
     }
 
-    /// Its chip turns it off after about 14 seconds, so this has to be called now and then.
-    pub fn keep(&mut self) {
-        if self.0.elapsed() > Duration::from_secs(8) {
-            *self = Light::on();
+    /// Lights it again when it is time, and says so: its chip turns it off by itself, after a second or two when the
+    /// camera slept in between. Do not put a new `Light` in the place of the old one for it: dropping the old one turned
+    /// the new one off.
+    pub fn keep(&mut self) -> bool {
+        let is_due = self.0.elapsed() > Duration::from_millis(1500);
+        if is_due {
+            Self::set(BRIGHT);
+            self.0 = Instant::now();
         }
+        is_due
     }
 
     fn set(level: u8) {
@@ -327,8 +371,7 @@ pub struct Camera {
     sensor: String,
     video: String,
     gain_control: Option<&'static str>,
-    exposure: u32,
-    gain: u32,
+    lighting: Lighting,
 }
 
 impl Camera {
@@ -340,7 +383,7 @@ impl Camera {
         });
         let (media, name, sensor) = found.ok_or("there is no infrared camera (ov7251)")?;
         // From here on, dropping it disconnects the sensor again.
-        let mut camera = Camera { media, name, sensor, video: String::new(), gain_control: None, exposure: 800, gain: 200 };
+        let mut camera = Camera { media, name, sensor, video: String::new(), gain_control: None, lighting: Lighting::default() };
         camera.media(&["-l", &format!("\"{}\":0 -> \"{RECEIVER}\":0[1]", camera.name)])?;
         for side in [0, 1] {
             camera.media(&["-V", &format!("\"{RECEIVER}\":{side} [fmt:Y10_1X10/{WIDTH}x{HEIGHT}]")])?;
@@ -359,30 +402,108 @@ impl Camera {
     }
 
     fn apply(&self) -> Result<()> {
-        let gain = self.gain_control.map(|name| format!(",{name}={}", self.gain)).unwrap_or_default();
-        let values = format!("exposure={}{gain}", self.exposure);
+        let (exposure, gain) = self.lighting.values();
+        let gain = self.gain_control.map(|name| format!(",{name}={gain}")).unwrap_or_default();
+        let values = format!("exposure={exposure}{gain}");
         ask(&["/usr/bin/v4l2-ctl", "-d", &self.sensor, "-c", &values]).map(drop)
     }
 
-    pub fn pictures(&self, count: usize) -> Result<Vec<Gray>> {
-        let count = format!("--stream-count={count}");
-        let bytes = ask(&["/usr/bin/v4l2-ctl", "-d", &self.video, "--stream-mmap", &count, "--stream-to=-"])?;
-        let picture = |frame: &[u8]| Gray {
-            width: WIDTH,
-            height: HEIGHT,
-            points: frame.chunks_exact(LINE).flat_map(|line| unpack(line).take(WIDTH)).collect(),
-        };
-        Ok(bytes.chunks_exact(LINE * HEIGHT).map(picture).collect())
+    /// Pictures, one after the other, until it is dropped. The camera must not stop in between: it then goes to sleep, and
+    /// the light goes out with it.
+    pub fn start(&self) -> Result<Stream> {
+        let words = ["-d", &self.video, "--stream-mmap", "--stream-to=-"];
+        let started = Command::new("/usr/bin/v4l2-ctl").args(words).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
+        let mut program = started.map_err(|error| format!("v4l2-ctl: {error}"))?;
+        let mut from = program.stdout.take().ok_or("v4l2-ctl says nothing")?;
+        let newest = Arc::new((Mutex::new(Newest::default()), Condvar::new()));
+        let shared = newest.clone();
+        std::thread::spawn(move || {
+            let mut bytes = vec![0; LINE * HEIGHT];
+            loop {
+                let is_there = from.read_exact(&mut bytes).is_ok();
+                let Ok(mut newest) = shared.0.lock() else { return };
+                newest.number += 1;
+                newest.ended = !is_there;
+                newest.bytes.clone_from(&bytes);
+                shared.1.notify_all();
+                if !is_there {
+                    return;
+                }
+            }
+        });
+        Ok(Stream { program, newest, after: 0 })
     }
 
-    /// Goes towards a face that is neither too dark nor too bright.
-    pub fn adjust(&mut self, picture: &Gray) -> Result<()> {
-        let next = next_light(picture.mean(), self.exposure, self.gain);
-        if next != (self.exposure, self.gain) {
-            (self.exposure, self.gain) = next;
+    /// Makes the next pictures brighter or darker, for a face this bright or when none was found in this one. Whether it did
+    pub fn adjust(&mut self, face: Option<f32>, picture: &Gray) -> Result<bool> {
+        let before = self.lighting.values();
+        self.lighting.next(face, picture.white());
+        let changed = self.lighting.values() != before;
+        if changed {
             self.apply()?;
         }
-        Ok(())
+        Ok(changed)
+    }
+}
+
+#[derive(Default)]
+struct Newest {
+    number: usize,
+    bytes: Vec<u8>,
+    ended: bool,
+}
+
+/// What the camera sees, as it runs
+pub struct Stream {
+    program: Child,
+    newest: Arc<(Mutex<Newest>, Condvar)>,
+    /// Pictures up to this one are old.
+    after: usize,
+}
+
+/// For showing the pictures elsewhere at the same time
+#[derive(Clone)]
+pub struct Newer(Arc<(Mutex<Newest>, Condvar)>);
+
+impl Newer {
+    /// The newest picture, half as wide and high
+    pub fn small(&self) -> Option<Gray> {
+        let bytes = self.0.0.lock().ok()?.bytes.clone();
+        (!bytes.is_empty()).then(|| {
+            let lines = bytes.chunks_exact(LINE).step_by(2);
+            Gray { width: WIDTH / 2, height: HEIGHT / 2, points: lines.flat_map(|line| unpack(line).take(WIDTH).step_by(2)).collect() }
+        })
+    }
+}
+
+impl Stream {
+    pub fn newer(&self) -> Newer {
+        Newer(self.newest.clone())
+    }
+
+    /// The light or the camera's settings changed: that takes a few pictures to be seen.
+    pub fn skip(&mut self) {
+        let number = self.newest.0.lock().map(|newest| newest.number).unwrap_or_default();
+        self.after = self.after.max(number + 3);
+    }
+
+    pub fn next(&mut self) -> Result<Gray> {
+        let none = "the infrared camera sends no pictures";
+        let newest = self.newest.0.lock().map_err(|_| none)?;
+        let waits = |newest: &mut Newest| newest.number <= self.after && !newest.ended;
+        let (newest, _) = self.newest.1.wait_timeout_while(newest, Duration::from_secs(4), waits).map_err(|_| none)?;
+        if newest.ended || newest.number <= self.after {
+            return Err(none.into());
+        }
+        self.after = newest.number;
+        Ok(Gray { width: WIDTH, height: HEIGHT, points: newest.bytes.chunks_exact(LINE).flat_map(|line| unpack(line).take(WIDTH)).collect() })
+    }
+}
+
+impl Drop for Stream {
+    fn drop(&mut self) {
+        let _ = self.program.kill();
+        let _ = self.program.wait();
     }
 }
 
@@ -392,15 +513,50 @@ impl Drop for Camera {
     }
 }
 
-/// The next exposure and gain for a picture that is this bright
-fn next_light(mean: f32, exposure: u32, gain: u32) -> (u32, u32) {
-    let (more, less) = (|value: u32| value * 8 / 5, |value: u32| value * 5 / 8);
-    if mean < 60.0 {
-        if exposure < 1600 { (more(exposure).min(1600), gain) } else { (exposure, more(gain).min(1023)) }
-    } else if mean > 170.0 {
-        if gain > 16 { (exposure, less(gain).max(16)) } else { (less(exposure).max(50), gain) }
-    } else {
-        (exposure, gain)
+/// How the camera is set, in steps of 1.6 from what suits a face at arm's length in the infrared light. Only the face
+/// counts: in a dark room, a picture that is bright enough on the whole has a face that is all white, and none is found.
+#[derive(Default)]
+struct Lighting {
+    step: i32,
+    /// Where a face was seen last, and how many pictures had none since
+    good: i32,
+    without: usize,
+}
+
+impl Lighting {
+    /// Without a face, these are tried one after the other.
+    const TRIES: [i32; 9] = [-1, 1, -2, 2, -3, 3, -4, 4, 0];
+
+    fn next(&mut self, face: Option<f32>, white: f32) {
+        let Some(light) = face else {
+            self.without += 1;
+            // A face close to the light is all white. Not again and again: it may be a lamp behind a dark face.
+            if white > 0.06 && self.without <= 3 {
+                self.step = (self.step - 2).max(-6);
+                self.good = self.step;
+                return;
+            }
+            // Somebody may just have moved.
+            if self.without >= 2 {
+                self.step = (self.good + Self::TRIES[(self.without - 2) % Self::TRIES.len()]).clamp(-6, 5);
+            }
+            return;
+        };
+        self.without = 0;
+        self.step = match light {
+            ..90.0 => (self.step + 1).min(5),
+            245.0.. => (self.step - 2).max(-6),
+            215.0.. => (self.step - 1).max(-6),
+            _ => self.step,
+        };
+        self.good = self.step;
+    }
+
+    /// Exposure and gain
+    fn values(&self) -> (u32, u32) {
+        let all = 800.0 * 1.6f32.powi(self.step);
+        let exposure = all.clamp(50.0, 1600.0);
+        (exposure as u32, (200.0 * all / exposure).round().clamp(16.0, 1023.0) as u32)
     }
 }
 
@@ -415,6 +571,39 @@ mod tests {
         assert_eq!(picture.turned(2).points, [6, 5, 4, 3, 2, 1]);
         assert_eq!(picture.turned(3).points, [3, 6, 2, 5, 1, 4]);
         assert_eq!(picture.turned(1).turned(3), picture.turned(0));
+    }
+
+    #[test]
+    fn the_light_follows_the_face() {
+        let mut lighting = Lighting::default();
+        assert_eq!(lighting.values(), (800, 200));
+        // In a dark room, a face that is right stays as it is.
+        lighting.next(Some(189.0), 0.0);
+        assert_eq!(lighting.values(), (800, 200));
+        lighting.next(Some(230.0), 0.2);
+        assert_eq!(lighting.values(), (500, 200));
+        lighting.next(Some(60.0), 0.0);
+        lighting.next(Some(60.0), 0.0);
+        assert_eq!(lighting.values(), (1280, 200));
+        // Without one it looks around where the last one was, and comes back.
+        let tried: Vec<_> = (0..12).map(|_| { lighting.next(None, 0.0); lighting.step }).collect();
+        assert_eq!(tried, [1, 0, 2, -1, 3, -2, 4, -3, 5, 1, 0, 2]);
+        let mut lighting = Lighting::default();
+        let tried: Vec<_> = (0..5).map(|_| { lighting.next(None, 0.3); lighting.step }).collect();
+        assert_eq!(tried, [-2, -4, -6, -6, -4]);
+        for step in -6..=5 {
+            let (exposure, gain) = Lighting { step, ..Lighting::default() }.values();
+            assert!((40..=1600).contains(&exposure) && (16..=1023).contains(&gain));
+        }
+    }
+
+    #[test]
+    fn only_the_face_counts_for_its_light() {
+        let mut picture = Gray { width: 100, height: 80, points: vec![0; 8000] };
+        (30..50).for_each(|y| picture.points[y * 100 + 40..][..20].fill(200));
+        assert_eq!(brightness(&picture, [50.0, 40.0], 20.0), 200.0);
+        assert_eq!(brightness(&picture, [-90.0, 40.0], 20.0), 0.0);
+        assert!(brightness(&picture, [99.0, 79.0], 60.0) < 200.0);
     }
 
     #[test]
@@ -466,17 +655,5 @@ mod tests {
         assert!((similarity(&face, &louder) - 1.0).abs() < 1e-5);
         assert!(!(similarity(&face, &[0.0; NUMBERS]) >= MATCH));
         assert!(!(similarity(&face, &[f32::NAN; NUMBERS]) >= MATCH));
-    }
-
-    #[test]
-    fn finds_the_sensor_and_the_right_light() {
-        let about = "- entity 1: ipu3-csi2 0 (2 pads)\n- entity 53: ov7251 3-0060 (1 pad, 1 link)\n             type V4L2 subdev\n             device node name /dev/v4l-subdev7\n";
-        assert_eq!(sensor(about), Some(("ov7251 3-0060".into(), "/dev/v4l-subdev7".into())));
-        assert_eq!(sensor("- entity 1: ov5693 (1 pad)"), None);
-        let new = "  exposure 0x00980911 (int) : min=1\n  analogue_gain 0x009e0903 (int) : min=16\n";
-        assert_eq!((gain_control(new), gain_control("  gain 0x00980913 (int)"), gain_control("")), (Some("analogue_gain"), Some("gain"), None));
-        assert_eq!(next_light(100.0, 800, 200), (800, 200));
-        assert_eq!((next_light(20.0, 800, 200), next_light(20.0, 1600, 200), next_light(20.0, 1600, 1023)), ((1280, 200), (1600, 320), (1600, 1023)));
-        assert_eq!((next_light(200.0, 800, 200), next_light(200.0, 800, 16), next_light(200.0, 50, 16)), ((800, 125), (500, 16), (50, 16)));
     }
 }

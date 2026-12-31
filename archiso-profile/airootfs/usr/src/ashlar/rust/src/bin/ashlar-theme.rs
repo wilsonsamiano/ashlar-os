@@ -2,6 +2,7 @@
 //!
 //!   ashlar-theme apply [theme] [day|night]
 //!   ashlar-theme custom [#RRGGBB] [day|night]
+//!   ashlar-theme glass <0-100>    how frosted the glass is: 0 is clear
 //!   ashlar-theme restore          writes the chosen theme again, after an update
 //!   ashlar-theme list
 //!   ashlar-theme apps             only the settings of other apps
@@ -46,6 +47,15 @@ fn wallpaper_file() -> PathBuf {
     home(".config/ashlar/wallpaper.png")
 }
 
+/// The same, blurred: what is seen through the glass of Home. It is small, so that it takes no memory and no work.
+fn soft_wallpaper_file() -> PathBuf {
+    home(".config/ashlar/wallpaper-soft.png")
+}
+
+fn save_soft_wallpaper(picture: &Picture) {
+    save_picture(&soft_wallpaper_file(), &picture.smaller(8).blurred(5));
+}
+
 /// The wallpaper's color in this theme, without the calm. The original is blue already.
 fn tinted(theme: &Theme, tints: &[[u8; 3]; 256], pixel: &[u8]) -> [u8; 3] {
     let color = [pixel[0], pixel[1], pixel[2]];
@@ -70,6 +80,7 @@ fn tint_wallpaper(theme: &Theme) {
             pixel.copy_from_slice(&theme.calm(tinted(theme, &tints, pixel)));
         }
         save_picture(&wallpaper_file(), &picture);
+        save_soft_wallpaper(&picture);
     }
     let quiet = |program: &mut Command| drop(program.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status());
     if let Some(pid) = running_program("ashlar-wallpaper.pid", "ashlar-wallpaper") {
@@ -141,6 +152,11 @@ fn apply(theme: &Theme, day: bool, restoring: bool) {
     if let Ok(before) = fs::read_to_string(&wayfire) {
         write(&wayfire, &theme.wayfire(&before));
     }
+    if !renew && !soft_wallpaper_file().exists()
+        && let Some(picture) = png::read(&wallpaper_file(), Pixels::Rgb)
+    {
+        save_soft_wallpaper(&picture);
+    }
     tell_shell("css", "reload");
 
     // None of these needs another one.
@@ -174,7 +190,8 @@ fn main() -> ExitCode {
     let saved = settings();
     let kept = |key: &str, otherwise: &str| Some(saved.text(key)).filter(|text| !text.is_empty()).unwrap_or(otherwise).to_string();
     let word = |at: usize, key, otherwise| words.get(at).map_or_else(|| kept(key, otherwise), |word| word.to_string());
-    let find = |id: &str| if id == "custom" { theme::custom(&kept("custom_hex", "#47857c")) } else { theme::named(id) };
+    let custom = |color: &str| theme::custom(color).with_frost(theme::frost(&saved));
+    let find = |id: &str| if id == "custom" { custom(&kept("custom_hex", "#47857c")) } else { theme::named(id).with_frost(theme::frost(&saved)) };
     match words.first().copied().unwrap_or("list") {
         "list" => {
             let entry = |theme: Theme| {
@@ -183,10 +200,21 @@ fn main() -> ExitCode {
             };
             print!("{}", Json::Object(theme::themes().into_iter().map(entry).collect()).pretty());
         }
+        "glass" => {
+            let Some(glass) = words.get(1).and_then(|word| word.parse::<f64>().ok()).filter(|glass| (0.0..=100.0).contains(glass)) else {
+                eprintln!("Usage: ashlar-theme glass <0-100>");
+                return ExitCode::FAILURE;
+            };
+            let mut new = settings();
+            new.set("glass", glass.round().into());
+            write(&settings_file(), &new.pretty());
+            let theme = find(&kept("theme", "crystal")).with_frost(glass / 100.0);
+            apply(&theme, kept("color_mode", "day") == "day", true);
+        }
         "restore" => apply(&find(&kept("theme", "crystal")), kept("color_mode", "day") == "day", true),
         "custom" => {
             let (color, mode) = (word(1, "custom_hex", "#47857c"), word(2, "color_mode", "day"));
-            apply(&theme::custom(&color), mode == "day", false);
+            apply(&custom(&color), mode == "day", false);
             println!("Applied custom color '{color}' in {mode} mode.");
         }
         "apply" => {
@@ -198,7 +226,7 @@ fn main() -> ExitCode {
         "flatpak" => app_look::set_up_flatpak(),
         "terminal" => app_look::set_up_ais(words.get(1) == Some(&"day")),
         _ => {
-            eprintln!("Usage: ashlar-theme <apply [theme] [day|night] | custom <#RRGGBB> [day|night] | restore | list | apps | flatpak | terminal <day|night>>");
+            eprintln!("Usage: ashlar-theme <apply [theme] [day|night] | custom <#RRGGBB> [day|night] | glass <0-100> | restore | list | apps | flatpak | terminal <day|night>>");
             return ExitCode::FAILURE;
         }
     }

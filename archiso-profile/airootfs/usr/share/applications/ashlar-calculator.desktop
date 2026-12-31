@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Calculator
+Comment=Sums, functions and graphs
+Exec=ashlar-tools calculator
+Icon=/usr/share/ashlar/icons/app-calculator.svg
+Categories=Utility;Calculator;
+Keywords=calculator;math;graph;plot;Meridian;
+StartupWMClass=com.ashlar.Calculator

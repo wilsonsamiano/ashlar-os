@@ -1,5 +1,5 @@
 /* Written by ashlar-theme (@name@). Put your own changes in shell.css, which loads after this. */
-.prism-bar { background-image: @glare@, @glass@; border-top-color: @trim@; }
+.prism-bar { background-image: @glass@; border-top-color: @trim@; }
 .prism-task-active { background-image: linear-gradient(180deg, @top_a@ 0%, @acc@ 48%, @dark@ 50%, @acc@ 100%); border-color: @trim@; box-shadow: none; }
 /* Window pills brighten under the pointer, the same lift as the Quick Launch icons.
    The long selector wins against the generic window.csd button:hover rule. */
@@ -52,26 +52,33 @@ window.csd.prism-bar button.prism-task.prism-task-active:not(.flat):not(.titlebu
 }
 /* Frosted glass: the desktop blurs what is behind it (blur_by_default in wayfire.ini) */
 .start-menu, .prism-flyout-card, .search-card, .rail-hud, .vol-card, .tpad-card {
-    background-image: @frost@; background-color: transparent; color: @frost_text@;
-    border: 1px solid rgba(255,255,255,0.36); box-shadow: 0 6px 20px rgba(0,0,0,0.28);
+    background-image: @frost@; background-color: transparent; background-clip: padding-box; color: @frost_text@;
+    border: 4px solid @strip@; border-radius: 16px;
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,0.36), 0 0 0 1px @rim@, 0 6px 20px rgba(0,0,0,0.28);
+    text-shadow: 0 1px 2px rgba(0,0,0,0.50);
 }
 window.rotate-offer button.rotate-btn, window.rotate-offer button.rotate-btn:hover {
     background-image: @frost@; background-color: transparent; color: @frost_text@;
-    border: 1px solid rgba(255,255,255,0.36); box-shadow: none;
+    border: 1px solid @rim@; box-shadow: none;
 }
 window.rotate-offer button.rotate-btn:active { background-image: none; background-color: @acc@; }
-.rail-bar { background-image: @frost@; background-color: transparent; border-left: 1px solid rgba(255,255,255,0.36); }
+.rail-bar { background-image: @frost@; background-color: transparent; background-clip: padding-box; border-left: 4px solid @strip@; box-shadow: inset 1px 0 0 rgba(255,255,255,0.40), -1px 0 0 @rim@; text-shadow: 0 1px 2px rgba(0,0,0,0.50); }
 .tpad-area { background-color: rgba(0,0,0,0.22); border: 1px solid rgba(255,255,255,0.20); }
 .tpad-btn { background-color: rgba(255,255,255,0.18); border: 1px solid rgba(255,255,255,0.22); }
 .tpad-btn:active { background-color: alpha(@glow@, 0.45); }
 window.tpad-window button.tpad-close { background-image: none; background-color: transparent; border-color: transparent; box-shadow: none; color: @frost_text@; }
-.start-menu { border-radius: 14px 14px 0 0; padding: 10px; }
+/* Start is several pieces of glass, each with its own edge */
+.start-menu { background-image: @frost@; border-radius: 16px 16px 0 0; padding: 10px; }
+.start-left, .start-right {
+    background-image: linear-gradient(180deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0.05) 40%, rgba(0,0,0,0.10) 100%); background-color: rgba(0,0,0,0.12);
+    border: 1px solid rgba(255,255,255,0.30); border-radius: 10px; box-shadow: inset 0 1px 0 rgba(255,255,255,0.42);
+}
 .start-row, .start-place, .start-search { color: @frost_text@; }
 .start-row:hover, .start-row:active, .start-row:focus-visible, .start-place:hover, .start-place:active { background-image: none; background-color: rgba(255,255,255,0.24); border-color: transparent; }
 .search-row-sel { background-color: alpha(@glow@, 0.24); border-color: alpha(@glow@, 0.55); }
 entry.start-search, entry.search-input { background-color: rgba(0,0,0,0.24); border: 1px solid rgba(255,255,255,0.24); border-radius: 10px; }
-.start-power { background-image: none; background-color: rgba(255,255,255,0.18); border: 1px solid rgba(255,255,255,0.22); }
-.start-power-off { background-image: none; background-color: rgba(205,60,45,0.60); }
+.start-power { background-image: linear-gradient(180deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0.04) 48%, rgba(0,0,0,0.10) 50%, rgba(255,255,255,0.06) 100%); background-color: rgba(255,255,255,0.18); border: 1px solid rgba(255,255,255,0.22); }
+.start-power-off { background-color: rgba(205,60,45,0.60); }
 .quick-btn { background-color: rgba(255,255,255,0.18); }
 .vol-card progressbar progress { background-color: @glow@; }
 .rail-btn:active, .quick-btn:checked, .sw-foot-desktop, .pad-btn:active { background: @acc@; }
@@ -85,3 +92,7 @@ entry.start-search, entry.search-input { background-color: rgba(0,0,0,0.24); bor
 .sd-btn { background-image: linear-gradient(180deg, rgba(255,255,255,0.34) 0%, rgba(255,255,255,0.12) 48%, rgba(0,0,0,0.12) 50%, rgba(255,255,255,0.10) 100%); border: 1px solid @trim@; border-radius: 3px; color: #ffffff; }
 .candy-mini, .candy-mini-close { background-image: linear-gradient(180deg, @shade_acc_0_72@ 0%, @acc@ 48%, @dark@ 50%, @shade_acc_0_40@ 100%); border-bottom-color: @trim@; }
 .lock-bg { background: linear-gradient(155deg, @dark@ 0%, @deep@ 60%, #04080d 100%); }
+/* Home: tiles of the same glass, each in its own color (home.rs) */
+.square-tile { background-image: linear-gradient(180deg, rgba(255,255,255,0.24) 0%, rgba(255,255,255,0.08) 48%, rgba(0,0,0,0.10) 50%, rgba(255,255,255,0.05) 100%); }
+.tile-btn, .app-row, .tile-search { background-image: @frost@; background-color: transparent; color: @frost_text@; border: 1px solid rgba(255,255,255,0.40); }
+.tile-btn:active, .tile-btn:checked { background-image: none; background-color: @acc@; color: @frost_text@; border-color: @rim@; }

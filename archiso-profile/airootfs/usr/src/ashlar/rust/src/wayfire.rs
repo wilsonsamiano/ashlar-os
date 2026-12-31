@@ -114,7 +114,7 @@ fn windows_among(views: &Json) -> Vec<Window> {
 }
 
 /// Whether a window that a finger has let go stays there. `y` is the height, from 0 to 1. One that was carried closes only
-/// on the taskbar; one that hangs from the top edge (Tile Mode) always closes or snaps.
+/// on the taskbar.
 pub fn stays_where_dropped(carried: bool, action: &str, y: f64) -> bool {
     carried && (action != "close" || y < 0.92)
 }

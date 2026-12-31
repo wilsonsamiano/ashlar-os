@@ -20,7 +20,7 @@ const DEFAULT_PINS: &str = r#"[
 const EXTRA: &str = r#"[
 {"id":"cascade","title":"Cascade 3D","icon":"/usr/share/ashlar/icons/app-cascade.svg","cmd":"/usr/local/bin/ashlar-cascade toggle"},
 {"id":"blackout","title":"Screen Off","icon":"/usr/share/ashlar/icons/app-blackout.svg","cmd":"/usr/local/bin/ashlar-blackout"},
-{"id":"home","title":"Tile Home","icon":"/usr/share/ashlar/icons/ashlar-logo.svg","cmd":"/usr/local/bin/ashlar-desktop exit"}
+{"id":"home","title":"Home","icon":"/usr/share/ashlar/icons/ashlar-logo.svg","cmd":"/usr/local/bin/ashlar-desktop exit"}
 ]"#;
 
 pub struct Config {

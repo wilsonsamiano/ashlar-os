@@ -155,18 +155,26 @@ fn generated_section(text: &str) -> Option<&str> {
     Some(&text[..text.len() - left.len()])
 }
 
-/// The tablet's file without what AshlarOS itself writes into it: the color of the theme and the rotation
+/// What `ashlar-theme` writes into wayfire.ini
+const THEME_LINES: [&str; 3] = ["active_color =", "inactive_color =", "kawase_offset ="];
+
+/// The tablet's file without what AshlarOS itself writes into it: the colors of the theme, how clear the glass is, and
+/// the rotation
 fn without_own_marks(path: &str, tablet: Vec<u8>, shipped: &[u8]) -> Vec<u8> {
     let (Ok(text), Ok(shipped)) = (std::str::from_utf8(&tablet), std::str::from_utf8(shipped)) else { return tablet };
     if path != WAYFIRE {
         return tablet;
     }
     let turns = |line: &&str| line.replace(' ', "").starts_with("transform=");
-    let colors = |line: &&str| line.starts_with("active_color =");
-    let (color, turn) = (shipped.lines().find(colors), shipped.lines().find(turns));
+    let theme = |line: &str| THEME_LINES.into_iter().find(|name| line.starts_with(name));
+    let turn = shipped.lines().find(turns);
     let mut lines = String::new();
     for line in text.lines() {
-        let line = if turns(&line) { turn } else if colors(&line) { color.or(Some(line)) } else { Some(line) };
+        let line = match theme(line) {
+            Some(name) => shipped.lines().find(|line| line.starts_with(name)).or(Some(line)),
+            None if turns(&line) => turn,
+            None => Some(line),
+        };
         line.into_iter().for_each(|line| lines.extend([line, "\n"]));
     }
     let (mut left, mut kept) = (lines.as_str(), String::new());
@@ -524,7 +532,7 @@ mod tests {
             let place = Workplace::new(&std::env::temp_dir()).unwrap();
             let world = World(place, "a".repeat(40));
             world.both(RAIL, &script(""));
-            world.both(WAYFIRE, "[output:eDP-1]\nscale = 1.5\n\n[glass]\nactive_color = 1 1 1 1\n");
+            world.both(WAYFIRE, "[output:eDP-1]\nscale = 1.5\n\n[glass]\nkawase_offset = 2\nactive_color = 1 1 1 1\ninactive_color = 1 1 1 1\n");
             write(&world.root().join("var/lib/ashlar/commit"), &world.1).unwrap();
             write(&world.root().join("var/lib/ashlar/base/commit"), &world.1).unwrap();
             world
@@ -613,7 +621,7 @@ mod tests {
         world.edit("usr/share/applications/steam-game.desktop", "x\n");
         world.edit("usr/share/applications/packaged.desktop", "x\n");
         world.edit("var/lib/pacman/local/x-1/files", "%FILES%\nusr/share/applications/packaged.desktop\n");
-        let turned = "[output:eDP-1]\ntransform = 90\nscale = 1.5\n\n[glass]\nactive_color = 0 1 0 1\n\n[output:DP-1]\ntransform = normal\nmode = auto\n\
+        let turned = "[output:eDP-1]\ntransform = 90\nscale = 1.5\n\n[glass]\nkawase_offset = 3\nactive_color = 0 1 0 1\ninactive_color = 0 1 0 1\n\n[output:DP-1]\ntransform = normal\nmode = auto\n\
                       scale = 1.0\n\n[input-device:ELAN9038:00 04F3:2A1C]\noutput = eDP-1\ncalibration = 1 0 0 0 1 0\n";
         world.edit(WAYFIRE, turned);
         let paths = |world: &World| world.find().all.into_iter().map(|change| change.path).collect::<Vec<_>>();
@@ -621,7 +629,7 @@ mod tests {
         world.edit(WAYFIRE, &turned.replace("scale = 1.5", "scale = 2"));
         let found = world.find();
         let wayfire = found.all.iter().find(|change| change.path == WAYFIRE).unwrap();
-        assert_eq!(String::from_utf8_lossy(&wayfire.new), "[output:eDP-1]\nscale = 2\n\n[glass]\nactive_color = 1 1 1 1\n");
+        assert_eq!(String::from_utf8_lossy(&wayfire.new), "[output:eDP-1]\nscale = 2\n\n[glass]\nkawase_offset = 2\nactive_color = 1 1 1 1\ninactive_color = 1 1 1 1\n");
     }
 
     #[test]

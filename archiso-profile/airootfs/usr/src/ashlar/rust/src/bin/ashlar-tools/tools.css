@@ -1,0 +1,31 @@
+/* Calculator and Notepad. The colors are those of the theme. */
+
+.display { padding: 10px 16px; background-image: linear-gradient(180deg, alpha(@accent_bg_color, 0.26), alpha(@accent_bg_color, 0.10)); border-radius: 12px; border: 1px solid alpha(currentColor, 0.16); }
+.display .before { font-size: 14px; opacity: 0.72; padding: 2px 6px; min-height: 28px; background: none; border: none; box-shadow: none; }
+.display .typed { min-height: 36px; font-size: 26px; font-feature-settings: "tnum"; }
+.display .typed.long { font-size: 18px; }
+/* As high as the largest, or the keys below would move at every = */
+.display .result { min-height: 46px; font-size: 34px; font-weight: 700; font-feature-settings: "tnum"; }
+.display .result.faint { font-size: 20px; font-weight: 400; opacity: 0.66; }
+.display .result.wrong { font-size: 16px; font-weight: 600; color: #ff9d94; }
+
+.keys button { font-size: 19px; font-weight: 500; min-height: 34px; min-width: 40px; padding: 0; border-radius: 10px; }
+.keys button.num { font-size: 23px; font-weight: 600; }
+.keys button.op { background-image: linear-gradient(180deg, alpha(@accent_bg_color, 0.55), alpha(@accent_bg_color, 0.34)); }
+.keys button.fn, .keys button.util { font-size: 16px; opacity: 0.94; }
+.keys button.eq, .keys button.on { background-image: linear-gradient(180deg, shade(@accent_bg_color, 1.25), @accent_bg_color); color: @accent_fg_color; }
+
+.plots button { min-height: 40px; padding: 0 8px; border-radius: 10px; font-size: 14px; }
+.plots button.on { box-shadow: 0 0 0 2px @accent_bg_color; }
+.plot-0 { color: #57aee8; } .plot-1 { color: #ee7f78; } .plot-2 { color: #69c07a; } .plot-3 { color: #d9b24a; }
+.graph { border-radius: 12px; }
+.graph-tools button { min-height: 40px; min-width: 44px; }
+.past button { min-height: 46px; }
+
+.paper, .paper text { background-color: transparent; }
+.paper text selection { background-color: alpha(@accent_bg_color, 0.75); color: #ffffff; }
+.notes-bar { padding: 6px 10px; }
+.notes-bar button { min-height: 40px; }
+.notes-ask { padding: 8px 12px; background-color: alpha(@accent_bg_color, 0.30); }
+.notes-ask button { min-height: 42px; }
+.notes-count { font-size: 13px; opacity: 0.72; padding: 4px 14px; }

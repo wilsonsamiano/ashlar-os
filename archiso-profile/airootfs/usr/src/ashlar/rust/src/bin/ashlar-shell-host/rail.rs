@@ -12,6 +12,8 @@ use std::rc::{Rc, Weak};
 
 const BUTTONS_WIDTH: f64 = 109.0;
 const CONTROLS_WIDTH: f64 = 357.0;
+/// Between the card with the clock, the edge of the screen and the taskbar
+const EDGE: i32 = 12;
 const ESCAPE: u32 = 0xff1b;
 
 #[derive(PartialEq)]
@@ -34,6 +36,8 @@ pub struct Rail {
     /// A finger is pulling it in, so that is no tap on a button.
     pulled: Cell<bool>,
     closing: Cell<bool>,
+    /// Before a button starts something
+    on_start: Box<dyn Fn()>,
     on_closed: Box<dyn Fn()>,
 }
 
@@ -50,14 +54,15 @@ impl Screen for Rail {
 }
 
 impl Rail {
-    pub fn open(start: Start, home_is_open: bool, on_closed: impl Fn() + 'static) -> Rc<Rail> {
+    /// `bar` is how high the taskbar is. Everything ends above it.
+    pub fn open(start: Start, home_is_open: bool, bar: i32, on_start: impl Fn() + 'static, on_closed: impl Fn() + 'static) -> Rc<Rail> {
         STYLE.with(|_| ());
-        let pages = gtk::stack(240).class("rail-bar").halign(Align::End);
+        let pages = gtk::stack(240).class("rail-bar").halign(Align::End).margins(0, 0, bar);
         let buttons = gtk::column(6).valign(Align::Center).margins(16, 6, 16);
         let rail = Rc::new_cyclic(|me| Rail {
             me: me.clone(),
             window: gtk::screen_window("Ashlar Side Rail", "ashlar-rail", Layer::Overlay).class("rail-transparent"),
-            card: gtk::column(2).class("rail-hud").halign(Align::Start).valign(Align::End).margins(0, 36, 36),
+            card: gtk::column(2).class("rail-hud").halign(Align::Start).valign(Align::End).margins(0, EDGE, bar + EDGE),
             buttons_page: gtk::column_scroller(&buttons).vexpand(),
             buttons,
             controls: RefCell::default(),
@@ -65,6 +70,7 @@ impl Rail {
             pages,
             pulled: Cell::new(start == Start::Finger),
             closing: Cell::new(false),
+            on_start: Box::new(on_start),
             on_closed: Box::new(on_closed),
         });
         rail.build(home_is_open);
@@ -178,6 +184,7 @@ impl Rail {
             return;
         }
         if !command.is_empty() {
+            (self.on_start)();
             spawn_shell(command);
         }
         self.card.set_class("rail-hud-in", false);

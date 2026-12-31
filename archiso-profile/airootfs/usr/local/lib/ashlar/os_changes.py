@@ -78,15 +78,15 @@ def _files(top: Path) -> list[str]:
 
 
 def tablet_content(rel: str, tablet: bytes, shipped: bytes) -> bytes:
-    """The tablet's file without what AshlarOS itself writes into it: the theme color and the rotation."""
+    """The tablet's file without what AshlarOS itself writes into it: the theme's lines and the rotation."""
     if rel != f"{HOME}/.config/wayfire.ini":
         return tablet
-    was = next((l for l in shipped.splitlines() if l.startswith(b"active_color =")), None)
+    theme = (b"active_color =", b"inactive_color =", b"kawase_offset =")
+    was = {name: l for l in reversed(shipped.splitlines()) for name in theme if l.startswith(name)}
     shipped_transforms = [l for l in shipped.splitlines() if l.replace(b" ", b"").startswith(b"transform=")]
     lines = []
     for line in tablet.splitlines():
-        if line.startswith(b"active_color =") and was is not None:
-            line = was
+        line = next((l for name, l in was.items() if line.startswith(name)), line)
         if line.replace(b" ", b"").startswith(b"transform="):
             if not shipped_transforms:
                 continue

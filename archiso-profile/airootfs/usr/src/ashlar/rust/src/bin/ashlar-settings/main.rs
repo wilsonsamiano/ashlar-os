@@ -1,6 +1,6 @@
 //! ashlar-settings — everything there is to set in AshlarOS, for fingers
 //!
-//!   --look      Day and Night Mode, color themes, Glass Desktop or Tile Mode, the angle of upright games
+//!   --look      Day and Night Mode, color themes, how clear the glass is, the angle of upright games
 //!   --display   Night eye protection, brightness, turning the screen
 //!   --keyboard  The top row and the shortcuts of the Type Cover, steps of the brightness keys
 //!   --audio     Speaker tuning, volume
@@ -26,6 +26,7 @@ mod wifi;
 mod app;
 mod backups;
 mod changes;
+mod face;
 mod pages;
 mod updates;
 

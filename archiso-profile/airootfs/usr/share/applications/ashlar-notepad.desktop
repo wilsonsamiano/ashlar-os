@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Notepad
+Comment=Write and change plain text
+Exec=ashlar-tools notepad %f
+Icon=/usr/share/ashlar/icons/app-notepad.svg
+Categories=Utility;TextEditor;
+Keywords=text;note;editor;write;
+MimeType=text/plain;text/markdown;text/x-log;text/csv;text/css;text/x-python;text/rust;application/json;application/x-shellscript;application/toml;
+StartupWMClass=com.ashlar.Notepad

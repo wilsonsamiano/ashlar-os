@@ -16,9 +16,8 @@ const RECENT_FILE: &str = ".local/state/ashlar/start-recent.json";
 const MOST_RECENT: usize = 5;
 
 const LIST_WIDTH: i32 = 300;
-const LIST_HEIGHT: i32 = 430;
-/// While searching, the menu is short enough to fit above the on-screen keyboard.
-const SEARCH_HEIGHT: i32 = 220;
+/// The whole menu also fits above the on-screen keyboard, so its size never changes.
+const LIST_HEIGHT: i32 = 385;
 const ESCAPE: u32 = 0xff1b;
 
 /// None is a line between them.
@@ -32,7 +31,7 @@ const PLACES: [Option<(&str, &str)>; 10] = [
     Some(("Computer", "thunar /")),
     Some(("Network", "/usr/local/bin/ashlar-settings --wifi")),
     Some(("Control Panel", "/usr/local/bin/ashlar-settings")),
-    Some(("Tile Home", "/usr/local/bin/ashlar-desktop exit")),
+    Some(("Home", "/usr/local/bin/ashlar-desktop exit")),
 ];
 
 pub struct Start {
@@ -141,12 +140,6 @@ impl Start {
                 start.open_app(i);
             }
         }));
-        let focus = gtk::focus_controller();
-        focus.on("enter", self.handler(|start, _| {
-            start.scroller.clone().size(LIST_WIDTH, SEARCH_HEIGHT);
-            start.places.show(false);
-        }));
-        self.search.add_controller(focus);
 
         for place in PLACES {
             let Some((name, command)) = place else {
@@ -168,7 +161,8 @@ impl Start {
             .with(&power("system-lock-screen-symbolic", "Lock", "/usr/local/bin/ashlar-lock"));
 
         let left = gtk::column(8).with(&programs).with(&self.search);
-        let right = gtk::column(2).size(170, -1).with(&self.places).with(&gtk::column(0).vexpand()).with(&power);
+        let places = gtk::column(0).class("start-right").vexpand().with(&self.places);
+        let right = gtk::column(8).size(180, -1).with(&places).with(&power);
         let menu = gtk::row(8).class("start-menu").halign(Align::Start).valign(Align::End).with(&left).with(&right);
         let whole = gtk::overlay(&outside);
         whole.add_overlay(&menu);

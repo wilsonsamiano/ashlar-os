@@ -236,8 +236,8 @@ const APPS: [(&str, &str, &str); 23] = [
     ("store", "the App Store", "/usr/local/bin/ashlar-store"),
     ("app store", "the App Store", "/usr/local/bin/ashlar-store"),
     ("localsend", "LocalSend", "/usr/local/bin/localsend"),
-    ("home", "Tile Home", "/usr/local/bin/ashlar-home open"),
-    ("home menu", "Tile Home", "/usr/local/bin/ashlar-home open"),
+    ("home", "Home", "/usr/local/bin/ashlar-home open"),
+    ("home menu", "Home", "/usr/local/bin/ashlar-home open"),
     ("start menu", "the Start menu", "/usr/local/bin/ashlar-start open"),
     ("desktop", "Desktop mode", "/usr/local/bin/ashlar-desktop enter"),
     ("cascade", "Cascade 3D", "/usr/local/bin/ashlar-cascade open"),
@@ -409,10 +409,10 @@ const REMEMBERED: usize = 6;
 
 /// What the AI is told. `volume` is what wpctl prints. Takes a moment, as it looks at the windows.
 pub fn prompt(request: &str, before: &[Line], volume: &str) -> String {
-    let glass = crate::runtime_dir().join("ashlar-desktop-mode").exists();
+    let on_desktop = crate::runtime_dir().join("ashlar-desktop-mode").exists();
     let windows: Vec<_> = wayfire::windows().iter().take(8).map(describe).collect();
     let windows = if windows.is_empty() { "none".into() } else { windows.join("; ") };
-    let mode = if glass { "Glass Desktop" } else { "Tile Mode" };
+    let mode = if on_desktop { "Desktop" } else { "Home" };
     let mut text = format!("{RULES}\nLive tablet state: Mode: {mode} | Open windows: {windows} | {}", volume.trim());
     if !before.is_empty() {
         text.push_str("\n\nRecent conversation:");

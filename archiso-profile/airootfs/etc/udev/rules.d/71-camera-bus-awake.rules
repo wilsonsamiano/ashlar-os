@@ -1,0 +1,5 @@
+# The chip that powers the cameras (TPS68470) also makes their clock, and is reached over I2C. When a camera and the
+# controller of that I2C bus went to sleep at the same moment, each waited for the other, for good: clk_unprepare() holds
+# the lock of all clocks and needs the bus, whose own sleep needs that lock. The touch screen stopped with them. So this
+# one controller (two levels above the chip) stays awake. ashlar-power only changes PCI devices, not this one.
+ACTION=="add|bind|change", SUBSYSTEM=="i2c", KERNEL=="i2c-INT3472:*", ATTR{../../power/control}="on"

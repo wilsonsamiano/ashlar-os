@@ -74,6 +74,18 @@ void decoration_theme_t::render_background(const wf::scene::render_instruction_t
     frame(0, 1, light(0.62 * part));
     frame(1, edge - 2, light(0.02));
     frame(edge - 1, 1, light(0.36 * part));
+
+    // Two opposite corners catch the light, and it fades along the strip: the same as LIGHT in theme.rs. The title bar covers
+    // the upper corner, so there it is on the side only.
+    const double step = 6, inner = edge - 2;
+    for (double at = 6; at < std::min({120.0, width / 2, height / 2}); at += step)
+    {
+        const double beam = (at + step / 2) * M_SQRT1_2;
+        const double bright = 0.80 * std::clamp(std::min(0.125 + (beam - 4) / 25, (84 - beam) / 50), 0.0, 1.0);
+        rect(1, at, inner, step, light(bright * part));
+        rect(width - 1 - inner, height - at - step, inner, step, light(bright * part));
+        rect(width - at - step, height - 1 - inner, step, inner, light(bright * part));
+    }
 }
 
 static void add_stops(cairo_pattern_t *pattern, std::initializer_list<std::array<double, 5>> stops)

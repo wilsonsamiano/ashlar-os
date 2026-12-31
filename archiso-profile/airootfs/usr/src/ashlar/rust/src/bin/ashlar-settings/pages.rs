@@ -1,6 +1,6 @@
 //! The pages of Settings, except for the updates and the changes made on this tablet
 
-use crate::app::{self, Pick, button, group, line, line_with, main_button, note, switch, text, title};
+use crate::app::{self, Pick, button, group, line, line_above, line_with, main_button, note, switch, text, title};
 use crate::gtk::{self, Align, Object, Style, app as window};
 use crate::wifi::WifiPanel;
 use crate::{changes, face, updates};
@@ -142,7 +142,7 @@ pub fn look() -> Object {
         true
     });
 
-    let glass = gtk::slider(0.0, 100.0, 5.0, (theme::frost(&saved) * 100.0).round()).hexpand().size(200, -1);
+    let glass = gtk::slider(0.0, 100.0, 5.0, (theme::frost(&saved) * 100.0).round()).hexpand();
     let moves = Rc::new(Cell::new(0_u32));
     when_moved(&glass, move |glass| {
         moves.set(moves.get() + 1);
@@ -169,11 +169,11 @@ pub fn look() -> Object {
         .with(&group(&[
             &line("Night Mode", "Dark windows, easier on the eyes in the evening", &night),
             &line("Your own color", "Pick any color. A loud one is made calm.", &picker),
-            &line("Glass", "How much shows through", &glass),
+            &line_above("Glass", &note("How much shows through"), &glass),
         ]))
         .with(&title("Games"))
         .with(&group(&[
-            &line("Upright games", "How you hold the tablet in Portrait Game Mode", &angle.list),
+            &line_above("Upright games", &note("How you hold the tablet in Portrait Game Mode"), &angle.list.clone().halign(Align::Start)),
         ]))
 }
 
@@ -238,7 +238,7 @@ pub fn display() -> Object {
         .with(&title("Night Light"))
         .with(&group(&[
             &line("Less blue light", "Warmer colors for the evening. Bed Mode is also as dark as the screen goes.", &filter.list),
-            &line_with("Warmth", Some(&state), &slider.size(220, -1)),
+            &line_above("Warmth", &state, &slider),
         ]))
         .with(&title("Rotation"))
         .with(&group(&[
@@ -739,7 +739,7 @@ pub fn apps() -> Object {
         .with(&title("AI"))
         .with(&group(&[
             &line("Airborne", "Talk to your tablet", &airborne),
-            &line("Sign in to an AI", "Also installs it if it is not there yet", &gtk::row(8).with(&ais.list).with(&sign_in)),
+            &line_above("Sign in to an AI", &note("Also installs it if it is not there yet"), &gtk::row(8).with(&ais.list).with(&sign_in)),
         ]))
 }
 
@@ -775,7 +775,7 @@ fn time_zone() -> Object {
 
 fn support() -> Object {
     let open = button("☕ Buy Me a Coffee", || spawn_shell(&format!("/usr/local/bin/ashlar-browser {SUPPORT} || xdg-open {SUPPORT}")));
-    line("Made by Wilson Samiano", "If AshlarOS helps you, you can support the work with a coffee.", &open)
+    line_above("Made by Wilson Samiano", &note("If AshlarOS helps you, you can support the work with a coffee."), &open.halign(Align::Start))
 }
 
 pub fn system() -> Object {

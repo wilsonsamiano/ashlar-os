@@ -209,6 +209,26 @@ fn thinner(color: &str, times: f64) -> String {
     parts.map_or_else(|| color.into(), |(start, alpha)| format!("{start}, {:.3})", (alpha * times).min(0.96)))
 }
 
+/// Light that only the strip of clear glass around something catches, at two opposite corners, as if it came at 45 degrees:
+/// how bright it is, and after how many pixels along the beam. It is soft, as hard streaks looked like striped tape on Home.
+/// The same as in `deco-theme.cpp`.
+const LIGHT: [(f64, f64); 4] = [(4.0, 0.10), (26.0, 0.80), (34.0, 0.80), (84.0, 0.0)];
+
+/// One picture for each side of the strip, over the glass itself, which comes after them. `LIT` puts them in place.
+pub fn lights() -> String {
+    let beam = |angle: u32| {
+        let stops = LIGHT.map(|(at, light)| format!("rgba(255,255,255,{light:.2}) {at}px")).join(", ");
+        format!("linear-gradient({angle}deg, {stops})")
+    };
+    [beam(135), beam(135), beam(315), beam(315)].join(", ")
+}
+
+/// Top, left, bottom and right side of a strip of 4 pixels, and the glass inside of it
+pub const LIT: &str = "background-size: 100% 4px, 4px 100%, 100% 4px, 4px 100%, cover; \
+     background-position: 0 0, 0 0, 100% 100%, 100% 100%, center; background-repeat: no-repeat; \
+     background-origin: border-box, border-box, border-box, border-box, padding-box; \
+     background-clip: border-box, border-box, border-box, border-box, padding-box";
+
 impl Theme {
     pub fn with_frost(self, frost: f64) -> Theme {
         Theme { frost, ..self }
@@ -229,6 +249,9 @@ impl Theme {
             // on both sides
             ("strip", "rgba(255,255,255,0.02)".into()),
             ("rim", "rgba(255,255,255,0.62)".into()),
+            ("lights", lights()),
+            ("lit", LIT.into()),
+            ("side_light", lights().split_once("px), ").map(|(first, _)| format!("{first}px)")).unwrap_or_default()),
             ("under", format!("alpha({}, {})", shade(0.20), self.solid(0.10, 0.80))),
             ("top_a", top_a),
             ("top_b", top_b),

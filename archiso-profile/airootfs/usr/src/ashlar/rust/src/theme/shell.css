@@ -41,7 +41,7 @@ window.csd.prism-bar button.prism-task:not(.flat):not(.titlebutton):not(.close):
 }
 /* Frosted glass: the desktop blurs what is behind it (blur_by_default in wayfire.ini) */
 .start-menu, .prism-flyout-card, .search-card, .rail-hud, .vol-card, .tpad-card {
-    background-image: @frost@; background-color: transparent; background-clip: padding-box; color: @frost_text@;
+    background-image: @lights@, @frost@; @lit@; background-color: transparent; color: @frost_text@;
     border: 4px solid @strip@; border-radius: 16px;
     box-shadow: inset 0 0 0 1px rgba(255,255,255,0.36), 0 0 0 1px @rim@, 0 6px 20px rgba(0,0,0,0.28);
     text-shadow: 0 1px 2px rgba(0,0,0,0.50);
@@ -50,15 +50,15 @@ window.rotate-offer button.rotate-btn {
     background-image: @frost@; background-color: transparent; color: @frost_text@;
     border: 1px solid @rim@; box-shadow: none;
 }
-.rail-bar { background-image: @clear@; background-color: transparent; background-clip: padding-box; border-left: 4px solid @strip@; box-shadow: inset 1px 0 0 rgba(255,255,255,0.40), -1px 0 0 @rim@; text-shadow: 0 1px 2px rgba(0,0,0,0.50); }
+.rail-bar { background-image: @side_light@, @clear@; background-size: 4px 100%, cover; background-position: 0 0, center; background-repeat: no-repeat; background-origin: border-box, padding-box; background-clip: border-box, padding-box; background-color: transparent; border-left: 4px solid @strip@; box-shadow: inset 1px 0 0 rgba(255,255,255,0.40), -1px 0 0 @rim@; text-shadow: 0 1px 2px rgba(0,0,0,0.50); }
 .rail-btn label { text-shadow: 0 0 2px rgba(0,0,0,0.90), 0 1px 4px rgba(0,0,0,0.70); }
 .rail-btn image { filter: drop-shadow(0 0 2px rgba(0,0,0,0.70)); }
-.rail-bar.rail-panel { background-image: @frost@; }
+.rail-bar.rail-panel { background-image: @side_light@, @frost@; }
 .tpad-area { background-color: rgba(0,0,0,0.22); border: 1px solid rgba(255,255,255,0.20); }
 .tpad-btn { background-color: rgba(255,255,255,0.18); border: 1px solid rgba(255,255,255,0.22); }
 window.tpad-window button.tpad-close { background-image: none; background-color: transparent; border-color: transparent; box-shadow: none; color: @frost_text@; }
 /* Start is several pieces of glass, each with its own edge */
-.start-menu { background-image: @frost@; border-radius: 16px 16px 0 0; padding: 10px; }
+.start-menu { border-radius: 16px 16px 0 0; padding: 10px; }
 .start-left, .start-right {
     background-image: linear-gradient(180deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0.05) 40%, rgba(0,0,0,0.10) 100%); background-color: rgba(0,0,0,0.12);
     border: 1px solid rgba(255,255,255,0.30); border-radius: 10px; box-shadow: inset 0 1px 0 rgba(255,255,255,0.42);
@@ -79,7 +79,7 @@ entry.start-search, entry.search-input { background-color: rgba(0,0,0,0.24); bor
 .candy-mini, .candy-mini-close { background-image: linear-gradient(180deg, @shade_acc_0_72@ 0%, @acc@ 48%, @dark@ 50%, @shade_acc_0_40@ 100%); border-bottom-color: @trim@; }
 .lock-bg { background: linear-gradient(155deg, @dark@ 0%, @deep@ 60%, #04080d 100%); }
 /* Home: tiles of the same glass, each in its own color (home.rs) */
-.square-tile { background-image: linear-gradient(180deg, rgba(255,255,255,0.24) 0%, rgba(255,255,255,0.08) 48%, rgba(0,0,0,0.10) 50%, rgba(255,255,255,0.05) 100%); }
+.square-tile { background-image: @lights@, linear-gradient(180deg, rgba(255,255,255,0.24) 0%, rgba(255,255,255,0.08) 48%, rgba(0,0,0,0.10) 50%, rgba(255,255,255,0.05) 100%); @lit@; }
 .tile-btn, .app-row, .tile-search { background-image: @frost@; background-color: transparent; color: @frost_text@; border: 1px solid rgba(255,255,255,0.40); }
 /* One reaction for every button of the shell: that of minimize, maximize and close. At rest a button is glass, or has their
    face; under the pointer or a finger it gets their brighter face, and what closes or ends something a red one. */

@@ -910,8 +910,7 @@ fn tile_css(key: u32, tile: &Json, solid: f64) -> String {
     let color = if color.len() == 7 && color.starts_with('#') { theme::quiet(color) } else { color.into() };
     let picture = match cover(tile) {
         Some(path) => format!(
-            "background-image: url(\"file://{path}\"); background-size: cover; background-position: center; \
-             background-repeat: no-repeat; padding: 0px;"
+            "background-image: {}, url(\"file://{path}\"); {}; padding: 0px;", theme::lights(), theme::LIT
         ),
         None => String::new(),
     };

@@ -171,6 +171,11 @@ pub fn line_with(name: &str, about: Option<&Object>, control: &Object) -> Object
     gtk::row(14).class("line").with(&words).with(&control.clone().valign(Align::Center))
 }
 
+/// The same with something wide, like a slider, below the words: next to them it leaves them no room in a narrow window
+pub fn line_above(name: &str, about: &Object, control: &Object) -> Object {
+    gtk::column(4).class("line").with(&text(name).class("line-name")).with(about).with(control)
+}
+
 /// A switch that calls the function when the user turns it
 pub fn switch(on: bool, call: impl Fn(bool) + 'static) -> Object {
     let switch = gtk::switch(on);

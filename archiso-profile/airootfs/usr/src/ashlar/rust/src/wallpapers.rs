@@ -56,8 +56,9 @@ pub fn is_visible(views: &Json) -> bool {
         let area = view.get("geometry")?;
         Some([area.number("x")?, area.number("y")?, area.number("width")?, area.number("height")?])
     };
-    let is_there = |view: &&Json| view.flag("mapped", true) && !view.flag("minimized", false);
-    let (behind, front): (Vec<&Json>, Vec<&Json>) = views.list().iter().filter(is_there).partition(|view| view.text("layer") == "background");
+    // While the keyboard is on another computer, a clear surface is over everything (`share_desk.rs`).
+    let is_there = |view: &&Json| view.flag("mapped", true) && !view.flag("minimized", false) && view.text("app-id") != "ashlar-share";
+    let (behind, front): (Vec<&Json>, Vec<&Json>) = views.list().iter().filter(is_there).partition(|view| matches!(view.text("layer"), "background" | "bottom")); // The film is in the second one.
     let Some([left, top, width, height]) = behind.into_iter().find_map(area) else { return false };
     let front: Vec<_> = front.into_iter().filter_map(area).collect();
     const STEPS: usize = 12;
@@ -160,6 +161,9 @@ mod tests {
         let bar = view("top", [0, 812, 1280, 41], false);
         let sees = |views: &[String]| is_visible(&Json::parse(&format!("[{}]", views.join(","))).unwrap());
         assert!(sees(&[desk.clone(), bar.clone()]) && !sees(&[bar.clone()]));
+        // The film itself, and the cover while the keyboard is on another computer
+        let share = view("overlay", [0, 0, 1280, 853], false).replacen('{', r#"{"app-id":"ashlar-share","#, 1);
+        assert!(sees(&[view("bottom", [0, 0, 1280, 853], false), desk.clone(), bar.clone(), share]));
         assert!(!sees(&[desk.clone(), bar.clone(), view("workspace", [0, 0, 1280, 812], false)]));
         assert!(sees(&[desk.clone(), bar.clone(), view("workspace", [0, 0, 1280, 812], true)]));
         assert!(sees(&[desk.clone(), bar.clone(), view("workspace", [200, 100, 700, 500], false)]));

@@ -60,7 +60,9 @@ impl Screen {
         let desktop = &mut screen.desktop;
         let (surface, layer, viewport, region) = (desktop.new_id(), desktop.new_id(), desktop.new_id(), desktop.new_id());
         desktop.send(compositor, 0, &numbers(&[surface]));
-        desktop.send(layers, 0, &[numbers(&[layer, surface, 0, 0]), text("wallpaper")].concat()); // behind everything
+        // Layer 1 is behind all windows, but above the still wallpaper in layer 0: in the same layer, a click on the desktop
+        // brought that to the front, and the film played on behind it.
+        desktop.send(layers, 0, &[numbers(&[layer, surface, 0, 1]), text("wallpaper")].concat());
         desktop.send(viewporter, 1, &numbers(&[viewport, surface]));
         desktop.send(layer, 1, &numbers(&[1 | 2 | 4 | 8])); // all four edges
         desktop.send(layer, 2, &numbers(&[-1_i32 as u32])); // also behind the taskbar

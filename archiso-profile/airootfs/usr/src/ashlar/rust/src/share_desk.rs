@@ -73,6 +73,8 @@ pub struct Desk {
     swiped: Option<(f64, f64)>,
 }
 
+/// How dark covered screens are at first, of 255
+pub const DARK: u32 = 0x70;
 const LEFT_SIDE: u32 = 4;
 const RIGHT_SIDE: u32 = 8;
 const ABOVE_AND_BELOW: u32 = 1 | 2;
@@ -171,13 +173,13 @@ impl Desk {
         surface
     }
 
-    /// Covers every screen, a little darker. From now on all keys and movements come here, shortcuts as well.
+    /// Covers every screen, a little darker at first (`darken`). From now on all keys and movements come here, shortcuts as well.
     pub fn cover_screens(&mut self) -> Option<()> {
         // Without this plugin of the desktop, shortcuts work here and not there.
         let inhibitor = self.bind("zwp_keyboard_shortcuts_inhibit_manager_v1");
         self.constraints = Some(self.bind("zwp_pointer_constraints_v1")?);
         self.gestures = self.bind("zwp_pointer_gestures_v1");
-        self.shade = 0x7000_0000;
+        self.shade = DARK << 24;
         for output in self.outputs.clone() {
             let surface = self.surface(output, ABOVE_AND_BELOW | LEFT_SIDE | RIGHT_SIDE, 0, 0, true);
             if let Some(inhibitor) = inhibitor {
@@ -186,6 +188,29 @@ impl Desk {
             }
         }
         Some(())
+    }
+
+    /// How dark the covered screens are, from 0 to `DARK`. Clear ones still get every key and movement.
+    pub fn darken(&mut self, dark: u32) {
+        if self.shade == dark << 24 {
+            return;
+        }
+        self.shade = dark << 24;
+        for at in 0..self.surfaces.len() {
+            if self.surfaces[at].shown {
+                self.paint(at);
+                self.desktop.send(self.surfaces[at].surface, 6, &[]); // commit
+            }
+        }
+    }
+
+    /// Gives a surface its color, which is seen with the next commit.
+    /// The buffer stays until this ends: without it before the commit, the surface would not be there at all.
+    fn paint(&mut self, at: usize) {
+        let (surface, buffer) = (self.surfaces[at].surface, self.desktop.new_id());
+        self.desktop.send(self.pixels, 1, &numbers(&[buffer, 0, 0, 0, self.shade]));
+        self.desktop.send(surface, 1, &numbers(&[buffer, 0, 0])); // attach
+        self.desktop.send(surface, 2, &numbers(&[0, 0, i32::MAX as u32, i32::MAX as u32])); // damage
     }
 
     /// Puts a strip that nobody sees along this edge. It is on every screen: between two of them the pointer goes on,
@@ -326,9 +351,7 @@ impl Desk {
         let Surface { surface, layer, viewport, shown, .. } = self.surfaces[at];
         self.desktop.send(layer, 6, &numbers(&[serial]));
         if !shown {
-            let buffer = self.desktop.new_id();
-            self.desktop.send(self.pixels, 1, &numbers(&[buffer, 0, 0, 0, self.shade]));
-            self.desktop.send(surface, 1, &numbers(&[buffer, 0, 0])); // attach
+            self.paint(at);
         }
         self.desktop.send(viewport, 2, &numbers(&[width, height]));
         self.desktop.send(surface, 2, &numbers(&[0, 0, i32::MAX as u32, i32::MAX as u32])); // damage

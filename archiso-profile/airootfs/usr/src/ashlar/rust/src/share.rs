@@ -9,7 +9,7 @@
 //! changes nothing with today's SSH.) No keys are written down anywhere.
 
 use crate::link::{self, Device};
-use crate::share_desk::{Desk, Heard, Keys};
+use crate::share_desk::{DARK, Desk, Heard, Keys};
 use crate::touchpad::{Act, Pointer};
 use crate::{PollFd, now_s, output, running_program, runtime_dir, screen_locked, settings, spawn, stopping, wait_for};
 use std::fs::{self, File};
@@ -41,6 +41,9 @@ const CALM: f64 = 2.0;
 const SLOW_PING: f64 = 0.5;
 /// Without a word for this long the other one is gone.
 const GONE: f64 = 3.0;
+/// The message stays this long and the screen dark, as somebody may be watching a film here. Then it gets clear, not in a jump.
+const TOLD: f64 = 7.0;
+const CLEARS: f64 = 0.5;
 const MOST_LINE: usize = 200;
 const MOST_KEYMAP: usize = 1 << 20;
 
@@ -295,7 +298,7 @@ impl Drop for Mark {
     }
 }
 
-/// The message with the way back, for as long as it lasts
+/// The message with the way back
 struct Sign(std::thread::JoinHandle<String>);
 
 impl Sign {
@@ -303,7 +306,7 @@ impl Sign {
         let title = format!("Keyboard and pointer are on {name}");
         Sign(std::thread::spawn(move || {
             let text = "Ctrl + Alt + Esc or a tap on this screen brings them back.";
-            output(3, &["notify-send", "-p", "-a", "Ashlar Link", "-t", "0", &title, text]).1.trim().to_string()
+            output(3, &["notify-send", "-p", "-a", "Ashlar Link", "-t", &format!("{:.0}", TOLD * 1000.0), &title, text]).1.trim().to_string()
         }))
     }
 
@@ -312,6 +315,11 @@ impl Sign {
             spawn(&["makoctl", "dismiss", "-n", &id]);
         }
     }
+}
+
+/// How dark the screen is, this long after the keyboard went to the other computer
+fn shade(after: f64) -> u32 {
+    (f64::from(DARK) * (1.0 - (after - TOLD) / CLEARS).clamp(0.0, 1.0)) as u32
 }
 
 /// How long the way there and back took, in milliseconds: half of them were faster, and nine of ten
@@ -345,10 +353,12 @@ pub fn take_over(device: &Device, through: Option<(Edge, f64)>) -> Result<(), St
     }
     let (mut sent, mut pinged, mut heard, mut active) = (0.0, 0.0, now_s(), now_s());
     let (mut unfocused, mut looked) = (Some(now_s()), 0.0);
+    let began = now_s();
     // Where the pointer comes back
     let mut back = None;
     let ends = 'all: loop {
         let now = now_s();
+        desk.darken(shade(now - began));
         let urgent = waiting.iter().any(|said| !matches!(said, Said::Move(..) | Said::Scroll(..)));
         if !waiting.is_empty() && (urgent || now - sent >= TOGETHER) {
             let mut text = Vec::new();
@@ -379,6 +389,7 @@ pub fn take_over(device: &Device, through: Option<(Edge, f64)>) -> Result<(), St
             }
         }
         let wait = if !waiting.is_empty() { TOGETHER - (now - sent) } else if now - active < CALM { PING } else { 0.25 };
+        let wait = if (TOLD..TOLD + CLEARS).contains(&(now - began)) { wait.min(0.03) } else { wait };
         let mut files = [PollFd::readable(desk.as_raw_fd()), PollFd::readable(line.from.as_raw_fd())];
         wait_for(&mut files, (wait * 1000.0).ceil().max(1.0) as i32);
 
@@ -655,6 +666,11 @@ pub fn apply() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_screen_is_dark_only_as_long_as_the_message() {
+        assert_eq!([0.0, TOLD, TOLD + CLEARS / 2.0, TOLD + CLEARS, 1e6].map(shade), [DARK, DARK, DARK / 2, 0, 0]);
+    }
 
     #[test]
     fn everything_arrives_as_it_was_sent_also_in_pieces() {

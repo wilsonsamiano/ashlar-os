@@ -60,7 +60,8 @@ void decoration_theme_t::render_background(const wf::scene::render_instruction_t
         return;
     }
 
-    // The strip of glass around the window: brighter and clearer than its title bar, with a line of light on both sides.
+    // The strip of glass around the window: clear, whatever the glass of the title bar is, with a line of light on both
+    // sides. The desktop does not blur behind something this thin.
     // The same as "strip" and "rim" in theme.rs.
     auto light = [] (double alpha) { return wf::color_t{1, 1, 1, alpha}; };
     auto frame = [&] (double from, double size, wf::color_t color)
@@ -70,10 +71,8 @@ void decoration_theme_t::render_background(const wf::scene::render_instruction_t
         rect(from + size, height - from - size, width - 2 * (from + size), size, color);
     };
     const double part = active ? 1.0 : 0.5;
-    wf::color_t glass{color.r + (1 - color.r) * 0.45, color.g + (1 - color.g) * 0.45,
-        color.b + (1 - color.b) * 0.45, color.a * 0.75};
     frame(0, 1, light(0.62 * part));
-    frame(1, edge - 2, glass);
+    frame(1, edge - 2, light(0.02));
     frame(edge - 1, 1, light(0.36 * part));
 }
 

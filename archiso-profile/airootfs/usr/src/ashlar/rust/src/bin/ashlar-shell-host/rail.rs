@@ -223,7 +223,14 @@ impl Rail {
         });
         self.panel.set_width(CONTROLS_WIDTH);
         self.panel.open();
+        // Much is written here, so it is on the frosted glass of the menus. The rail itself is clear.
+        self.pages.set_class("rail-panel", true);
         self.pages.show_page(&page);
+    }
+
+    fn show_buttons(&self) {
+        self.pages.set_class("rail-panel", false);
+        self.pages.show_page(&self.buttons_page);
     }
 
     fn quick(&self, text: &str, command: &'static str) -> Object {
@@ -234,7 +241,7 @@ impl Rail {
 
     fn controls_page(&self) -> Object {
         let back = gtk::button("◀ Side Rail").class("quick-btn");
-        self.on_click(&back, |rail| rail.pages.show_page(&rail.buttons_page));
+        self.on_click(&back, |rail| rail.show_buttons());
         let title = gtk::label("Devices & Quick Settings").left().hexpand();
         let top = gtk::row(8).with(&back).with(&title).with(&self.quick("✕", ""));
 

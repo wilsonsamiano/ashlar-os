@@ -225,9 +225,9 @@ impl Theme {
             ("name", self.name.clone()),
             ("acc", self.accent.clone()),
             ("trim", self.trim.clone()),
-            // The strip of glass around windows and menus: brighter and clearer than what it holds, with a line of light
+            // The strip of glass around windows, menus and tiles: always clear, whatever the slider says, with a line of light
             // on both sides
-            ("strip", format!("alpha({}, {})", shade(0.66), self.solid(0.20, 0.62))),
+            ("strip", "rgba(255,255,255,0.02)".into()),
             ("rim", "rgba(255,255,255,0.62)".into()),
             ("under", format!("alpha({}, {})", shade(0.20), self.solid(0.10, 0.80))),
             ("top_a", top_a),
@@ -244,7 +244,11 @@ impl Theme {
         let shade = |light| shade(&self.accent, light);
         let mut words = self.words();
         let glass = ["top_a", "top_b", "bot_a", "bot_b"].map(|name| words[name].clone());
+        let [key, key_hot, key_red] = self.button_faces();
         words.extend([
+            ("key", key),
+            ("key_hot", key_hot),
+            ("key_red", key_red),
             ("glass", gradient(glass.each_ref().map(String::as_str), [47, 50])),
             ("dark", shade(0.22)),
             ("deep", shade(0.11)),
@@ -261,6 +265,8 @@ impl Theme {
         let frost = |light: f64, times: f64, alpha: f64| format!("alpha({}, {alpha})", hex(to_rgb(hue, light, saturation * times)));
         let frost = HashMap::from([
             ("frost", format!("linear-gradient(180deg, {} 0%, {} 100%)", frost(0.27, 0.85, self.solid(0.24, 0.84)), frost(0.12, 0.80, self.solid(0.44, 0.92)))),
+            // The side rail is clearer than the menus: it has only icons with a word or two.
+            ("clear", format!("linear-gradient(180deg, {} 0%, {} 100%)", frost(0.27, 0.85, self.solid(0.20, 0.72)), frost(0.12, 0.80, self.solid(0.32, 0.82)))),
             ("frost_text", "#eef1f3".into()),
         ]);
         fill(&soften(&fill(SHELL, &words)), &frost)
@@ -371,16 +377,22 @@ impl Theme {
     ///
     /// The symbols are next to the style sheet, because apps from Flathub cannot see /usr/share/ashlar. They are
     /// drawn as backgrounds, because GTK takes the usual ones from the icon theme, where they are thin and tiny.
-    fn window_buttons(&self, button: &str) -> String {
+    /// The faces of minimize, maximize and close, which all buttons of the shell have, too: at rest, under the pointer, and
+    /// under the pointer for what closes something. All three look alike at rest.
+    fn button_faces(&self) -> [String; 3] {
         let (hue, _, saturation) = to_hls(parts(&self.accent));
         let saturation = saturation.min(0.72);
         let tone = |light: f64, times: f64| hex(to_rgb(hue, light, (saturation * times).min(1.0)));
-        let at_rest = gradient([&tone(0.62, 0.85), &tone(0.48, 1.0), &tone(0.36, 1.0), &tone(0.42, 1.0)], [46, 50]);
-        let hover = gradient([&tone(0.72, 0.90), &tone(0.58, 1.08), &tone(0.46, 1.05), &tone(0.52, 1.08)], [46, 50]);
-        // All three look alike at rest. Close glows red under the pointer.
         let red = ["#ffcfc8", "#f0685b", "#be1a14", "#e63c2d"].map(|color| mixed(color, &self.accent, 0.14));
-        let close_hover = gradient([&red[0], &red[1], &red[2], &red[3]], [46, 50]);
+        [
+            gradient([&tone(0.62, 0.85), &tone(0.48, 1.0), &tone(0.36, 1.0), &tone(0.42, 1.0)], [46, 50]),
+            gradient([&tone(0.72, 0.90), &tone(0.58, 1.08), &tone(0.46, 1.05), &tone(0.52, 1.08)], [46, 50]),
+            gradient([&red[0], &red[1], &red[2], &red[3]], [46, 50]),
+        ]
+    }
 
+    fn window_buttons(&self, button: &str) -> String {
+        let [at_rest, hover, close_hover] = self.button_faces();
         let size = format!("min-width: {BAR}px; min-height: {BAR}px; padding: 0px; margin: 0px");
         let mut css = fill(BUTTONS, &HashMap::from([("button", button.into()), ("size", size)]));
         let mut face = |which: &str, symbol: &str, color: &str| {

@@ -49,5 +49,4 @@
 }
 .quick-btn:active { transform: scale(0.96); }
 .quick-btn:checked { background: #3f6b94; border-color: #38bdf8; }
-.danger-btn { background: #991b1b; border-color: #ef4444; }
 .install-btn { background: #00a300; border-color: #22c55e; }

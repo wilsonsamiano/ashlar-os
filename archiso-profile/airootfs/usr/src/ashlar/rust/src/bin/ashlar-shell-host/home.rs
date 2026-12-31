@@ -413,7 +413,7 @@ impl Home {
 
     pub fn color_tiles(&self) {
         let (tiles, shown) = (self.tiles.borrow(), self.shown.borrow());
-        let solid = theme::solid(theme::frost(&settings()), 0.42, 0.95);
+        let solid = theme::solid(theme::frost(&settings()), 0.24, 0.95);
         let colors: Vec<_> = shown.iter().zip(tiles.iter()).map(|(shown, tile)| tile_css(shown.key, tile, solid)).collect();
         STYLES.with(|(_, style)| style.load(&colors.join("\n")));
     }
@@ -929,7 +929,7 @@ pub fn load_style() {
     let color = color.unwrap_or("#001f33").to_string();
     let picture = home(".config/ashlar/wallpaper-soft.png");
     let changed = fs::metadata(&picture).and_then(|file| file.modified()).ok();
-    let veil = theme::solid(theme::frost(&settings), 0.12, 0.88);
+    let veil = theme::solid(theme::frost(&settings), 0.04, 0.88);
     let now = format!("{color} {veil} {changed:?}");
     if BACKGROUND.replace(now.clone()) != now {
         let picture = if changed.is_some() { format!("url(\"file://{}\")", picture.display()) } else { format!("linear-gradient({color}, {color})") };

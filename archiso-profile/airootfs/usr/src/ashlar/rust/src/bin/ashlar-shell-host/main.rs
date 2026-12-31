@@ -150,6 +150,7 @@ impl Shell {
             }
             ("rotate", _) => rotate::command(action),
             ("brightness", _) => volume::show_brightness(action),
+            ("microphone", "on" | "off") => volume::show_microphone(action == "on"),
             _ => format!("err unknown-surface:{surface}"),
         }
     }
@@ -258,6 +259,15 @@ impl Shell {
             _ if cover::keyboard_away() => {
                 self.close(&self.taskbar);
                 return "ok no-keyboard".into();
+            }
+            // A key of the keyboard
+            "calendar" | "sound" => {
+                if !self.open_taskbar() {
+                    return "err no-screen".into();
+                }
+                if let Some(taskbar) = self.taskbar.borrow().as_ref() {
+                    if action == "calendar" { taskbar.calendar_menu() } else { taskbar.sound_menu() }
+                }
             }
             "toggle" if open => self.close(&self.taskbar),
             _ => {

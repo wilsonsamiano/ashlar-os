@@ -145,6 +145,7 @@ unsafe extern "C" {
     fn gtk_scale_new_with_range(orientation: c_int, least: f64, most: f64, step: f64) -> Ptr;
     fn gtk_range_set_value(range: Ptr, value: f64);
     fn gtk_range_get_value(range: Ptr) -> f64;
+    fn gtk_range_set_inverted(range: Ptr, inverted: c_int);
     fn gtk_calendar_new() -> Ptr;
     fn gtk_calendar_select_day(calendar: Ptr, date: Ptr);
     fn gtk_scrolled_window_set_propagate_natural_height(scroller: Ptr, propagate: c_int);
@@ -1296,6 +1297,17 @@ pub fn progress_bar() -> Object {
 pub fn slider(least: f64, most: f64, step: f64, value: f64) -> Object {
     let scale = Object::new(unsafe { gtk_scale_new_with_range(0, least, most, step) });
     unsafe { gtk_range_set_value(scale.0, value) };
+    scale
+}
+
+/// The same upright, with the most on top
+#[allow(dead_code)] // Settings uses it.
+pub fn upright_slider(least: f64, most: f64, step: f64, value: f64) -> Object {
+    let scale = Object::new(unsafe { gtk_scale_new_with_range(1, least, most, step) });
+    unsafe {
+        gtk_range_set_inverted(scale.0, 1);
+        gtk_range_set_value(scale.0, value);
+    }
     scale
 }
 

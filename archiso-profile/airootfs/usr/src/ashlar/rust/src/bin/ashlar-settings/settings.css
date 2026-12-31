@@ -5,6 +5,8 @@
 .line { padding: 11px 14px; min-height: 40px; }
 .line + .line { border-top: 1px solid alpha(currentColor, 0.09); }
 .line-name { font-weight: 500; }
+.eq-text { font-size: 11px; }
+scale.vertical { padding: 6px 0; }
 .settings-content .title-2 { font-size: 17px; margin-top: 8px; }
 button.theme-dot { min-width: 40px; min-height: 40px; padding: 0; border-radius: 99px; border: 2px solid transparent; outline: 2px solid transparent; outline-offset: 1px; }
 button.theme-dot.chosen { outline-color: currentColor; }

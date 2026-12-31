@@ -1,9 +1,9 @@
 //! ashlar-settings — everything there is to set in AshlarOS, for fingers
 //!
 //!   --look      Day and Night Mode, color themes, how clear the glass is, the angle of upright games
-//!   --display   Night eye protection, brightness, turning the screen
+//!   --display   Night eye protection, brightness, turning the screen, a second screen
 //!   --keyboard  The top row and the shortcuts of the Type Cover, steps of the brightness keys
-//!   --audio     Speaker tuning, volume
+//!   --audio     Where the sound is played, volume, equalizer, microphone, how loud each app is
 //!   --wifi      Wi-Fi, Bluetooth, LocalSend
 //!   --power     Battery and power profiles
 //!   --security  Face unlock, the PIN, encryption, Secure Boot, the firewall, who is administrator
@@ -28,6 +28,7 @@ mod backups;
 mod changes;
 mod face;
 mod pages;
+mod sounds;
 mod updates;
 
 use ashlar_native::settings;
@@ -43,7 +44,7 @@ const PAGES: [Page; 10] = [
     ("set-look.svg", "Appearance", pages::look),
     ("set-display.svg", "Display", pages::display),
     ("set-keyboard.svg", "Keyboard", pages::keyboard),
-    ("set-audio.svg", "Sound", pages::audio),
+    ("set-audio.svg", "Sound", sounds::page),
     ("set-wifi.svg", "Network", pages::wifi),
     ("set-battery.svg", "Battery", pages::power),
     ("set-face.svg", "Security & PIN", pages::security),

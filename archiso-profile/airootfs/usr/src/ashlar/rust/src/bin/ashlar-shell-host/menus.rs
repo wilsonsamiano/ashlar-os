@@ -1,14 +1,16 @@
-//! The menus of the taskbar: Wi-Fi, battery, calendar, and what a long press on it opens
+//! The menus of the taskbar: Wi-Fi, sound, battery, calendar, and what a long press on it opens
 
 use crate::gtk::{self, Align, Object, Screen};
 use crate::taskbar::{Menu, Taskbar, app_icon, pin_title, window_title};
+use crate::volume;
 use crate::wifi::WifiPanel;
 use ashlar_native::taskbar::{Config, Pinnable, app_of_window, pinnable};
 use ashlar_native::wayfire::Window;
-use ashlar_native::{clock, power, spawn_shell};
+use ashlar_native::{clock, power, sound, spawn_shell};
 use std::any::Any;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
+use std::time::{Duration, Instant};
 
 const ESCAPE: u32 = 0xff1b;
 
@@ -27,6 +29,122 @@ impl Parts {
 impl Screen for Parts {
     fn me(&self) -> &Weak<Parts> {
         &self.me
+    }
+}
+
+/// Volume, where it is played, and the microphone
+struct SoundPanel {
+    me: Weak<SoundPanel>,
+    mute: Object,
+    slider: Object,
+    percent: Object,
+    devices: Object,
+    microphone: Object,
+    microphone_text: Object,
+    /// While the panel itself moves the slider
+    quiet: Cell<bool>,
+    planned: Cell<bool>,
+    moved: Cell<Option<Instant>>,
+    speaks: Cell<bool>,
+}
+
+impl Screen for SoundPanel {
+    fn me(&self) -> &Weak<SoundPanel> {
+        &self.me
+    }
+}
+
+impl SoundPanel {
+    fn new() -> Rc<SoundPanel> {
+        let words = gtk::label("Microphone");
+        let panel = Rc::new_cyclic(|me| SoundPanel {
+            me: me.clone(),
+            mute: gtk::icon_button("audio-volume-medium-symbolic").class("prism-ql").valign(Align::Center),
+            slider: gtk::slider(0.0, 100.0, 5.0, 50.0).hexpand(),
+            percent: gtk::label("").class("prism-bat-pct").valign(Align::Center),
+            devices: gtk::column(4),
+            microphone: gtk::button_with(&words),
+            microphone_text: words,
+            quiet: Cell::new(false),
+            planned: Cell::new(false),
+            moved: Cell::new(None),
+            speaks: Cell::new(false),
+        });
+        let me = panel.me.clone();
+        volume::follow(move |now| me.upgrade().inspect(|panel| panel.show(now)).is_some());
+        panel.on_click(&panel.mute, |panel| {
+            let muted = !panel.speaks.get();
+            std::thread::spawn(move || sound::mute(sound::Kind::Output, !muted));
+        });
+        panel.slider.on("value-changed", panel.handler(|panel, _| {
+            if panel.quiet.get() {
+                return;
+            }
+            panel.moved.set(Some(Instant::now()));
+            panel.percent.set_text(&format!("{}%", panel.slider.slider_value().round()));
+            if !panel.planned.replace(true) {
+                panel.later(60, |panel| {
+                    panel.planned.set(false);
+                    let percent = panel.slider.slider_value();
+                    std::thread::spawn(move || sound::set_volume(percent));
+                });
+            }
+        }));
+        panel.on_click(&panel.microphone, |panel| {
+            panel.work(
+                || {
+                    let muted = sound::level_of(sound::Kind::Input)?.muted;
+                    sound::mute(sound::Kind::Input, !muted);
+                    Some(!muted)
+                },
+                SoundPanel::show_microphone,
+            );
+        });
+        panel.work(|| sound::level_of(sound::Kind::Input).map(|now| now.muted), SoundPanel::show_microphone);
+        panel.list_devices();
+        panel
+    }
+
+    fn show(&self, now: volume::Sound) {
+        self.speaks.set(!now.muted);
+        self.mute.set_button_icon(volume::symbol(now));
+        self.mute.set_tooltip(if now.muted { "Sound on" } else { "Mute" });
+        // What comes back from the finger's own movement is older than where the finger is.
+        if self.moved.get().is_some_and(|moved| moved.elapsed() < Duration::from_millis(700)) {
+            return;
+        }
+        self.quiet.set(true);
+        self.slider.set_slider(now.percent.into());
+        self.quiet.set(false);
+        self.percent.set_text(&format!("{}%", now.percent));
+    }
+
+    fn show_microphone(&self, muted: Option<bool>) {
+        self.microphone.enable(muted.is_some());
+        self.microphone.set_class("suggested-action", muted == Some(false));
+        self.microphone_text.set_text(match muted {
+            Some(false) => "Microphone is on",
+            Some(true) => "Microphone is off",
+            None => "No microphone",
+        });
+    }
+
+    fn list_devices(&self) {
+        self.work(|| sound::devices(sound::Kind::Output), |panel, devices| {
+            panel.devices.empty_box();
+            if devices.is_empty() {
+                panel.devices.clone().with(&note("Nothing to play on"));
+            }
+            for device in devices {
+                let button = gtk::button_with(&gtk::label(&device.label).cut_off()).hexpand();
+                button.set_class("suggested-action", device.used);
+                panel.on_click(&button, move |panel| {
+                    let device = device.clone();
+                    panel.work(move || sound::choose(sound::Kind::Output, &device), |panel, _| panel.list_devices());
+                });
+                panel.devices.clone().with(&button);
+            }
+        });
     }
 }
 
@@ -192,6 +310,24 @@ impl Taskbar {
             .with(&gtk::separator())
             .with(&self.link("Network & Bluetooth Settings…", "/usr/local/bin/ashlar-settings --wifi"));
         self.show_menu("wifi", content, Align::End, 14, Some(panel));
+    }
+
+    pub fn sound_menu(&self) {
+        if self.is_open("sound") {
+            return self.close_menu();
+        }
+        let panel = SoundPanel::new();
+        let content = gtk::column(10)
+            .size(320, -1)
+            .with(&gtk::row(8).with(&title("Sound")).with(&self.close_button()))
+            .with(&gtk::row(8).with(&panel.mute).with(&panel.slider).with(&panel.percent))
+            .with(&section("Play On"))
+            .with(&panel.devices)
+            .with(&gtk::separator())
+            .with(&panel.microphone)
+            .with(&gtk::separator())
+            .with(&self.link("Equalizer & Sound Settings…", "/usr/local/bin/ashlar-settings --audio"));
+        self.show_menu("sound", content, Align::End, 14, Some(panel));
     }
 
     pub fn battery_menu(&self) {

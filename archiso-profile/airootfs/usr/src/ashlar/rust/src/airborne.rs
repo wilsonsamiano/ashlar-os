@@ -253,12 +253,12 @@ const ACTIONS: [(&[&str], &str, &str); 17] = [
     (&["mute", "mute volume", "mute audio", "mute sound"], "wpctl set-mute @DEFAULT_AUDIO_SINK@ 1", "Muted."),
     (
         &["volume up", "turn up volume", "turn up the volume", "turn the volume up", "louder", "increase volume"],
-        "wpctl set-mute @DEFAULT_AUDIO_SINK@ 0; wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 10%+",
+        "ashlar-ctl volume up; ashlar-ctl volume up",
         "Turned the volume up.",
     ),
     (
         &["volume down", "turn down volume", "turn down the volume", "turn the volume down", "quieter", "lower volume", "decrease volume"],
-        "wpctl set-volume @DEFAULT_AUDIO_SINK@ 10%-",
+        "ashlar-ctl volume down; ashlar-ctl volume down",
         "Turned the volume down.",
     ),
     (
@@ -627,7 +627,7 @@ mod tests {
     fn does_simple_things_at_once() {
         let command = |said: &str| instant(said, "night").map(|done| done.command);
         for (said, wanted) in [
-            ("Turn the volume down.", "wpctl set-volume @DEFAULT_AUDIO_SINK@ 10%-"),
+            ("Turn the volume down.", "ashlar-ctl volume down; ashlar-ctl volume down"),
             ("Hey Airborne, set the volume to 50%.", "/usr/local/bin/ashlar-ctl volume set 50"),
             ("Volume 300 percent", "/usr/local/bin/ashlar-ctl volume set 100"),
             ("Could you please open the settings, please?", "/usr/local/bin/ashlar-settings"),

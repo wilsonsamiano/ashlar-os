@@ -56,7 +56,7 @@ pub fn fitted(ini: &str, output: &str, pixels: (u32, u32)) -> Option<String> {
 }
 
 /// The lines of this section, without its heading
-fn section(lines: &[String], heading: &str) -> Option<std::ops::Range<usize>> {
+pub(crate) fn section(lines: &[String], heading: &str) -> Option<std::ops::Range<usize>> {
     let start = lines.iter().position(|line| line == heading)? + 1;
     let end = lines[start..].iter().position(|line| line.starts_with('[')).map_or(lines.len(), |length| start + length);
     Some(start..end)

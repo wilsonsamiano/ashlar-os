@@ -167,9 +167,9 @@ pub fn serve(device: &Device, line: &str, mut input: impl Read) -> Result<String
             "Done".into()
         }
         Request::Volume(percent) => {
-            output(3, &["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "0"]);
-            let (worked, _) = output(3, &["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", &format!("{percent}%")]);
-            worked.then(|| "Done".to_string()).ok_or("Its volume could not be changed.")?
+            crate::sound::level_of(crate::sound::Kind::Output).ok_or("Its volume could not be changed.")?;
+            crate::sound::set_volume(percent.into());
+            "Done".into()
         }
         Request::Apps => {
             let app = |app: apps::App| object([("id", app.id.as_str().into()), ("title", app.title.as_str().into())]);

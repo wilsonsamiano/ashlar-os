@@ -10,7 +10,7 @@ use ashlar_native::store::{self, Installed};
 use ashlar_native::approve::{self, Safe};
 use ashlar_native::power::ChargeLimit;
 use ashlar_native::rest;
-use ashlar_native::{clipboard, clock, disk, json::Json, output, png, power, spawn, spawn_shell, theme, volume, wallpapers};
+use ashlar_native::{clipboard, clock, disk, json::Json, output, png, power, screens, spawn, spawn_shell, theme, wallpapers};
 use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::process::Command;
@@ -22,12 +22,12 @@ const SUPPORT: &str = "https://buymeacoffee.com/wilsonsamiano";
 /// Written by `faceunlock enroll`
 const FACE_FILE: &str = "/etc/keyboardpop/face/ashlar.npy";
 
-fn page() -> Object {
+pub fn page() -> Object {
     gtk::column(14).class("settings-content").margins(18, 18, 22)
 }
 
 /// Calls the function once the finger rests on a slider, so that not every step on the way is a program that runs.
-fn when_moved(slider: &Object, call: impl Fn(i64) + 'static) {
+pub fn when_moved(slider: &Object, call: impl Fn(i64) + 'static) {
     let (call, planned) = (Rc::new(call), Rc::new(Cell::new(false)));
     let moved = slider.clone();
     slider.on("value-changed", move |_| {
@@ -307,8 +307,20 @@ pub fn display() -> Object {
     let lock = switch(is_locked, |_| spawn(&["/usr/local/bin/ashlar-autorotate", "lock"]));
     let turn = button("Turn", || spawn(&["/usr/local/bin/ashlar-autorotate", "rotate"]));
 
-    page()
-        .with(&title("Brightness"))
+    let page = page();
+    // Only when there is another one
+    let page = match screens::mode() {
+        Some(mode) => {
+            let way = Pick::new(&screens::Mode::ALL, mode.id(), |id| {
+                if let Some(mode) = screens::Mode::from(id) {
+                    let _ = screens::set(mode);
+                }
+            });
+            page.with(&title("Other Screen")).with(&group(&[&line("Show", "Some laptops have a key for this, with two screens on it.", &way.list)]))
+        }
+        None => page,
+    };
+    page.with(&title("Brightness"))
         .with(&brightness)
         .with(&group(&[&line("Automatic", "Follows the light in the room. Moving the slider teaches it what you like.", &automatic)]))
         .with(&title("Night Light"))
@@ -335,6 +347,18 @@ const TOP_ROW: [(&str, &str); 6] = [
     ("Home to PgDn", "Moves in texts and on pages"),
 ];
 
+/// The same on the HP EliteBook
+const TOP_ROW_HP: [(&str, &str); 8] = [
+    ("Two screens", "Another screen: side by side, the same on both, or only this one"),
+    ("Brightness", "Makes the screen darker or brighter, one step at a time, or hold the key"),
+    ("Volume", "The sound of the speakers or headphones, like the buttons on the side"),
+    ("Microphone", "Switches it off, so that no app can hear anything, and on again"),
+    ("Calendar", "Opens the calendar in the taskbar"),
+    ("Screen", "Keyboard and pointer go to your other computer, and back (Ashlar Link)"),
+    ("Answer", "Microphone on"),
+    ("Hang up", "Microphone off"),
+];
+
 /// What `wayfire.ini` has with the Windows key
 const SHORTCUTS: [(&str, &str); 11] = [
     ("❖", "Start on the desktop, or back from Home"),
@@ -358,6 +382,7 @@ fn keys(list: &[(&str, &str)]) -> Object {
 }
 
 pub fn keyboard() -> Object {
+    let hp = Device::this().is_elitebook();
     let chosen = settings::brightness_step(&settings::load()).to_string();
     let steps = Pick::new(&[("2", "Small (2 %)"), ("5", "Normal (5 %)"), ("10", "Large (10 %)")], &chosen, |step| {
         settings::save("brightness_step", step.parse().unwrap_or(5.0));
@@ -369,12 +394,14 @@ pub fn keyboard() -> Object {
     page()
         .with(&title("On-Screen Keyboard"))
         .with(&group(&[&line("Size", "The button beside its arrow changes it, too. A floating one is moved by its top bar.", &size.list)]))
-        .with(&title("Top Row of the Type Cover"))
-        .with(&note(
+        .with(&title(if hp { "Top Row" } else { "Top Row of the Type Cover" }))
+        .with(&note(if hp {
+            "What the keys do that have a picture on them"
+        } else {
             "Look at the small light on the Fn key. Off: the top row does what is printed on it, such as volume and \
-             brightness. On: it sends F1 to F12 for apps that use them. Tap Fn to switch.",
-        ))
-        .with(&keys(&TOP_ROW))
+             brightness. On: it sends F1 to F12 for apps that use them. Tap Fn to switch."
+        }))
+        .with(&keys(if hp { &TOP_ROW_HP } else { &TOP_ROW }))
         .with(&group(&[&line("Brightness keys", "How far one press goes. Below 10 % it is never more than 2 %.", &steps.list)]))
         .with(&title("Shortcuts"))
         .with(&note("❖ is the Windows key."))
@@ -388,8 +415,9 @@ const FIND_HARDWARE: &str = r#"HW_ID=$(wpctl status | awk '/Sinks:/{s=1;next} /S
 const FIND_TUNED: &str = r#"EQ_ID=$(wpctl status | awk '/ashlar_surface_eq/ && /Audio\/Sink/{for(i=1;i<=NF;i++) if($i ~ /^[0-9]+\.$/){sub(/\.$/,"",$i); print $i; exit}}')"#;
 const FIND_VOLUME: &str = "VOL=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null | awk '{print $2}')";
 
-pub fn audio() -> Object {
-    let tuning = switch(settings::load().flag("speaker_dsp", true), |on| {
+/// The switch for the tuned speakers of the Surface Go 2
+pub fn studio_sound() -> Object {
+    switch(settings::load().flag("speaker_dsp", true), |on| {
         settings::save("speaker_dsp", on);
         let use_it = |id: &str| format!(r#"if [[ -n "${id}" ]]; then wpctl set-default "${id}"; wpctl set-mute "${id}" 0; [[ -n "$VOL" ]] && wpctl set-volume "${id}" "$VOL"; fi"#);
         spawn_shell(&if on {
@@ -398,25 +426,7 @@ pub fn audio() -> Object {
         } else {
             format!("{FIND_VOLUME}; {FIND_HARDWARE}; {}", use_it("HW_ID"))
         });
-    });
-
-    let slider = gtk::slider(0.0, 100.0, 5.0, 55.0);
-    let level = slider.clone();
-    gtk::in_background(|| volume(&output(2, &["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"]).1), move |now| {
-        if let Some(now) = now {
-            level.set_slider(now);
-        }
-        // Only from now on: showing the volume must not change it.
-        when_moved(&level, |percent| {
-            spawn_shell(&format!("wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 && wpctl set-volume @DEFAULT_AUDIO_SINK@ {percent}%"));
-        });
-    });
-    let page = page().with(&title("Volume")).with(&slider);
-    if !Device::this().is_surface() {
-        return page;
-    }
-    page.with(&title("Speakers"))
-        .with(&group(&[&line("Studio sound", "Warmer bass and clearer voices, tuned for the speakers of the Surface Go 2", &tuning)]))
+    })
 }
 
 // ---- Network

@@ -6,11 +6,9 @@
 //! The first reading is only remembered, so opening the shell does not flash the card.
 
 use crate::gtk::{self, Object, Screen, Style};
-use ashlar_native::output;
+use ashlar_native::sound::{Kind, level_of, subscribe};
 use std::cell::{Cell, RefCell};
 use std::io::{BufRead, BufReader};
-use std::os::unix::process::CommandExt;
-use std::process::{Child, ChildStdout, Command, Stdio};
 use std::rc::{Rc, Weak};
 use std::time::Duration;
 
@@ -23,11 +21,39 @@ pub struct Sound {
     pub muted: bool,
 }
 
-/// What `wpctl get-volume` prints: "Volume: 0.55 [MUTED]"
-pub fn sound(printed: &str) -> Option<Sound> {
-    let percent = ashlar_native::volume(printed)?.round().clamp(0.0, 100.0) as u8;
-    let muted = printed.split_whitespace().any(|word| word.eq_ignore_ascii_case("[MUTED]"));
-    Some(Sound { percent, muted })
+type Follower = Box<dyn Fn(Sound) -> bool>;
+
+thread_local! {
+    static NOW: Cell<Option<Sound>> = const { Cell::new(None) };
+    static FOLLOWERS: RefCell<Vec<Follower>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Calls the function now and whenever the volume changes, for as long as it returns true.
+pub fn follow(call: impl Fn(Sound) -> bool + 'static) {
+    if NOW.get().is_none_or(&call) {
+        FOLLOWERS.with_borrow_mut(|all| all.push(Box::new(call)));
+    }
+}
+
+fn tell_followers(sound: Sound) {
+    NOW.set(Some(sound));
+    // A follower may add another one.
+    let mut all = FOLLOWERS.take();
+    all.retain(|call| call(sound));
+    FOLLOWERS.with_borrow_mut(|new| {
+        all.append(new);
+        *new = all;
+    });
+}
+
+/// The icon for it in the taskbar
+pub fn symbol(sound: Sound) -> &'static str {
+    match sound {
+        Sound { muted: true, .. } | Sound { percent: 0, .. } => "audio-volume-muted-symbolic",
+        Sound { percent: ..34, .. } => "audio-volume-low-symbolic",
+        Sound { percent: ..67, .. } => "audio-volume-medium-symbolic",
+        _ => "audio-volume-high-symbolic",
+    }
 }
 
 fn mark(sound: Sound) -> &'static str {
@@ -116,8 +142,9 @@ impl Volume {
 pub fn start() -> std::io::Result<()> {
     let volume = Volume::open();
     let me = Rc::downgrade(&volume);
-    let updates = gtk::line(move |sound| {
-        if let Some(volume) = me.upgrade() {
+    let updates = gtk::line(move |(sound, changed)| {
+        tell_followers(sound);
+        if let Some(volume) = me.upgrade().filter(|_| changed) {
             volume.show_sound(sound);
         }
         true
@@ -135,8 +162,17 @@ pub fn show_brightness(percent: &str) -> String {
     "ok brightness".into()
 }
 
+/// The keys for a call
+pub fn show_microphone(on: bool) -> String {
+    let Some(card) = KEPT.with(|kept| kept.borrow().clone()) else { return "err no-screen".into() };
+    let level = Sound { percent: if on { 100 } else { 0 }, muted: !on };
+    card.show_level("🎤", if on { "Microphone on" } else { "Microphone off" }, level);
+    card.percent.set_text(if on { "On" } else { "Off" });
+    "ok microphone".into()
+}
+
 fn read_sound() -> Option<Sound> {
-    sound(&output(2, &["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"]).1)
+    level_of(Kind::Output).map(|now| Sound { percent: now.percent.round() as u8, muted: now.muted })
 }
 
 /// Sends `now` when it is not the first reading and not the same as the last one.
@@ -147,15 +183,19 @@ fn changed(last: &mut Option<Sound>, now: Sound) -> bool {
     }
 }
 
-fn tell(updates: &gtk::Line<Sound>, last: &mut Option<Sound>) {
+/// The sound, and whether it is to be shown in the card. Otherwise it is only for those who follow it.
+type Update = (Sound, bool);
+
+fn tell(updates: &gtk::Line<Update>, last: &mut Option<Sound>) {
+    let first = last.is_none();
     if let Some(now) = read_sound()
-        && changed(last, now)
+        && (changed(last, now) || first)
     {
-        updates.send(now);
+        updates.send((now, !first));
     }
 }
 
-fn watch(updates: gtk::Line<Sound>) {
+fn watch(updates: gtk::Line<Update>) {
     let mut last = None;
     tell(&updates, &mut last);
     loop {
@@ -169,7 +209,7 @@ fn watch(updates: gtk::Line<Sound>) {
         for line in BufReader::new(output).lines() {
             let Ok(line) = line else { break };
             // "sink-input" is an app playing, not the speaker level. A space keeps those out.
-            if line.contains(" on sink ") {
+            if line.contains(" on sink ") || line.contains(" on server") {
                 tell(&updates, &mut last);
             }
         }
@@ -180,38 +220,15 @@ fn watch(updates: gtk::Line<Sound>) {
     }
 }
 
-/// Lines from `pactl subscribe`, as they are printed. None when that cannot be started.
-fn subscribe() -> Option<(Child, ChildStdout)> {
-    let mut command = Command::new("stdbuf");
-    // A pipe would otherwise hold the lines back until a whole block was full.
-    command.args(["-oL", "pactl", "subscribe"]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
-    // SAFETY: this runs in the child, before pactl. PR_SET_PDEATHSIG (1) ends it when the shell ends,
-    // and that request is kept across exec.
-    unsafe {
-        command.pre_exec(|| {
-            unsafe extern "C" {
-                fn prctl(option: i32, signal: u64) -> i32;
-            }
-            prctl(1, 15);
-            Ok(())
-        });
-    }
-    let mut program = command.spawn().ok()?;
-    let output = program.stdout.take()?;
-    Some((program, output))
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{Sound, changed, sound};
+    use super::{Sound, changed, symbol};
 
     #[test]
-    fn reads_what_wpctl_prints() {
-        assert_eq!(sound("Volume: 0.55 [MUTED]"), Some(Sound { percent: 55, muted: true }));
-        assert_eq!(sound("Volume: 1.40\n"), Some(Sound { percent: 100, muted: false }));
-        assert_eq!(sound("Volume: 0.00"), Some(Sound { percent: 0, muted: false }));
-        assert_eq!(sound("Volume: 0.60"), Some(Sound { percent: 60, muted: false }));
-        assert_eq!((sound(""), sound("nope")), (None, None));
+    fn the_icon_shows_how_loud_it_is() {
+        let icon = |percent, muted| symbol(Sound { percent, muted });
+        assert_eq!(icon(60, true), icon(0, false));
+        assert_eq!([icon(5, false), icon(50, false), icon(100, false)], ["audio-volume-low-symbolic", "audio-volume-medium-symbolic", "audio-volume-high-symbolic"]);
     }
 
     #[test]

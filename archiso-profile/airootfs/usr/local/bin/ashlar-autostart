@@ -53,7 +53,8 @@ sudo -n /usr/local/sbin/ashlar-power auto >/dev/null 2>&1 &
                     [[ -n "$HW_ID" ]] && wpctl set-mute "$HW_ID" 0 >/dev/null 2>&1 && wpctl set-volume "$HW_ID" 1.0 >/dev/null 2>&1 || true
                     wpctl set-default "$EQ_ID" 2>/dev/null || true
                 fi
-            elif [[ -n "$HW_ID" ]]; then
+            # On other devices only that one is replaced. What the user chose in Settings stays.
+            elif [[ -n "$HW_ID" && "$(pactl get-default-sink 2>/dev/null)" == "ashlar_surface_eq" ]]; then
                 wpctl set-default "$HW_ID" 2>/dev/null || true
             fi
             wpctl set-mute @DEFAULT_AUDIO_SINK@ 0

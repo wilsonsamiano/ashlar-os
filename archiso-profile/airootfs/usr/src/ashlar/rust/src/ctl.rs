@@ -6,7 +6,7 @@ use crate::power::ChargeLimit;
 use crate::recipes::program;
 use crate::snapshots::{Snapshots, mount_card};
 use crate::wayfire::Wayfire;
-use crate::{browser, clock, detached, home, media, output, quote_word, remote, runtime_dir, settings, tell_shell, used_memory, whole_memory};
+use crate::{browser, clock, detached, home, media, output, screens, sound, quote_word, remote, runtime_dir, settings, tell_shell, used_memory, whole_memory};
 use std::fs::{self, File};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -21,7 +21,8 @@ pub const USAGE: &str = "Usage: ashlar-ctl <command>
   click <x> <y> [right] | doubleclick <x> <y> | move <x> <y> | scroll [up|down] [steps] | type <text> | key <alt+F4>
   home | start | rail | switcher | cascade | desktop | blackout [open|close|toggle] | lock | super
   snap <left|right|max> [window] | fullscreen <window> | show-desktop
-  rotate | gamemode [enter|exit] | volume [get|set <percent>|mute] | brightness [get|set <percent>|up|down]
+  rotate | gamemode [enter|exit] | screens [next|extend|same|only]
+  volume [get|set <percent>|up|down|mute] | microphone [on|off|toggle] | equalizer [on|off] | brightness [get|set <percent>|up|down]
   media <play-pause|next|previous> | charge-limit [80|full]
   browser [url <address>] | youtube [search <words>] | games | keyboard | update | power <reboot|poweroff|suspend>
   reload [all|css|wayfire|shell|gestures|autorotate|prism-bar] | rebuild | snapshot [note] | rollback";
@@ -496,9 +497,19 @@ pub fn command(name: &str, words: &[&str]) -> Done {
         ("volume", "" | "get") => println!("{}", volume()),
         ("volume", "mute") => return run(&["wpctl", "set-mute", SOUND, "toggle"]),
         ("volume", "set") if words.len() > 1 => {
-            run(&["wpctl", "set-mute", SOUND, "0"])?;
-            return run(&["wpctl", "set-volume", SOUND, &percent(words[1])]);
+            let percent = percent(words[1]).trim_end_matches('%').parse().map_err(|_| format!("not a percentage: {}", words[1]))?;
+            sound::set_volume(percent);
         }
+        ("volume", way @ ("up" | "down")) => sound::step(way == "up"),
+        ("microphone", what @ ("" | "on" | "off" | "toggle")) => return microphone(what),
+        // What `ashlar-equalizer.service` runs
+        ("equalizer", "run") => return Err(sound::run_equalizer().to_string()),
+        ("equalizer", what @ ("on" | "off")) => {
+            if !sound::turn_equalizer(what == "on") {
+                return Err("the equalizer could not be switched".into());
+            }
+        }
+        ("screens", what) => return arrange_screens(what),
         ("brightness", "set") if words.len() > 1 => return run(&["brightnessctl", "set", &percent(words[1])]),
         ("brightness", way @ ("up" | "down")) => return step_brightness(way == "up"),
         ("media", what) => return worked(media::press(what)?),
@@ -516,12 +527,50 @@ pub fn command(name: &str, words: &[&str]) -> Done {
         }
         ("power", what @ ("reboot" | "poweroff" | "suspend")) => return become_program(&["systemctl", what], &[]),
         ("help" | "--help" | "-h", _) => println!("{USAGE}"),
-        ("volume" | "brightness" | "power", _) => {
+        ("volume" | "brightness" | "power" | "microphone" | "equalizer", _) => {
             return Err(format!("this makes no sense: {name} {}", words.iter().map(|word| quote_word(word)).collect::<Vec<_>>().join(" ")));
         }
         _ => return Err(format!("unknown command: {name}")),
     }
     Ok(0)
+}
+
+/// The keys for a call: the microphone on or off, with a card that shows it
+fn microphone(what: &str) -> Done {
+    let muted = sound::level_of(sound::Kind::Input).ok_or("there is no microphone")?.muted;
+    let mute = match what {
+        "on" => false,
+        "off" => true,
+        "toggle" => !muted,
+        _ => {
+            println!("{}", if muted { "off" } else { "on" });
+            return Ok(0);
+        }
+    };
+    sound::mute(sound::Kind::Input, mute);
+    tell_shell("microphone", if mute { "off" } else { "on" });
+    Ok(0)
+}
+
+fn arrange_screens(what: &str) -> Done {
+    let now = screens::mode();
+    let wanted = match (what, now) {
+        ("", Some(now)) => {
+            println!("{}", now.id());
+            return Ok(0);
+        }
+        ("" | "next", None) => Err("No other screen is connected.".to_string()),
+        ("next", Some(now)) => Ok(now.next()),
+        (id, _) => screens::Mode::from(id).ok_or(format!("unknown: {id}")),
+    };
+    // Started by a key, so the answer has to be on the screen.
+    match wanted.and_then(|mode| screens::set(mode).map(|()| mode)) {
+        Ok(mode) => run(&["notify-send", "-t", "3000", "Screens", mode.name()]),
+        Err(why) => {
+            run(&["notify-send", "-t", "3000", "Screens", &why])?;
+            Err(why)
+        }
+    }
 }
 
 /// The brightness keys: a step, and a card that shows it
@@ -647,7 +696,7 @@ mod tests {
 
     #[test]
     fn says_what_is_wrong() {
-        for words in [&["pong"][..], &["power", "nap"], &["media"], &["media", "louder"], &["volume", "set"], &["reload", "pong"], &["click", "5"], &["key", "hyper+w"], &["fullscreen"]] {
+        for words in [&["pong"][..], &["power", "nap"], &["media"], &["media", "louder"], &["volume", "set"], &["volume", "louder"], &["microphone", "loud"], &["equalizer"], &["reload", "pong"], &["click", "5"], &["key", "hyper+w"], &["fullscreen"]] {
             assert!(command(words[0], &words[1..]).is_err(), "{words:?}");
         }
     }

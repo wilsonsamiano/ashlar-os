@@ -1,6 +1,7 @@
 //! The taskbar of the glass desktop: Start, pinned apps, open windows, Wi-Fi, battery and clock.
 //! Its menus are in menus.rs.
 
+use crate::volume;
 use crate::gtk::{self, Align, Object, Screen, Style};
 use ashlar_native::apps::{self, App, Icons, launchable};
 use ashlar_native::json::Json;
@@ -64,6 +65,7 @@ pub struct Taskbar {
     windows_box: Object,
     update: Object,
     network: Object,
+    sound: Object,
     battery: Object,
     battery_icon: Object,
     battery_text: Object,
@@ -110,6 +112,7 @@ impl Taskbar {
             windows_box: gtk::row(6).valign(Align::Center).margins(0, 8, 0),
             update: gtk::button("⬆ Update").class("prism-pill-green").valign(Align::Center),
             network: gtk::icon_button(Network::Offline.icon()).class("prism-ql").valign(Align::Center).tooltip("Wi-Fi"),
+            sound: gtk::icon_button("audio-volume-medium-symbolic").class("prism-ql").valign(Align::Center).tooltip("Sound"),
             battery: gtk::button("").class("prism-ql").valign(Align::Center),
             battery_icon: gtk::icon_or("battery-level-50-symbolic", 17, ""),
             battery_text: gtk::label("--%").class("prism-bat-pct"),
@@ -166,11 +169,14 @@ impl Taskbar {
         self.starts(&dark, "/usr/local/bin/ashlar-blackout");
         tray = tray.with(&self.keyboard).with(&dark.tooltip("Screen Off"));
         self.on_click(&self.network, Taskbar::wifi_menu);
+        self.on_click(&self.sound, Taskbar::sound_menu);
+        let me = self.me.clone();
+        volume::follow(move |sound| me.upgrade().inspect(|taskbar| taskbar.show_sound(sound)).is_some());
         self.battery.set_button_child(&gtk::row(4).with(&self.battery_icon).with(&self.battery_text));
         self.on_click(&self.battery, Taskbar::battery_menu);
         let clock = gtk::button_with(&self.clock).class("prism-ql").valign(Align::Center);
         self.on_click(&clock, Taskbar::calendar_menu);
-        let tray = tray.with(&self.network).with(&self.battery).with(&clock);
+        let tray = tray.with(&self.network).with(&self.sound).with(&self.battery).with(&clock);
 
         self.show_desktop.set_tooltip("Show desktop (click again to restore windows)");
         self.show_desktop.show(self.config.borrow().show_desktop);
@@ -228,6 +234,11 @@ impl Taskbar {
             }
             self.read_windows(); // The compositor tells about changes. This is in case one was missed.
         }
+    }
+
+    fn show_sound(&self, sound: volume::Sound) {
+        self.sound.set_button_icon(volume::symbol(sound));
+        self.sound.set_tooltip(&if sound.muted { "Sound off".to_string() } else { format!("Volume {}%", sound.percent) });
     }
 
     fn show_battery(&self) {

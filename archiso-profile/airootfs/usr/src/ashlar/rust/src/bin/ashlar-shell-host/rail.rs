@@ -261,7 +261,7 @@ impl Rail {
                 slider.set_slider(volume);
             }
             rail.on_slide(&slider, |percent| {
-                format!("wpctl set-mute @DEFAULT_AUDIO_SINK@ 0; wpctl set-volume @DEFAULT_AUDIO_SINK@ {percent}%")
+                format!("/usr/local/bin/ashlar-ctl volume set {percent}")
             });
         });
         let light = gtk::slider(1.0, 100.0, 5.0, power::brightness());

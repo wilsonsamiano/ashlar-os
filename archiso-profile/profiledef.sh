@@ -96,6 +96,7 @@ file_permissions=(
   ["/usr/local/bin/ashlar-link-window"]="0:0:0755"
   ["/usr/local/bin/ashlar-theme"]="0:0:0755"
   ["/usr/local/bin/ashlar-wallpaper"]="0:0:0755"
+  ["/usr/local/bin/ashlar-wallpaper-video"]="0:0:0755"
   ["/usr/local/bin/ashlar-open"]="0:0:0755"
   ["/usr/local/bin/ashlar-nightlight"]="0:0:0755"
   ["/usr/local/bin/localsend"]="0:0:0755"

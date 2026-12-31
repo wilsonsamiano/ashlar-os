@@ -166,7 +166,10 @@ fn background(saved: &Json) -> (Object, Object) {
             window::pick_picture(&window, "Choose a Background", move |file| new(New::File(file)));
         }
     });
-    (grid, line_with("Your own picture", Some(&state), &choose))
+    let moves = [saved.text("wallpaper_moves"), "charging"].into_iter().find(|moves| !moves.is_empty()).unwrap_or_default().to_string();
+    let moves = Pick::new(&[("charging", "While charging"), ("always", "Always"), ("never", "Never")], &moves, |moves| settings::save("wallpaper_moves", moves));
+    let moves = line("Movement", "Garden Paradise moves while you see the desktop", &moves.list);
+    (grid, gtk::column(0).class("group").with(&line_with("Your own picture", Some(&state), &choose)).with(&moves))
 }
 
 pub fn look() -> Object {
@@ -238,7 +241,7 @@ pub fn look() -> Object {
     page()
         .with(&title("Background"))
         .with(&pictures)
-        .with(&group(&[&own_picture]))
+        .with(&own_picture)
         .with(&title("Colors"))
         .with(&grid)
         .with(&look.status)

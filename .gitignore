@@ -40,6 +40,7 @@ archiso-profile/airootfs/usr/local/bin/ashlar-rest
 archiso-profile/airootfs/usr/local/bin/ashlar-link
 archiso-profile/airootfs/usr/local/bin/ashlar-link-window
 archiso-profile/airootfs/usr/local/bin/ashlar-wallpaper
+archiso-profile/airootfs/usr/local/bin/ashlar-wallpaper-video
 archiso-profile/airootfs/usr/local/bin/ashlar-open
 archiso-profile/airootfs/usr/local/bin/ashlar-home
 archiso-profile/airootfs/usr/local/bin/ashlar-rail

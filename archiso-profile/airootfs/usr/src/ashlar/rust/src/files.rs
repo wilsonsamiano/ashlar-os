@@ -9,6 +9,7 @@
 use crate::json::Json;
 use crate::{clock, home, output};
 use std::cmp::Ordering;
+use std::collections::HashMap;
 use std::ffi::{CString, OsStr, OsString, c_char, c_int};
 use std::fs::{self, File, Metadata};
 use std::io::{self, Read, Write};
@@ -105,9 +106,79 @@ impl Entry {
 
     /// Whether a small picture of it can be shown
     pub fn is_picture(&self) -> bool {
-        let ending = self.path.extension().map(|end| end.to_string_lossy().to_lowercase()).unwrap_or_default();
+        let ending = self.ending();
         !self.folder && self.size < 60_000_000 && ["jpg", "jpeg", "png", "gif", "webp", "bmp", "svg", "avif", "heic", "heif", "jxl", "tif", "tiff"].contains(&ending.as_str())
     }
+
+    pub fn ending(&self) -> String {
+        self.path.extension().map(|end| end.to_string_lossy().to_lowercase()).unwrap_or_default()
+    }
+
+    pub fn is_archive(&self) -> bool {
+        !self.folder && is_archive_name(&self.name)
+    }
+
+    pub fn is_installable(&self) -> bool {
+        !self.folder
+            && matches!(
+                crate::downloads::Kind::of(&self.path),
+                crate::downloads::Kind::AppImage | crate::downloads::Kind::Flatpak | crate::downloads::Kind::Package
+            )
+    }
+
+    pub fn matches_filter(&self, filter: Filter) -> bool {
+        if filter == Filter::All {
+            return true;
+        }
+        if filter == Filter::Folders {
+            return self.folder;
+        }
+        if self.folder {
+            return false;
+        }
+        let end = self.ending();
+        match filter {
+            Filter::All | Filter::Folders => true,
+            Filter::Pictures => ["jpg", "jpeg", "png", "gif", "webp", "bmp", "svg", "avif", "tif", "tiff", "heic", "ico"].contains(&end.as_str()),
+            Filter::Documents => [
+                "pdf", "txt", "md", "rtf", "doc", "docx", "odt", "xls", "xlsx", "ods", "csv", "ppt", "pptx", "odp", "epub",
+            ]
+            .contains(&end.as_str()),
+            Filter::Audio => ["mp3", "flac", "wav", "ogg", "opus", "m4a", "aac", "wma"].contains(&end.as_str()),
+            Filter::Videos => ["mp4", "mkv", "webm", "mov", "avi", "m4v", "ts", "ogv"].contains(&end.as_str()),
+            Filter::Archives => is_archive_name(&self.name) || ["iso", "img", "dmg"].contains(&end.as_str()),
+            Filter::Code => [
+                "rs", "py", "js", "ts", "tsx", "jsx", "c", "cc", "cpp", "h", "hpp", "go", "sh", "bash", "zsh", "html", "css", "json",
+                "toml", "yaml", "yml", "xml", "sql", "lua", "rb", "java", "kt", "swift",
+            ]
+            .contains(&end.as_str()),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Filter {
+    All,
+    Folders,
+    Documents,
+    Pictures,
+    Audio,
+    Videos,
+    Archives,
+    Code,
+}
+
+impl Filter {
+    pub const ALL: [(Filter, &'static str); 8] = [
+        (Filter::All, "All"),
+        (Filter::Folders, "Folders"),
+        (Filter::Documents, "Documents"),
+        (Filter::Pictures, "Pictures"),
+        (Filter::Audio, "Audio"),
+        (Filter::Videos, "Videos"),
+        (Filter::Archives, "Archives"),
+        (Filter::Code, "Code"),
+    ];
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -147,27 +218,41 @@ pub fn compare_names(one: &str, other: &str) -> Ordering {
 
 /// Folders come first.
 pub fn sort(entries: &mut [Entry], by: Sort) {
-    let ending = |entry: &Entry| entry.path.extension().map(|end| end.to_string_lossy().to_lowercase()).unwrap_or_default();
+    sort_ordered(entries, by, false);
+}
+
+/// Folders come first; within folders and within files, `reversed` flips the order.
+pub fn sort_ordered(entries: &mut [Entry], by: Sort, reversed: bool) {
     entries.sort_by(|a, b| {
         let order = match by {
             Sort::Name => Ordering::Equal,
             Sort::Newest => b.changed.cmp(&a.changed),
             Sort::Largest => b.size.cmp(&a.size),
-            Sort::Kind => ending(a).cmp(&ending(b)),
+            Sort::Kind => a.ending().cmp(&b.ending()),
         };
-        b.folder.cmp(&a.folder).then(order).then_with(|| compare_names(&a.name, &b.name))
+        let within = order.then_with(|| compare_names(&a.name, &b.name));
+        b.folder.cmp(&a.folder).then(if reversed { within.reverse() } else { within })
     });
 }
 
 pub fn list(folder: &Path, hidden: bool, by: Sort) -> Result<Vec<Entry>> {
+    list_ordered(folder, hidden, by, false)
+}
+
+pub fn list_ordered(folder: &Path, hidden: bool, by: Sort, reversed: bool) -> Result<Vec<Entry>> {
     let files = fs::read_dir(folder).map_err(|error| why(&error))?;
     let mut entries: Vec<Entry> = files.flatten().filter_map(|file| Entry::new(file.path())).filter(|entry| hidden || !entry.hidden).collect();
-    sort(&mut entries, by);
+    sort_ordered(&mut entries, by, reversed);
     Ok(entries)
 }
 
 /// Everything below the folder with these words in its name, up to `most`. Links are not followed.
 pub fn search(folder: &Path, words: &str, hidden: bool, most: usize, stop: &AtomicBool) -> Vec<Entry> {
+    search_filtered(folder, words, Filter::All, hidden, most, stop)
+}
+
+/// Everything below the folder matching `words` and `filter`, up to `most`. Links are not followed.
+pub fn search_filtered(folder: &Path, words: &str, filter: Filter, hidden: bool, most: usize, stop: &AtomicBool) -> Vec<Entry> {
     let words: Vec<String> = words.to_lowercase().split_whitespace().map(String::from).collect();
     let mut found = Vec::new();
     // The ones near the top come first.
@@ -187,11 +272,48 @@ pub fn search(folder: &Path, words: &str, hidden: bool, most: usize, stop: &Atom
             if file.file_type().is_ok_and(|kind| kind.is_dir()) && !no_files {
                 folders.push_back(path.clone());
             }
-            if words.iter().all(|word| name.contains(word)) {
-                found.extend(Entry::new(path));
+            if words.iter().all(|word| name.contains(word))
+                && let Some(entry) = Entry::new(path).filter(|entry| entry.matches_filter(filter))
+            {
+                found.push(entry);
             }
         }
     }
+    found
+}
+
+/// Recently changed files under `root` (skipping caches and build trees), newest first.
+pub fn recent_files(root: &Path, hidden: bool, most: usize, stop: &AtomicBool) -> Vec<Entry> {
+    const SKIP: [&str; 11] = [".cache", ".local", ".cargo", ".rustup", ".git", ".npm", ".mozilla", "node_modules", "target", "__pycache__", "Trash"];
+    let mut found = Vec::new();
+    let mut scanned = 0usize;
+    let mut folders = std::collections::VecDeque::from([root.to_path_buf()]);
+    while let Some(folder) = folders.pop_front() {
+        for file in fs::read_dir(&folder).into_iter().flatten().flatten() {
+            if stop.load(Order::Relaxed) || scanned >= 25_000 {
+                break;
+            }
+            scanned += 1;
+            let raw_name = file.file_name();
+            let name = raw_name.to_string_lossy();
+            if (!hidden && name.starts_with('.')) || SKIP.contains(&name.as_ref()) {
+                continue;
+            }
+            let Ok(kind) = file.file_type() else { continue };
+            if kind.is_dir() {
+                folders.push_back(file.path());
+            } else if kind.is_file()
+                && let Some(entry) = Entry::new(file.path())
+            {
+                found.push(entry);
+            }
+        }
+        if stop.load(Order::Relaxed) || scanned >= 25_000 {
+            break;
+        }
+    }
+    found.sort_by(|a, b| b.changed.cmp(&a.changed).then_with(|| compare_names(&a.name, &b.name)));
+    found.truncate(most);
     found
 }
 
@@ -244,12 +366,18 @@ fn when(time: SystemTime) -> String {
     clock::text_at(seconds, format)
 }
 
-/// How many bytes still fit on the drive with this folder
-pub fn free_room(folder: &Path) -> Option<u64> {
+/// How many bytes still fit on the drive with this folder, and how large the drive is in total
+pub fn room_of(folder: &Path) -> Option<(u64, u64)> {
     let path = c_path(folder).ok()?;
     let mut room = Room::default();
     // SAFETY: the path ends with a zero, and the struct is as large as that of the system, or larger.
-    (unsafe { statvfs(path.as_ptr(), &mut room) } == 0).then(|| room.available.saturating_mul(room.fragment))
+    (unsafe { statvfs(path.as_ptr(), &mut room) } == 0)
+        .then(|| (room.available.saturating_mul(room.fragment), room.blocks.saturating_mul(room.fragment)))
+}
+
+/// How many bytes still fit on the drive with this folder
+pub fn free_room(folder: &Path) -> Option<u64> {
+    room_of(folder).map(|(free, _)| free)
 }
 
 // ---- Names
@@ -840,6 +968,7 @@ pub fn places() -> Vec<(String, &'static str, PathBuf)> {
     let own = fs::read_to_string(home(".config/user-dirs.dirs")).unwrap_or_default();
     let mut places = vec![("Home".to_string(), "user-home", home(""))];
     for (key, usual, icon) in [
+        ("DESKTOP", "Desktop", "user-desktop"),
         ("DOCUMENTS", "Documents", "folder-documents"),
         ("DOWNLOAD", "Downloads", "folder-download"),
         ("PICTURES", "Pictures", "folder-pictures"),
@@ -861,6 +990,7 @@ pub struct Drive {
     /// For example /dev/sda1
     pub device: String,
     pub name: String,
+    pub size: u64,
     /// The folder where it is, once it was opened
     pub place: Option<PathBuf>,
 }
@@ -899,6 +1029,7 @@ fn drives_in(blocks: &Json) -> Vec<Drive> {
             drives.push(Drive {
                 device: part.text("path").into(),
                 name: label.unwrap_or_else(|| format!("{} drive", size_text(size))),
+                size,
                 place: mounts(part).into_iter().next().map(PathBuf::from),
             });
         }
@@ -962,6 +1093,656 @@ pub fn from_clipboard(text: &str) -> Option<(Vec<PathBuf>, bool)> {
     };
     let paths: Vec<PathBuf> = lines.map(str::trim).filter(|line| line.starts_with("file://")).map(from_address).collect();
     (!paths.is_empty()).then_some((paths, cut))
+}
+
+/// Files from a standard `text/uri-list` payload (drag-and-drop or other apps' clipboards)
+pub fn from_uri_list(text: &str) -> Vec<PathBuf> {
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#') && line.starts_with("file://"))
+        .map(from_address)
+        .collect()
+}
+
+/// Resolves a typed path (`~`, `~/Documents`, `/etc`, `file:///...`, or relative to `current`)
+pub fn resolve_typed_path(typed: &str, current: &Path) -> PathBuf {
+    let trimmed = typed.trim();
+    if trimmed == "~" {
+        home("")
+    } else if let Some(rest) = trimmed.strip_prefix("~/") {
+        home(rest)
+    } else if trimmed.starts_with("file://") {
+        from_address(trimmed)
+    } else {
+        let path = Path::new(trimmed);
+        if path.is_absolute() { path.to_path_buf() } else { current.join(path) }
+    }
+}
+
+// ---- New files, duplicates, links and batch rename
+
+pub fn make_file(folder: &Path, name: &str, contents: &str, executable: bool) -> Result<PathBuf> {
+    valid_name(name)?;
+    let path = folder.join(name);
+    let mut file = match fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+            return Err(format!("There is already something with the name {name}."));
+        }
+        Err(error) => return Err(format!("The file could not be made: {}.", why(&error))),
+        Ok(file) => file,
+    };
+    if let Err(error) = file.write_all(contents.as_bytes()) {
+        let _ = fs::remove_file(&path);
+        return Err(format!("The file could not be written: {}.", why(&error)));
+    }
+    if executable {
+        let _ = file.set_permissions(fs::Permissions::from_mode(0o755));
+    }
+    Ok(path)
+}
+
+/// Duplicates each file or folder in its own folder without overwriting anything.
+pub fn duplicate_all(sources: &[PathBuf], work: &Work) -> Outcome {
+    let mut outcome = Outcome::default();
+    let (bytes, _) = measure(sources, &work.stop);
+    work.all.store(bytes, Order::Relaxed);
+    if let Some(first_folder) = sources.first().and_then(|path| path.parent())
+        && let Some(room) = free_room(first_folder).filter(|room| *room < bytes)
+    {
+        outcome.errors.push(format!("There is not enough room: this needs {}, and {} are free.", size_text(bytes), size_text(room)));
+        return outcome;
+    }
+    let mut touched_folder = None;
+    for source in sources {
+        if work.stop.load(Order::Relaxed) {
+            break;
+        }
+        let target = free_name(source);
+        match copy_to(source, &target, work) {
+            Ok(place) => {
+                outcome.done += 1;
+                touched_folder = place.parent().map(Path::to_path_buf);
+                outcome.undo.push(Undo::Made(place));
+            }
+            Err(error) if error.ends_with(STOPPED) => break,
+            Err(error) => outcome.errors.push(error),
+        }
+    }
+    if let Some(folder) = touched_folder
+        && outcome.done > 0
+        && let Err(error) = on_the_drive(&folder)
+    {
+        outcome.errors.push(error);
+    }
+    outcome
+}
+
+/// Creates symbolic links (shortcuts) in `folder` pointing to each target.
+pub fn link_all(targets: &[PathBuf], folder: &Path) -> Outcome {
+    let mut outcome = Outcome::default();
+    for target in targets {
+        let Some(raw_name) = target.file_name() else {
+            outcome.errors.push("This cannot be linked.".into());
+            continue;
+        };
+        let desired = if target.parent() == Some(folder) {
+            let text = raw_name.to_string_lossy();
+            let stem = if target.is_dir() { text.len() } else { stem_length(&text) };
+            folder.join(format!("{} link{}", &text[..stem], &text[stem..]))
+        } else {
+            folder.join(raw_name)
+        };
+        let link_path = free_name(&desired);
+        match symlink(target, &link_path) {
+            Ok(()) => {
+                outcome.done += 1;
+                outcome.undo.push(Undo::Made(link_path));
+            }
+            Err(error) => outcome.errors.push(format!("{}: {}", name_of(target), why(&error))),
+        }
+    }
+    outcome
+}
+
+#[derive(Clone, Debug)]
+pub enum BatchMode {
+    /// "Photo" starting at 1 -> "Photo 1.jpg", "Photo 2.jpg"
+    Numbered { base: String, start: usize },
+    /// Replaces `find` with `with` in each item's name
+    Replace { find: String, with: String },
+}
+
+/// Renames several items safely as one undoable step, handling cyclic renames without collisions.
+pub fn batch_rename(paths: &[PathBuf], mode: &BatchMode) -> Result<Outcome> {
+    if paths.is_empty() {
+        return Ok(Outcome::default());
+    }
+    match mode {
+        BatchMode::Numbered { base, .. } if base.trim().is_empty() => return Err("Type a base name first.".into()),
+        BatchMode::Replace { find, .. } if find.is_empty() => return Err("Type the text to replace first.".into()),
+        _ => {}
+    }
+    let source_set: std::collections::HashSet<PathBuf> = paths.iter().cloned().collect();
+    let mut planned: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let mut target_set: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
+    for (index, old) in paths.iter().enumerate() {
+        let current = name_of(old);
+        let is_folder = old.symlink_metadata().is_ok_and(|meta| meta.is_dir());
+        let new_name = match mode {
+            BatchMode::Numbered { base, start } => {
+                let stem = if is_folder { current.len() } else { stem_length(&current) };
+                format!("{} {}{}", base.trim(), start.saturating_add(index), &current[stem..])
+            }
+            BatchMode::Replace { find, with } => current.replace(find, with),
+        };
+        valid_name(&new_name)?;
+        let next = old.with_file_name(&new_name);
+        if !target_set.insert(next.clone()) {
+            return Err(format!("Two items would end up named {new_name}."));
+        }
+        if next != *old && !source_set.contains(&next) && is_there(&next) {
+            return Err(format!("There is already something with the name {new_name}."));
+        }
+        if next != *old {
+            planned.push((old.clone(), next));
+        }
+    }
+    // When one gets the name that another one still has, all go to a name in between first.
+    let chained = planned.iter().any(|(_, next)| source_set.contains(next));
+    let mut steps: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let count = planned.len();
+    if chained {
+        let between = |index: usize, old: &Path| free_name(&old.with_file_name(format!(".ashlar-rename-{}-{index}", std::process::id())));
+        let names: Vec<PathBuf> = planned.iter().enumerate().map(|(index, (old, _))| between(index, old)).collect();
+        steps.extend(planned.iter().zip(&names).map(|((old, _), name)| (old.clone(), name.clone())));
+        steps.extend(planned.into_iter().zip(names).map(|((_, next), name)| (name, next)));
+    } else {
+        steps = planned;
+    }
+    for (at, (from, to)) in steps.iter().enumerate() {
+        if let Err(error) = rename_new(from, to) {
+            // Exactly the way back, or something would keep a name in between, where nobody sees it.
+            for (from, to) in steps[..at].iter().rev() {
+                let _ = rename_new(to, from);
+            }
+            let old = &steps[if chained { at % count } else { at }].0;
+            return about(old, Err(error));
+        }
+    }
+    let undo = steps.into_iter().map(|(from, to)| Undo::Moved(to, from)).collect();
+    Ok(Outcome { done: count, undo, ..Outcome::default() })
+}
+
+// ---- Archives (ZIP, TAR.GZ, TAR.ZST, 7Z, RAR via bsdtar)
+
+const ARCHIVE_ENDINGS: [&str; 13] = [
+    ".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.zst", ".tzst", ".tar.bz2", ".tbz2", ".tar", ".zip", ".7z", ".rar", ".cbz",
+];
+
+pub fn is_archive_name(name: &str) -> bool {
+    let small = name.to_ascii_lowercase();
+    ARCHIVE_ENDINGS.iter().any(|ending| small.len() > ending.len() && small.ends_with(ending))
+}
+
+pub fn archive_stem(name: &str) -> &str {
+    let small = name.to_ascii_lowercase();
+    for ending in ARCHIVE_ENDINGS {
+        if small.len() > ending.len() && small.ends_with(ending) {
+            return &name[..name.len() - ending.len()];
+        }
+    }
+    &name[..stem_length(name)]
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ArchiveKind {
+    Zip,
+    TarGz,
+    TarZst,
+}
+
+impl ArchiveKind {
+    pub const ALL: [(ArchiveKind, &'static str); 3] = [
+        (ArchiveKind::Zip, ".zip"),
+        (ArchiveKind::TarGz, ".tar.gz"),
+        (ArchiveKind::TarZst, ".tar.zst"),
+    ];
+
+    pub fn extension(self) -> &'static str {
+        match self {
+            ArchiveKind::Zip => ".zip",
+            ArchiveKind::TarGz => ".tar.gz",
+            ArchiveKind::TarZst => ".tar.zst",
+        }
+    }
+}
+
+fn run_cancellable(command: &mut std::process::Command, work: &Work) -> Result {
+    use std::process::Stdio;
+    let mut child = command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().map_err(|error| why(&error))?;
+    // Read all the time: with many warnings nobody reads, the tool would wait forever.
+    let said = child.stderr.take().map(|mut said| {
+        std::thread::spawn(move || {
+            let (mut first, mut rest) = (Vec::new(), [0; 4096]);
+            while let Ok(size @ 1..) = said.read(&mut rest) {
+                if first.len() < 4096 {
+                    first.extend(&rest[..size]);
+                }
+            }
+            String::from_utf8_lossy(&first).into_owned()
+        })
+    });
+    loop {
+        if work.stop.load(Order::Relaxed) {
+            crate::terminate(&child);
+            let _ = child.wait();
+            return Err(STOPPED.into());
+        }
+        match child.try_wait().map_err(|error| why(&error))? {
+            Some(status) if status.success() => return Ok(()),
+            Some(_) => {
+                let stderr = said.and_then(|said| said.join().ok()).unwrap_or_default();
+                let line = stderr.lines().next().unwrap_or("the archive tool failed").trim();
+                return Err(if line.is_empty() { "The archive could not be processed.".into() } else { line.to_string() });
+            }
+            None => std::thread::sleep(std::time::Duration::from_millis(40)),
+        }
+    }
+}
+
+/// Packs `sources` into a new archive inside `folder`, atomically and without overwriting anything.
+pub fn compress_archive(sources: &[PathBuf], folder: &Path, name: &str, kind: ArchiveKind, work: &Work) -> Outcome {
+    let mut outcome = Outcome::default();
+    if sources.is_empty() {
+        return outcome;
+    }
+    let trimmed = name.trim();
+    let final_name = if trimmed.to_ascii_lowercase().ends_with(kind.extension()) {
+        trimmed.to_string()
+    } else {
+        format!("{trimmed}{}", kind.extension())
+    };
+    if let Err(error) = valid_name(&final_name) {
+        outcome.errors.push(error);
+        return outcome;
+    }
+    let mut names = std::collections::HashSet::new();
+    if let Some(twice) = sources.iter().find(|source| !names.insert(source.file_name())) {
+        // In an archive the second would take the place of the first.
+        outcome.errors.push(format!("Two of these have the name {}. Rename one first.", name_of(twice)));
+        return outcome;
+    }
+    let temp = free_name(&folder.join(format!(".ashlar-pack-{}{}", std::process::id(), kind.extension())));
+    let mut cmd = std::process::Command::new("bsdtar");
+    match kind {
+        ArchiveKind::Zip => {
+            cmd.args(["--format", "zip", "-cf"]).arg(&temp);
+        }
+        ArchiveKind::TarGz => {
+            cmd.arg("-czf").arg(&temp);
+        }
+        ArchiveKind::TarZst => {
+            cmd.args(["--zstd", "-cf"]).arg(&temp);
+        }
+    }
+    for source in sources {
+        let Some(parent) = source.parent() else { continue };
+        let Some(file_name) = source.file_name() else { continue };
+        work.is_at(source);
+        cmd.arg("-C").arg(parent);
+        if file_name.as_bytes().starts_with(b"-") || file_name.as_bytes().starts_with(b"@") {
+            // It would take these for an option, or for an archive to add.
+            let mut safe = OsString::from("./");
+            safe.push(file_name);
+            cmd.arg(safe);
+        } else {
+            cmd.arg(file_name);
+        }
+    }
+    match run_cancellable(&mut cmd, work).and_then(|()| about(&temp, put(&temp, &folder.join(&final_name)))) {
+        Ok(placed) => {
+            let _ = on_the_drive(folder);
+            outcome.done = 1;
+            outcome.undo.push(Undo::Made(placed));
+        }
+        Err(error) => {
+            let _ = delete(&temp);
+            if !error.ends_with(STOPPED) {
+                outcome.errors.push(error);
+            }
+        }
+    }
+    outcome
+}
+
+/// Lists up to `most` item paths inside an archive, plus the total entry count.
+pub fn list_archive(archive: &Path, most: usize) -> Result<(Vec<String>, usize)> {
+    let text = archive.to_string_lossy();
+    let (worked, printed) = output(15, &["bsdtar", "-tf", &text]);
+    if !worked {
+        return Err("This archive could not be read.".into());
+    }
+    let total = printed.lines().filter(|line| !line.trim().is_empty()).count();
+    let sample = printed.lines().filter(|line| !line.trim().is_empty()).take(most).map(String::from).collect();
+    Ok((sample, total))
+}
+
+/// Unpacks an archive safely into `folder` without overwriting existing files or spilling loose files.
+pub fn extract_archive(archive: &Path, folder: &Path, work: &Work) -> Outcome {
+    let mut outcome = Outcome::default();
+    work.is_at(archive);
+    let staging = free_name(&folder.join(format!(".ashlar-unpack-{}", std::process::id())));
+    if let Err(error) = fs::DirBuilder::new().mode(0o700).create(&staging) {
+        outcome.errors.push(format!("{}: {}", name_of(archive), why(&error)));
+        return outcome;
+    }
+    let mut cmd = std::process::Command::new("bsdtar");
+    cmd.arg("-xf").arg(archive).arg("-C").arg(&staging).arg("--no-same-owner");
+    if let Err(error) = run_cancellable(&mut cmd, work) {
+        let _ = delete(&staging);
+        if !error.ends_with(STOPPED) {
+            outcome.errors.push(format!("{}: {error}", name_of(archive)));
+        }
+        return outcome;
+    }
+    let items: Vec<PathBuf> = fs::read_dir(&staging).into_iter().flatten().flatten().map(|item| item.path()).collect();
+    if items.is_empty() {
+        let _ = delete(&staging);
+        outcome.errors.push(format!("{}: this archive is empty", name_of(archive)));
+        return outcome;
+    }
+    let placed = if let [only] = &items[..]
+        && let Some(only_name) = only.file_name()
+    {
+        let moved = put(only, &folder.join(only_name));
+        let _ = delete(&staging);
+        moved
+    } else {
+        let _ = fs::set_permissions(&staging, fs::Permissions::from_mode(0o755));
+        let archive_name = name_of(archive);
+        let stem = archive_stem(&archive_name);
+        let folder_name = if stem.is_empty() { "Extracted" } else { stem };
+        put(&staging, &folder.join(folder_name)).inspect_err(|_| {
+            let _ = delete(&staging);
+        })
+    };
+    match placed {
+        Ok(path) => {
+            let _ = on_the_drive(folder);
+            outcome.done = 1;
+            outcome.undo.push(Undo::Made(path));
+        }
+        Err(error) => outcome.errors.push(format!("{}: {}", name_of(archive), why(&error))),
+    }
+    outcome
+}
+
+// ---- Color tags and favorites
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum TagColor {
+    Red,
+    Orange,
+    Yellow,
+    Green,
+    Blue,
+    Purple,
+    Gray,
+}
+
+impl TagColor {
+    pub const ALL: [TagColor; 7] = [
+        TagColor::Red,
+        TagColor::Orange,
+        TagColor::Yellow,
+        TagColor::Green,
+        TagColor::Blue,
+        TagColor::Purple,
+        TagColor::Gray,
+    ];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            TagColor::Red => "red",
+            TagColor::Orange => "orange",
+            TagColor::Yellow => "yellow",
+            TagColor::Green => "green",
+            TagColor::Blue => "blue",
+            TagColor::Purple => "purple",
+            TagColor::Gray => "gray",
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            TagColor::Red => "Red",
+            TagColor::Orange => "Orange",
+            TagColor::Yellow => "Yellow",
+            TagColor::Green => "Green",
+            TagColor::Blue => "Blue",
+            TagColor::Purple => "Purple",
+            TagColor::Gray => "Gray",
+        }
+    }
+
+    pub fn symbol(self) -> &'static str {
+        match self {
+            TagColor::Red => "🔴",
+            TagColor::Orange => "🟠",
+            TagColor::Yellow => "🟡",
+            TagColor::Green => "🟢",
+            TagColor::Blue => "🔵",
+            TagColor::Purple => "🟣",
+            TagColor::Gray => "⚪",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<TagColor> {
+        Self::ALL.into_iter().find(|color| color.id() == id)
+    }
+}
+
+pub fn parse_tags(saved: &Json) -> HashMap<PathBuf, TagColor> {
+    let mut map = HashMap::new();
+    if let Json::Object(pairs) = saved {
+        for (path, value) in pairs {
+            if let Json::Text(color) = value
+                && let Some(tag) = TagColor::from_id(color)
+            {
+                map.insert(PathBuf::from(path), tag);
+            }
+        }
+    }
+    map
+}
+
+pub fn tags_to_json(tags: &HashMap<PathBuf, TagColor>) -> Json {
+    let mut pairs: Vec<(String, TagColor)> = tags.iter().map(|(path, tag)| (path.to_string_lossy().into_owned(), *tag)).collect();
+    pairs.sort_by(|a, b| a.0.cmp(&b.0));
+    Json::Object(pairs.into_iter().map(|(path, tag)| (path, Json::Text(tag.id().into()))).collect())
+}
+
+pub fn entries_with_tag(tags: &HashMap<PathBuf, TagColor>, color: TagColor, hidden: bool, by: Sort, reversed: bool) -> Vec<Entry> {
+    let mut found: Vec<Entry> = tags
+        .iter()
+        .filter(|(_, tag)| **tag == color)
+        .filter_map(|(path, _)| Entry::new(path.clone()))
+        .filter(|entry| hidden || !entry.hidden)
+        .collect();
+    sort_ordered(&mut found, by, reversed);
+    found
+}
+
+pub fn favorites_from(saved: &Json) -> Vec<PathBuf> {
+    saved
+        .get("favorites")
+        .map_or(&[][..], Json::list)
+        .iter()
+        .filter_map(|item| if let Json::Text(path) = item { Some(PathBuf::from(path)) } else { None })
+        .collect()
+}
+
+pub fn favorites_to_json(favorites: &[PathBuf]) -> Json {
+    Json::List(favorites.iter().map(|path| Json::Text(path.to_string_lossy().into_owned())).collect())
+}
+
+// ---- Details, permissions, text preview and SHA-256
+
+#[derive(Clone, Debug)]
+pub struct FileDetails {
+    pub path: PathBuf,
+    pub name: String,
+    pub folder: bool,
+    pub link_target: Option<PathBuf>,
+    pub size: u64,
+    pub mode: u32,
+    pub writable: bool,
+    pub executable: bool,
+    pub modified: String,
+    pub accessed: String,
+}
+
+impl FileDetails {
+    pub fn of(path: &Path) -> Option<FileDetails> {
+        let own = path.symlink_metadata().ok()?;
+        let link_target = own.is_symlink().then(|| fs::read_link(path).ok()).flatten();
+        let file = if own.is_symlink() { path.metadata().unwrap_or_else(|_| own.clone()) } else { own };
+        let mode = file.mode() & 0o777;
+        Some(FileDetails {
+            path: path.to_path_buf(),
+            name: name_of(path),
+            folder: file.is_dir(),
+            link_target,
+            size: if file.is_dir() { 0 } else { file.len() },
+            mode,
+            writable: mode & 0o200 != 0,
+            executable: !file.is_dir() && mode & 0o111 != 0,
+            modified: file.modified().ok().map(when).unwrap_or_else(|| "Unknown".into()),
+            accessed: file.accessed().ok().map(when).unwrap_or_else(|| "Unknown".into()),
+        })
+    }
+
+    pub fn permissions_text(&self) -> String {
+        let mut letters = String::with_capacity(9);
+        for shift in [6, 3, 0] {
+            let group = (self.mode >> shift) & 7;
+            letters.push(if group & 4 != 0 { 'r' } else { '-' });
+            letters.push(if group & 2 != 0 { 'w' } else { '-' });
+            letters.push(if group & 1 != 0 { 'x' } else { '-' });
+        }
+        format!("{letters} ({:03o})", self.mode)
+    }
+}
+
+pub fn set_executable(path: &Path, executable: bool) -> Result {
+    let meta = about(path, fs::metadata(path))?;
+    let current = meta.mode() & 0o777;
+    let bits = ((current & 0o444) >> 2).max(0o100);
+    let next = if executable { current | bits } else { current & !0o111 };
+    about(path, fs::set_permissions(path, fs::Permissions::from_mode(next)))
+}
+
+/// Reads up to `max_bytes` of a plain text file for Quick Look / Preview; `None` if binary or unreadable.
+pub fn preview_text(path: &Path, max_bytes: usize) -> Option<(String, bool)> {
+    let meta = fs::metadata(path).ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    let mut file = File::open(path).ok()?;
+    let mut buf = vec![0u8; max_bytes + 4];
+    let mut total = 0usize;
+    while total < buf.len() {
+        match file.read(&mut buf[total..]) {
+            Ok(0) => break,
+            Ok(read) => total += read,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => return None,
+        }
+    }
+    buf.truncate(total);
+    if buf.contains(&0) {
+        return None;
+    }
+    let truncated = buf.len() > max_bytes;
+    let slice = &buf[..buf.len().min(max_bytes)];
+    let valid_text = match std::str::from_utf8(slice) {
+        Ok(text) => Some(text.to_string()),
+        Err(error) if truncated && error.error_len().is_none() => {
+            std::str::from_utf8(&slice[..error.valid_up_to()]).ok().map(String::from)
+        }
+        Err(_) => None,
+    }?;
+    Some((valid_text, truncated))
+}
+
+/// Computes the streaming FIPS 180-4 SHA-256 digest of a file, cancellable via `stop`.
+pub fn sha256_file(path: &Path, stop: &AtomicBool) -> Result<String> {
+    const K: [u32; 64] = [
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98,
+        0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786,
+        0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8,
+        0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
+        0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819,
+        0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a,
+        0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7,
+        0xc67178f2,
+    ];
+    fn add_block(state: &mut [u32; 8], block: &[u8]) {
+        let mut w = [0u32; 64];
+        for (word, bytes) in w.iter_mut().zip(block.chunks_exact(4)) {
+            *word = bytes.iter().fold(0, |word, byte| word << 8 | u32::from(*byte));
+        }
+        for i in 16..64 {
+            let (a, b) = (w[i - 15], w[i - 2]);
+            let s0 = a.rotate_right(7) ^ a.rotate_right(18) ^ (a >> 3);
+            let s1 = b.rotate_right(17) ^ b.rotate_right(19) ^ (b >> 10);
+            w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
+        }
+        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = *state;
+        for i in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let choice = (e & f) ^ (!e & g);
+            let first = h.wrapping_add(s1).wrapping_add(choice).wrapping_add(K[i]).wrapping_add(w[i]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let second = s0.wrapping_add((a & b) ^ (a & c) ^ (b & c));
+            (h, g, f, e, d, c, b, a) = (g, f, e, d.wrapping_add(first), c, b, a, first.wrapping_add(second));
+        }
+        for (sum, value) in state.iter_mut().zip([a, b, c, d, e, f, g, h]) {
+            *sum = sum.wrapping_add(value);
+        }
+    }
+    let mut file = about(path, File::open(path))?;
+    let mut state: [u32; 8] = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    let mut total = 0u64;
+    let mut hold = Vec::with_capacity(65536 + 64);
+    let mut chunk = vec![0u8; 65536];
+    loop {
+        if stop.load(Order::Relaxed) {
+            return Err(STOPPED.into());
+        }
+        let read = match file.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return about(path, Err(error)),
+        };
+        total += read as u64;
+        hold.extend_from_slice(&chunk[..read]);
+        let full = hold.len() / 64 * 64;
+        for block in hold[..full].chunks_exact(64) {
+            add_block(&mut state, block);
+        }
+        hold.drain(..full);
+    }
+    hold.push(0x80);
+    while hold.len() % 64 != 56 {
+        hold.push(0);
+    }
+    hold.extend((total * 8).to_be_bytes());
+    for block in hold.chunks_exact(64) {
+        add_block(&mut state, block);
+    }
+    Ok(state.into_iter().map(|word| format!("{word:08x}")).collect())
 }
 
 #[cfg(test)]
@@ -1225,5 +2006,138 @@ mod tests {
         let drives = drives_in(&blocks.unwrap());
         assert_eq!(drives.iter().map(|drive| drive.name.as_str()).collect::<Vec<_>>(), ["PHOTOS", "Ultra Fit", "64.0 GB drive"]);
         assert_eq!((drives[0].place.as_deref(), drives[1].device.as_str()), (Some(Path::new("/run/media/x/PHOTOS")), "/dev/sda2"));
+    }
+
+    #[test]
+    fn sorts_backwards_and_filters_by_kind() {
+        let place = Place::new("reverse-filter");
+        place.file("dir_a/x", "");
+        place.file("dir_b/x", "");
+        place.file("note.md", "hi");
+        place.file("photo.png", "12345");
+        place.file("code.rs", "fn main() {}");
+        let rev: Vec<String> = list_ordered(&place.0, false, Sort::Name, true).unwrap().into_iter().map(|e| e.name).collect();
+        assert_eq!(rev, ["dir_b", "dir_a", "photo.png", "note.md", "code.rs"]);
+        let pics = search_filtered(&place.0, "", Filter::Pictures, false, 10, &AtomicBool::new(false));
+        assert_eq!(pics.len(), 1);
+        assert_eq!(pics[0].name, "photo.png");
+        let code = search_filtered(&place.0, "", Filter::Code, false, 10, &AtomicBool::new(false));
+        assert_eq!(code.len(), 1);
+        assert_eq!(code[0].name, "code.rs");
+    }
+
+    #[test]
+    fn duplicates_links_and_makes_new_files_safely() {
+        let place = Place::new("dup-link");
+        let script = make_file(&place.0, "hello.sh", "#!/bin/sh\necho ok\n", true).unwrap();
+        assert!(make_file(&place.0, "hello.sh", "overwrite?", false).is_err());
+        let details = FileDetails::of(&script).unwrap();
+        assert!(details.executable && details.permissions_text().contains("rwx"));
+        set_executable(&script, false).unwrap();
+        assert!(!FileDetails::of(&script).unwrap().executable);
+
+        let dup = duplicate_all(&[script.clone()], &Work::default());
+        assert_eq!((dup.done, dup.errors.len()), (1, 0));
+        assert_eq!(place.read("hello (2).sh"), "#!/bin/sh\necho ok\n");
+
+        let linked = link_all(&[script.clone()], &place.0);
+        assert_eq!((linked.done, linked.errors.len()), (1, 0));
+        assert!(place.0.join("hello link.sh").is_symlink());
+    }
+
+    #[test]
+    fn batch_renames_cyclic_and_replaces_with_undo() {
+        let place = Place::new("batch");
+        let p1 = place.file("Photo 1.jpg", "first");
+        let p2 = place.file("Photo 2.jpg", "second");
+        // Cyclic shift: Photo 1 -> Photo 2, Photo 2 -> Photo 3
+        let done = batch_rename(&[p1, p2], &BatchMode::Numbered { base: "Photo".into(), start: 2 }).unwrap();
+        assert_eq!(done.done, 2);
+        assert_eq!((place.read("Photo 2.jpg"), place.read("Photo 3.jpg")), ("first".into(), "second".into()));
+        assert!(!place.0.join("Photo 1.jpg").exists());
+
+        let rep = batch_rename(
+            &[place.0.join("Photo 2.jpg"), place.0.join("Photo 3.jpg")],
+            &BatchMode::Replace { find: "Photo".into(), with: "Trip".into() },
+        )
+        .unwrap();
+        assert_eq!((place.read("Trip 2.jpg"), place.read("Trip 3.jpg")), ("first".into(), "second".into()));
+        assert_eq!(undo(rep.undo).done, 2);
+        assert_eq!((place.read("Photo 2.jpg"), place.read("Photo 3.jpg")), ("first".into(), "second".into()));
+        // The other way round, and taken back: every file has to be itself again.
+        assert_eq!(undo(done.undo).errors.len(), 0);
+        assert_eq!((place.read("Photo 1.jpg"), place.read("Photo 2.jpg")), ("first".into(), "second".into()));
+        assert_eq!(fs::read_dir(&place.0).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn a_batch_that_fails_leaves_everything_as_it_was() {
+        let place = Place::new("batch-fails");
+        let all = [place.file("Photo 1.jpg", "first"), place.file("Photo 2.jpg", "second"), place.0.join("Photo 3.jpg")];
+        assert!(batch_rename(&all, &BatchMode::Numbered { base: "Photo".into(), start: 2 }).is_err());
+        assert_eq!((place.read("Photo 1.jpg"), place.read("Photo 2.jpg")), ("first".into(), "second".into()));
+        assert_eq!(fs::read_dir(&place.0).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn archives_with_strange_names_and_many_warnings() {
+        let place = Place::new("archives-strange");
+        let (at, one, two) = (place.file("@home.txt", "at"), place.file("a/same.txt", "1"), place.file("b/same.txt", "2"));
+        let work = Work::default();
+        assert_eq!(compress_archive(&[at], &place.0, "at", ArchiveKind::TarGz, &work).errors.len(), 0);
+        assert_eq!(list_archive(&place.0.join("at.tar.gz"), 9).unwrap().1, 1);
+        let twice = compress_archive(&[one, two], &place.0, "twice", ArchiveKind::Zip, &work);
+        assert_eq!((twice.done, twice.errors.len()), (0, 1));
+        let loud = run_cancellable(std::process::Command::new("sh").args(["-c", "yes warning | head -c 1000000 >&2; exit 1"]), &work);
+        assert_eq!(loud.unwrap_err(), "warning");
+        // One that is broken leaves nothing behind.
+        let broken = place.file("broken.zip", "this is no archive");
+        let before = fs::read_dir(&place.0).unwrap().count();
+        assert_eq!(extract_archive(&broken, &place.0, &work).errors.len(), 1);
+        assert_eq!(fs::read_dir(&place.0).unwrap().count(), before);
+    }
+
+    #[test]
+    fn packs_lists_and_unpacks_archives_safely() {
+        let place = Place::new("archives");
+        let f1 = place.file("src/alpha.txt", "alpha");
+        let f2 = place.file("src/-beta.txt", "beta");
+        fs::create_dir(place.0.join("out")).unwrap();
+
+        let packed = compress_archive(&[f1, f2], &place.0.join("out"), "bundle", ArchiveKind::Zip, &Work::default());
+        assert_eq!((packed.done, packed.errors.len()), (1, 0));
+        let zip_path = place.0.join("out/bundle.zip");
+        assert!(zip_path.is_file());
+        let (items, total) = list_archive(&zip_path, 10).unwrap();
+        assert_eq!(total, 2);
+        assert!(items.iter().any(|item| item.contains("alpha.txt")));
+
+        // Loose multi-file archive unpacks cleanly into a subfolder named "bundle" without cluttering "out"
+        let unpacked = extract_archive(&zip_path, &place.0.join("out"), &Work::default());
+        assert_eq!((unpacked.done, unpacked.errors.len()), (1, 0));
+        assert_eq!((place.read("out/bundle/alpha.txt"), place.read("out/bundle/-beta.txt")), ("alpha".into(), "beta".into()));
+    }
+
+    #[test]
+    fn tags_favorites_preview_and_sha256_work() {
+        let place = Place::new("tags-preview");
+        let note = place.file("readme.txt", "Hello Ashlar Files!\nLine 2");
+        let bin = place.file("raw.bin", "a\0b");
+        assert_eq!(preview_text(&note, 1024), Some(("Hello Ashlar Files!\nLine 2".into(), false)));
+        assert_eq!(preview_text(&note, 5), Some(("Hello".into(), true)));
+        assert_eq!(preview_text(&bin, 1024), None);
+
+        let digest = sha256_file(&note, &AtomicBool::new(false)).unwrap();
+        assert_eq!(digest, crate::lock::sha256(b"Hello Ashlar Files!\nLine 2"));
+
+        let mut tags = HashMap::new();
+        tags.insert(note.clone(), TagColor::Blue);
+        let roundtrip = parse_tags(&Json::parse(&tags_to_json(&tags).to_string()).unwrap());
+        assert_eq!(roundtrip.get(&note), Some(&TagColor::Blue));
+        let matched = entries_with_tag(&roundtrip, TagColor::Blue, false, Sort::Name, false);
+        assert_eq!(matched.len(), 1);
+
+        let uris = from_uri_list("# comment\nfile:///tmp/a%20b\r\nfile:///etc/hosts\r\n");
+        assert_eq!(uris, vec![PathBuf::from("/tmp/a b"), PathBuf::from("/etc/hosts")]);
     }
 }

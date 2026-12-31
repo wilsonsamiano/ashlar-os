@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::SystemTime;
 
-/// Sharp on this screen, which draws 1.5 dots for each point
-const SIZE: i32 = 132;
+/// Sharp on this screen across Compact, Medium and Large Grid views
+const SIZE: i32 = 180;
 
 pub struct Small {
     pub path: PathBuf,

@@ -12,6 +12,8 @@ mod app;
 #[path = "../ashlar-shell-host/gtk.rs"]
 #[allow(dead_code)] // The shell uses the rest of it.
 mod gtk;
+mod inspector;
+mod menus;
 mod pictures;
 mod window;
 

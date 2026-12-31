@@ -1591,6 +1591,7 @@ pub mod app {
         fn adw_toolbar_view_set_reveal_top_bars(view: Ptr, show: c_int);
         fn adw_toast_overlay_new() -> Ptr;
         fn adw_toast_overlay_set_child(overlay: Ptr, child: Ptr);
+        fn adw_toast_overlay_dismiss_all(overlay: Ptr);
         fn adw_toast_overlay_add_toast(overlay: Ptr, toast: Ptr);
         fn adw_toast_new(text: *const c_char) -> Ptr;
         fn adw_toast_set_use_markup(toast: Ptr, markup: c_int);
@@ -1719,12 +1720,47 @@ pub mod app {
         fn gdk_display_get_clipboard(display: Ptr) -> Ptr;
         fn gdk_clipboard_set_text(clipboard: Ptr, text: *const c_char);
         fn gtk_css_provider_load_from_path(provider: Ptr, path: *const c_char);
+        fn gtk_popover_new() -> Ptr;
+        fn gtk_popover_set_child(popover: Ptr, child: Ptr);
+        fn gtk_popover_set_pointing_to(popover: Ptr, rect: *const [c_int; 4]);
+        fn gtk_popover_set_has_arrow(popover: Ptr, arrow: c_int);
+        fn gtk_popover_set_autohide(popover: Ptr, autohide: c_int);
+        fn gtk_popover_popup(popover: Ptr);
+        fn gtk_popover_popdown(popover: Ptr);
+        fn gtk_widget_set_parent(widget: Ptr, parent: Ptr);
+        fn gtk_gesture_single_get_current_button(gesture: Ptr) -> c_uint;
+        fn gtk_drag_source_new() -> Ptr;
+        fn gtk_drag_source_set_actions(source: Ptr, actions: c_uint);
+        fn gtk_drop_controller_motion_new() -> Ptr;
+        fn gtk_drop_target_new(kind: usize, actions: c_uint) -> Ptr;
+        fn gtk_drop_target_get_current_drop(target: Ptr) -> Ptr;
+        fn gtk_event_controller_get_widget(controller: Ptr) -> Ptr;
+        fn gdk_file_list_get_type() -> usize;
+        fn gdk_file_list_new_from_array(files: *const Ptr, count: usize) -> Ptr;
+        fn gdk_file_list_get_files(list: Ptr) -> *mut SLink;
+        fn gdk_content_provider_new_typed(kind: usize, ...) -> Ptr;
+    }
+
+    #[repr(C)]
+    struct SLink {
+        data: Ptr,
+        next: *mut SLink,
     }
 
     #[link(name = "gobject-2.0")]
     unsafe extern "C" {
         fn g_object_bind_property(from: Ptr, property: *const c_char, to: Ptr, other: *const c_char, flags: c_uint) -> Ptr;
         fn g_type_check_instance_is_a(instance: Ptr, kind: usize) -> c_int;
+        fn g_signal_connect_data(
+            instance: Ptr,
+            signal: *const c_char,
+            handler: unsafe extern "C" fn(),
+            data: Ptr,
+            destroy: unsafe extern "C" fn(Ptr, *mut Closure),
+            flags: c_uint,
+        ) -> usize;
+        fn g_value_get_boxed(value: *const Value) -> Ptr;
+        fn g_boxed_free(kind: usize, boxed: Ptr);
     }
 
     #[link(name = "gio-2.0")]
@@ -1739,6 +1775,10 @@ pub mod app {
     unsafe extern "C" {
         fn g_set_prgname(name: *const c_char);
         fn g_free(memory: *mut c_char);
+        fn g_slist_free(list: *mut SLink);
+        fn g_weak_ref_init(place: *mut Ptr, object: Ptr);
+        fn g_weak_ref_get(place: *mut Ptr) -> Ptr;
+        fn g_weak_ref_clear(place: *mut Ptr);
     }
 
     // GTK itself needs both, so they are always there.
@@ -2433,6 +2473,15 @@ pub mod app {
                 }
             }
         }
+        /// Takes this out of the box it is in, if it is in one.
+        pub fn leave_box(&self) {
+            unsafe {
+                let parent = gtk_widget_get_parent(self.0);
+                if !parent.is_null() {
+                    gtk_box_remove(parent, self.0);
+                }
+            }
+        }
         /// Puts something else into `toasts`.
         pub fn set_toast_child(&self, child: &Object) {
             unsafe { adw_toast_overlay_set_child(self.0, child.0) }
@@ -2495,6 +2544,19 @@ pub mod app {
             }
         }
         /// Shows a message with a button in `toasts` for a while.
+        /// The text of this button begins at its left side.
+        pub fn align_button_text(&self) {
+            unsafe {
+                let text = gtk_widget_get_first_child(self.0);
+                if !text.is_null() {
+                    gtk_widget_set_halign(text, Align::Start as c_int);
+                }
+            }
+        }
+        /// Takes away what it shows, and what waits.
+        pub fn clear_toasts(&self) {
+            unsafe { adw_toast_overlay_dismiss_all(self.0) }
+        }
         pub fn add_toast_with(&self, text: &str, button: &str, call: impl Fn() + 'static) {
             unsafe {
                 let toast = Object::owned(adw_toast_new(c(text).as_ptr()));
@@ -2702,6 +2764,184 @@ pub mod app {
             unsafe { gtk_widget_compute_point(window.0, self.0, &at, &mut here) };
             (f64::from(here.x), f64::from(here.y))
         }
+        /// For a click gesture: which mouse button was pressed (1 left, 2 middle, 3 right, 8 back, 9 forward)
+        pub fn button_used(&self) -> u32 {
+            unsafe { gtk_gesture_single_get_current_button(self.0) }
+        }
+        /// Shows a popover menu at `(x, y)` inside its parent widget.
+        pub fn popup_at(&self, content: &Object, x: i32, y: i32) {
+            let area = [x, y, 1, 1];
+            unsafe {
+                gtk_popover_set_child(self.0, content.0);
+                gtk_popover_set_pointing_to(self.0, &area);
+                gtk_popover_popup(self.0);
+            }
+        }
+        /// Closes an open popover menu.
+        pub fn popdown(&self) {
+            unsafe { gtk_popover_popdown(self.0) }
+        }
+    }
+
+    /// A reusable popover attached to `parent`, without an arrow, for right-click and touch menus
+    pub fn menu_popover(parent: &Object) -> Object {
+        unsafe {
+            let popover = Object::new(gtk_popover_new());
+            gtk_popover_set_has_arrow(popover.0, 0);
+            gtk_popover_set_autohide(popover.0, 1);
+            gtk_widget_set_parent(popover.0, parent.0);
+            popover
+        }
+    }
+
+    /// Listens to every mouse button (left, middle, right, side back/forward)
+    pub fn any_click_gesture() -> Object {
+        let gesture = click_gesture();
+        unsafe { gtk_gesture_single_set_button(gesture.0, 0) };
+        gesture
+    }
+
+    /// Something that a handler of itself needs. With a clone, neither would ever be freed.
+    pub struct Faint(Box<Cell<Ptr>>);
+
+    impl Object {
+        pub fn faint(&self) -> Faint {
+            let place = Box::new(Cell::new(null_mut()));
+            // SAFETY: GLib keeps the address, and that of what is in a box stays the same.
+            unsafe { g_weak_ref_init(place.as_ptr(), self.0) };
+            Faint(place)
+        }
+    }
+
+    impl Faint {
+        pub fn get(&self) -> Option<Object> {
+            let object = unsafe { g_weak_ref_get(self.0.as_ptr()) };
+            (!object.is_null()).then_some(Object(object))
+        }
+    }
+
+    impl Drop for Faint {
+        fn drop(&mut self) {
+            unsafe { g_weak_ref_clear(self.0.as_ptr()) };
+        }
+    }
+
+    /// Reads the pixel width and height of an image header without decoding the full image
+    pub fn picture_dimensions(file: &Path) -> Option<(i32, i32)> {
+        let file = c_path(file);
+        let (mut width, mut height) = (0, 0);
+        unsafe { (!gdk_pixbuf_get_file_info(file.as_ptr(), &mut width, &mut height).is_null() && width > 0 && height > 0).then_some((width, height)) }
+    }
+
+    type PrepareFiles = Box<dyn Fn(f64, f64) -> Vec<std::path::PathBuf>>;
+
+    /// Lets the mouse or touchpad drag files from `widget` to folders, tabs, breadcrumbs, sidebar places or other apps.
+    pub fn drag_files(widget: &Object, files: impl Fn(f64, f64) -> Vec<std::path::PathBuf> + 'static) {
+        unsafe extern "C" fn prepare(source: Ptr, x: f64, y: f64, data: Ptr) -> Ptr {
+            // Finger swipes belong to kinetic scrolling and touch gestures.
+            let device = unsafe { gtk_event_controller_get_current_event_device(source) };
+            if !device.is_null() && unsafe { gdk_device_get_source(device) } == 3 {
+                return null_mut();
+            }
+            let call = unsafe { &*data.cast::<PrepareFiles>() };
+            let paths = guarded(Vec::new(), || call(x, y));
+            if paths.is_empty() {
+                return null_mut();
+            }
+            unsafe {
+                let gfiles: Vec<Ptr> = paths.iter().map(|path| g_file_new_for_path(c_path(path).as_ptr())).collect();
+                let kind = gdk_file_list_get_type();
+                let list = gdk_file_list_new_from_array(gfiles.as_ptr(), gfiles.len());
+                for file in gfiles {
+                    g_object_unref(file);
+                }
+                let provider = gdk_content_provider_new_typed(kind, list);
+                g_boxed_free(kind, list);
+                provider
+            }
+        }
+        unsafe extern "C" fn destroy(data: Ptr, _: *mut Closure) {
+            drop(unsafe { Box::from_raw(data.cast::<PrepareFiles>()) });
+        }
+        let source = Object::owned(unsafe { gtk_drag_source_new() });
+        let call: PrepareFiles = Box::new(files);
+        unsafe {
+            gtk_drag_source_set_actions(source.0, 1 | 2); // Copy | Move
+            let handler: unsafe extern "C" fn() = std::mem::transmute(prepare as unsafe extern "C" fn(Ptr, f64, f64, Ptr) -> Ptr);
+            g_signal_connect_data(source.0, c"prepare".as_ptr(), handler, Box::into_raw(Box::new(call)).cast(), destroy, 0);
+        }
+        widget.add_controller(source);
+    }
+
+    /// Tells where files are held above `widget`, and None when they are away again
+    pub fn while_dragged(widget: &Object, call: impl Fn(Option<(f64, f64)>) + 'static) {
+        let motion = Object::owned(unsafe { gtk_drop_controller_motion_new() });
+        let call = Rc::new(call);
+        let away = call.clone();
+        motion.on("motion", move |values| {
+            call(Some((values[1].double(), values[2].double())));
+            true
+        });
+        motion.on("leave", move |_| {
+            away(None);
+            true
+        });
+        widget.add_controller(motion);
+    }
+
+    /// Accepts files dropped onto `widget`, adding CSS class `drop-hover` while hovered; `dropped` gets `(paths, copy)`.
+    pub fn drop_files(widget: &Object, dropped: impl Fn(Vec<std::path::PathBuf>, bool) + 'static) {
+        drop_files_at(widget, move |paths, copy, _| dropped(paths, copy));
+    }
+
+    /// The same, and where. Do not put one into another: the outer one gets what is dropped on the inner one.
+    pub fn drop_files_at(widget: &Object, dropped: impl Fn(Vec<std::path::PathBuf>, bool, (f64, f64)) + 'static) {
+        let target = Object::owned(unsafe { gtk_drop_target_new(gdk_file_list_get_type(), 1 | 2) });
+        target.on("notify::current-drop", |values| {
+            let target = values[0].object();
+            unsafe {
+                let widget = gtk_event_controller_get_widget(target.0);
+                if !widget.is_null() {
+                    let active = !gtk_drop_target_get_current_drop(target.0).is_null();
+                    let set = if active { gtk_widget_add_css_class } else { gtk_widget_remove_css_class };
+                    set(widget, c"drop-hover".as_ptr());
+                }
+            }
+            true
+        });
+        target.on("drop", move |values| {
+            use std::os::unix::ffi::OsStrExt;
+            let mut paths = Vec::new();
+            unsafe {
+                // The signal wraps the dropped value in a value of its own.
+                let dropped = g_value_get_boxed(&values[1]).cast::<Value>();
+                let boxed = if dropped.is_null() { null_mut() } else { g_value_get_boxed(dropped) };
+                if !boxed.is_null() {
+                    let head = gdk_file_list_get_files(boxed);
+                    let mut node = head;
+                    while !node.is_null() {
+                        let raw = g_file_get_path((*node).data);
+                        if !raw.is_null() {
+                            let bytes = CStr::from_ptr(raw).to_bytes();
+                            paths.push(std::ffi::OsStr::from_bytes(bytes).into());
+                            g_free(raw);
+                        }
+                        node = (*node).next;
+                    }
+                    g_slist_free(head);
+                }
+            }
+            let copy = modifiers() & 4 != 0; // Ctrl held -> Copy, otherwise Move
+            let ok = !paths.is_empty();
+            if ok {
+                dropped(paths, copy, (values[2].double(), values[3].double()));
+            }
+            ok
+        });
+        widget.add_controller(target);
+    }
+
+    impl Object {
         /// For a `text_view`: it can be written in, with room around the text.
         pub fn editable(self, room: i32) -> Self {
             unsafe {

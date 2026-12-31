@@ -92,3 +92,14 @@ footer small{font-size:14px}
   .shelf{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 12px}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+.safe{background:var(--ink);color:#fff}
+.safe ul{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:32px 40px}
+.safe h3{color:#8df1f7}
+@media(max-width:900px){.safe ul{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.safe ul{grid-template-columns:minmax(0,1fr)}}
+.full{background:#e3f1fb}
+.full h2{margin-bottom:8px}.full>p{margin-bottom:24px}
+.full details ul{padding:0 20px 20px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 40px}
+.full .keys li{display:flex;gap:14px}
+kbd{flex:none;width:7.5em;font:inherit;font-weight:600}
+@media(max-width:700px){.full details ul{grid-template-columns:minmax(0,1fr)}}

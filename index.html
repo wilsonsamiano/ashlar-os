@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>AshlarOS: a touch-first system for the Surface Go 2</title>
-<meta name="description" content="AshlarOS is a free, open-source system for the Microsoft Surface Go 2, made for fingers. Big tiles, glass windows, an app store and an on-screen keyboard, in less than 512 MB of memory.">
+<meta name="description" content="AshlarOS is a free, open-source system for the Microsoft Surface Go 2, made for fingers. Glass tiles and windows, an app store, an on-screen keyboard, encryption and signed updates.">
 <meta property="og:title" content="AshlarOS">
 <meta property="og:description" content="A free, touch-first system made for the Surface Go 2.">
 <meta property="og:image" content="https://wilsonsamiano.github.io/ashlar-os/pics/home.jpg">
@@ -17,7 +17,7 @@
 <header class="top">
   <a class="brand" href="#start"><img src="pics/logo.svg" alt="" width="30" height="30">AshlarOS</a>
   <nav aria-label="Page">
-    <a href="#look">Look</a><a href="#touch">Touch</a><a href="#apps">Apps</a><a href="#devices">Devices</a><a href="#install">Install</a>
+    <a href="#look">Look</a><a href="#touch">Touch</a><a href="#apps">Apps</a><a href="#safe">Security</a><a href="#details">Details</a><a href="#devices">Devices</a><a href="#install">Install</a>
     <a href="https://github.com/wilsonsamiano/ashlar-os">GitHub</a>
   </nav>
 </header>
@@ -26,29 +26,29 @@
 <section class="hero">
   <div class="words">
     <h1>Your Surface Go 2, made for your fingers</h1>
-    <p>AshlarOS is a free system that replaces Windows on the Surface Go 2. Big tiles, real windows and an app store, all light enough for a small tablet.</p>
+    <p>AshlarOS is a free system that replaces Windows on the Surface Go 2. Glass tiles, real windows, its own keyboard and an app store, on a small tablet with a slow chip.</p>
     <p class="go"><a class="button" href="#install">Get AshlarOS</a> <a class="button quiet" href="#devices">Will it run on mine?</a></p>
   </div>
-  <figure class="tablet"><img src="pics/home.jpg" width="1600" height="1067" alt="Tile Home: large square tiles for Brightguard, the desktop, Brave, the App Store, games and other apps on a blue background"></figure>
+  <figure class="tablet"><img src="pics/home.jpg" width="1600" height="1067" alt="Home: glass tiles in different sizes and colors over a soft blue and green wallpaper"></figure>
 </section>
 
 <section class="facts" aria-label="In numbers">
-  <p><b>445 MB</b> of memory in use at Home, with nothing open*</p>
-  <p><b>About 380</b> apps picked for the App Store</p>
-  <p><b>1.6 GB</b> to download, and everything else when you want it</p>
+  <p><b>988 MB</b> of memory in use after a start, of the 8 GB in the tablet*</p>
+  <p><b>376</b> apps picked for the App Store, and all of Arch Linux and Flathub by searching</p>
+  <p><b>1.6 GB</b> to download. Brave and the bigger games come when you first tap them</p>
   <p><b>0</b> ads, accounts or tracking in AshlarOS itself</p>
-  <small>* Measured on an installed system in a virtual machine. A real Surface adds the drivers for its touch screen, Bluetooth and graphics.</small>
+  <small>* Measured on December 31, 2026 on a real Surface Go 2, four minutes after a start, with a terminal open. That is everything: the system, its drivers and the pictures on the screen. This page used to say 445 MB, which was measured in a virtual machine without the Surface's drivers. The goal is still less than 512 MB.</small>
 </section>
 
 <section class="look" id="look">
-  <h2>Two ways to use it</h2>
+  <h2>One look, all glass</h2>
   <div class="pair">
-    <figure><img src="pics/tiles.jpg" width="1600" height="1067" loading="lazy" alt="Tile Home with square tiles in different sizes">
-      <figcaption><h3>Tiles, when you hold it</h3><p>Every app fills the screen, and there is no taskbar in the way. Move, resize and pin tiles as you like.</p></figcaption></figure>
-    <figure><img src="pics/desktop.jpg" width="1600" height="1067" loading="lazy" alt="Glass Desktop with a game in a window, another window behind it, and a taskbar">
-      <figcaption><h3>Glass windows, when it stands on a table</h3><p>Windows, a taskbar and a Start menu, with glass edges that blur what is behind them. Flick a window to a side to fill half the screen.</p></figcaption></figure>
+    <figure><img src="pics/tiles.jpg" width="1600" height="1067" loading="lazy" alt="The Start menu, two panes of glass with programs and places, over the desktop">
+      <figcaption><h3>Start, Home and search</h3><p>Hold a tile on Home to move it, or pull its corner to resize it. The Start menu is there for the mouse. Super and Space finds apps, your files, answers to sums, and apps you could install.</p></figcaption></figure>
+    <figure><img src="pics/desktop.jpg" width="1600" height="1067" loading="lazy" alt="Two windows side by side on the desktop, with a taskbar below them">
+      <figcaption><h3>Real windows</h3><p>Flick a window to a side and it fills that half, with the next one beside it. A handle between them shares the space. Hold the desktop or right-click it for its menu.</p></figcaption></figure>
   </div>
-  <p class="more">Six color themes, each with a light Day Mode and a dark Night Mode, change everything at once, down to the terminal and the browser.</p>
+  <p class="more">Six color themes, each with a light Day Mode and a dark Night Mode, change everything at once, down to the terminal and the browser. One slider decides how clear or frosted the glass is, and any picture can be your background.</p>
 </section>
 
 <section class="touch" id="touch">
@@ -60,20 +60,23 @@
       <div><dt>Up from the bottom</dt><dd>All open windows, as a stack of cards. Swipe a card up to close it.</dd></div>
       <div><dt>Down from the top</dt><dd>Closes the app, or puts it on one half of the screen.</dd></div>
     </dl>
-    <p>With the Type Cover on, the touchpad does the same with two and three fingers. Without it, a keyboard opens when you tap a text field, and swiping over the letters works, too.</p>
+    <p>The two swipes at the bottom are for when the Type Cover is off. With it on, its touchpad does the same with two and three fingers. Without it, a keyboard opens when you tap a text field. You can swipe over the letters, split it for two thumbs or make it small.</p>
   </div>
   <figure><img src="pics/cascade.jpg" width="1600" height="1067" loading="lazy" alt="Cascade 3D: open windows standing behind each other as cards"></figure>
 </section>
 
 <section class="made">
-  <h2>Made for this one tablet</h2>
+  <h2>What is in it</h2>
   <ul>
-    <li><h3>Face unlock</h3><p>The infrared camera recognizes you. Your face stays on the tablet, and a PIN always works.</p></li>
-    <li><h3>Better sound</h3><p>The small speakers are tuned for warmer, clearer music.</p></li>
-    <li><h3>Longer battery</h3><p>It saves power by itself as soon as you unplug it.</p></li>
-    <li><h3>Easy on the eyes</h3><p>Brightness follows the room smoothly, and the screen turns warmer at night.</p></li>
+    <li><h3>Files</h3><p>A file manager with a trash that gives everything back, Undo, search and USB drives.</p></li>
+    <li><h3>Calculator and Notepad</h3><p>Sums, functions and up to four graphs, and a plain text editor.</p></li>
+    <li><h3>Backup at home</h3><p>Once a day while it charges, your files are copied to your own Umbrel server. Only what changed takes room.</p></li>
+    <li><h3>Your computers together</h3><p>Ashlar Link lets your own Ashlar computers send files to each other and share one keyboard and mouse. It is off until you switch it on.</p></li>
     <li><h3>Talk to it</h3><p>Airborne turns speech into text on the tablet, and works with the AI you already pay for.</p></li>
-    <li><h3>Fast on a slow chip</h3><p>The parts that always run are written in Rust and C++, for the Pentium Gold inside.</p></li>
+    <li><h3>Easy on the eyes</h3><p>Brightness follows the room smoothly, the screen turns warmer at night, and Bed Mode goes as dark as it can.</p></li>
+    <li><h3>Better sound</h3><p>On the Surface, the small speakers are tuned for warmer, clearer music.</p></li>
+    <li><h3>Longer battery</h3><p>It saves power by itself as soon as you unplug it. You choose what the cover does, and when it sleeps.</p></li>
+    <li><h3>Written in Rust</h3><p>The shell, the lock screen, Settings, the App Store and the keyboard are all AshlarOS's own, in Rust, with window effects in C++.</p></li>
   </ul>
 </section>
 
@@ -82,7 +85,7 @@
     <h2>Apps, without a terminal</h2>
     <p>The App Store installs from Arch Linux, Flathub and the makers of AI apps. Every app has a page that says what it does and what you need for it. Files you download from the web open with a tap, too.</p>
   </div>
-  <figure><img src="pics/store.jpg" width="1600" height="1067" loading="lazy" alt="The App Store with the page of an app: screenshots, a description and buttons to open or remove it"></figure>
+  <figure><img src="pics/store.jpg" width="1600" height="1067" loading="lazy" alt="The App Store, open at My Apps, with buttons to install, open or remove each app"></figure>
   <h3 class="own">Games and apps made by the same person</h3>
   <ul class="shelf">
     <li><img src="pics/felt-solitaire-1.jpg" loading="lazy" alt="Cards on blue felt"><b>Felt Solitaire</b> Klondike, with a daily deal</li>
@@ -94,32 +97,144 @@
   </ul>
 </section>
 
+<section class="safe" id="safe">
+  <h2>Yours, also when it is lost</h2>
+  <ul>
+    <li><h3>Encrypted drive</h3><p>The installer can encrypt everything. The security chip opens the drive when the tablet starts, your PIN opens the screen, and a recovery key is for emergencies.</p></li>
+    <li><h3>Secure Boot</h3><p>The installer makes keys for your device alone and signs the start file with them. Once you switch Secure Boot on, only that file gets the key to the drive.</p></li>
+    <li><h3>Locked from the first moment</h3><p>The screen is locked before the desktop is even there. After wrong PINs you wait longer and longer.</p></li>
+    <li><h3>Face unlock</h3><p>On the Surface, the infrared camera recognizes you. Your face stays on the tablet, and the PIN always works.</p></li>
+    <li><h3>It asks before big changes</h3><p>A program that wants to change the system needs your PIN or your face, and you see the exact command. You choose how long a yes lasts.</p></li>
+    <li><h3>Signed updates</h3><p>Only versions signed with the maker's key are installed. A firewall is on from the start.</p></li>
+  </ul>
+</section>
+
+<section class="full" id="details">
+  <h2>Every detail</h2>
+  <p>Tap a topic to open it.</p>
+  <details><summary>Home, taskbar and windows</summary><ul>
+    <li><b>Home</b> has tiles in several sizes, each in its own color. “Organize” groups them for you, and a list of all apps from A to Z is one swipe away.</li>
+    <li><b>The taskbar</b> shows open windows and the apps you pin. Hold it to choose what is on it.</li>
+    <li><b>The Start menu</b> has your programs on one pane and places, settings, lock, restart and power on the other.</li>
+    <li><b>Search</b> finds apps, every file in your home folder, sums, and apps in the App Store that are not installed yet.</li>
+    <li><b>Side by side</b> is one flick. Flick across to swap the two windows, or up to fill the screen.</li>
+    <li><b>Window effects</b> are drawn by the graphics chip: windows open softly, shrink into the taskbar, and settle like a spring.</li>
+    <li><b>The desktop menu</b> opens with a right-click, or when you hold a finger on the wallpaper.</li>
+    <li><b>Turning the tablet</b> turns everything, also into upright windows. You can lock it.</li>
+    <li><b>Blackout</b> switches the screen off with one tap while music keeps playing.</li>
+  </ul></details>
+  <details><summary>Themes and glass</summary><ul>
+    <li><b>Six themes:</b> Crystal Blue, Midnight Obsidian, Emerald Aurora, Royal Amethyst, Ruby Sunset and Slate Frost, or a color of your own.</li>
+    <li><b>Day and Night Mode</b> for each of them, also in the terminal and in AI tools that run there.</li>
+    <li><b>Clear or frosted glass</b> with one slider, from the title bars to the keyboard.</li>
+    <li><b>The same buttons</b> for minimize, maximize and close, also on apps that would draw their own.</li>
+  </ul></details>
+  <details><summary>Touch keyboard</summary><ul>
+    <li><b>Swipe over the letters</b> or tap them. It suggests the next word and fixes typos, also in the word before.</li>
+    <li><b>Four sizes:</b> full width, split for two thumbs, a floating card, or a small one.</li>
+    <li><b>English, Tagalog and Spanish,</b> accents, symbols, emoji, a number pad, and control keys such as Esc, Ctrl and the arrows.</li>
+    <li><b>It stays private.</b> What you type is not sent anywhere, and passwords get no suggestions.</li>
+    <li><b>A touchpad on the screen</b> is in the side rail, for apps that need a mouse.</li>
+  </ul></details>
+  <details><summary>Keyboard shortcuts</summary><ul class="keys">
+    <li><kbd>❖</kbd> Start, or back from Home</li>
+    <li><kbd>❖ Space</kbd> Search</li>
+    <li><kbd>❖ Enter</kbd> Terminal</li>
+    <li><kbd>❖ Tab</kbd> Switch windows</li>
+    <li><kbd>❖ ← → ↑</kbd> Window to a half, or as large as the screen</li>
+    <li><kbd>❖ D</kbd> Desktop on and off</li>
+    <li><kbd>❖ C</kbd> Side rail</li>
+    <li><kbd>❖ K</kbd> On-screen keyboard</li>
+    <li><kbd>❖ V</kbd> Airborne</li>
+    <li><kbd>❖ L</kbd> Lock the screen</li>
+    <li><kbd>PrtScn</kbd> Save a picture of the screen</li>
+    <li><kbd>Ctrl Alt Esc</kbd> Use the other computer, with Ashlar Link</li>
+    <li>❖ is the Windows key. The keys for volume, music and brightness work, too.</li>
+  </ul></details>
+  <details><summary>Settings</summary><ul>
+    <li><b>Look:</b> themes, glass and background.</li>
+    <li><b>Screen:</b> brightness by itself, warmer colors at night, and rotation.</li>
+    <li><b>Keyboard, sound, Wi-Fi and Bluetooth</b> each on one page.</li>
+    <li><b>Battery and sleep:</b> what the cover does, when the screen goes off and when it sleeps, on battery and plugged in apart.</li>
+    <li><b>Security:</b> PIN, face unlock, encryption, Secure Boot, firewall, and which programs are administrator.</li>
+    <li><b>Updates:</b> AshlarOS, Arch Linux, Flathub and the games in one place, without a terminal.</li>
+  </ul></details>
+  <details><summary>Files, Calculator and Notepad</summary><ul>
+    <li><b>Files</b> never overwrites anything: what is replaced goes to the trash first. A copy only gets its name when it is complete.</li>
+    <li><b>Calculator</b> knows trigonometry, logarithms, roots and factorials, keeps a history, and draws up to four graphs with a table of values.</li>
+    <li><b>Notepad</b> opens any text file, and leaves its line endings and permissions as they were.</li>
+    <li><b>LocalSend</b> is built in, for sending files to iPhone, Android, Mac, Windows and Linux over Wi-Fi.</li>
+    <li><b>Your own backup</b> copies folders, settings, saved games and AI chats to your Umbrel over an encrypted connection. Files from earlier backups can be brought back.</li>
+  </ul></details>
+  <details><summary>App Store and browser</summary><ul>
+    <li><b>376 picked apps in 10 groups:</b> 71 AI apps, 41 for gaming, 40 for productivity, 39 for music and video, 38 creative, 37 essentials, 35 utilities, 34 for communication, 34 for developers, and 7 made by the maker of AshlarOS.</li>
+    <li><b>Well-known ones:</b> Steam, Spotify, Discord, LibreOffice, GIMP, Blender, OBS Studio, VS Code, Firefox, Claude Desktop and ChatGPT.</li>
+    <li><b>Downloads from the web</b> open with a tap: AppImage, Flatpak, Arch packages and archives.</li>
+    <li><b>Brave</b> is the browser, without its rewards, wallet, news, VPN offers and AI. Sync and passwords still work. Nothing keeps you from using another one.</li>
+    <li><b>Built-in apps</b> can be removed, too, and stay away after updates.</li>
+  </ul></details>
+  <details><summary>AI on the tablet</summary><ul>
+    <li><b>Airborne</b> listens only after a tap, unless you choose hands-free, and never while the tablet is locked. Speech becomes text on the tablet itself. What you ask an AI goes to the maker of that AI.</li>
+    <li><b>Your own AI</b> can see the screen and change the system if you let it, with a handbook it reads first. Changes to the system still ask for your PIN or face.</li>
+    <li><b>A way back:</b> the handbook tells the AI to save a snapshot before it changes something, and one command brings that back.</li>
+    <li><b>No AI needed.</b> AshlarOS works completely without one.</li>
+  </ul></details>
+  <details><summary>Ashlar Link, between your own computers</summary><ul>
+    <li><b>One keyboard and mouse</b> for all of them: push the pointer past the edge of the screen.</li>
+    <li><b>Files, text and simple commands</b> such as lock and volume, at home or through Tailscale.</li>
+    <li><b>Safe by design:</b> both screens show the same six digits, and both ask for the PIN. A locked computer stays locked. It is only for your own computers.</li>
+    <li><b>New:</b> it has been tested between simulated computers, and not yet between real ones.</li>
+  </ul></details>
+  <details><summary>Protection, in detail</summary><ul>
+    <li><b>Encryption</b> is LUKS2, opened by the security chip (TPM). You choose it while installing. It protects best with Secure Boot on, as the chip then refuses a changed start. Without Secure Boot it is weaker.</li>
+    <li><b>One signed start file</b> holds the kernel and its options on an encrypted device, without a boot menu in which they could be changed.</li>
+    <li><b>Administrator rights</b> ask in a window with the exact command. A yes lasts from a single time up to as long as you choose.</li>
+    <li><b>The firewall</b> blocks what comes in, apart from LocalSend, Airborne on your phone and Ashlar Link, and those only from your own network.</li>
+    <li><b>Updates</b> are checked against a signature before anything of them runs. You can go back to the version before.</li>
+  </ul></details>
+  <details><summary>Technical details</summary><ul>
+    <li><b>Base:</b> Arch Linux, with the linux-surface kernel, Wayland, the Wayfire window manager, GTK 4 and PipeWire.</li>
+    <li><b>Own code:</b> about 51,000 lines of Rust, without outside libraries from crates.io, and C++ for the window effects.</li>
+    <li><b>Processor:</b> 64-bit Intel (x86-64). AshlarOS’s own programs do without AVX, which the Surface Go 2 does not have.</li>
+    <li><b>Memory:</b> 988 MB in use after a start. About 190 MB are programs, 195 MB pictures of the screen and windows, 350 MB drivers, and the rest is the kernel.</li>
+    <li><b>License:</b> MIT. Everything is on GitHub, and you can build the ISO yourself.</li>
+  </ul></details>
+  <details><summary>What does not work yet</summary><ul>
+    <li><b>It is a beta.</b> Expect mistakes, and keep a copy of your files.</li>
+    <li><b>The photo cameras</b> of the Surface have not been tested, and no camera app is included. Only the infrared camera is used, for face unlock.</li>
+    <li><b>The memory goal</b> of less than 512 MB is still far away.</li>
+    <li><b>Windows programs</b> run only through apps such as Bottles or Steam, and not all of them do.</li>
+    <li><b>On the EliteBook,</b> the fingerprint reader and face unlock are missing, and nothing has been tried on the real laptop yet.</li>
+  </ul></details>
+</section>
+
 <section class="devices" id="devices">
   <h2>Which device do you have?</h2>
   <p>AshlarOS is fitted to one device at a time, so that everything in it works. Each gets a version of its own, and all of them are on this page.</p>
   <div class="choose" role="tablist" aria-label="Device"></div>
   <div id="device" role="tabpanel" aria-live="polite">
     <h3>Microsoft Surface Go 2</h3>
-    <p><strong>Ready to try.</strong> This is the tablet AshlarOS is made on and tested on.</p>
+    <p><strong>In daily use.</strong> This is the tablet AshlarOS is made on and tested on.</p>
   </div>
 </section>
 
 <section class="install" id="install">
-  <h2>Install it on a Surface Go 2</h2>
-  <p class="warn"><strong>AshlarOS is an alpha version.</strong> Installing it erases the drive, with Windows and all files on it. Copy what you want to keep first. You can try it from the USB drive without changing anything.</p>
+  <h2>Install it</h2>
+  <p class="warn"><strong>AshlarOS is a beta version.</strong> Installing it erases the drive, with Windows and all files on it. Copy what you want to keep first. You can try it from the USB drive without changing anything.</p>
   <ol>
-    <li><h3>Get the file</h3><p id="download">There is no finished download yet. The first one is being tested. Until then you can <a href="https://github.com/wilsonsamiano/ashlar-os#build--install">build it yourself</a> on Arch Linux.</p></li>
+    <li><h3>Get the file</h3><p id="download">There is no download yet. The beta is being tested. Until then you can <a href="https://github.com/wilsonsamiano/ashlar-os#build--install">build it yourself</a> on Arch Linux.</p></li>
     <li><h3>Write it to a USB drive</h3><p>Use a drive of 4 GB or more, and a program such as <a href="https://etcher.balena.io/">balenaEtcher</a>. Everything on the USB drive is erased.</p></li>
-    <li><h3>Switch off Secure Boot</h3><p>Turn the tablet off. Hold <b>Volume up</b> and press <b>Power</b>. Open Security, switch Secure Boot off, and put USB first under Boot configuration.</p></li>
+    <li><h3>Switch off Secure Boot</h3><p>On the Surface, turn it off, hold <b>Volume up</b> and press <b>Power</b>. Open Security, switch Secure Boot off, and put USB first under Boot configuration. You can switch it on again after installing.</p></li>
     <li><h3>Try it, then install</h3><p>Start from the USB drive and look around. When you like it, tap <b>Install AshlarOS</b> on Home. It takes about 5 to 15 minutes.</p></li>
   </ol>
 </section>
 
 <section class="ask">
   <h2>Good to know</h2>
-  <details><summary>Can I keep Windows next to it?</summary><p>No. The installer uses the whole drive. Microsoft offers a recovery image for the Surface Go 2, with which you can go back to Windows.</p></details>
+  <details><summary>Can I keep Windows next to it?</summary><p>No. The installer uses the whole drive. For the Surface Go 2, Microsoft offers a recovery image, with which you can go back to Windows.</p></details>
   <details><summary>Do my changes survive an update?</summary><p>Yes. AshlarOS is meant to be changed. An update combines your edits with the new version, and stops without changing anything if both changed the same lines. You can also go back to the version before.</p></details>
-  <details><summary>What is it built on?</summary><p>Arch Linux with the Surface kernel from the linux-surface project, and the Wayfire window manager. The screens you see are AshlarOS's own.</p></details>
+  <details><summary>Does it need the internet or an account?</summary><p>Not for itself. Apps, updates and the AI helpers come from the internet, and the AI helpers need an account with their maker.</p></details>
+  <details><summary>What is it built on?</summary><p>Arch Linux with the Surface kernel from the linux-surface project, and the Wayfire window manager. The screens you see are AshlarOS's own. It does without AVX, which the processor of the Surface Go 2 does not have.</p></details>
   <details><summary>Where can I get help or report a problem?</summary><p>In the <a href="https://github.com/wilsonsamiano/ashlar-os/issues">issues on GitHub</a>.</p></details>
 </section>
 </main>
@@ -127,7 +242,7 @@
 <footer>
   <p><img src="pics/logo.svg" alt="" width="26" height="26"> AshlarOS is free and open source under the MIT license.</p>
   <p><a href="https://github.com/wilsonsamiano/ashlar-os">Source</a> <a href="https://github.com/wilsonsamiano/ashlar-os/issues">Issues</a> <a href="https://wilsonsamiano.github.io/emberos/">Ember OS</a> <a href="https://buymeacoffee.com/wilsonsamiano">Buy me a coffee</a></p>
-  <small>Not connected to Microsoft or HP. Surface is a trademark of Microsoft, and EliteBook of HP.</small>
+  <small>Not connected to Microsoft, HP or Dell. Surface is a trademark of Microsoft, EliteBook of HP, and XPS of Dell.</small>
 </footer>
 <script src="site.js"></script>
 </body>

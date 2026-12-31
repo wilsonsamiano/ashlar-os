@@ -56,6 +56,17 @@ const ABOUT: &[About] = &[
         "",
     ),
     app(
+        "ashlar-pictures",
+        "Wilson Samiano",
+        "https://github.com/wilsonsamiano/ashlar-os",
+        "Looks at photos and other pictures.\n\n\
+         • Swipe for the next one in the folder, pinch or tap twice to come closer\n\
+         • Turns them, fills the whole screen, and plays moving GIFs\n\
+         • Copies a picture, or makes it the background of the desktop\n\
+         • What is deleted goes to the trash, with Undo",
+        "",
+    ),
+    app(
         "ashlar-files",
         "Wilson Samiano",
         "https://github.com/wilsonsamiano/ashlar-os",

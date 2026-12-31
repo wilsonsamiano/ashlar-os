@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#9a86d8"/>
+      <stop offset="100%" stop-color="#4a3b78"/>
+    </linearGradient>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#8fc4e8"/>
+      <stop offset="100%" stop-color="#e6eef4"/>
+    </linearGradient>
+    <clipPath id="photo"><rect x="11" y="13" width="26" height="19" rx="1.500"/></clipPath>
+  </defs>
+  <rect x="2" y="2" width="44" height="44" rx="10" fill="url(#bg)"/>
+  <rect x="2.500" y="2.500" width="43" height="43" rx="9.500" fill="none" stroke="#ffffff" stroke-opacity="0.28"/>
+  <path d="M4 12a8 8 0 0 1 8-8h24a8 8 0 0 1 8 8v7c-12 4-28 4-40 0z" fill="#ffffff" fill-opacity="0.14"/>
+  <rect x="8" y="10" width="32" height="28" rx="3" fill="#fbf7ec"/>
+  <g clip-path="url(#photo)">
+    <rect x="11" y="13" width="26" height="19" fill="url(#sky)"/>
+    <circle cx="30.500" cy="18.500" r="3" fill="#f6c65e"/>
+    <path d="M9 33l9-12 7 9 4-5 9 8z" fill="#5d8f6b"/>
+    <path d="M9 34l9-13 4 5.200-6 7.800z" fill="#47765a"/>
+  </g>
+</svg>

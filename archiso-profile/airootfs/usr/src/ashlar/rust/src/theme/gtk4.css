@@ -26,7 +26,8 @@ window.csd {
     color: @fg@;
 }
 
-window.csd.maximized {
+window.csd.maximized,
+window.csd.fullscreen {
     border-radius: 0px;
     border-width: 0px;
     /* One layer with its own size: with "none" in place of the four lights, every maximized window was see-through. */

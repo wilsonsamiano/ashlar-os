@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Pictures
+Comment=Look at photos and other pictures
+Exec=ashlar-pictures %f
+Icon=/usr/share/ashlar/icons/app-pictures.svg
+Categories=Graphics;Viewer;
+Keywords=photo;image;picture;viewer;jpg;png;gif;
+MimeType=image/jpeg;image/png;image/gif;image/webp;image/bmp;image/svg+xml;image/avif;image/heic;image/heif;image/jxl;image/tiff;
+StartupWMClass=com.ashlar.Pictures

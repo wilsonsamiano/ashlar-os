@@ -1,0 +1,11 @@
+/* The picture viewer. The colors are those of the theme. */
+
+.pictures-stage { background-color: alpha(#000000, 0.34); }
+.fullscreen .pictures-stage, .pictures-stage.whole { background-color: #000000; }
+/* Behind a picture that can be seen through: neither black nor white writing gets lost on it. */
+.pictures-stage picture.clear { background-color: #8d939b; }
+.pictures-bar { padding: 6px 10px; }
+.pictures-bar button { min-height: 46px; min-width: 52px; padding: 2px 6px; }
+.pictures-bar button label { font-size: 12px; }
+.pictures-bar.floating { margin: 0 12px 12px; border-radius: 14px; background-color: alpha(@window_bg_color, 0.92); border: 1px solid alpha(currentColor, 0.18); }
+.pictures-empty { font-size: 16px; opacity: 0.78; }

@@ -106,7 +106,7 @@ impl Entry {
     /// Whether a small picture of it can be shown
     pub fn is_picture(&self) -> bool {
         let ending = self.path.extension().map(|end| end.to_string_lossy().to_lowercase()).unwrap_or_default();
-        !self.folder && self.size < 60_000_000 && ["jpg", "jpeg", "png", "gif", "webp", "bmp", "svg", "avif", "tif", "tiff"].contains(&ending.as_str())
+        !self.folder && self.size < 60_000_000 && ["jpg", "jpeg", "png", "gif", "webp", "bmp", "svg", "avif", "heic", "heif", "jxl", "tif", "tiff"].contains(&ending.as_str())
     }
 }
 
@@ -829,6 +829,11 @@ pub fn undo(steps: Vec<Undo>) -> Outcome {
 }
 
 // ---- Places and drives
+
+/// The folder for the user's pictures
+pub fn pictures() -> PathBuf {
+    places().into_iter().find(|(_, icon, _)| *icon == "folder-pictures").map_or_else(|| home("Pictures"), |(.., path)| path)
+}
 
 /// The user's folders that are there: name, icon and path
 pub fn places() -> Vec<(String, &'static str, PathBuf)> {

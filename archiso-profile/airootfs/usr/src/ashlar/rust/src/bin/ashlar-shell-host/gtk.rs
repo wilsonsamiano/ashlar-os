@@ -85,6 +85,7 @@ unsafe extern "C" {
     fn gsk_transform_new() -> Ptr;
     fn gsk_transform_translate(transform: Ptr, point: *const Point) -> Ptr;
     fn gsk_transform_scale(transform: Ptr, x: f32, y: f32) -> Ptr;
+    fn gsk_transform_rotate(transform: Ptr, degrees: f32) -> Ptr;
     fn gsk_transform_unref(transform: Ptr);
 
     fn gtk_css_provider_new() -> Ptr;
@@ -803,6 +804,17 @@ impl Object {
         unsafe {
             let moved = gsk_transform_translate(gsk_transform_new(), &point);
             let transform = gsk_transform_scale(moved, scale_x as f32, scale_y as f32);
+            gtk_fixed_set_child_transform(self.0, child.0, transform);
+            gsk_transform_unref(transform);
+        }
+    }
+    /// The same for one that is turned to the right around its corner by so many quarters
+    #[allow(dead_code)] // The picture viewer uses it.
+    pub fn place_turned(&self, child: &Object, (x, y): (f64, f64), scale: f64, turns: u8) {
+        let point = Point { x: x as f32, y: y as f32 };
+        unsafe {
+            let turned = gsk_transform_rotate(gsk_transform_translate(gsk_transform_new(), &point), f32::from(turns % 4) * 90.0);
+            let transform = gsk_transform_scale(turned, scale as f32, scale as f32);
             gtk_fixed_set_child_transform(self.0, child.0, transform);
             gsk_transform_unref(transform);
         }
@@ -1596,6 +1608,8 @@ pub mod app {
         fn gtk_window_unmaximize(window: Ptr);
         fn gtk_window_is_maximized(window: Ptr) -> c_int;
         fn gtk_window_fullscreen(window: Ptr);
+        fn gtk_event_controller_motion_new() -> Ptr;
+        fn gtk_gesture_zoom_new() -> Ptr;
         fn gtk_window_unfullscreen(window: Ptr);
         fn gtk_window_is_fullscreen(window: Ptr) -> c_int;
         fn gtk_widget_pick(widget: Ptr, x: f64, y: f64, flags: c_int) -> Ptr;
@@ -1738,6 +1752,12 @@ pub mod app {
         fn gdk_pixbuf_get_n_channels(picture: Ptr) -> c_int;
         fn gdk_pixbuf_get_rowstride(picture: Ptr) -> c_int;
         fn gdk_pixbuf_read_pixels(picture: Ptr) -> *const u8;
+        fn gdk_pixbuf_animation_new_from_file(file: *const c_char, error: *mut Ptr) -> Ptr;
+        fn gdk_pixbuf_animation_is_static_image(film: Ptr) -> c_int;
+        fn gdk_pixbuf_animation_get_iter(film: Ptr, start: Ptr) -> Ptr;
+        fn gdk_pixbuf_animation_iter_advance(place: Ptr, now: Ptr) -> c_int;
+        fn gdk_pixbuf_animation_iter_get_delay_time(place: Ptr) -> c_int;
+        fn gdk_pixbuf_animation_iter_get_pixbuf(place: Ptr) -> Ptr;
     }
 
     #[link(name = "cairo")]
@@ -1902,6 +1922,16 @@ pub mod app {
         grid
     }
 
+    /// Tells `motion` where the pointer is.
+    pub fn pointer_controller() -> Object {
+        Object::owned(unsafe { gtk_event_controller_motion_new() })
+    }
+
+    /// Two fingers on a touchpad that go apart: tells `begin`, and `scale-changed` with how far since then.
+    pub fn pinch_gesture() -> Object {
+        Object::owned(unsafe { gtk_gesture_zoom_new() })
+    }
+
     /// Empty room that tells `resize`
     pub fn area() -> Object {
         Object::new(unsafe { gtk_drawing_area_new() })
@@ -1988,37 +2018,108 @@ pub mod app {
         ask_for_file(window, title, None, true, Box::new(call));
     }
 
+    /// A picture as it is shown: RGBA, with the colors made darker by how much can be seen through
+    pub struct Pixels {
+        pub width: usize,
+        pub height: usize,
+        pub rgba: Vec<u8>,
+        /// Whether something of it can be seen through
+        pub clear: bool,
+        /// Its size in the file, upright
+        pub full: (i32, i32),
+    }
+
+    /// The pixels of a GdkPixbuf
+    unsafe fn pixels_of(picture: Ptr) -> Option<Pixels> {
+        // SAFETY: the pixels are copied while the picture is there. The last row may be shorter than the others.
+        unsafe {
+            let (width, height) = (gdk_pixbuf_get_width(picture) as usize, gdk_pixbuf_get_height(picture) as usize);
+            let (parts, row) = (gdk_pixbuf_get_n_channels(picture) as usize, gdk_pixbuf_get_rowstride(picture) as usize);
+            let start = gdk_pixbuf_read_pixels(picture);
+            if start.is_null() || width == 0 || height == 0 || !(3..=4).contains(&parts) {
+                return None;
+            }
+            let bytes = std::slice::from_raw_parts(start, row * (height - 1) + width * parts);
+            let mut rgba = Vec::with_capacity(width * height * 4);
+            let mut clear = false;
+            for pixel in bytes.chunks(row).flat_map(|line| line[..width * parts].chunks_exact(parts)) {
+                match pixel.get(3) {
+                    Some(solid) if *solid < 255 => {
+                        clear = true;
+                        let part = |color: u8| (u32::from(color) * u32::from(*solid) / 255) as u8;
+                        rgba.extend([part(pixel[0]), part(pixel[1]), part(pixel[2]), *solid]);
+                    }
+                    _ => rgba.extend([pixel[0], pixel[1], pixel[2], 255]),
+                }
+            }
+            Some(Pixels { width, height, rgba, clear, full: (width as i32, height as i32) })
+        }
+    }
+
     /// Reads a picture of any kind that GTK knows, upright and not larger than this on its longer side. It is read in that
-    /// size right away, as the photo of a phone would need 50 MB and more otherwise.
-    pub fn read_picture(file: &Path, most: i32) -> Option<ashlar_native::png::Picture> {
+    /// size right away, as the photo of a phone would need 50 MB and more otherwise. A drawing (SVG) can be read `larger`
+    /// than it says.
+    pub fn read_pixels(file: &Path, most: i32, larger: bool) -> Option<Pixels> {
         let file = c_path(file);
         let (mut width, mut height, mut error) = (0, 0, null_mut());
-        // SAFETY: the pixels are copied while the picture is there. The last row may be shorter than the others.
+        // SAFETY: both pictures are given back when this ends.
         unsafe {
             if gdk_pixbuf_get_file_info(file.as_ptr(), &mut width, &mut height).is_null() {
                 return None;
             }
-            let most = most.min(width.max(height)).max(1);
+            let long = width.max(height);
+            let most = if larger { most } else { most.min(long) }.max(1);
             let read = gdk_pixbuf_new_from_file_at_scale(file.as_ptr(), most, most, 1, &mut error);
             if !error.is_null() {
                 g_error_free(error);
             }
             let read = (!read.is_null()).then(|| Object::owned(read))?;
             let upright = Object::owned(gdk_pixbuf_apply_embedded_orientation(read.0));
-            let (width, height) = (gdk_pixbuf_get_width(upright.0) as usize, gdk_pixbuf_get_height(upright.0) as usize);
-            let (parts, row) = (gdk_pixbuf_get_n_channels(upright.0) as usize, gdk_pixbuf_get_rowstride(upright.0) as usize);
-            let start = gdk_pixbuf_read_pixels(upright.0);
-            if start.is_null() || width == 0 || height == 0 || !(3..=4).contains(&parts) {
-                return None;
+            let mut pixels = pixels_of(upright.0)?;
+            if long > most {
+                let turned = (width > height) != (pixels.width > pixels.height) && width != height;
+                pixels.full = if turned { (height, width) } else { (width, height) };
             }
-            let bytes = std::slice::from_raw_parts(start, row * (height - 1) + width * parts);
-            let mut pixels = Vec::with_capacity(width * height * 3);
-            for pixel in bytes.chunks(row).flat_map(|line| line[..width * parts].chunks_exact(parts)) {
-                // What can be seen through becomes dark.
-                let solid = pixel.get(3).map_or(255, |solid| u32::from(*solid));
-                pixels.extend(pixel[..3].iter().map(|part| (u32::from(*part) * solid / 255) as u8));
+            Some(pixels)
+        }
+    }
+
+    /// The same without anything to see through, which becomes dark
+    pub fn read_picture(file: &Path, most: i32) -> Option<ashlar_native::png::Picture> {
+        let Pixels { width, height, rgba, .. } = read_pixels(file, most, false)?;
+        let pixels = rgba.chunks_exact(4).flat_map(|pixel| [pixel[0], pixel[1], pixel[2]]).collect();
+        Some(ashlar_native::png::Picture { width, height, pixels })
+    }
+
+    /// Reads a picture that moves, such as a GIF, one frame after another. `show` gets each and how many milliseconds it
+    /// stays, waits that long, and says whether to go on. Nothing happens with one that is still.
+    #[allow(deprecated)]
+    pub fn play_picture(file: &Path, mut show: impl FnMut(Pixels, u64) -> bool) {
+        let file = c_path(file);
+        let mut error = null_mut();
+        // SAFETY: the pixels of a frame are copied before the next one is asked for.
+        unsafe {
+            let film = gdk_pixbuf_animation_new_from_file(file.as_ptr(), &mut error);
+            if !error.is_null() {
+                g_error_free(error);
             }
-            Some(ashlar_native::png::Picture { width, height, pixels })
+            if film.is_null() {
+                return;
+            }
+            let film = Object::owned(film);
+            if gdk_pixbuf_animation_is_static_image(film.0) != 0 {
+                return;
+            }
+            let place = Object::owned(gdk_pixbuf_animation_get_iter(film.0, null_mut()));
+            loop {
+                let stays = gdk_pixbuf_animation_iter_get_delay_time(place.0);
+                let Some(pixels) = pixels_of(gdk_pixbuf_animation_iter_get_pixbuf(place.0)) else { return };
+                // -1: the last one, which stays for good
+                if !show(pixels, stays.max(20) as u64) || stays < 0 {
+                    return;
+                }
+                gdk_pixbuf_animation_iter_advance(place.0, null_mut());
+            }
         }
     }
 
@@ -2349,14 +2450,18 @@ pub mod app {
         }
         /// For the `clipboard`: the same thing as several kinds of content. Without any the clipboard is empty.
         pub fn hold(&self, kinds: &[(&str, &str)]) {
+            self.hold_bytes(&kinds.iter().map(|(kind, text)| (*kind, text.as_bytes())).collect::<Vec<_>>());
+        }
+        /// The same when some of it is no text
+        pub fn hold_bytes(&self, kinds: &[(&str, &[u8])]) {
             // SAFETY: the union takes the providers over, and the clipboard keeps a reference of its own.
             unsafe {
                 if kinds.is_empty() {
                     gdk_clipboard_set_content(self.0, null_mut());
                     return;
                 }
-                let provider = |(kind, text): &(&str, &str)| {
-                    let bytes = g_bytes_new(text.as_ptr().cast(), text.len());
+                let provider = |(kind, content): &(&str, &[u8])| {
+                    let bytes = g_bytes_new(content.as_ptr().cast(), content.len());
                     let provider = gdk_content_provider_new_for_bytes(c(kind).as_ptr(), bytes);
                     g_bytes_unref(bytes);
                     provider

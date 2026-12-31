@@ -194,6 +194,7 @@ unsafe extern "C" {
     fn gtk_label_set_xalign(label: Ptr, align: f32);
     fn gtk_label_set_ellipsize(label: Ptr, mode: c_int);
     fn gtk_label_set_wrap(label: Ptr, wrap: c_int);
+    fn gtk_label_set_wrap_mode(label: Ptr, mode: c_int);
     fn gtk_label_set_max_width_chars(label: Ptr, chars: c_int);
     #[allow(dead_code)]
     fn gtk_label_set_lines(label: Ptr, chars: c_int);
@@ -898,6 +899,15 @@ impl Object {
     /// A label that goes on in the next line when there is no room
     pub fn wrapped(self) -> Self {
         unsafe { gtk_label_set_wrap(self.0, 1) };
+        self
+    }
+    /// A label that breaks long words too, such as the name of a file
+    #[allow(dead_code)]
+    pub fn anywhere(self) -> Self {
+        unsafe {
+            gtk_label_set_wrap(self.0, 1);
+            gtk_label_set_wrap_mode(self.0, 2);
+        }
         self
     }
     /// Ends with … after this many lines
@@ -1643,7 +1653,6 @@ pub mod app {
         fn gtk_widget_get_parent(widget: Ptr) -> Ptr;
         fn gtk_text_get_type() -> usize;
         fn gtk_toggle_button_new() -> Ptr;
-        fn gtk_label_set_wrap_mode(label: Ptr, mode: c_int);
         fn gtk_label_set_selectable(label: Ptr, selectable: c_int);
         fn gtk_flow_box_new() -> Ptr;
         fn gtk_flow_box_append(parent: Ptr, child: Ptr);
@@ -2511,14 +2520,6 @@ pub mod app {
                 let row = gtk_list_box_get_selected_row(self.0);
                 if row.is_null() { None } else { usize::try_from(gtk_list_box_row_get_index(row)).ok() }
             }
-        }
-        /// A label that breaks long words too, such as the name of a file
-        pub fn anywhere(self) -> Self {
-            unsafe {
-                gtk_label_set_wrap(self.0, 1);
-                gtk_label_set_wrap_mode(self.0, 2);
-            }
-            self
         }
         pub fn selectable(self) -> Self {
             unsafe { gtk_label_set_selectable(self.0, 1) };

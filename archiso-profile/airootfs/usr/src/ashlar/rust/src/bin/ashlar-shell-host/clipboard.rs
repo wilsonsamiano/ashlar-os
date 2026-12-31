@@ -218,8 +218,9 @@ impl ClipboardScreen {
     }
 
     fn row(&self, at: usize, shown: &Shown) -> Object {
-        let about = gtk::label(&shown.about).class("search-row-sub").cut_off();
-        let title = gtk::label(&shown.title).class("search-row-title").left().wrapped().lines_at_most(2);
+        let about = gtk::label(&shown.about).class("search-row-sub").cut_off().at_most(30);
+        // Without the last two a long line without spaces makes the card as wide as the screen.
+        let title = gtk::label(&shown.title).class("search-row-title").left().wrapped().lines_at_most(2).anywhere().at_most(30);
         let words = gtk::column(2).hexpand().valign(Align::Center);
         let content = match shown.clip.kind {
             Kind::Text => gtk::row(12).with(&words.with(&title).with(&about)),

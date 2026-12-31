@@ -64,7 +64,7 @@ window.tpad-window button.tpad-close { background-image: none; background-color:
     border: 1px solid rgba(255,255,255,0.30); border-radius: 10px; box-shadow: inset 0 1px 0 rgba(255,255,255,0.42);
 }
 .start-row, .start-place, .start-search { color: @frost_text@; }
-entry.start-search, entry.search-input { background-color: rgba(0,0,0,0.24); border: 1px solid rgba(255,255,255,0.24); border-radius: 10px; }
+entry.start-search, entry.search-input { color: @frost_text@; caret-color: @frost_text@; background-color: rgba(0,0,0,0.24); border: 1px solid rgba(255,255,255,0.24); border-radius: 10px; }
 .quick-btn { background-color: rgba(255,255,255,0.18); }
 .vol-card progressbar progress { background-color: @glow@; }
 .sw-foot-desktop { background: @acc@; }
@@ -95,6 +95,14 @@ entry.start-search, entry.search-input { background-color: rgba(0,0,0,0.24); bor
 }
 .clip-key:active, .start-power:active, .quick-btn:active, .tile-btn:active, .sd-btn:active, .rail-btn:active, .prism-ql:active, .prism-show-desktop:active, .pad-btn:active, .ashlar-circle-arrow:active, .tpad-btn:active, .tile-corner:active, window.rotate-offer button.rotate-btn:active, .ends:active, window.tpad-window button.tpad-close:active { opacity: 0.88; }
 /* And one for everything in a list */
-.start-row:hover, .start-row:active, .start-row:focus-visible, .start-place:hover, .start-place:active, .search-row:hover, .search-row:active, .search-row-sel, .clip-sel, .app-row:hover, .app-row:active, .flyout-link:hover, .flyout-link:active {
+.start-row:hover, .start-row:active, .start-row:focus-visible, .start-place:hover, .start-place:active, .search-row:hover, .search-row:active, .app-row:hover, .app-row:active, .flyout-link:hover, .flyout-link:active {
     background-image: none; background-color: alpha(@glow@, 0.34); border-color: transparent;
 }
+/* What the keyboard has chosen has to stand out more than what the pointer is on, also on clear glass (Wilson, 2026-12-31). */
+.search-row-sel, .search-row-sel:hover, .clip-sel, .clip-sel:hover {
+    /* A little darker than a button, as there are small letters on it */
+    background-image: linear-gradient(180deg, rgba(0,0,0,0.34), rgba(0,0,0,0.16)), @key@; background-color: transparent; border-color: rgba(255,255,255,0.85); color: #ffffff;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.38);
+}
+.search-row-sel label, .clip-sel label { color: #ffffff; opacity: 1; }
+.search-row-sel .search-badge { background-color: rgba(0,0,0,0.30); }

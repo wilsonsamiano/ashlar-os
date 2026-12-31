@@ -504,6 +504,8 @@ pub fn command(name: &str, words: &[&str]) -> Done {
         ("microphone", what @ ("" | "on" | "off" | "toggle")) => return microphone(what),
         // What `ashlar-equalizer.service` runs
         ("equalizer", "run") => return Err(sound::run_equalizer().to_string()),
+        // What `ashlar-voice.service` runs
+        ("microphone", "run") => return Err(sound::run_voice().to_string()),
         ("equalizer", what @ ("on" | "off")) => {
             if !sound::turn_equalizer(what == "on") {
                 return Err("the equalizer could not be switched".into());

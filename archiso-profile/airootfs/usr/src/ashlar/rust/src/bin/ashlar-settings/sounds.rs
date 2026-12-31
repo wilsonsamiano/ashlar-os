@@ -5,10 +5,12 @@ use crate::gtk::{self, Object, app::Pen};
 use crate::pages::{self, when_moved};
 use ashlar_native::device;
 use ashlar_native::settings;
-use ashlar_native::sound::{self, BANDS, Device, Equalizer, Kind, Level, MOST, PRESETS, Player};
+use ashlar_native::sound::{self, BANDS, Device, Equalizer, Kind, Level, MOST, PRESETS, Player, Voice};
 use std::cell::{Cell, RefCell};
 use std::io::{BufRead, BufReader};
 use std::rc::{Rc, Weak};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 /// Everything the page shows that can also change somewhere else
@@ -200,6 +202,9 @@ pub fn page() -> Object {
             &line("Record with", "", &page.inputs),
             &line("Microphone on", "Off: no app can hear anything", &page.microphone_on),
             &line_above("How loud", &page.microphone_text, &page.microphone.scale),
+            &meter(),
+            &voice_switch("Clear voice", "Takes away noise and the echo of the speakers, for every app", |voice| &mut voice.clear),
+            &voice_switch("Even volume", "Makes a quiet voice louder and a loud one quieter", |voice| &mut voice.even),
         ]))
         .with(&title("Apps"))
         .with(&page.players);
@@ -300,6 +305,79 @@ impl Page {
             self.players.clone().with(&gtk::column(4).class("line").with(&top).with(&slider.scale));
             self.player_sliders.borrow_mut().push(slider);
         }
+    }
+}
+
+fn voice_switch(name: &str, about: &str, part: fn(&mut Voice) -> &mut bool) -> Object {
+    let turned = switch(*part(&mut Voice::load()), move |on| {
+        let mut voice = Voice::load();
+        *part(&mut voice) = on;
+        voice.save();
+        aside(move || {
+            voice.apply();
+        });
+    });
+    line(name, about, &turned)
+}
+
+/// How long the level is measured after the switch was turned on. Nobody should be listened to because they forgot it.
+const MEASURE_FOR: Duration = Duration::from_secs(120);
+
+fn meter() -> Object {
+    let (bar, words) = (gtk::meter(), note("Shows how loud you are. Nothing is saved."));
+    let running = Arc::new(AtomicU32::new(0));
+    let (shown, said) = (bar.clone(), words.clone());
+    let on_off: Rc<RefCell<Option<Object>>> = Rc::default();
+    let itself = on_off.clone();
+    let turned = switch(false, move |on| {
+        // Every turn of the switch ends what was started before.
+        let turn = running.fetch_add(1, Ordering::Relaxed) + 1;
+        if !on {
+            shown.set_meter(0.0);
+            said.set_text("Shows how loud you are. Nothing is saved.");
+            return;
+        }
+        let (bar, words, turned, now) = (shown.clone(), said.clone(), itself.clone(), running.clone());
+        let most = Cell::new(0.0_f64);
+        let updates = gtk::line(move |level: Option<f64>| {
+            if now.load(Ordering::Relaxed) != turn {
+                return false;
+            }
+            let Some(level) = level else {
+                if let Some(turned) = turned.borrow().as_ref() {
+                    turned.switch_to(false);
+                }
+                return false;
+            };
+            // It falls slowly, as the eye cannot follow a voice.
+            most.set(level.max(most.get() * 0.9));
+            let decibels = 20.0 * most.get().max(0.001).log10();
+            bar.set_meter((decibels + 60.0) / 60.0);
+            words.set_text(&format!("{decibels:.0} dB. {}", judged(decibels)));
+            true
+        });
+        let Ok(updates) = updates else { return };
+        let running = running.clone();
+        std::thread::spawn(move || {
+            let began = Instant::now();
+            sound::measure(|level| {
+                updates.send(Some(level));
+                running.load(Ordering::Relaxed) == turn && began.elapsed() < MEASURE_FOR
+            });
+            updates.send(None);
+        });
+    });
+    on_off.replace(Some(turned.clone()));
+    let top = gtk::row(14).with(&gtk::column(2).hexpand().with(&text("Test it").class("line-name")).with(&words)).with(&turned.valign(gtk::Align::Center));
+    gtk::column(8).class("line").with(&top).with(&bar)
+}
+
+fn judged(decibels: f64) -> &'static str {
+    match decibels {
+        -3.0.. => "Too loud: it crackles.",
+        -24.0.. => "Good for speaking.",
+        -45.0.. => "A little quiet.",
+        _ => "Hardly anything to hear.",
     }
 }
 

@@ -2,7 +2,8 @@
 //!
 //! The equalizer is a program of PipeWire that only runs while it is switched on (`ashlar-equalizer.service`, about 3 MB).
 //! WirePlumber puts it in front of whatever device is chosen (`filter.smart`), so the volume keys and the choice of the
-//! device stay as they are, and it is never a device of its own in a list.
+//! device stay as they are, and it is never a device of its own in a list. `ashlar-voice.service` does the same for the
+//! microphone.
 
 use crate::json::Json;
 use crate::{output, settings};
@@ -15,9 +16,12 @@ pub const SPEAKER: &str = "@DEFAULT_AUDIO_SINK@";
 pub const MICROPHONE: &str = "@DEFAULT_AUDIO_SOURCE@";
 /// Its name in PipeWire
 const EQUALIZER: &str = "ashlar_equalizer";
+/// The microphone without noise
+const VOICE: &str = "ashlar_voice";
 /// The output that is tuned for the speakers of the Surface Go 2
 const TUNED: &str = "ashlar_surface_eq";
 const SERVICE: &str = "ashlar-equalizer.service";
+const VOICE_SERVICE: &str = "ashlar-voice.service";
 
 // ---- Devices
 
@@ -82,7 +86,7 @@ fn found(kind: Kind, list: &Json, cards: &Json, chosen: &str, tuned: bool) -> Ve
     let mut ports_there = Vec::new();
     for device in list.list() {
         let name = device.text("name");
-        if name.ends_with(".monitor") || name == EQUALIZER || (name == TUNED && !tuned) {
+        if name.ends_with(".monitor") || name == EQUALIZER || name == VOICE || (name == TUNED && !tuned) {
             continue; // what is being played, the equalizer, and what is made for another device
         }
         let card = property(device, "device.name");
@@ -274,13 +278,62 @@ pub fn mute_player(index: &str, muted: bool) {
     output(3, &["pactl", "set-sink-input-mute", index, if muted { "1" } else { "0" }]);
 }
 
-/// Lines from `pactl subscribe`, as they are printed. None when that cannot be started. It ends with this program.
-pub fn subscribe() -> Option<(Child, ChildStdout)> {
-    let mut command = Command::new("stdbuf");
-    // A pipe would otherwise hold the lines back until a whole block was full.
-    command.args(["-oL", "pactl", "subscribe"]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
-    // SAFETY: this runs in the child, before pactl. PR_SET_PDEATHSIG (1) ends it when the thread that started it ends,
-    // and that request is kept across exec.
+/// Whether the microphone is off, and the apps that listen
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Microphone {
+    pub muted: bool,
+    pub used_by: Vec<String>,
+}
+
+/// None when there is no microphone
+pub fn microphone() -> Option<Microphone> {
+    Some(Microphone { muted: level_of(Kind::Input)?.muted, used_by: listening(&ask("source-outputs"), &ask("sources")) })
+}
+
+/// Apps that record what is being played (a "monitor") do not hear the room.
+fn listening(list: &Json, sources: &Json) -> Vec<String> {
+    let is_monitor = |index: Option<f64>| {
+        sources.list().iter().any(|source| source.number("index") == index && source.text("name").ends_with(".monitor"))
+    };
+    let mut names: Vec<String> = playing(list)
+        .into_iter()
+        .filter(|one| {
+            let stream = list.list().iter().find(|stream| stream.number("index").is_some_and(|index| format!("{index}") == one.index));
+            stream.is_some_and(|stream| !is_monitor(stream.number("source")) && !stream.flag("corked", false))
+        })
+        .map(|one| one.name)
+        .collect();
+    names.dedup();
+    names
+}
+
+/// A fifteenth of a second at 16000 numbers of two bytes each. It has to be even, or every other part is read wrong.
+const PART: usize = 16000 / 15 * 2;
+
+/// How loud the microphone is right now, about 15 times a second, from 0 (nothing) to 1 (too loud), until the function
+/// returns false. Nothing of it is kept.
+pub fn measure(call: impl Fn(f64) -> bool) {
+    let mut command = Command::new("parec");
+    command.args(["--client-name=Ashlar OS Settings", "--raw", "--format=s16le", "--rate=16000", "--channels=1", "--latency-msec=60"]);
+    command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    ends_with_us(&mut command);
+    let Ok(mut program) = command.spawn() else { return };
+    if let Some(mut heard) = program.stdout.take() {
+        let mut part = [0; PART];
+        while io::Read::read_exact(&mut heard, &mut part).is_ok() && call(loudest(&part)) {}
+    }
+    let _ = program.kill();
+    let _ = program.wait();
+}
+
+fn loudest(part: &[u8]) -> f64 {
+    let most = part.chunks_exact(2).map(|two| i16::from_le_bytes([two[0], two[1]]).unsigned_abs()).max().unwrap_or(0);
+    f64::from(most) / 32768.0
+}
+
+/// The program ends when the thread that started it does.
+fn ends_with_us(command: &mut Command) {
+    // SAFETY: this runs in the child, before the program. PR_SET_PDEATHSIG (1) is kept across exec.
     unsafe {
         command.pre_exec(|| {
             unsafe extern "C" {
@@ -290,6 +343,14 @@ pub fn subscribe() -> Option<(Child, ChildStdout)> {
             Ok(())
         });
     }
+}
+
+/// Lines from `pactl subscribe`, as they are printed. None when that cannot be started. It ends with this program.
+pub fn subscribe() -> Option<(Child, ChildStdout)> {
+    let mut command = Command::new("stdbuf");
+    // A pipe would otherwise hold the lines back until a whole block was full.
+    command.args(["-oL", "pactl", "subscribe"]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    ends_with_us(&mut command);
     let mut program = command.spawn().ok()?;
     let output = program.stdout.take()?;
     Some((program, output))
@@ -462,11 +523,76 @@ pub fn start_equalizer(on: bool) -> bool {
 
 /// What the service runs: PipeWire with what is chosen. It only comes back when that did not work.
 pub fn run_equalizer() -> io::Error {
-    let file = crate::runtime_dir().join("ashlar-equalizer.conf");
-    if let Err(error) = std::fs::write(&file, Equalizer::load().config()) {
+    run("ashlar-equalizer.conf", &Equalizer::load().config())
+}
+
+fn run(name: &str, config: &str) -> io::Error {
+    let file = crate::runtime_dir().join(name);
+    if let Err(error) = std::fs::write(&file, config) {
         return error;
     }
     Command::new("pipewire").arg("-c").arg(&file).exec()
+}
+
+// ---- A clear voice
+
+/// What is done to the microphone before an app hears it
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Voice {
+    /// Without noise, and without what the speakers play
+    pub clear: bool,
+    /// Quiet voices louder, loud ones quieter
+    pub even: bool,
+}
+
+impl Voice {
+    pub fn load() -> Voice {
+        let settings = settings::load();
+        Voice { clear: settings.flag("voice_clear", false), even: settings.flag("voice_even", false) }
+    }
+
+    pub fn save(self) {
+        settings::save("voice_clear", self.clear);
+        settings::save("voice_even", self.even);
+    }
+
+    /// Starts it with these settings, or ends it. This takes a moment.
+    pub fn apply(self) -> bool {
+        if self.clear || self.even {
+            output(10, &["systemctl", "--user", "enable", VOICE_SERVICE]).0 && output(10, &["systemctl", "--user", "restart", VOICE_SERVICE]).0
+        } else {
+            output(10, &["systemctl", "--user", "disable", "--now", VOICE_SERVICE]).0
+        }
+    }
+
+    fn config(self) -> String {
+        let Voice { clear, even } = self;
+        format!(
+            r#"context.properties = {{ log.level = 1 }}
+context.spa-libs = {{ audio.convert.* = audioconvert/libspa-audioconvert support.* = support/libspa-support }}
+context.modules = [
+{{ name = libpipewire-module-rt flags = [ ifexists nofail ] }}
+{{ name = libpipewire-module-protocol-native }}
+{{ name = libpipewire-module-client-node }}
+{{ name = libpipewire-module-adapter }}
+{{ name = libpipewire-module-echo-cancel args = {{
+library.name = aec/libspa-aec-webrtc
+monitor.mode = true
+audio.channels = 1 audio.position = [ MONO ]
+aec.args = {{ webrtc.noise_suppression = {clear} webrtc.high_pass_filter = {clear} webrtc.gain_control = {even} }}
+capture.props = {{ node.name = "{VOICE}_in" node.passive = true }}
+source.props = {{ node.name = "{VOICE}" node.description = "Clear voice" media.class = Audio/Source filter.smart = true filter.smart.name = "ashlar-voice" }}
+sink.props = {{ node.name = "{VOICE}_echo" node.passive = true }}
+}} }}
+]
+"#
+        )
+    }
+}
+
+/// What its service runs
+pub fn run_voice() -> io::Error {
+    run("ashlar-voice.conf", &Voice::load().config())
 }
 
 /// The kind of filter for this band, and how wide it is. The outer two also move everything beyond them.
@@ -581,6 +707,23 @@ mod tests {
             {"index":70,"mute":true,"volume":{"l":{"value_percent":"50%"},"r":{"value_percent":"50%"}},"properties":{"application.name":"Brave","media.name":"Playback"}}]"#;
         let level = Level { percent: 50.0, muted: true, balance: 0.0 };
         assert_eq!(playing(&json(list)), [Player { index: "70".into(), name: "Brave".into(), level }]);
+    }
+
+    #[test]
+    fn knows_who_listens() {
+        let outputs = r#"[{"index":1,"source":64,"corked":false,"properties":{"application.name":"Recorder of the screen"}},
+            {"index":2,"source":65,"corked":false,"properties":{"application.name":"Brave"}},
+            {"index":3,"source":65,"corked":true,"properties":{"application.name":"Paused"}},
+            {"index":4,"source":65,"corked":false,"properties":{"node.name":"ashlar_voice_in"}},
+            {"index":5,"source":65,"corked":false,"properties":{"application.name":"Brave"}}]"#;
+        let sources = r#"[{"index":64,"name":"built.monitor"},{"index":65,"name":"mic"}]"#;
+        assert_eq!(listening(&json(outputs), &json(sources)), ["Brave"]);
+        assert!(listening(&Json::Null, &Json::Null).is_empty());
+        assert_eq!(PART % 2, 0);
+        assert_eq!((loudest(&[0, 0, 0, 64]), loudest(&[0, 128]), loudest(&[])), (0.5, 1.0, 0.0));
+        let config = Voice { clear: true, even: false }.config();
+        assert!(config.contains("noise_suppression = true") && config.contains("gain_control = false"));
+        assert_eq!(config.matches('{').count(), config.matches('}').count());
     }
 
     #[test]

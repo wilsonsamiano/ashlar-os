@@ -230,3 +230,6 @@ window.prism-bar, window.prism-flyout-win {
 /* The menu of the desktop */
 .desk-menu { padding: 8px; }
 .desk-row { min-height: 38px; padding: 0 10px; font-size: 14px; }
+
+/* An app hears what is said here. */
+.prism-ql.listens { color: #ff9d6b; }

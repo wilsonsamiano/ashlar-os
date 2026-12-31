@@ -351,15 +351,14 @@ const TOP_ROW: [(&str, &str); 6] = [
 ];
 
 /// The same on the HP EliteBook
-const TOP_ROW_HP: [(&str, &str); 8] = [
+const TOP_ROW_HP: [(&str, &str); 7] = [
     ("Two screens", "Another screen: side by side, the same on both, or only this one"),
     ("Brightness", "Makes the screen darker or brighter, one step at a time, or hold the key"),
     ("Volume", "The sound of the speakers or headphones, like the buttons on the side"),
     ("Microphone", "Switches it off, so that no app can hear anything, and on again"),
     ("Calendar", "Opens the calendar in the taskbar"),
     ("Screen", "Keyboard and pointer go to your other computer, and back (Ashlar Link)"),
-    ("Answer", "Microphone on"),
-    ("Hang up", "Microphone off"),
+    ("Answer, hang up", "Left to the apps for calls"),
 ];
 
 /// What `wayfire.ini` has with the Windows key

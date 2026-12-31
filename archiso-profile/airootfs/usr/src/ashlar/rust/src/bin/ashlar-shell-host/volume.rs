@@ -6,7 +6,7 @@
 //! The first reading is only remembered, so opening the shell does not flash the card.
 
 use crate::gtk::{self, Object, Screen, Style};
-use ashlar_native::sound::{Kind, level_of, subscribe};
+use ashlar_native::sound::{Kind, Microphone, level_of, microphone, subscribe};
 use std::cell::{Cell, RefCell};
 use std::io::{BufRead, BufReader};
 use std::rc::{Rc, Weak};
@@ -22,10 +22,13 @@ pub struct Sound {
 }
 
 type Follower = Box<dyn Fn(Sound) -> bool>;
+type Hearer = Box<dyn Fn(Option<&Microphone>) -> bool>;
 
 thread_local! {
     static NOW: Cell<Option<Sound>> = const { Cell::new(None) };
     static FOLLOWERS: RefCell<Vec<Follower>> = const { RefCell::new(Vec::new()) };
+    static LISTENS: RefCell<Option<Microphone>> = const { RefCell::new(None) };
+    static HEARERS: RefCell<Vec<Hearer>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Calls the function now and whenever the volume changes, for as long as it returns true.
@@ -44,6 +47,23 @@ fn tell_followers(sound: Sound) {
         all.append(new);
         *new = all;
     });
+}
+
+/// The same for the microphone: whether it is off, and who listens. None: there is none
+pub fn follow_microphone(call: impl Fn(Option<&Microphone>) -> bool + 'static) {
+    if LISTENS.with_borrow(|now| call(now.as_ref())) {
+        HEARERS.with_borrow_mut(|all| all.push(Box::new(call)));
+    }
+}
+
+fn tell_hearers(now: Option<Microphone>) {
+    let mut all = HEARERS.take();
+    all.retain(|call| call(now.as_ref()));
+    HEARERS.with_borrow_mut(|new| {
+        all.append(new);
+        *new = all;
+    });
+    LISTENS.set(now);
 }
 
 /// The icon for it in the taskbar
@@ -142,7 +162,14 @@ impl Volume {
 pub fn start() -> std::io::Result<()> {
     let volume = Volume::open();
     let me = Rc::downgrade(&volume);
-    let updates = gtk::line(move |(sound, changed)| {
+    let updates = gtk::line(move |update| {
+        let (sound, changed) = match update {
+            Update::Sound(sound, changed) => (sound, changed),
+            Update::Microphone(now) => {
+                tell_hearers(now);
+                return true;
+            }
+        };
         tell_followers(sound);
         if let Some(volume) = me.upgrade().filter(|_| changed) {
             volume.show_sound(sound);
@@ -183,21 +210,25 @@ fn changed(last: &mut Option<Sound>, now: Sound) -> bool {
     }
 }
 
-/// The sound, and whether it is to be shown in the card. Otherwise it is only for those who follow it.
-type Update = (Sound, bool);
+enum Update {
+    /// And whether it is to be shown in the card. Otherwise it is only for those who follow it.
+    Sound(Sound, bool),
+    Microphone(Option<Microphone>),
+}
 
 fn tell(updates: &gtk::Line<Update>, last: &mut Option<Sound>) {
     let first = last.is_none();
     if let Some(now) = read_sound()
         && (changed(last, now) || first)
     {
-        updates.send((now, !first));
+        updates.send(Update::Sound(now, !first));
     }
 }
 
 fn watch(updates: gtk::Line<Update>) {
     let mut last = None;
     tell(&updates, &mut last);
+    updates.send(Update::Microphone(microphone()));
     loop {
         let Some((mut program, output)) = subscribe() else {
             // No way to be told, so look every so often instead.
@@ -208,6 +239,10 @@ fn watch(updates: gtk::Line<Update>) {
         };
         for line in BufReader::new(output).lines() {
             let Ok(line) = line else { break };
+            // Also "source-output": an app that begins or ends to listen
+            if line.contains(" on source") || line.contains(" on server") {
+                updates.send(Update::Microphone(microphone()));
+            }
             // "sink-input" is an app playing, not the speaker level. A space keeps those out.
             if line.contains(" on sink ") || line.contains(" on server") {
                 tell(&updates, &mut last);

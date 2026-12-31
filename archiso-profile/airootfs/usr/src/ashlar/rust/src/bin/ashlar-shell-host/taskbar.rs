@@ -2,6 +2,7 @@
 //! Its menus are in menus.rs.
 
 use crate::volume;
+use ashlar_native::sound::Microphone;
 use crate::gtk::{self, Align, Object, Screen, Style};
 use ashlar_native::apps::{self, App, Icons, launchable};
 use ashlar_native::json::Json;
@@ -66,6 +67,7 @@ pub struct Taskbar {
     update: Object,
     network: Object,
     sound: Object,
+    microphone: Object,
     battery: Object,
     battery_icon: Object,
     battery_text: Object,
@@ -113,6 +115,7 @@ impl Taskbar {
             update: gtk::button("⬆ Update").class("prism-pill-green").valign(Align::Center),
             network: gtk::icon_button(Network::Offline.icon()).class("prism-ql").valign(Align::Center).tooltip("Wi-Fi"),
             sound: gtk::icon_button("audio-volume-medium-symbolic").class("prism-ql").valign(Align::Center).tooltip("Sound"),
+            microphone: gtk::icon_button("microphone-sensitivity-high-symbolic").class("prism-ql").valign(Align::Center),
             battery: gtk::button("").class("prism-ql").valign(Align::Center),
             battery_icon: gtk::icon_or("battery-level-50-symbolic", 17, ""),
             battery_text: gtk::label("--%").class("prism-bat-pct"),
@@ -172,11 +175,15 @@ impl Taskbar {
         self.on_click(&self.sound, Taskbar::sound_menu);
         let me = self.me.clone();
         volume::follow(move |sound| me.upgrade().inspect(|taskbar| taskbar.show_sound(sound)).is_some());
+        // Its card shows what it did.
+        self.starts(&self.microphone, "/usr/local/bin/ashlar-ctl microphone toggle");
+        let me = self.me.clone();
+        volume::follow_microphone(move |now| me.upgrade().inspect(|taskbar| taskbar.show_microphone(now)).is_some());
         self.battery.set_button_child(&gtk::row(4).with(&self.battery_icon).with(&self.battery_text));
         self.on_click(&self.battery, Taskbar::battery_menu);
         let clock = gtk::button_with(&self.clock).class("prism-ql").valign(Align::Center);
         self.on_click(&clock, Taskbar::calendar_menu);
-        let tray = tray.with(&self.network).with(&self.sound).with(&self.battery).with(&clock);
+        let tray = tray.with(&self.network).with(&self.microphone).with(&self.sound).with(&self.battery).with(&clock);
 
         self.show_desktop.set_tooltip("Show desktop (click again to restore windows)");
         self.show_desktop.show(self.config.borrow().show_desktop);
@@ -239,6 +246,18 @@ impl Taskbar {
     fn show_sound(&self, sound: volume::Sound) {
         self.sound.set_button_icon(volume::symbol(sound));
         self.sound.set_tooltip(&if sound.muted { "Sound off".to_string() } else { format!("Volume {}%", sound.percent) });
+    }
+
+    fn show_microphone(&self, now: Option<&Microphone>) {
+        self.microphone.show(now.is_some());
+        let Some(now) = now else { return };
+        self.microphone.set_button_icon(if now.muted { "microphone-disabled-symbolic" } else { "microphone-sensitivity-high-symbolic" });
+        self.microphone.set_class("listens", !now.muted && !now.used_by.is_empty());
+        self.microphone.set_tooltip(&match (now.muted, &now.used_by[..]) {
+            (true, _) => "Microphone off".to_string(),
+            (_, []) => "Microphone on. No app is listening.".to_string(),
+            (_, apps) => format!("Listening: {}", apps.join(", ")),
+        });
     }
 
     fn show_battery(&self) {

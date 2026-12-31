@@ -1,0 +1,12 @@
+[Unit]
+Description=The clear voice of AshlarOS (Settings, Sound)
+BindsTo=pipewire.service
+After=pipewire.service wireplumber.service
+
+[Service]
+ExecStart=/usr/local/bin/ashlar-ctl microphone run
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=pipewire.service

@@ -124,6 +124,7 @@ You have **root through `sudo`, which asks the user for the PIN or the face (see
 - **Idle RAM < 512 MB** is Wilson's goal: keep the background lean. `free -m` showed 988 MB on 2026-12-31 with only a terminal open. Programs are the smaller part of that: about 190 MB of their own and 195 MB for pictures of the screen and windows. About 350 MB belong to the kernel's drivers and are in no list of `/proc/meminfo`. Known so far: 64 MB for the Wi-Fi buffers (now 16, `/etc/modprobe.d/99-ashlar-wifi.conf`). `free` also counts files in `/tmp`, so delete builds there before measuring. The shell starts without the desktop's portals (`start_without_portals` in `gtk.rs`), which would be 35 MB for nothing: do not let anything that always runs wake them.
 - **Keep `airborne-mcp` active** so visual feedback (`screen_capture`) works after every UI edit.
 
+- **Testing in a hidden Wayfire**: give it a network space of its own (`unshare -n`). Settings, Ashlar Link and others run only once and would hand over to the window that the user has open. Look at windows maximized, too.
 - **Measuring in a hidden Wayfire**: give it a copy of `~/.cache/gtk-4.0` and `~/.cache/mesa_shader_cache`. With an empty home the graphics driver compiles its programs first, and every new screen seems to freeze for up to a second.
 
 ## Quick `ashlar-ctl` Commands

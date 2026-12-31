@@ -34,9 +34,9 @@ const IN_HOME: [&str; 8] = [
     ".config/ashlar/shell.css", ".config/ashlar/store-catalog.json", "ashlar-changes.md",
 ];
 /// Where a file that AshlarOS does not have was most likely added on purpose
-const NEW_FILES: [&str; 18] = [
+const NEW_FILES: [&str; 19] = [
     "usr/local/bin", "usr/local/sbin", "usr/local/lib/ashlar", "usr/src/ashlar", "usr/share/applications",
-    "usr/share/ashlar/icons", "usr/share/wayfire/metadata",
+    "usr/share/ashlar/icons", "usr/share/ashlar/wallpapers", "usr/share/wayfire/metadata",
     "etc/systemd/system", "etc/systemd/user", "etc/udev/rules.d", "etc/profile.d", "etc/modprobe.d", "etc/sysctl.d",
     "etc/wireplumber/wireplumber.conf.d",
     "home/ashlar/.local/bin", "home/ashlar/.local/share/applications", "home/ashlar/.config/systemd/user", "home/ashlar/.config/autostart",

@@ -6,7 +6,9 @@
   "nightlight_enabled": false,
   "nightlight_temp": 3400,
   "auto_brightness": true,
-  "theme": "crystal",
+  "theme": "auto",
   "color_mode": "day",
-  "accent": "#0078d7"
+  "accent": "#5b8a47",
+  "wallpaper": "garden",
+  "wallpaper_look": "calm"
 }

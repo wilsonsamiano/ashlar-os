@@ -1,7 +1,7 @@
 //! The pages of Settings, except for the updates and the changes made on this tablet
 
 use crate::app::{self, Pick, button, group, line, line_above, line_with, main_button, note, switch, text, title};
-use crate::gtk::{self, Align, Object, Style, app as window};
+use crate::gtk::{self, Align, Fit, Object, Style, app as window};
 use crate::wifi::WifiPanel;
 use crate::{changes, face, updates};
 use ashlar_native::device::Device;
@@ -10,7 +10,7 @@ use ashlar_native::store::{self, Installed};
 use ashlar_native::approve::{self, Safe};
 use ashlar_native::power::ChargeLimit;
 use ashlar_native::rest;
-use ashlar_native::{clock, disk, json::Json, output, png, power, spawn, spawn_shell, theme, volume};
+use ashlar_native::{clock, disk, json::Json, output, png, power, spawn, spawn_shell, theme, volume, wallpapers};
 use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::process::Command;
@@ -96,56 +96,77 @@ impl Look {
     }
 }
 
-/// Changes the desktop background: a picture of the user's own, or the one in the colors of the theme.
-fn background(saved: &Json) -> Object {
-    const THEMES: &str = "In the colors of the theme";
-    const OWN: &str = "Your own picture. A theme leaves it as it is.";
-    let own = saved.text("wallpaper") == "own";
-    let state = note(if own { OWN } else { THEMES });
-    let (choose, back) = (gtk::button("Choose…"), gtk::button("Reset").tooltip("The one in the colors of the theme"));
-    back.show(own);
+/// The desktop background: those of AshlarOS, or a picture of the user's own
+fn background(saved: &Json) -> (Object, Object) {
+    const OWN: &str = "It looks the same by day and at night.";
     /// Also turned, it covers the screen of the tablet.
     const MOST: i32 = 2160;
+    enum New {
+        Ours(&'static str),
+        File(std::path::PathBuf),
+    }
+    let state = note(OWN);
+    let choose = gtk::button("Choose…");
+    let grid = window::grid(3, 5, 8);
+    let ours = wallpapers::ALL.into_iter().chain([("theme", "Aurora, in the colors of the theme")]);
+    let tiles: Rc<Vec<(&'static str, Object)>> = Rc::new(ours.map(|(id, name)| {
+        let picture = gtk::texture_from_file(&wallpapers::preview(id)).map_or_else(|| gtk::label(name), |small| gtk::picture(&small, Fit::Cover));
+        // On top of an empty place, as the picture alone would want its full size.
+        let place = gtk::overlay(&gtk::column(0).size(92, 76)).class("wall-picture").clipped();
+        place.add_overlay(&picture);
+        let tile = gtk::button_with(&place).class("flat").class("wall").tooltip(name);
+        grid.clone().cell(&tile);
+        (id, tile)
+    }).collect());
+    let mark = {
+        let tiles = tiles.iter().map(|(id, tile)| (*id, tile.clone())).collect::<Vec<_>>();
+        move |chosen: &str| tiles.iter().for_each(|(id, tile)| tile.set_class("chosen", *id == chosen))
+    };
+    mark(match saved.text("wallpaper") {
+        "" => "theme",
+        chosen => chosen,
+    });
     let change = {
-        let (state, choose, back) = (state.clone(), choose.clone(), back.clone());
-        Rc::new(move |file: Option<std::path::PathBuf>| {
-            let (state, buttons, back, own) = (state.clone(), [choose.clone(), back.clone()], back.clone(), file.is_some());
+        let (state, choose) = (state.clone(), choose.clone());
+        Rc::new(move |new: New| {
+            let (state, choose, mark) = (state.clone(), choose.clone(), mark.clone());
             state.set_text("One moment…");
-            buttons.iter().for_each(|button| button.enable(false));
+            choose.enable(false);
             let work = move || {
                 let _one = APPLYING.lock();
-                let theme = |what: &std::ffi::OsStr| {
+                let show = |what: &std::ffi::OsStr| {
                     Command::new("/usr/local/bin/ashlar-theme").arg("wallpaper").arg(what).status().is_ok_and(|status| status.success())
                 };
-                let Some(file) = file else { return theme("theme".as_ref()) };
-                let Some(picture) = window::read_picture(&file, MOST) else { return false };
+                let file = match new {
+                    New::Ours(id) => return show(id.as_ref()).then_some(id),
+                    New::File(file) => file,
+                };
+                let picture = window::read_picture(&file, MOST)?;
                 let new = ashlar_native::runtime_dir().join("ashlar-new-wallpaper.png");
-                let worked = png::write(&new, &picture).is_some() && theme(new.as_os_str());
+                let worked = png::write_fast(&new, &picture).is_some() && show(new.as_os_str());
                 let _ = std::fs::remove_file(&new);
-                worked
+                worked.then_some("own")
             };
             gtk::in_background(work, move |worked| {
-                buttons.iter().for_each(|button| button.enable(true));
-                state.set_text(match (worked, own) {
-                    (true, true) => OWN,
-                    (true, false) => THEMES,
-                    (false, _) => "This picture could not be opened. Try a JPEG or PNG.",
-                });
-                if worked {
-                    back.show(own);
+                choose.enable(true);
+                state.set_text(if worked.is_some() { OWN } else { "This picture could not be opened. Try a JPEG or PNG." });
+                if let Some(chosen) = worked {
+                    mark(chosen);
                 }
             });
         })
     };
-    let new = change.clone();
+    for (id, tile) in tiles.iter() {
+        let (id, change) = (*id, change.clone());
+        app::on_click(tile.clone(), move || change(New::Ours(id)));
+    }
     app::on_click(choose.clone(), move || {
-        let new = new.clone();
+        let new = change.clone();
         if let Some(window) = app::window() {
-            window::pick_picture(&window, "Choose a Background", move |file| new(Some(file)));
+            window::pick_picture(&window, "Choose a Background", move |file| new(New::File(file)));
         }
     });
-    app::on_click(back.clone(), move || change(None));
-    line_with("Background", Some(&state), &gtk::row(8).with(&back).with(&choose))
+    (grid, line_with("Your own picture", Some(&state), &choose))
 }
 
 pub fn look() -> Object {
@@ -157,8 +178,9 @@ pub fn look() -> Object {
     let dots: String = theme::themes().iter().map(|theme| format!(".dot-{} {{ background: {}; }}\n", theme.id, theme.accent)).collect();
     let paint = move |color: &str| own.load(&format!("{dots}.dot-custom {{ background: {}; }}", theme::custom(color).accent));
     paint(&color);
-    let grid = window::grid(4, 7, 6);
-    let names = theme::themes().into_iter().map(|theme| (theme.id, theme.name)).chain([("custom".into(), "Your Color".into())]);
+    let grid = window::grid(4, 8, 6);
+    let first = ("auto".to_string(), "The color of the background".to_string());
+    let names = std::iter::once(first).chain(theme::themes().into_iter().map(|theme| (theme.id, theme.name))).chain([("custom".into(), "Your Color".into())]);
     let themes = names.map(|(id, name)| {
         let button = gtk::button("").class("flat").class("theme-dot").class(&format!("dot-{id}")).size(44, 44).centered().tooltip(&name);
         let name = if id == "custom" { "Yours".into() } else { capital(&id) };
@@ -212,14 +234,17 @@ pub fn look() -> Object {
     let angle = Pick::new(&[("90", "USB-C at the bottom"), ("270", "Left side at the bottom")], &or("portrait_game_transform", "90"), |angle| {
         settings::save("portrait_game_transform", angle);
     });
+    let (pictures, own_picture) = background(&saved);
     page()
+        .with(&title("Background"))
+        .with(&pictures)
+        .with(&group(&[&own_picture]))
         .with(&title("Colors"))
         .with(&grid)
         .with(&look.status)
         .with(&group(&[
             &line("Night Mode", "Dark windows, easier on the eyes in the evening", &night),
             &line("Your own color", "Pick any color. A loud one is made calm.", &picker),
-            &background(&saved),
             &line_above("Glass", &note("How much shows through"), &glass),
         ]))
         .with(&title("Games"))

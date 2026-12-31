@@ -850,6 +850,17 @@ class Themes(unittest.TestCase):
                 seen.add((Path(home) / ".config/ashlar/theme.css").read_text())
             self.assertEqual(len(seen), 6)
 
+    def test_every_background_is_there_and_the_garden_is_the_first(self):
+        folder = AIROOTFS / "usr/share/ashlar/wallpapers"
+        source = (AIROOTFS / "usr/src/ashlar/rust/src/wallpapers.rs").read_text()
+        known = re.findall(r'(?m)^    \("([a-z-]+)", "', source)
+        self.assertEqual((len(known), known[0]), (9, "garden"))
+        for name in known:
+            self.assertLess((folder / f"{name}.jpg").stat().st_size, 1_000_000, "larger files are not published")
+        self.assertEqual({p.stem for p in (folder / "small").iterdir()}, {*known, "theme"})
+        settings = json.loads((AIROOTFS / "home/ashlar/.config/ashlar/settings.json").read_text())
+        self.assertEqual((settings["theme"], settings["wallpaper"]), ("auto", "garden"))
+
 
 class WayfireConfig(unittest.TestCase):
     def test_bindings_and_rules(self):

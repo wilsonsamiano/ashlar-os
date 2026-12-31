@@ -2,6 +2,9 @@
 //!
 //!   ashlar-theme apply [theme] [day|night]
 //!   ashlar-theme custom [#RRGGBB] [day|night]
+//!   ashlar-theme apply auto [day|night]   in the color of the background
+//!   ashlar-theme wallpaper <id | picture.png | theme>   a background of AshlarOS, an own one, or the one in the theme's colors
+//!   ashlar-theme wallpapers       lists those of AshlarOS
 //!   ashlar-theme glass <0-100>    how frosted the glass is: 0 is clear
 //!   ashlar-theme restore          writes the chosen theme again, after an update
 //!   ashlar-theme list
@@ -12,6 +15,7 @@ use ashlar_native::app_look::{self, write_whole};
 use ashlar_native::json::{Json, object};
 use ashlar_native::png::{self, Picture, Pixels};
 use ashlar_native::theme::{self, Theme, gray, shade};
+use ashlar_native::wallpapers;
 use ashlar_native::{home, running_program, tell_shell};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -59,7 +63,7 @@ fn save_soft_wallpaper(picture: &Picture) {
 /// The wallpaper's color in this theme, without the calm. The original is blue already.
 fn tinted(theme: &Theme, tints: &[[u8; 3]; 256], pixel: &[u8]) -> [u8; 3] {
     let color = [pixel[0], pixel[1], pixel[2]];
-    if theme.id == "crystal" { color } else { tints[usize::from(gray(color))] }
+    if ["crystal", "auto"].contains(&theme.id.as_str()) { color } else { tints[usize::from(gray(color))] }
 }
 
 /// Whether the wallpaper is one that this program made before there were the calmer colors, and nobody's own
@@ -70,6 +74,24 @@ fn has_old_wallpaper(theme: &Theme) -> bool {
         aurora.pixels.len() == now.pixels.len()
             && aurora.pixels.chunks_exact(3).zip(now.pixels.chunks_exact(3)).step_by(997).all(|(from, now)| tinted(theme, &tints, from) == now)
     })
+}
+
+/// The main color of the chosen background
+fn color_of_wallpaper(saved: &Json, day: bool) -> String {
+    let own = || png::read(&wallpaper_file(), Pixels::Rgb).filter(|_| has_own_wallpaper(saved));
+    let picture = wallpapers::original(saved.text("wallpaper"), day).map(|(picture, _)| picture).or_else(own);
+    picture.or_else(|| png::read(Path::new(AURORA), Pixels::Rgb)).map_or_else(|| theme::named("crystal").accent, |picture| theme::main_color(&picture))
+}
+
+/// Shows the chosen background of AshlarOS as it is by day or at night, or the one in the colors of the theme.
+fn renew_wallpaper(theme: &Theme, day: bool) {
+    if let Some(picture) = wallpapers::read(settings().text("wallpaper"), day) {
+        save_picture(&wallpaper_file(), &picture);
+        save_soft_wallpaper(&picture);
+        show_wallpaper();
+    } else {
+        tint_wallpaper(theme);
+    }
 }
 
 /// Colors the wallpaper to fit the theme, and shows it.
@@ -101,33 +123,36 @@ fn has_own_wallpaper(saved: &Json) -> bool {
     saved.text("wallpaper") == "own" && wallpaper_file().exists()
 }
 
-/// Shows a PNG file as the wallpaper until `restore_wallpaper`.
-fn take_wallpaper(file: &Path) -> bool {
-    let Some(picture) = png::read(file, Pixels::Rgb) else { return false };
-    save_picture(&wallpaper_file(), &picture);
-    save_soft_wallpaper(&picture);
+/// Shows another background: one of AshlarOS, "theme" for the one in the colors of the theme, or a PNG file.
+fn change_wallpaper(what: &str, find: impl Fn(&str) -> Theme) -> bool {
     let mut saved = settings();
-    saved.set("wallpaper", "own".into());
+    let is_ours = what == "theme" || wallpapers::is_known(what);
+    if !is_ours {
+        let Some(picture) = png::read(Path::new(what), Pixels::Rgb) else { return false };
+        save_picture(&wallpaper_file(), &picture);
+        save_soft_wallpaper(&picture);
+        show_wallpaper();
+    }
+    saved.set("wallpaper", if is_ours { what } else { "own" }.into());
     write(&settings_file(), &saved.pretty());
-    show_wallpaper();
+    let day = saved.text("color_mode") != "night";
+    if saved.text("theme") == "auto" {
+        // Everything gets the color of the new one.
+        let color = color_of_wallpaper(&saved, day);
+        apply(&theme::automatic(&color).with_frost(theme::frost(&saved)), day, false);
+        return true;
+    }
+    if is_ours {
+        renew_wallpaper(&find(Some(saved.text("theme")).filter(|id| !id.is_empty()).unwrap_or("crystal")), day);
+    }
     tell_shell("css", "reload");
     app_look::set_up_apps();
     true
 }
 
-/// Goes back to the wallpaper in the colors of the theme.
-fn restore_wallpaper(theme: &Theme) {
-    let mut saved = settings();
-    saved.set("wallpaper", "theme".into());
-    write(&settings_file(), &saved.pretty());
-    tint_wallpaper(theme);
-    tell_shell("css", "reload");
-    app_look::set_up_apps();
-}
-
 fn save_picture(path: &Path, picture: &Picture) {
     let new = path.with_extension("tmp.png");
-    if png::write(&new, picture).is_none() || fs::rename(&new, path).is_err() {
+    if png::write_fast(&new, picture).is_none() || fs::rename(&new, path).is_err() {
         eprintln!("ashlar-theme: could not save the wallpaper");
     }
 }
@@ -143,7 +168,8 @@ fn apply(theme: &Theme, day: bool, restoring: bool) {
     saved.set("start_bg", start.as_str().into());
     saved.set("accent", theme.accent.as_str().into());
     // Once after the update that brought the calmer colors
-    let renew = !has_own_wallpaper(&saved) && (!restoring || (saved.text("wallpaper_look") != "calm" && has_old_wallpaper(theme)));
+    let missing = wallpapers::is_known(saved.text("wallpaper")) && !wallpaper_file().exists();
+    let renew = !has_own_wallpaper(&saved) && (!restoring || missing || (!wallpapers::is_known(saved.text("wallpaper")) && saved.text("wallpaper_look") != "calm" && has_old_wallpaper(theme)));
     saved.set("wallpaper_look", "calm".into());
     write(&settings_file(), &saved.pretty());
 
@@ -204,7 +230,7 @@ fn apply(theme: &Theme, day: bool, restoring: bool) {
         all.spawn(app_look::set_up_flatpak);
         all.spawn(|| {
             if renew {
-                tint_wallpaper(theme);
+                renew_wallpaper(theme, day);
             }
             app_look::set_up_apps(); // after the wallpaper, of which Brave gets a copy
         });
@@ -224,7 +250,12 @@ fn main() -> ExitCode {
     let kept = |key: &str, otherwise: &str| Some(saved.text(key)).filter(|text| !text.is_empty()).unwrap_or(otherwise).to_string();
     let word = |at: usize, key, otherwise| words.get(at).map_or_else(|| kept(key, otherwise), |word| word.to_string());
     let custom = |color: &str| theme::custom(color).with_frost(theme::frost(&saved));
-    let find = |id: &str| if id == "custom" { custom(&kept("custom_hex", "#47857c")) } else { theme::named(id).with_frost(theme::frost(&saved)) };
+    let find = |id: &str| match id {
+        "custom" => custom(&kept("custom_hex", "#47857c")),
+        // The color was found when the background was chosen.
+        "auto" => theme::automatic(&kept("accent", "#5b8a47")).with_frost(theme::frost(&saved)),
+        id => theme::named(id).with_frost(theme::frost(&saved)),
+    };
     match words.first().copied().unwrap_or("list") {
         "list" => {
             let entry = |theme: Theme| {
@@ -245,10 +276,9 @@ fn main() -> ExitCode {
             apply(&theme, kept("color_mode", "day") == "day", true);
         }
         "wallpaper" => match words.get(1).copied() {
-            Some("theme") => restore_wallpaper(&find(&kept("theme", "crystal"))),
-            Some(file) if take_wallpaper(Path::new(file)) => {}
+            Some(what) if change_wallpaper(what, find) => {}
             _ => {
-                eprintln!("Usage: ashlar-theme wallpaper <picture.png | theme>. Settings also takes other kinds of pictures.");
+                eprintln!("Usage: ashlar-theme wallpaper <name | picture.png | theme>. `ashlar-theme wallpapers` lists the names. Settings also takes other kinds of pictures.");
                 return ExitCode::FAILURE;
             }
         },
@@ -260,14 +290,19 @@ fn main() -> ExitCode {
         }
         "apply" => {
             let (id, mode) = (word(1, "theme", "crystal"), word(2, "color_mode", "day"));
-            apply(&find(&id), mode == "day", false);
+            let theme = match id.as_str() {
+                "auto" => theme::automatic(&color_of_wallpaper(&saved, mode == "day")).with_frost(theme::frost(&saved)),
+                id => find(id),
+            };
+            apply(&theme, mode == "day", false);
             println!("Applied theme '{id}' in {mode} mode.");
         }
+        "wallpapers" => wallpapers::ALL.iter().for_each(|(id, name)| println!("{id}\t{name}")),
         "apps" => app_look::set_up_apps(),
         "flatpak" => app_look::set_up_flatpak(),
         "terminal" => app_look::set_up_ais(words.get(1) == Some(&"day")),
         _ => {
-            eprintln!("Usage: ashlar-theme <apply [theme] [day|night] | custom <#RRGGBB> [day|night] | glass <0-100> | wallpaper <picture.png | theme> | restore | list | apps | flatpak | terminal <day|night>>");
+            eprintln!("Usage: ashlar-theme <apply [theme] [day|night] | custom <#RRGGBB> [day|night] | glass <0-100> | wallpaper <name | picture.png | theme> | wallpapers | restore | list | apps | flatpak | terminal <day|night>>");
             return ExitCode::FAILURE;
         }
     }

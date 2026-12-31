@@ -99,9 +99,14 @@ impl Picture {
 }
 
 fn function(name: &CStr) -> Option<*mut c_void> {
+    from_library(c"libpng16.so.16", name)
+}
+
+/// A function of a library that is loaded only now
+pub(crate) fn from_library(library: &CStr, name: &CStr) -> Option<*mut c_void> {
     // SAFETY: both get text that ends with a zero. dlopen gives the same library when it is loaded already.
     let found = unsafe {
-        let library = dlopen(c"libpng16.so.16".as_ptr(), 2);
+        let library = dlopen(library.as_ptr(), 2);
         if library.is_null() { null_mut() } else { dlsym(library, name.as_ptr()) }
     };
     (!found.is_null()).then_some(found)
@@ -138,6 +143,15 @@ pub fn read(file: &Path, order: Pixels) -> Option<Picture> {
 
 /// `picture` has its pixels in the order red, green, blue.
 pub fn write(file: &Path, picture: &Picture) -> Option<()> {
+    write_with(file, picture, 0)
+}
+
+/// The same in a fraction of the time, for a larger file
+pub fn write_fast(file: &Path, picture: &Picture) -> Option<()> {
+    write_with(file, picture, 2) // PNG_IMAGE_FLAG_FAST
+}
+
+fn write_with(file: &Path, picture: &Picture, flags: u32) -> Option<()> {
     let path = CString::new(file.as_os_str().as_bytes()).ok()?;
     if picture.pixels.len() != picture.width * picture.height * 3 {
         return None;
@@ -146,6 +160,7 @@ pub fn write(file: &Path, picture: &Picture) -> Option<()> {
     let written = unsafe {
         let write = std::mem::transmute::<*mut c_void, Write>(function(c"png_image_write_to_file")?);
         let mut image = image(picture.width as u32, picture.height as u32, Pixels::Rgb as u32);
+        image.flags = flags;
         write(&mut image, path.as_ptr(), 0, picture.pixels.as_ptr().cast(), 0, null())
     };
     (written != 0).then_some(())

@@ -24,6 +24,7 @@ mod search;
 mod start;
 mod taskbar;
 mod touchpad;
+mod uninstall;
 mod voice;
 mod volume;
 mod wifi;

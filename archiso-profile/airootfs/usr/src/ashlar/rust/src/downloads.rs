@@ -6,11 +6,11 @@ use crate::apps::{read_launcher, removed_apps};
 use crate::json::{Json, object};
 use crate::recipes::{self, Result, Workplace, delete, files_in, is_program, write};
 use crate::store::{self, reason};
-use crate::{each_line, home, output, quote_word, tiles};
+use crate::{each_line, home, output, quote_word, split_words, tiles};
 use std::fs::{self, File, Permissions};
 use std::io::{Read, Seek, SeekFrom};
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Kind {
@@ -146,6 +146,27 @@ impl Default for Places {
 }
 
 impl Places {
+    fn files_of(&self, command: &str) -> Option<Vec<PathBuf>> {
+        let program = PathBuf::from(split_words(command)?.first()?);
+        let below = |folder: &Path| {
+            let inside = program.strip_prefix(folder).ok()?;
+            let plain = inside.components().all(|part| matches!(part, Component::Normal(_)));
+            plain.then(|| inside.iter().next().map(|first| folder.join(first)))?
+        };
+        let place = below(&self.app_images).or_else(|| below(&self.folders))?;
+        let is_ours = |path: &PathBuf| {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            let starts = || read_launcher(path).and_then(|app| split_words(&app.command)?.into_iter().next());
+            name.starts_with("ashlar-user-") && name.ends_with(".desktop") && starts().is_some_and(|start| Path::new(&start) == program)
+        };
+        let mut files: Vec<_> = fs::read_dir(&self.launchers).ok()?.flatten().map(|entry| entry.path()).filter(is_ours).collect();
+        if files.is_empty() {
+            return None;
+        }
+        files.push(place);
+        Some(files)
+    }
+
     /// The launcher for Start and search
     fn launcher(&self, id: &str, name: &str, program: &Path) -> Result<Installed> {
         let folder = program.parent().unwrap_or(Path::new("/"));
@@ -258,6 +279,12 @@ fn is_complete(file: &Path) -> std::io::Result<bool> {
         return Ok(true); // packed in another way, which does not tell
     }
     Ok(program.saturating_add(number(&packed[40..48])) <= size)
+}
+
+/// What there is to delete of the app from Downloads that is started like this: its launcher, and then its program.
+/// None if it is not such an app.
+pub fn files_of(command: &str) -> Option<Vec<PathBuf>> {
+    Places::default().files_of(command)
 }
 
 /// Runs an installer. When it fails, the error is one line a person can act on.
@@ -405,6 +432,11 @@ mod tests {
         let app = read_launcher(&launcher).unwrap();
         assert_eq!((app.title.as_str(), crate::split_words(&app.command).unwrap()), ("My App", vec![place.to_string_lossy().into_owned()]));
         assert_eq!(files_in(&work.0.join("images")), [place.clone()]);
+        // What uninstalling it deletes, and nothing for a program that is not installed like this
+        assert_eq!(places.files_of(&app.command), Some(vec![launcher.clone(), place.clone()]));
+        for other in ["/usr/bin/bash".to_string(), format!("{}/../other", work.0.join("images").display()), work.0.join("images/b").display().to_string()] {
+            assert_eq!(places.files_of(&other), None, "{other}");
+        }
 
         // The app packed behind the program, and then the end of it missing
         let mut whole = fs::read(&file).unwrap();

@@ -87,23 +87,36 @@ pub fn removed_apps() -> Vec<String> {
     list.split_whitespace().map(String::from).collect()
 }
 
-/// False if the app that a tile or taskbar button starts has been removed. In doubt, true.
-pub fn launchable(command: &str, removed: &[String]) -> bool {
-    let Some(words) = split_words(command) else { return true };
-    let mut words: Vec<&str> = words.iter().map(String::as_str).collect();
-    if words.len() > 2 && words[0].ends_with("ashlar-desktop") && ["enter", "tile"].contains(&words[1]) {
+/// The words of the command of a tile, taskbar button or launcher: without the folder of the program, and without the
+/// switch to the desktop. None if it is not a plain command.
+pub(crate) fn program_words(command: &str) -> Option<Vec<String>> {
+    let mut words = split_words(command)?;
+    if words.len() > 2 && words[0].ends_with("ashlar-desktop") && ["enter", "tile"].contains(&words[1].as_str()) {
         words.drain(..2);
     }
-    let Some(program) = words.first_mut() else { return true };
-    *program = program.rsplit('/').next().unwrap_or_default();
+    if let Some(program) = words.first_mut() {
+        *program = program.rsplit('/').next().unwrap_or_default().to_string();
+    }
+    Some(words)
+}
+
+/// Which one of the REMOVABLE apps these `program_words` start
+pub(crate) fn own_app(words: &[String]) -> Option<&'static str> {
     // A website with its own tile, like YouTube, still opens in another browser.
     let website = words.iter().any(|word| word.starts_with("--app="));
-    let gone = |(id, _, start): &(&str, &str, &[&str])| removed.iter().any(|app| app == id) && words.starts_with(start);
-    if !website && REMOVABLE.iter().any(gone) {
+    let is_start = |start: &[&str]| words.len() >= start.len() && words.iter().zip(start).all(|(word, wanted)| word == wanted);
+    REMOVABLE.iter().find(|(_, _, start)| !website && is_start(start)).map(|(id, ..)| *id)
+}
+
+/// False if the app that a tile or taskbar button starts has been removed. In doubt, true.
+pub fn launchable(command: &str, removed: &[String]) -> bool {
+    let Some(words) = program_words(command) else { return true };
+    let Some(program) = words.first() else { return true };
+    if own_app(&words).is_some_and(|own| removed.iter().any(|app| app == own)) {
         return false;
     }
     // /usr/local/bin has stand-ins with these names.
-    !["foot", "thunar"].contains(&words[0]) || Path::new("/usr/bin").join(words[0]).exists()
+    !["foot", "thunar"].contains(&program.as_str()) || Path::new("/usr/bin").join(program).exists()
 }
 
 pub fn read_launcher(path: &Path) -> Option<App> {

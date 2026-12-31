@@ -67,8 +67,7 @@ const SCRIPTS: [Script; 12] = [
 ];
 
 /// Tools published on npm: id, command, package
-const NPM: [(&str, &str, &str); 19] = [
-    ("gemini-cli", "gemini", "@google/gemini-cli"),
+const NPM: [(&str, &str, &str); 18] = [
     ("droid", "droid", "@factory/cli"),
     ("crush", "crush", "@charmland/crush"),
     ("auggie", "auggie", "@augmentcode/auggie"),

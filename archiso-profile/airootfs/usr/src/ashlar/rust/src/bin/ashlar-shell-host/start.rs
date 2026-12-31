@@ -1,12 +1,15 @@
 //! The Start menu of the glass desktop: programs with search on the left, places and settings on the right,
 //! and power and lock at the bottom. Typing searches, and Enter opens the first program.
+//! Holding a program, or a right click on it, uninstalls it.
 
 use crate::gtk::{self, Align, Layer, Object, Screen, Style};
 use crate::taskbar::app_icon;
+use crate::uninstall::Uninstaller;
 use ashlar_native::apps::{self, App, Icons};
 use ashlar_native::json::Json;
 use ashlar_native::{home, spawn_shell};
 use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
 use std::fs;
 use std::rc::{Rc, Weak};
 
@@ -43,6 +46,9 @@ pub struct Start {
     all: Object,
     search: Object,
     apps: Vec<App>,
+    /// The ids of those that were uninstalled since Start is open
+    gone: RefCell<HashSet<String>>,
+    uninstaller: Rc<Uninstaller>,
     icons: Icons,
     rows: RefCell<Vec<Object>>,
     showing_all: Cell<bool>,
@@ -95,6 +101,15 @@ impl Start {
             search: gtk::search_field("Start Search").class("start-search"),
             icons: Icons::of_apps(&apps),
             apps,
+            gone: RefCell::default(),
+            uninstaller: {
+                let me = me.clone();
+                Uninstaller::new(move || {
+                    if let Some(start) = me.upgrade() {
+                        start.app_uninstalled();
+                    }
+                })
+            },
             rows: RefCell::default(),
             showing_all: Cell::new(false),
             on_closed: Box::new(on_closed),
@@ -114,7 +129,9 @@ impl Start {
         let me = self.me.clone();
         keys.on("key-pressed", move |values| {
             let escape = values[1].uint() == ESCAPE;
-            if let Some(start) = me.upgrade().filter(|_| escape) {
+            if let Some(start) = me.upgrade().filter(|_| escape)
+                && !start.uninstaller.close()
+            {
                 (start.on_closed)();
             }
             escape
@@ -166,6 +183,7 @@ impl Start {
         let menu = gtk::row(8).class("start-menu").halign(Align::Start).valign(Align::End).with(&left).with(&right);
         let whole = gtk::overlay(&outside);
         whole.add_overlay(&menu);
+        whole.add_overlay(&self.uninstaller.layer);
         self.window.set_child(&whole);
     }
 
@@ -175,6 +193,19 @@ impl Start {
 
     /// The programs to show now, as places in `apps`
     fn wanted(&self) -> Vec<usize> {
+        let gone = self.gone.borrow();
+        self.matching().into_iter().filter(|&i| !gone.contains(&self.apps[i].id)).collect()
+    }
+
+    fn app_uninstalled(&self) {
+        self.work(apps::installed_apps, |start, now| {
+            let now: HashSet<_> = now.into_iter().map(|app| app.id).collect();
+            start.gone.replace(start.apps.iter().map(|app| app.id.clone()).filter(|id| !now.contains(id)).collect());
+            start.fill();
+        });
+    }
+
+    fn matching(&self) -> Vec<usize> {
         let typed = self.typed();
         let place = |app: &App| self.apps.iter().position(|other| other.id == app.id);
         if !typed.is_empty() {
@@ -210,6 +241,10 @@ impl Start {
         let row = gtk::row(10).with(&app_icon(&self.icons.of_app(app), 28)).with(&gtk::label(&app.title).cut_off());
         let row = gtk::button_with(&row).class("start-row");
         self.on_click(&row, move |start| start.open_app(i));
+        self.on_button_hold(&row, move |start| {
+            let app = &start.apps[i];
+            start.uninstaller.ask(&app.id, &app.title, &app.command);
+        });
         row
     }
 

@@ -1,0 +1,7 @@
+/* The theme makes the card and its buttons glass (theme/shell.css). */
+.uninstall-veil { background-color: rgba(0,0,0,0.42); }
+.uninstall-back { background-color: rgba(14,18,22,0.80); border-radius: 16px; }
+.uninstall-card { padding: 18px; }
+.uninstall-title { font-size: 18px; font-weight: 700; }
+.uninstall-text { font-size: 14px; }
+.uninstall-btn { min-height: 44px; padding: 0 18px; border-radius: 10px; font-weight: 600; }

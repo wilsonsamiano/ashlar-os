@@ -1,4 +1,4 @@
-//! airborne-mcp — lets Claude Code, Antigravity (`agy`) and the Gemini CLI see and use this tablet.
+//! airborne-mcp — lets Claude Code and Antigravity (`agy`) see and use this tablet.
 //!
 //! It is an MCP server: it reads requests from its input, one line of JSON each, and prints the answers.
 

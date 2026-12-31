@@ -69,7 +69,7 @@ const MOVED: [(&str, &str); 5] = [
 /// Arch no longer has it, but Flathub does
 const TO_FLATHUB: [(&str, &str); 1] = [("qdirstat", "io.github.shundhammer.qdirstat")];
 /// No longer on Flathub or in Arch, or withdrawn there. Pidgin is left on Flathub, but needs Xwayland.
-const GONE: [&str; 5] = ["com.beeper.Beeper", "net.mullvad.MullvadVPN", "org.gnome.Pomodoro", "xyz.armcord.ArmCord", "pidgin"];
+const GONE: [&str; 6] = ["gemini-cli", "com.beeper.Beeper", "net.mullvad.MullvadVPN", "org.gnome.Pomodoro", "xyz.armcord.ArmCord", "pidgin"];
 
 fn catalog_file() -> PathBuf {
     home(".config/ashlar/store-catalog.json")

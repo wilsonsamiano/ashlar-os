@@ -4,6 +4,7 @@ use crate::app::{self, Pick, button, group, line, line_above, line_with, main_bu
 use crate::gtk::{self, Align, Fit, Object, Style, app as window};
 use crate::wifi::WifiPanel;
 use crate::{changes, face, updates};
+use ashlar_native::defaults::{self, Choice, KINDS, Kind};
 use ashlar_native::device::Device;
 use ashlar_native::settings::{self, capital};
 use ashlar_native::store::{self, Installed};
@@ -843,6 +844,50 @@ fn ai_apps() -> Vec<[String; 3]> {
         .collect()
 }
 
+/// One list for each kind of file, with the apps that can open it
+fn default_apps() -> Object {
+    let place = gtk::column(0);
+    let shown: Rc<RefCell<(Vec<Choice>, Option<Object>)>> = Rc::default();
+    let list = place.clone();
+    let refresh = move || {
+        let (list, shown) = (list.clone(), shown.clone());
+        gtk::in_background(defaults::choices, move |found: Vec<Choice>| {
+            let mut shown = shown.borrow_mut();
+            if shown.0 == found {
+                return;
+            }
+            if let Some(old) = shown.1.take() {
+                list.take_out(&old);
+            }
+            let some = KINDS.iter().zip(&found).filter(|(_, choice)| !choice.apps.is_empty());
+            let lines: Vec<Object> = some.map(|(kind, choice)| line(kind.name, "", &opener(kind, choice))).collect();
+            let new = group(&lines.iter().collect::<Vec<_>>());
+            list.clone().with(&new);
+            shown.1 = Some(new);
+            shown.0 = found;
+        });
+    };
+    refresh();
+    app::when_back(refresh);
+    place
+}
+
+fn opener(kind: &'static Kind, choice: &Choice) -> Object {
+    // Without a choice the list begins with a line that says so.
+    let none = usize::from(choice.chosen.is_none());
+    let names = choice.apps.iter().map(|app| app.title.clone());
+    let names: Vec<String> = ["Not chosen".to_string()].into_iter().take(none).chain(names).collect();
+    let list = gtk::choice(&names, choice.chosen.unwrap_or(0));
+    let (picked, apps) = (list.clone(), choice.apps.clone());
+    list.on("notify::selected", move |_| {
+        if let Some(app) = picked.chosen().checked_sub(none).and_then(|i| apps.get(i)).cloned() {
+            gtk::in_background(move || kind.choose(&app), |_| {});
+        }
+        true
+    });
+    list
+}
+
 pub fn apps() -> Object {
     let open_store = main_button("Open", || spawn(&["/usr/local/bin/ashlar-store"]));
     let airborne = button("Open", || spawn(&["/usr/local/bin/airborne-voice", "open"]));
@@ -862,7 +907,7 @@ pub fn apps() -> Object {
                 return;
             }
             if let Some(old) = shown.1.take() {
-                list.remove(&old);
+                list.take_out(&old);
             }
             let lines: Vec<Object> = found
                 .iter()
@@ -884,6 +929,8 @@ pub fn apps() -> Object {
     page()
         .with(&title("Apps"))
         .with(&group(&[&line("Ashlar App Store", "Get, update and remove apps and games", &open_store)]))
+        .with(&title("Default Apps"))
+        .with(&default_apps())
         .with(&title("AI"))
         .with(&group(&[
             &line("Airborne", "Talk to your tablet", &airborne),

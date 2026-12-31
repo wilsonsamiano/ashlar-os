@@ -3840,18 +3840,6 @@
     "icon_name": "utilities-terminal"
   },
   {
-    "id": "gemini-cli",
-    "name": "Gemini CLI",
-    "category": "AI Apps",
-    "desc": "Google Gemini agent \u00b7 runs in the terminal",
-    "backend": "ai",
-    "pkg": "gemini-cli",
-    "cmd": "foot -e ashlar-ai run gemini-cli",
-    "glyph": "\u264a",
-    "color": "#1a73e8",
-    "icon_name": "utilities-terminal"
-  },
-  {
     "id": "grok",
     "name": "Grok CLI",
     "category": "AI Apps",

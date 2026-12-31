@@ -339,9 +339,6 @@ pub fn say(text: String, tell: impl Fn(Event) + Send + 'static) -> Work {
 /// Asks an AI, and speaks its answer while it comes.
 pub fn ask(agent: &'static str, words: &'static [&'static str], request: String, before: Vec<air::Line>, aloud: bool, tell: impl Fn(Event) + Send + 'static) -> Work {
     Work::begin(move |programs, _| {
-        if agent == "gemini" {
-            air::register_tools_for_gemini();
-        }
         let volume = output_of(programs, "wpctl", &["get-volume", "@DEFAULT_AUDIO_SINK@"]);
         let prompt = air::prompt(&request, &before, &volume);
         let mut voice = Voice::new(programs, &tell);

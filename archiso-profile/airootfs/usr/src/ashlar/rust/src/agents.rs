@@ -35,7 +35,7 @@ struct Agent {
     remote: Remote,
 }
 
-const AGENTS: [Agent; 6] = [
+const AGENTS: [Agent; 5] = [
     Agent {
         program: "agy",
         name: "Google Antigravity",
@@ -50,7 +50,6 @@ const AGENTS: [Agent; 6] = [
     },
     Agent { program: "grok", name: "Grok Build CLI", from: Source::Recipe("grok"), remote: Remote::Terminal("grok") },
     Agent { program: "codex", name: "OpenAI Codex CLI", from: Source::Arch("openai-codex"), remote: Remote::No },
-    Agent { program: "gemini", name: "Gemini CLI", from: Source::Recipe("gemini-cli"), remote: Remote::No },
     Agent { program: "opencode", name: "OpenCode", from: Source::Arch("opencode"), remote: Remote::No },
 ];
 

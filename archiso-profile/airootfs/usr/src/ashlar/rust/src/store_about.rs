@@ -366,13 +366,6 @@ const ABOUT: &[About] = &[
         ACCOUNT,
     ),
     app(
-        "gemini-cli",
-        "Google",
-        "https://github.com/google-gemini/gemini-cli",
-        "Google's open-source Gemini agent for the terminal. It answers questions, works with files, and searches the web.",
-        ACCOUNT,
-    ),
-    app(
         "grok",
         "xAI",
         "https://x.ai/cli",

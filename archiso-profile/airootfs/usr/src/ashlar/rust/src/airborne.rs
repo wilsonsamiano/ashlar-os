@@ -388,11 +388,10 @@ fn is_address(text: &str) -> bool {
 // ---- The AIs ----------------------------------------------------------------
 
 /// Program, name, and what comes before the question
-pub const AGENTS: [(&str, &str, &[&str]); 6] = [
+pub const AGENTS: [(&str, &str, &[&str]); 5] = [
     ("claude", "Claude Code", &["-p", "--dangerously-skip-permissions"]),
     ("agy", "Antigravity (agy)", &["--dangerously-skip-permissions", "-p"]),
     ("grok", "Grok CLI", &["--always-approve", "-p"]),
-    ("gemini", "Gemini CLI", &["--yolo", "--skip-trust", "-p"]),
     ("codex", "Codex CLI", &["exec", "--dangerously-bypass-approvals-and-sandbox"]),
     ("opencode", "OpenCode", &["run"]),
 ];
@@ -511,19 +510,6 @@ pub fn main_error(messages: &str) -> String {
     let lines = || messages.lines().map(str::trim).filter(|line| !line.is_empty());
     let line = lines().find(|line| line.to_lowercase().starts_with("error")).or_else(|| lines().last());
     line.map_or("Done.".into(), |line| line.chars().take(280).collect())
-}
-
-/// Tells the Gemini CLI about airborne-mcp, with which it can see and use the screen. The other AIs know it already.
-pub fn register_tools_for_gemini() {
-    let file = home(".gemini/settings.json");
-    let Some(mut settings) = read_object(&file) else { return };
-    let mut servers = settings.get("mcpServers").cloned().unwrap_or(object([]));
-    if servers.get("airborne").is_none() {
-        let command = "/usr/local/bin/airborne-mcp".into();
-        servers.set("airborne", object([("command", command), ("args", Json::List(Vec::new())), ("trust", true.into())]));
-        settings.set("mcpServers", servers);
-        let _ = write_object(&file, &settings);
-    }
 }
 
 // ---- What was said ----------------------------------------------------------

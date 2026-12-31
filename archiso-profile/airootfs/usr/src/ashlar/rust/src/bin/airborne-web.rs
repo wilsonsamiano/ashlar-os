@@ -61,7 +61,7 @@ fn agent_path() -> String {
 fn ask(agent: &str, prompt: &str) -> Reply {
     let options: &[&str] = match agent {
         "claude" => &["-p", "--dangerously-skip-permissions"],
-        "agy" | "grok" | "gemini" => &["-p"],
+        "agy" | "grok" => &["-p"],
         "codex" => &["exec"],
         "opencode" => &["run"],
         _ => return json("400 Bad Request", object([("reply", "There is no such AI.".into())])),

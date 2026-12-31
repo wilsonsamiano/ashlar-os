@@ -3,11 +3,13 @@
 //!   - Swipe up, or tap the arrow, for all apps from A to Z, where apps can be pinned to Home.
 //!   - Hold a tile and move it, and the others make room. Or tap Arrange first: then each tile also has a corner that
 //!     changes its size and a cross that removes it, and there is a button that puts them all in order.
+//!   - A right click on a tile, a tap on it while tiles are arranged, or holding an app on the second page uninstalls it.
 //!   - Nothing is built again for that, so the page stays where it is.
 //!   - The tiles are in tiles.json, which the App Store writes too.
 
 use crate::cover;
 use crate::gtk::{self, Align, Layer, Object, Screen, Style};
+use crate::uninstall::Uninstaller;
 use ashlar_native::apps::{self, App, Icons};
 use ashlar_native::json::Json;
 use ashlar_native::network::{Network, network};
@@ -15,6 +17,7 @@ use ashlar_native::theme;
 use ashlar_native::tiles::{self, GAP, UNIT, length};
 use ashlar_native::{home, spawn_shell};
 use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 use std::rc::{Rc, Weak};
@@ -69,6 +72,8 @@ struct AppList {
     apps: Vec<App>,
     icons: Icons,
     rows: OnceCell<Vec<Row>>,
+    /// The ids of those that were uninstalled since Home is open
+    gone: RefCell<HashSet<String>>,
 }
 
 pub struct Home {
@@ -108,6 +113,7 @@ pub struct Home {
     /// The tiles before each change since Arrange
     before: RefCell<Vec<Vec<Json>>>,
     list: AppList,
+    uninstaller: Rc<Uninstaller>,
     showing_apps: Cell<bool>,
     leaving: Cell<bool>,
     on_closed: Box<dyn Fn()>,
@@ -177,7 +183,15 @@ impl Home {
             finger: Cell::default(),
             used: Cell::new(false),
             before: RefCell::default(),
-            list: AppList { apps, icons, rows: OnceCell::new() },
+            list: AppList { apps, icons, rows: OnceCell::new(), gone: RefCell::default() },
+            uninstaller: {
+                let me = me.clone();
+                Uninstaller::new(move || {
+                    if let Some(home) = me.upgrade() {
+                        home.app_uninstalled();
+                    }
+                })
+            },
             showing_apps: Cell::new(search),
             leaving: Cell::new(false),
             on_closed: Box::new(on_closed),
@@ -247,7 +261,9 @@ impl Home {
         if Path::new("/run/archiso").exists() {
             content = content.with(&self.install_banner());
         }
-        self.window.set_child(&content.with(&self.pages).with(&footer));
+        let whole = gtk::overlay(&content.with(&self.pages).with(&footer));
+        whole.add_overlay(&self.uninstaller.layer);
+        self.window.set_child(&whole);
     }
 
     /// Only when AshlarOS runs from a USB stick
@@ -263,7 +279,7 @@ impl Home {
         let me = self.me.clone();
         keys.on("key-pressed", move |values| {
             let escape = values[1].uint() == ESCAPE;
-            if let Some(home) = me.upgrade().filter(|_| escape) {
+            if let Some(home) = me.upgrade().filter(|home| escape && !home.uninstaller.close()) {
                 if home.arrange.is_on() { home.arrange.turn(false) } else { home.leave() }
             }
             escape
@@ -333,7 +349,7 @@ impl Home {
         self.arrow.set_button_text(if apps { "↓" } else { "↑" });
         self.arrow.set_tooltip(if apps { "Back to Home" } else { "All Apps" });
         self.hint.set_text(if apps {
-            "Swipe down (or tap ↓): Back to Home  •  Type to search apps"
+            "Swipe down (or tap ↓): Back to Home  •  Type to search apps  •  Hold an app: Uninstall it"
         } else {
             home_hint()
         });
@@ -533,10 +549,11 @@ impl Home {
         }
         let command = tile.text("cmd").to_string();
         self.on_click(&button, move |home| {
-            if !home.arrange.is_on() {
-                home.launch(&command);
-            }
+            if home.arrange.is_on() { home.ask_to_uninstall(key) } else { home.launch(&command) }
         });
+        let right_click = gtk::first(gtk::right_click_gesture());
+        right_click.on("pressed", self.handler(move |home, _| home.ask_to_uninstall(key)));
+        button.add_controller(right_click);
         gtk::overlay(&button).size(length(size.columns), length(size.rows))
     }
 
@@ -550,7 +567,7 @@ impl Home {
         self.undo.enable(!self.before.borrow().is_empty());
         self.usual_buttons.borrow().iter().for_each(|button| button.show(!on));
         if !self.showing_apps.get() {
-            self.hint.set_text(if on { "Move a tile  •  Pull its corner to change the size" } else { home_hint() });
+            self.hint.set_text(if on { "Move a tile  •  Pull its corner to change the size  •  Tap it to uninstall the app" } else { home_hint() });
         }
     }
 
@@ -803,6 +820,37 @@ impl Home {
         })
     }
 
+    // ---- Uninstalling
+
+    fn ask_to_uninstall(&self, key: u32) {
+        if let Some(i) = self.index(key) {
+            let tile = self.tiles.borrow()[i].clone();
+            self.uninstaller.ask(tile.text("id"), title(&tile), tile.text("cmd"));
+        }
+    }
+
+    /// Takes away what belongs to the app that is gone. Its tile is no longer in the file by now, or is hidden.
+    fn app_uninstalled(&self) {
+        self.work(|| (apps::installed_apps(), tiles::load(&apps::removed_apps())), |home, (now, kept)| {
+            let now: HashSet<_> = now.into_iter().map(|app| app.id).collect();
+            let apps = home.list.apps.iter().map(|app| app.id.clone());
+            home.list.gone.replace(apps.filter(|id| !now.contains(id)).collect());
+            home.filter_apps();
+
+            let stays = |tile: &Json| kept.iter().any(|other| ["id", "cmd"].iter().all(|key| other.text(key) == tile.text(key)));
+            let gone: Vec<_> = (0..home.tiles.borrow().len()).filter(|&i| !stays(&home.tiles.borrow()[i])).collect();
+            for i in gone.into_iter().rev() {
+                home.tiles.borrow_mut().remove(i);
+                let shown = home.shown.borrow_mut().remove(i);
+                home.grid.remove(&shown.widget);
+            }
+            // Undo must not bring it back.
+            home.before.borrow_mut().iter_mut().for_each(|tiles| tiles.retain(stays));
+            home.make_room();
+            home.show_pins();
+        });
+    }
+
     // ---- All apps
 
     /// The rows of the second page, which are made when they are needed for the first time
@@ -826,6 +874,10 @@ impl Home {
         let name = icon.iter().fold(gtk::row(12), |name, icon| name.with(icon));
         let open = gtk::button_with(&name.with(&gtk::label(&app.title).cut_off())).class("flat").hexpand();
         self.on_click(&open, move |home| home.launch(&home.list.apps[i].command));
+        self.on_button_hold(&open, move |home| {
+            let app = &home.list.apps[i];
+            home.uninstaller.ask(&app.id, &app.title, &app.command);
+        });
         let pin = gtk::button("").class("tile-btn");
         self.on_click(&pin, move |home| home.pin(i));
         let widget = gtk::row(12).class("app-row").with(&open).with(&pin);
@@ -844,7 +896,8 @@ impl Home {
     fn filter_apps(&self) {
         let wanted = self.search.typed().trim().to_lowercase();
         for row in self.list.rows.get().into_iter().flatten() {
-            row.widget.show(self.list.apps[row.app].matches(&wanted));
+            let app = &self.list.apps[row.app];
+            row.widget.show(app.matches(&wanted) && !self.list.gone.borrow().contains(&app.id));
         }
     }
 

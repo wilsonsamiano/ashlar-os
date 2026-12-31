@@ -48,19 +48,18 @@ const SETTINGS: [(&str, &str, &str, &str); 9] = [
     ("Battery & Power", "Power Saver, Balanced, Performance profiles, battery health", "power", "battery power saver performance energy"),
     ("Security & PIN", "Face unlock, PIN, encryption, Secure Boot, administrator rights", "security", "face unlock pin lock password security encryption recovery key secure boot firewall administrator"),
     ("Backup", "Copy your files to your Umbrel, and bring them back", "backup", "backup restore umbrel copy sync cloud files lost deleted"),
-    ("Apps, AI & Gaming", "App Store, AI CLI subscriptions, Portrait Game Mode", "apps", "apps store games brightguard ember ai agents"),
+    ("Apps, AI & Gaming", "App Store, default apps, AI CLI subscriptions, Portrait Game Mode", "apps", "default apps open with standard store games brightguard ember ai agents"),
     ("System, Updates & Timezone", "Update AshlarOS, show my changes, timezone, RAM", "system", "update system changes timezone clock ram"),
 ];
 
 const AGY_ADMIN: &str = "agy-admin";
 
 /// Program, title, what it does, and other words for it
-const ASSISTANTS: [(&str, &str, &str, &str); 6] = [
+const ASSISTANTS: [(&str, &str, &str, &str); 5] = [
     ("agy", "Antigravity CLI (agy)", "Launch interactive Antigravity AI coding session in Terminal", "ai agent antigravity agy gemini code cli"),
     (AGY_ADMIN, "Antigravity as administrator", "Asks for your PIN once. Then it works without questions until it ends", "ai agent antigravity agy admin administrator root sudo"),
     ("claude", "Claude Code CLI", "Launch interactive Claude Code session in Terminal", "ai agent claude anthropic code cli"),
     ("grok", "Grok CLI", "Launch interactive Grok CLI session in Terminal", "ai agent grok xai cli"),
-    ("gemini", "Gemini CLI", "Launch interactive Gemini CLI session in Terminal", "ai agent gemini google cli"),
     ("airborne", "Airborne Voice AI", "Talk hands-free to your on-device AI assistant", "voice ai assistant airborne talk mic"),
 ];
 

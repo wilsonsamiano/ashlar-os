@@ -292,7 +292,7 @@ fn main() -> ExitCode {
     let window = gtk::app::window("Install Ashlar OS", 720, 780).size(360, 300);
     let installer = Installer::new();
     let page = gtk::column(14)
-        .with(&app::title("Install AshlarOS on this Surface"))
+        .with(&app::title("Install AshlarOS on this device"))
         .with(&installer.choices)
         .with(&installer.question)
         .with(&installer.key_page)

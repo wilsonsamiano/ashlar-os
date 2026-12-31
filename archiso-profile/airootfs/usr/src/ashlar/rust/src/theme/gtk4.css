@@ -171,6 +171,8 @@ headerbar:backdrop windowcontrols > button:not(:hover) {
 .dim-label { color: @dim@; opacity: 1; }
 .title-2, .heading { color: @heading@; }
 @controls@
+@keyframes waitDone { from { transform: scale(0.6); opacity: 0; } 60% { transform: scale(1.12); opacity: 1; } to { transform: scale(1); } }
+.wait-done { font-weight: 700; font-size: 15px; color: #2fb457; animation: waitDone 380ms ease-out; }
 /* Buttons in the glass title bar stay see-through */
 headerbar .heading, headerbar .title { color: #ffffff; }
 window.csd headerbar button:not(.flat):not(.titlebutton):not(.close):not(.minimize):not(.maximize) {

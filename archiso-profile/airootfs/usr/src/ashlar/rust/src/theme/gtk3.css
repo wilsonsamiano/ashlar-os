@@ -15,6 +15,18 @@ headerbar.titlebar {
 @buttons@
 /* GTK3 puts 6px between title bar buttons; the three belong together */
 headerbar button.titlebutton.maximize, headerbar button.titlebutton.close { margin-left: -6px; }
+/* What an app has in its title bar must not make it higher than @bar@px */
+headerbar button:not(.titlebutton) { min-height: 20px; min-width: 20px; padding: 0px 8px; margin-top: 3px; margin-bottom: 3px; font-size: 12px; }
+headerbar button:not(.titlebutton) > image, headerbar button:not(.titlebutton) > box > image { -gtk-icon-transform: scale(0.9); margin: -4px 0px; }
+headerbar button combobox, headerbar combobox button { margin-top: 0px; margin-bottom: 0px; }
+headerbar entry { min-height: 20px; margin-top: 2px; margin-bottom: 2px; font-size: 12px; }
+headerbar spinbutton, headerbar combobox, headerbar stackswitcher, headerbar .linked, headerbar switch { min-height: 0px; margin-top: 2px; margin-bottom: 2px; }
+headerbar spinbutton entry, headerbar spinbutton button, headerbar .linked > button { min-height: 18px; margin-top: 0px; margin-bottom: 0px; }
+headerbar separator.titlebutton { margin-top: 0px; margin-bottom: 0px; }
+/* GTK measures the title with a hidden copy, which is not inside of the title bar: without "headerbar" here. */
+label.title { padding-top: 0px; padding-bottom: 0px; font-size: 12px; }
+label.subtitle { padding-top: 0px; padding-bottom: 0px; font-size: 9px; }
+headerbar combobox, headerbar combobox > box.linked { margin-top: 0px; margin-bottom: 0px; padding: 0px; }
 /* A dialog with a button of its own at the end, like Open, has the same gap there as at the start */
 dialog headerbar.titlebar { padding-right: 8px; }
 window.background { background-color: @win@; color: @fg@; }

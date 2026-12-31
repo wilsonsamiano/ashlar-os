@@ -700,7 +700,7 @@ fn main() -> std::io::Result<()> {
     });
 
     shell.replace_strays();
-    if gtk::start() {
+    if gtk::start_without_portals() {
         if let Err(error) = volume::start() {
             eprintln!("volume indicator: {error}");
         }

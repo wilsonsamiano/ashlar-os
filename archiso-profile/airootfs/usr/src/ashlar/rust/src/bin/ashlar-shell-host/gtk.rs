@@ -69,6 +69,7 @@ unsafe extern "C" {
 
 #[link(name = "gtk-4")]
 unsafe extern "C" {
+    fn gtk_disable_portals();
     fn gtk_init_check() -> c_int;
     fn gdk_display_get_default() -> Ptr;
     fn gdk_display_get_default_seat(display: Ptr) -> Ptr;
@@ -442,6 +443,21 @@ pub fn run_main_loop() {
 /// Gives freed memory back to the system.
 pub fn tidy_memory() {
     unsafe { malloc_trim(0) };
+}
+
+/// Before `start`: GTK then does without the desktop's portals. They are two programs with 35 MB that only Flatpak apps,
+/// browsers and windows that open files need, and asking them for the colors would start them.
+pub fn start_without_portals() -> bool {
+    const COLORS: &str = "ADW_DISABLE_PORTAL";
+    // SAFETY: only GTK's own threads run at this moment, and GTK changes the environment in the same way when it starts.
+    // Apps that are opened later must not get it, or they would not know Day Mode from Night Mode.
+    unsafe {
+        gtk_disable_portals();
+        std::env::set_var(COLORS, "1");
+        let started = start();
+        std::env::remove_var(COLORS);
+        started
+    }
 }
 
 /// Starts GTK, the first time. False when there is no screen to draw on.

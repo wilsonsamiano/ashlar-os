@@ -36,8 +36,6 @@ progressbar.running progress { background-image: linear-gradient(90deg, transpar
 @keyframes waitLine { from { background-position: 0px 100%; } to { background-position: 168px 100%; } }
 .wait-text { padding-bottom: 5px; margin-bottom: -5px; background-image: linear-gradient(90deg, transparent 0%, @acc@ 40%, mix(@acc@, #ffffff, 0.6) 50%, @acc@ 60%, transparent 100%);
     background-size: 168px 2px; background-repeat: repeat-x; background-position: 0px 100%; animation: waitLine 1.3s linear infinite; }
-@keyframes waitDone { from { transform: scale(0.6); opacity: 0; } 60% { transform: scale(1.12); opacity: 1; } to { transform: scale(1); } }
-.wait-done { font-weight: 700; font-size: 15px; color: #2fb457; animation: waitDone 380ms ease-out; }
 scale trough { background-color: @soft@; border: 1px solid @line@; border-radius: 2px; }
 scale highlight { background-image: @primary@; }
 scale slider { background-image: @btn@; background-color: transparent; border: 1px solid @line@; border-radius: 4px; box-shadow: inset 0 0 0 1px @gloss@; }

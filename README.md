@@ -27,6 +27,7 @@ A lightweight (**under 512 MB RAM on idle**), multipurpose, **touch-first** Arch
 - **Graphical App Store (100 Popular Apps, Agent-Editable), Download Installer & Baked-In LocalSend**
   - **Ashlar App Store (`ashlar-store`)**: ships pre-populated with **369 apps** across 9 categories, including 71 AI apps (official desktop apps, `agy`, Claude Code and other terminal agents), in `~/.config/ashlar/store-catalog.json` (AI agents can add/edit/remove apps anytime via `ashlar-store --add '<json>'`), live Arch + `[multilib]` (Steam) + Flathub search, and a dedicated touch-friendly **Updates tab** with graphical check + one-tap Update All (zero terminal commands).
   - **Calculator and Notepad (`ashlar-tools`)**: sums, functions, up to four graphs and a table of values; and a plain text editor that never loses a file.
+  - **Ashlar Files (`ashlar-files`)**: a file manager of our own, next to Thunar: copy, move, rename and search, a trash that gives everything back, Undo, USB drives, and pictures of your photos.
   - **Ashlar App Installer (`ashlar-pkg-install`)**: tap any downloaded `.AppImage`, `.flatpakref`, `.pkg.tar.zst`, or `.tar.gz` from Brave Downloads or Files to install it in one tap, with a tile on Home if you like.
   - **LocalSend (`localsend`)**: baked directly into the OS for offline Wi-Fi file sharing with iPhone, Android, macOS, and Linux.
 - **Full Touch Settings Center (`ashlar-settings`)**

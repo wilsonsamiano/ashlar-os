@@ -186,7 +186,7 @@ fn computer(link: &Rc<Link>, device: &Device) -> Object {
             });
         })
     };
-    let bar = gtk::meter();
+    let bar = gtk::progress_bar();
     bar.show(false);
     let progress = {
         let bar = bar.clone();

@@ -2,6 +2,7 @@
 //!
 //!   ashlar-store [--updates]
 //!   ashlar-store --category <name>  shows its apps, e.g. "AI Apps"
+//!   ashlar-store --show <id>        shows the page of this app
 //!   ashlar-store --install <id>
 //!
 //! For AI agents, which can change the catalog (~/.config/ashlar/store-catalog.json) while the Store is open:

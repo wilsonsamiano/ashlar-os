@@ -1,4 +1,5 @@
 [Default Applications]
+inode/directory=thunar.desktop
 text/html=ashlar-brave.desktop
 x-scheme-handler/http=ashlar-brave.desktop
 x-scheme-handler/https=ashlar-brave.desktop

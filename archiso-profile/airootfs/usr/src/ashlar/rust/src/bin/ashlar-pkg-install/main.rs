@@ -43,7 +43,7 @@ fn show(file: PathBuf) -> Result<(), String> {
     let title = app::title(&if can_install { format!("Install {name}?") } else { "This file can't be installed here".into() });
     let pin = gtk::check_box("Add a tile to Home", true);
     pin.show(can_install);
-    let bar = gtk::meter();
+    let bar = gtk::wait_bar();
     bar.show(false);
     let state = app::text(match kind {
         Kind::Foreign => "Look for the app in the App Store, or download it as an AppImage.",
@@ -80,11 +80,7 @@ fn show(file: PathBuf) -> Result<(), String> {
         }
         bar.show(true);
         state.set_text(&format!("Installing {name}…"));
-        let (moving, still) = (bar.clone(), busy.clone());
-        gtk::every(120, move || {
-            moving.pulse();
-            still.get()
-        });
+        bar.spin(true);
         let (file, wanted, busy, start) = (file.clone(), pin.is_checked(), busy.clone(), start.clone());
         gtk::in_background(move || install(&file, wanted), move |done| {
             busy.set(false);

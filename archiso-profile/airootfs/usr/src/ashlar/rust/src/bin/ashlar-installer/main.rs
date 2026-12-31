@@ -59,7 +59,7 @@ impl Installer {
         let upgrade = gtk::button("Upgrade and keep my files");
         upgrade.show(drives.iter().any(|drive| drive.has_ashlar));
         let reboot = app::main_button("Restart now", || spawn(&["systemctl", "reboot"]));
-        let bar = gtk::meter();
+        let bar = gtk::progress_bar();
         for hidden in [&reboot, &bar] {
             hidden.show(false);
         }

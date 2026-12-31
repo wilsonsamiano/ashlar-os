@@ -32,11 +32,11 @@ const COMPLETE: &str = ".complete";
 const DAY: i64 = 86_400;
 
 /// Settings and saved games, without anything that signs in somewhere, and without what the keyboard learned
-const SETTINGS: [&str; 13] = [
+const SETTINGS: [&str; 14] = [
     ".config/ashlar/settings.json", ".config/ashlar/tiles.json", ".config/ashlar/taskbar.json", ".config/ashlar/shell.css",
     ".config/ashlar/wallpaper.png", ".config/keyboardpop/keyboardpop.conf",
     ".local/share/ashlar-play", ".local/share/ashlar-web", ".local/share/brightguard", ".local/share/ember",
-    ".local/share/applications", ".local/share/ashlar-calculator.json", ".local/share/ashlar-notepad.json",
+    ".local/share/applications", ".local/share/ashlar-calculator.json", ".local/share/ashlar-notepad.json", ".local/share/ashlar-files.json",
 ];
 /// What was said to the AIs and what they remember. Their sign-ins are in other files, and stay here.
 const CHATS: [&str; 5] = [".claude/projects", ".claude/history.jsonl", ".claude/plans", ".claude/skills", ".codex/sessions"];

@@ -58,7 +58,7 @@ impl WifiPanel {
         let panel = Rc::new_cyclic(|me| WifiPanel {
             me: me.clone(),
             widget: gtk::column(8),
-            summary: gtk::label("Looking for networks…").class("wifi-now").left().wrapped().hexpand(),
+            summary: gtk::label("Looking for networks…").class("wifi-now").left().wrapped().hexpand().says(),
             power: gtk::switch(true).tooltip("Turn Wi-Fi on or off"),
             search: gtk::button("↻").valign(Align::Center).tooltip("Rescan Wi-Fi networks"),
             list,
@@ -186,7 +186,7 @@ impl WifiPanel {
             widget: gtk::column(0).class("wifi-net"),
             signal: gtk::icon_or(wifi.icon(), 18, "").valign(Align::Center),
             text: gtk::label("").class("wifi-state").left().wrapped(),
-            spinner: gtk::spinner().valign(Align::Center).size(20, 20),
+            spinner: gtk::wait_bar().class("short").valign(Align::Center),
             mark: gtk::label("").class("wifi-name").valign(Align::Center),
             password: gtk::password_field(&format!("Password for {}", wifi.name)).hexpand(),
             ask: gtk::folded(),

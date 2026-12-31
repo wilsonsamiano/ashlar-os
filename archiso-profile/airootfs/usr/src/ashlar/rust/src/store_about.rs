@@ -56,6 +56,19 @@ const ABOUT: &[About] = &[
         "",
     ),
     app(
+        "ashlar-files",
+        "Wilson Samiano",
+        "https://github.com/wilsonsamiano/ashlar-os",
+        "A file manager made for AshlarOS, for fingers and for the mouse.\n\n\
+         • Tap to open, hold to choose; with a mouse, click to choose and double-click to open\n\
+         • Copy, move and rename, and undo it again\n\
+         • Never overwrites a file by itself: it asks, and what is replaced goes to the trash\n\
+         • A trash that puts everything back where it was\n\
+         • USB drives and memory cards, search, and small pictures of your photos\n\n\
+         Thunar is still here, too, and opens folders for other apps.",
+        "",
+    ),
+    app(
         "felt-solitaire",
         "Wilson Samiano",
         "https://github.com/wilsonsamiano/felt-solitaire",

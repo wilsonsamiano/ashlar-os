@@ -51,13 +51,16 @@ class BootSplashTests(unittest.TestCase):
         plymouth = (THEME / "ashlar.plymouth").read_text(encoding="utf-8")
         self.assertIn("ModuleName=script", plymouth)
         script = (THEME / "ashlar.script").read_text(encoding="utf-8")
-        self.assertIn('Image("logo.png")', script)
+        self.assertIn("Plymouth.SetDisplayPasswordFunction", script)  # or nobody sees that the recovery key is wanted
         self.assertIn("Plymouth.SetRefreshFunction", script)
 
         total = 0
-        for name in ("logo.png", "wordmark.png", "dot.png", "ashlar.plymouth", "ashlar.script"):
+        for name in ("stone-1.png", "stone-2.png", "stone-3.png", "stone-4.png", "wordmark.png", "track.png", "light.png", "dot.png",
+                     "ashlar.plymouth", "ashlar.script"):
             path = THEME / name
             self.assertTrue(path.is_file(), name)
+            if name.endswith(".png"):
+                self.assertIn(name, script)
             total += path.stat().st_size
         self.assertLess(total, 32 * 1024)
 

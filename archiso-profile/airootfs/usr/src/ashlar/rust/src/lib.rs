@@ -21,6 +21,7 @@ pub mod downloads;
 pub mod drives;
 pub mod ember_touch;
 pub mod face;
+pub mod files;
 pub mod games;
 pub mod json;
 pub mod link;

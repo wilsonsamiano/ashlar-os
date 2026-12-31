@@ -193,12 +193,12 @@ impl Store {
         let turn = match state {
             Some(State::Waiting | State::Running) => {
                 let doing = gtk::label(&text).class("store-job-label");
-                let bar = gtk::row(0).class("store-bar");
-                bar.set_class("running", state == Some(State::Running));
+                let bar = gtk::wait_bar();
+                bar.spin(state == Some(State::Running));
                 card.doing.replace(Some(doing.clone()));
                 gtk::column(6).class("store-job").with(&doing).with(&bar)
             }
-            Some(State::Done) => gtk::row(6).with(&gtk::label(&text).class("store-done")),
+            Some(State::Done) => gtk::row(6).with(&gtk::label(&text).class("wait-done")),
             _ if card.installed.get() => gtk::row(6)
                 .with(&self.button("Launch", "suggested-action", item, |_, item| launch(item)))
                 .with(&self.button("Pin", "", item, |store, item| {

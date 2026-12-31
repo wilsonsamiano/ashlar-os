@@ -1,9 +1,9 @@
-//! Search (Super+Space): apps, settings, files, the web and AI assistants, a calculator and commands.
+//! Search (Super+Space): apps, settings, files, the App Store, the web and AI assistants, a calculator and commands.
 //! What it finds is in the library, search.rs.
 
 use crate::gtk::{self, Align, Layer, Object, Screen, Style};
 use crate::taskbar::app_icon;
-use ashlar_native::search::{Hit, Search};
+use ashlar_native::search::{Hit, More, Search};
 use ashlar_native::spawn_shell;
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
@@ -20,7 +20,7 @@ pub struct SearchScreen {
     field: Object,
     list: Object,
     scroller: Object,
-    search: Search,
+    search: RefCell<Search>,
     /// What was typed for the hits that are shown
     typed: RefCell<String>,
     hits: RefCell<Vec<(Hit, Object)>>,
@@ -47,10 +47,10 @@ impl SearchScreen {
         let screen = Rc::new_cyclic(|me| SearchScreen {
             me: me.clone(),
             window: gtk::screen_window("Ashlar Search", "ashlar-search", Layer::Overlay).above_taskbar().class("search-win"),
-            field: gtk::search_field("Search apps, settings, files, web, AI CLI, or calculate…").class("search-input"),
+            field: gtk::search_field("Search apps, files, the App Store, settings, the web…").class("search-input"),
             scroller: gtk::list_scroller(&list, LIST_HEIGHT),
             list,
-            search: Search::load(),
+            search: RefCell::new(Search::load()),
             typed: RefCell::default(),
             hits: RefCell::default(),
             selected: Cell::new(0),
@@ -59,6 +59,15 @@ impl SearchScreen {
         screen.build();
         screen.fill();
         screen.window.present();
+        screen.work(More::load, |screen, more| {
+            screen.search.borrow_mut().learn(more);
+            if !screen.field.typed().trim().is_empty() {
+                // Whoever has moved to a hit already keeps it.
+                let selected = screen.selected.get();
+                screen.fill();
+                screen.select(selected as isize);
+            }
+        });
         screen.later(1, |screen| screen.field.focus());
         screen
     }
@@ -91,7 +100,7 @@ impl SearchScreen {
             }
             screen.start(screen.selected.get());
         }));
-        let hint = gtk::label("↑↓ Navigate  •  Enter Open  •  > Run command  •  Esc Close").class("search-hint").left();
+        let hint = gtk::label("↑↓ Navigate  •  Enter Open  •  Hold a file: show its folder  •  > Run command  •  Esc Close").class("search-hint").left();
         let card = gtk::column(10).class("search-card").size(WIDTH, -1).halign(Align::Center).valign(Align::Start);
         let card = card.margins(92, 0, 0).with(&self.field).with(&self.scroller).with(&hint);
         let whole = gtk::overlay(&outside);
@@ -104,7 +113,7 @@ impl SearchScreen {
             self.list.take_out(&row);
         }
         let typed = self.field.typed();
-        let hits = self.search.find(&typed).into_iter().enumerate().map(|(i, hit)| {
+        let hits = self.search.borrow().find(&typed).into_iter().enumerate().map(|(i, hit)| {
             let row = self.row(i, &hit);
             self.list.clone().with(&row);
             (hit, row)
@@ -126,6 +135,13 @@ impl SearchScreen {
             .with(&kind);
         let row = gtk::button_with(&row).class("search-row");
         self.on_click(&row, move |screen| screen.start(i));
+        if let Some(place) = hit.place.clone() {
+            // A long press or a right click shows a file in its folder.
+            self.on_button_hold(&row, move |screen| {
+                spawn_shell(&place);
+                (screen.on_closed)();
+            });
+        }
         row
     }
 

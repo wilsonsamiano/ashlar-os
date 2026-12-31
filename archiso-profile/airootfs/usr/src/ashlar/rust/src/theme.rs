@@ -553,7 +553,7 @@ mod tests {
     fn every_style_sheet_is_complete() {
         for theme in themes().into_iter().chain([custom("#Ff8800"), custom("no color")]) {
             for css in [theme.shell_css(), theme.gtk4_css(true), theme.gtk4_css(false), theme.gtk3_css(true), theme.gtk3_css(false)] {
-                let words = css.split('@').skip(1).filter(|word| !word.starts_with("define-color"));
+                let words = css.split('@').skip(1).filter(|word| !["define-color", "keyframes"].iter().any(|rule| word.starts_with(rule)));
                 assert_eq!(words.count(), 0, "{}", theme.id);
                 assert_eq!(css.matches('{').count(), css.matches('}').count());
                 assert!(css.contains(&hex(soft(parts(&theme.accent)))) && !css.contains("#ffffff"));

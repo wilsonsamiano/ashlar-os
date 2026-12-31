@@ -1,9 +1,12 @@
-//! What search finds: apps, AI assistants, pages of Settings, files and websites. It also calculates and runs commands.
+//! What search finds: apps, AI assistants, pages of Settings, files, apps in the App Store and websites. It also calculates
+//! and runs commands.
 
 use crate::ai_apps::command_of;
 use crate::apps::{self, App, Icons};
 use crate::calculator::calculate;
-use crate::{home, quote_word};
+use crate::json::Json;
+use crate::store::{self, Installed};
+use crate::{files, home, quote_word};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -17,19 +20,23 @@ pub struct Hit {
     /// What kind of thing it is, in a word
     pub kind: &'static str,
     pub command: String,
+    /// For a file: shows it in its folder
+    pub place: Option<String>,
 }
 
-const MOST_HITS: usize = 14;
+const MOST_HITS: usize = 22;
 const MOST_FAVORITES: usize = 10;
 const MOST_APPS: usize = 6;
-const MOST_FILES: usize = 4;
-/// Of all the files in the folders below, so that search opens at once
-const MOST_KNOWN_FILES: usize = 180;
+const MOST_FILES: usize = 6;
+const MOST_IN_STORE: usize = 4;
+/// Of all files in the home folder. Those near its top come first.
+const MOST_KNOWN_FILES: usize = 30_000;
+const FILES: &str = "/usr/local/bin/ashlar-files";
+const STORE_ICON: &str = "/usr/share/ashlar/icons/app-store.svg";
 
 const SETTINGS_ICON: &str = "/usr/share/ashlar/icons/app-settings.svg";
 const AIRBORNE_ICON: &str = "/usr/share/ashlar/icons/app-airborne.svg";
 const FAVORITES: [&str; 6] = ["ashlar-brave", "thunar", "foot", "ashlar-store", "ashlar-settings", "localsend"];
-const FOLDERS: [&str; 4] = ["Documents", "Downloads", "Pictures", "Music"];
 const WEB_ENDINGS: [&str; 10] = ["com", "org", "net", "io", "dev", "ai", "gg", "tv", "edu", "gov"];
 
 /// Title, what is there, the page's option, and other words for it
@@ -65,11 +72,30 @@ struct Assistant {
     installed: bool,
 }
 
+/// What takes longer to read, so that search opens at once: every file, and the apps of the App Store that are not here
+#[derive(Default)]
+pub struct More {
+    files: Vec<PathBuf>,
+    store: Vec<Json>,
+}
+
+impl More {
+    /// Not for the thread that draws.
+    pub fn load() -> More {
+        let store = std::thread::spawn(|| {
+            let installed = Installed::read();
+            store::catalog().into_iter().filter(|item| !installed.has(item)).collect()
+        });
+        let files = files::everything_below(&home(""), MOST_KNOWN_FILES);
+        More { files, store: store.join().unwrap_or_default() }
+    }
+}
+
 /// Everything that can be found. Read once when search opens.
 pub struct Search {
     apps: Vec<App>,
     icons: Icons,
-    files: Vec<PathBuf>,
+    more: More,
     assistants: Vec<Assistant>,
 }
 
@@ -78,21 +104,6 @@ fn is_installed(program: &str) -> bool {
     let folders = own.into_iter().chain(["/usr/local/bin", "/usr/bin", "/bin"].map(PathBuf::from));
     let runs = |path: PathBuf| fs::metadata(path).is_ok_and(|file| file.is_file() && file.permissions().mode() & 0o111 != 0);
     folders.map(|folder| folder.join(program)).any(runs)
-}
-
-fn known_files() -> Vec<PathBuf> {
-    let mut found = Vec::new();
-    for folder in FOLDERS.iter().map(|folder| home(folder)).chain([home("")]) {
-        let mut files: Vec<_> = fs::read_dir(&folder).into_iter().flatten().flatten().map(|entry| entry.path()).collect();
-        files.retain(|file| !name(file).starts_with('.') && !FOLDERS.iter().any(|folder| *file == home(folder)));
-        files.sort();
-        found.append(&mut files);
-        if found.len() >= MOST_KNOWN_FILES {
-            break;
-        }
-    }
-    found.truncate(MOST_KNOWN_FILES);
-    found
 }
 
 fn name(file: &Path) -> String {
@@ -139,7 +150,70 @@ impl Search {
             let installed = program == "airborne" || is_installed(program);
             Assistant { program, title, about, words, installed }
         });
-        Search { icons: Icons::of_apps(&apps), files: known_files(), assistants: assistants.collect(), apps }
+        Search { icons: Icons::of_apps(&apps), more: More::default(), assistants: assistants.collect(), apps }
+    }
+
+    pub fn learn(&mut self, more: More) {
+        self.more = more;
+    }
+
+    /// The files with all of these words in their name. Those that begin with them come first.
+    fn files(&self, wanted: &str) -> Vec<Hit> {
+        let words: Vec<&str> = wanted.split_whitespace().collect();
+        let small = |file: &PathBuf| name(file).to_lowercase();
+        let mut found: Vec<&PathBuf> = self.more.files.iter().filter(|file| words.iter().all(|word| small(file).contains(word))).collect();
+        found.sort_by_key(|file| !small(file).starts_with(wanted));
+        let more = found.len() > MOST_FILES;
+        found.truncate(MOST_FILES);
+        let hit = |file: &PathBuf| {
+            let path = quote_word(&file.to_string_lossy());
+            let folder = file.is_dir();
+            let short = file.strip_prefix(home("")).map(|path| format!("~/{}", path.display()));
+            Hit {
+                title: name(file),
+                about: short.unwrap_or_else(|_| file.display().to_string()),
+                icon: if folder { "folder" } else { "text-x-generic" }.into(),
+                kind: if folder { "Folder" } else { "File" },
+                command: if folder { format!("{FILES} {path}") } else { format!("xdg-open {path}") },
+                place: Some(format!("{FILES} --show {path}")),
+            }
+        };
+        let mut hits: Vec<Hit> = found.into_iter().map(hit).collect();
+        if more {
+            hits.push(Hit {
+                title: "Show all files that were found".into(),
+                about: format!("Search for “{wanted}” in Files"),
+                icon: "/usr/share/ashlar/icons/app-files.svg".into(),
+                kind: "Files",
+                command: format!("{FILES} --search {}", quote_word(wanted)),
+                place: None,
+            });
+        }
+        hits
+    }
+
+    /// Apps that can be installed: those with this in their name, and then those that are about it
+    fn in_store(&self, wanted: &str) -> impl Iterator<Item = Hit> {
+        let rank = |item: &Json| {
+            let name = item.text("name").to_lowercase();
+            let about = || item.text("desc").to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|word| word == wanted);
+            match () {
+                _ if name.starts_with(wanted) => Some(0),
+                _ if name.contains(wanted) => Some(1),
+                _ if wanted.len() > 2 && about() => Some(2),
+                _ => None,
+            }
+        };
+        let mut found: Vec<(i32, &Json)> = self.more.store.iter().filter_map(|item| Some((rank(item)?, item))).collect();
+        found.sort_by_key(|(rank, _)| *rank);
+        found.into_iter().take(MOST_IN_STORE).map(|(_, item)| Hit {
+            title: item.text("name").into(),
+            about: item.text("desc").into(),
+            icon: STORE_ICON.into(),
+            kind: "Get",
+            command: format!("/usr/local/bin/ashlar-store --show {}", quote_word(item.text("id"))),
+            place: None,
+        })
     }
 
     fn app(&self, app: &App) -> Hit {
@@ -149,6 +223,7 @@ impl Search {
             icon: self.icons.of_app(app),
             kind: "App",
             command: app.command.clone(),
+            place: None,
         }
     }
 
@@ -165,6 +240,7 @@ impl Search {
                 true => in_terminal(&format!("{program}; exec bash")),
                 false => in_terminal(&format!("ashlar-agents signin {program} || exec bash")),
             },
+            place: None,
         }
     }
 
@@ -191,6 +267,7 @@ impl Search {
                 icon: "foot".into(),
                 kind: "Terminal",
                 command: in_terminal(&format!("{command}{then_wait}")),
+                place: None,
             });
         }
         if let Some(result) = calculate(typed) {
@@ -201,6 +278,7 @@ impl Search {
                 icon: "accessories-calculator".into(),
                 kind: "Calc",
                 command: format!("printf '%s' {copied} | wl-copy && notify-send -t 1500 'Copied' {copied}"),
+                place: None,
             });
         }
         hits.extend(apps::matching(&self.apps, &wanted).into_iter().take(MOST_APPS).map(|app| self.app(app)));
@@ -214,27 +292,19 @@ impl Search {
                     icon: SETTINGS_ICON.into(),
                     kind: "Settings",
                     command: format!("/usr/local/bin/ashlar-settings --{page}"),
+                    place: None,
                 });
             }
         }
-        let files = self.files.iter().filter(|file| name(file).to_lowercase().contains(&wanted));
-        hits.extend(files.take(MOST_FILES).map(|file| {
-            let folder = file.is_dir();
-            let short = file.strip_prefix(home("")).map(|path| format!("~/{}", path.display()));
-            Hit {
-                title: name(file),
-                about: short.unwrap_or_else(|_| file.display().to_string()),
-                icon: if folder { "org.xfce.thunar" } else { "text-x-generic" }.into(),
-                kind: if folder { "Folder" } else { "File" },
-                command: format!("xdg-open {}", quote_word(&file.to_string_lossy())),
-            }
-        }));
+        hits.extend(self.files(&wanted));
+        hits.extend(self.in_store(&wanted));
         let browser = |title: String, about: &str, address: &str| Hit {
             title,
             about: about.into(),
             icon: "brave".into(),
             kind: "Web",
             command: format!("/usr/local/bin/ashlar-browser {}", quote_word(address)),
+            place: None,
         };
         hits.extend(address(typed).map(|address| browser(format!("Open {address}"), "Open website in Brave Browser", &address)));
         // The last two are always there, however much has been found before.
@@ -246,6 +316,7 @@ impl Search {
             icon: AIRBORNE_ICON.into(),
             kind: "AI CLI",
             command: in_terminal(&format!("{program} {}; exec bash", quote_word(typed))),
+            place: None,
         }));
         hits.truncate(MOST_HITS - last.len());
         hits.append(&mut last);
@@ -274,8 +345,26 @@ mod tests {
     }
 
     #[test]
+    fn finds_files_and_apps_to_get() {
+        let item = |id: &str, name: &str, desc: &str| {
+            Json::parse(&format!(r#"{{"id":"{id}","name":"{name}","desc":"{desc}"}}"#)).unwrap()
+        };
+        let files = (0..9).map(|at| home(&format!("Music/a song {at}.ogg"))).chain([home("Song list.txt")]).collect();
+        let store = vec![item("tag", "Tagger", "Names every song"), item("x", "Other", "Nothing"), item("song's", "Songbird", "Plays")];
+        let search = Search { apps: Vec::new(), icons: Icons::of_apps(&[]), more: More { files, store }, assistants: Vec::new() };
+        let hits = search.find("song");
+        assert_eq!(hits[0].title, "Song list.txt");
+        assert_eq!(hits.iter().filter(|hit| hit.kind == "File").count(), MOST_FILES);
+        assert!(hits.iter().any(|hit| hit.command.ends_with("--search song")));
+        let get: Vec<_> = hits.iter().filter(|hit| hit.kind == "Get").map(|hit| hit.title.as_str()).collect();
+        assert_eq!(get, ["Songbird", "Tagger"]);
+        assert!(hits.iter().any(|hit| crate::split_words(&hit.command).is_some_and(|words| words.ends_with(&["--show".into(), "song's".into()]))));
+        assert_eq!(search.find("list song").len(), 2); // the file and the web
+    }
+
+    #[test]
     fn what_is_typed_cannot_leave_its_quotes() {
-        let search = Search { apps: Vec::new(), icons: Icons::of_apps(&[]), files: Vec::new(), assistants: Vec::new() };
+        let search = Search { apps: Vec::new(), icons: Icons::of_apps(&[]), more: More::default(), assistants: Vec::new() };
         let hits = search.find("a'; rm b & c");
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].command, "/usr/local/bin/ashlar-browser 'https://duckduckgo.com/?q=a%27%3B+rm+b+%26+c'");

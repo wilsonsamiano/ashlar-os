@@ -1,80 +1,125 @@
-# Ashlar OS — lightweight boot splash.
-# Dark navy field, dressed-stone emblem, and a three-dot pulse so a long
-# quiet boot still looks alive. No fullscreen bitmaps, no extra daemons.
+# The start of AshlarOS: the four stones of the emblem are laid one after another, and then the light runs along the bar
+# below, the same as in every window that waits for something. The pictures come from scripts/generate-boot-splash.sh.
 
 Window.SetBackgroundTopColor(0.000, 0.122, 0.200);
 Window.SetBackgroundBottomColor(0.000, 0.090, 0.150);
 
-logo.image = Image("logo.png");
-logo.sprite = Sprite(logo.image);
+# What a function sets is known only there, unless it was there before.
+middle.x = 0;
+middle.y = 0;
+
+# Where each stone lies in the emblem, from its middle, in the order in which they are laid
+place[0].name = "stone-3.png"; place[0].x = -114; place[0].y = 14;
+place[1].name = "stone-4.png"; place[1].x = -34;  place[1].y = 14;
+place[2].name = "stone-1.png"; place[2].x = -114; place[2].y = -114;
+place[3].name = "stone-2.png"; place[3].x = 38;   place[3].y = -114;
+for (i = 0; i < 4; i++)
+  {
+    stone[i].image = Image(place[i].name);
+    stone[i].sprite = Sprite(stone[i].image);
+    stone[i].sprite.SetOpacity(0);
+  }
 
 wordmark.image = Image("wordmark.png");
 wordmark.sprite = Sprite(wordmark.image);
-
-dot.image = Image("dot.png");
-dot.sprite[0] = Sprite(dot.image);
-dot.sprite[1] = Sprite(dot.image);
-dot.sprite[2] = Sprite(dot.image);
+wordmark.sprite.SetOpacity(0);
+track.image = Image("track.png");
+track.sprite = Sprite(track.image);
+track.sprite.SetOpacity(0);
+light.image = Image("light.png");
+light.sprite = Sprite();
+light.sprite.SetZ(1);
+light.sprite.SetOpacity(0);
 
 fun layout_sprites()
   {
-    cx = Window.GetX() + Window.GetWidth() / 2;
-    cy = Window.GetY() + Window.GetHeight() / 2;
-
-    logo.sprite.SetX(cx - logo.image.GetWidth() / 2);
-    logo.sprite.SetY(cy - logo.image.GetHeight() / 2 - 36);
-
-    wordmark.sprite.SetX(cx - wordmark.image.GetWidth() / 2);
-    wordmark.sprite.SetY(logo.sprite.GetY() + logo.image.GetHeight() + 18);
-
-    gap = 18;
-    total = dot.image.GetWidth() * 3 + gap * 2;
-    dx = cx - total / 2;
-    dy = wordmark.sprite.GetY() + wordmark.image.GetHeight() + 28;
-    i = 0;
-    while (i < 3)
+    middle.x = Window.GetX() + Window.GetWidth() / 2;
+    middle.y = Window.GetY() + Window.GetHeight() / 2 - 60;
+    for (i = 0; i < 4; i++)
       {
-        dot.sprite[i].SetX(dx + i * (dot.image.GetWidth() + gap));
-        dot.sprite[i].SetY(dy);
-        i++;
+        stone[i].sprite.SetX(middle.x + place[i].x);
       }
+    wordmark.sprite.SetX(middle.x - wordmark.image.GetWidth() / 2);
+    wordmark.sprite.SetY(middle.y + 142);
+    track.sprite.SetX(middle.x - track.image.GetWidth() / 2);
+    track.sprite.SetY(middle.y + 226);
+    light.sprite.SetX(middle.x - 126);
+    light.sprite.SetY(middle.y + 228);
+  }
+layout_sprites();
+
+# From 0 to 1 between two moments, slower at the end
+fun part(from, long)
+  {
+    now = (tick - from) / long;
+    if (now < 0) now = 0;
+    if (now > 1) now = 1;
+    return 1 - (1 - now) * (1 - now) * (1 - now);
   }
 
-layout_sprites();
-wordmark.sprite.SetOpacity(0.88);
-
 tick = 0;
+asking = 0;
 
 fun refresh_callback()
   {
-    tick += 1;
-    # Gentle emblem breath (~0.4 Hz) so the mark never fully disappears.
-    breath = 0.78 + 0.22 * (Math.Cos(tick * 0.05) + 1) / 2;
-    logo.sprite.SetOpacity(breath);
-
-    # Sequential dot pulse: each dot leads the next by ~1/3 of a cycle.
-    i = 0;
-    while (i < 3)
+    tick++;
+    if (tick < 80)
       {
-        phase = tick * 0.12 - i * 1.15;
-        wave = (Math.Sin(phase) + 1) / 2;
-        dot.sprite[i].SetOpacity(0.22 + 0.78 * wave);
-        i++;
+        for (i = 0; i < 4; i++)
+          {
+            laid = part(i * 9, 22);
+            stone[i].sprite.SetY(middle.y + place[i].y - 54 * (1 - laid));
+            stone[i].sprite.SetOpacity(laid);
+          }
+        wordmark.sprite.SetOpacity(part(40, 25));
       }
+    if (asking) return;
+    shown = part(50, 25);
+    track.sprite.SetOpacity(shown);
+    # 50 pictures a second, and once around in 1.3 seconds
+    along = Math.Int((tick * 168 / 65) % 168);
+    light.sprite.SetImage(light.image.Crop(168 - along, 0, 252, 8));
+    light.sprite.SetOpacity(shown);
   }
-
 Plymouth.SetRefreshFunction(refresh_callback);
 
-fun quit_callback()
+# An encrypted drive that the security chip does not open asks for the recovery key.
+question.sprite = Sprite();
+question.sprite.SetZ(2);
+dot.image = Image("dot.png");
+
+fun forget_dots()
   {
-    logo.sprite.SetOpacity(1);
-    wordmark.sprite.SetOpacity(0.88);
-    i = 0;
-    while (i < 3)
-      {
-        dot.sprite[i].SetOpacity(0.55);
-        i++;
-      }
+    for (i = 0; dot.sprite[i]; i++) dot.sprite[i] = NULL;
   }
 
-Plymouth.SetQuitFunction(quit_callback);
+fun password_callback(prompt, bullets)
+  {
+    asking = 1;
+    track.sprite.SetOpacity(0);
+    light.sprite.SetOpacity(0);
+    question.image = Image.Text(prompt, 0.93, 0.90, 0.85);
+    question.sprite.SetImage(question.image);
+    question.sprite.SetX(middle.x - question.image.GetWidth() / 2);
+    question.sprite.SetY(middle.y + 222);
+    question.sprite.SetOpacity(1);
+    forget_dots();
+    # The recovery key has 71 letters.
+    gap = 14;
+    for (i = 0; i < bullets; i++)
+      {
+        dot.sprite[i] = Sprite(dot.image);
+        dot.sprite[i].SetX(middle.x - bullets * gap / 2 + i * gap);
+        dot.sprite[i].SetY(middle.y + 268);
+        dot.sprite[i].SetZ(2);
+      }
+  }
+Plymouth.SetDisplayPasswordFunction(password_callback);
+
+fun normal_callback()
+  {
+    asking = 0;
+    question.sprite.SetOpacity(0);
+    forget_dots();
+  }
+Plymouth.SetDisplayNormalFunction(normal_callback);

@@ -275,7 +275,7 @@ pub fn page() -> Object {
         last: note(""),
         daily,
         state,
-        bar: gtk::meter(),
+        bar: gtk::progress_bar(),
         umbrels: group(&[]),
         places: RefCell::default(),
         chosen: Cell::new(None),

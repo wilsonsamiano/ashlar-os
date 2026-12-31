@@ -488,12 +488,12 @@ impl Store {
         let turn = match state {
             Some(State::Waiting | State::Running) => {
                 let doing = gtk::label(&text).class("store-job-label");
-                let bar = gtk::row(0).class("store-bar");
-                bar.set_class("running", state == Some(State::Running));
+                let bar = gtk::wait_bar();
+                bar.spin(state == Some(State::Running));
                 view.actions_doing.replace(Some(doing.clone()));
                 gtk::column(6).class("store-job").with(&doing).with(&bar)
             }
-            Some(State::Done) => gtk::row(8).with(&gtk::label(&text).class("store-done")),
+            Some(State::Done) => gtk::row(8).with(&gtk::label(&text).class("wait-done")),
             _ if self.installed.borrow().has(item) => adw::wrapping_row(8)
                 .wrap(&self.button("Launch", "suggested-action", item, |_, item| cards::launch(item)))
                 .wrap(&self.button("Pin to Home", "", item, |store, item| {
@@ -577,13 +577,10 @@ impl Store {
         self.refresh_detail_actions();
 
         if loading {
-            let spin = gtk::spinner();
-            spin.spin(true);
             let loading_row = gtk::row(10)
                 .class("card")
                 .margins(0, 0, 0)
-                .with(&spin.margins(12, 0, 12).left_margin(14))
-                .with(&gtk::label("Loading screenshots, details, YouTube & written reviews…").class("dim-label").left().wrapped().margins(12, 14, 12));
+                .with(&gtk::label("Loading screenshots, details, YouTube & written reviews…").class("dim-label").left().wrapped().says().margins(12, 14, 14));
             self.detail.push(&loading_row);
             return;
         }

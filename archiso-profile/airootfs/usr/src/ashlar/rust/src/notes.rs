@@ -78,7 +78,7 @@ pub fn save(path: &Path, text: &str, style: Style) -> Result<(), String> {
     })
 }
 
-fn why(error: &io::Error) -> String {
+pub fn why(error: &io::Error) -> String {
     match error.kind() {
         io::ErrorKind::NotFound => "it is not there any more".into(),
         io::ErrorKind::PermissionDenied => "you may not do that here".into(),

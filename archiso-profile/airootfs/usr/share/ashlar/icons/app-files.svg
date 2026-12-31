@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#5fa99c"/>
+      <stop offset="100%" stop-color="#1f4f4a"/>
+    </linearGradient>
+    <linearGradient id="front" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffe3a3"/>
+      <stop offset="100%" stop-color="#e0a94a"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="44" height="44" rx="10" fill="url(#bg)"/>
+  <rect x="2.500" y="2.500" width="43" height="43" rx="9.500" fill="none" stroke="#ffffff" stroke-opacity="0.28"/>
+  <path d="M4 12a8 8 0 0 1 8-8h24a8 8 0 0 1 8 8v7c-12 4-28 4-40 0z" fill="#ffffff" fill-opacity="0.14"/>
+  <path d="M10 15a2.500 2.500 0 0 1 2.500-2.500h7.500l3.500 3.500h12a2.500 2.500 0 0 1 2.500 2.500V33H10z" fill="#c98c2f"/>
+  <rect x="13.500" y="16.500" width="21" height="12" rx="1.500" fill="#fbf7ec"/>
+  <path d="M10 22.500a2.500 2.500 0 0 1 2.500-2.500h23a2.500 2.500 0 0 1 2.500 2.500v11a2.500 2.500 0 0 1-2.500 2.500h-23a2.500 2.500 0 0 1-2.500-2.500z" fill="url(#front)"/>
+  <path d="M12 21.500h24" stroke="#ffffff" stroke-opacity="0.6" stroke-width="1" stroke-linecap="round"/>
+</svg>

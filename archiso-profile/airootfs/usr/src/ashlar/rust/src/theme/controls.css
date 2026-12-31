@@ -18,10 +18,30 @@ entry, .linked > entry {
 }
 entry:focus, entry:focus-within { border-color: @hot_line@; outline: none; box-shadow: 0 0 3px alpha(@acc@, 0.6); }
 @rows@ { background-image: @sel@; background-color: transparent; color: @fg@; border-radius: 3px; box-shadow: inset 0 0 0 1px @sel_line@; }
-progressbar trough { background-image: linear-gradient(180deg, #f3f3f3, #d8d8d8); border: 1px solid #9a9a9a; border-radius: 3px; min-height: 14px; }
-progressbar progress { background-image: linear-gradient(180deg, #cdffcd 0%, #55d855 48%, #1fb01f 50%, #3fd43f 100%); border: none; border-radius: 2px; min-height: 14px; }
+progressbar trough { background-image: none; background-color: alpha(currentColor, 0.12); border: 1px solid alpha(currentColor, 0.35); border-radius: 6px; min-height: 10px; }
+progressbar progress { background-image: none; background-color: @acc@; border: none; border-radius: 5px; min-height: 10px; }
+/* One sign for everything that is waited for, first made for the App Store: a light that runs along. It is a bar by
+   itself (wait_bar), in the bar of what is known to be how far (progress_bar), or a line below a text that ends with
+   "…" (says). The start of AshlarOS has the same one (plymouth). */
+@keyframes waitFlow { from { background-position: 0px 0px; } to { background-position: 168px 0px; } }
+.wait-bar { min-height: 10px; border-radius: 6px; border: 1px solid alpha(currentColor, 0.35); background-color: alpha(currentColor, 0.12); }
+.wait-bar.running { background-image: linear-gradient(90deg, transparent 0%, @acc@ 45%, #ffffff 50%, @acc@ 55%, transparent 100%);
+    background-size: 168px 100%; background-repeat: repeat-x; animation: waitFlow 1.3s linear infinite; }
+@keyframes waitShort { from { background-position: 0px 0px; } to { background-position: 52px 0px; } }
+.wait-bar.short { min-height: 6px; min-width: 50px; border-radius: 4px; }
+.wait-bar.short.running { background-size: 52px 100%; animation: waitShort 0.9s linear infinite; }
+progressbar.running progress { background-image: linear-gradient(90deg, transparent 0%, alpha(#ffffff, 0.75) 50%, transparent 100%);
+    background-size: 168px 100%; background-repeat: repeat-x; animation: waitFlow 1.3s linear infinite; }
+/* The line takes no room, so nothing moves when it comes and goes. */
+@keyframes waitLine { from { background-position: 0px 100%; } to { background-position: 168px 100%; } }
+.wait-text { padding-bottom: 5px; margin-bottom: -5px; background-image: linear-gradient(90deg, transparent 0%, @acc@ 40%, mix(@acc@, #ffffff, 0.6) 50%, @acc@ 60%, transparent 100%);
+    background-size: 168px 2px; background-repeat: repeat-x; background-position: 0px 100%; animation: waitLine 1.3s linear infinite; }
+@keyframes waitDone { from { transform: scale(0.6); opacity: 0; } 60% { transform: scale(1.12); opacity: 1; } to { transform: scale(1); } }
+.wait-done { font-weight: 700; font-size: 15px; color: #2fb457; animation: waitDone 380ms ease-out; }
 scale trough { background-color: @soft@; border: 1px solid @line@; border-radius: 2px; }
 scale highlight { background-image: @primary@; }
 scale slider { background-image: @btn@; background-color: transparent; border: 1px solid @line@; border-radius: 4px; box-shadow: inset 0 0 0 1px @gloss@; }
 scale slider:hover { background-image: @btn_hot@; border-color: @hot_line@; }
 popover > contents, menu, .menu { background-color: @view@; background-image: none; color: @fg@; border: 1px solid @line@; border-radius: 3px; }
+/* Messages at the bottom of a window are dark in Day Mode, too. */
+toast label.heading { color: #ecebe6; }

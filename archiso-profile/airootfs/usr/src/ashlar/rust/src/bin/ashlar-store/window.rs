@@ -129,8 +129,8 @@ impl Store {
             tab: Cell::new(Tab::Browse),
             search: gtk::search_field("Filter 100+ popular apps or search Arch & Flathub online…").class("touch-search").hexpand(),
             top_bar: gtk::column(6).margins(10, 18, 4),
-            status: gtk::label("").class("dim-label").left().wrapped(),
-            bar: gtk::meter(),
+            status: gtk::label("").class("dim-label").left().wrapped().halign(gtk::Align::Start).says(),
+            bar: gtk::wait_bar(),
             count: gtk::label("").class("dim-label").left(),
             scroller: gtk::scroller(&list, false).vexpand(),
             list,
@@ -349,13 +349,7 @@ impl Store {
         self.say(says);
         self.busy.set(busy);
         self.bar.show(busy);
-        if busy {
-            let (me, bar) = (self.me.clone(), self.bar.clone());
-            gtk::every(120, move || {
-                bar.pulse();
-                me.upgrade().is_some_and(|store| store.busy.get())
-            });
-        }
+        self.bar.spin(busy);
         self.tell_whether_working();
     }
 

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Ashlar Files
+Comment=Copy, move, rename and find files
+Exec=ashlar-files %u
+Icon=/usr/share/ashlar/icons/app-files.svg
+Categories=System;FileTools;FileManager;
+Keywords=file;folder;explorer;trash;usb;
+MimeType=inode/directory;
+StartupWMClass=com.ashlar.Files

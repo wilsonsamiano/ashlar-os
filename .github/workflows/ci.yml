@@ -26,8 +26,8 @@ jobs:
         run: |
           python3 -m py_compile \
             archiso-profile/airootfs/usr/local/lib/ashlar/shell_ipc.py \
-            tests/test_install_boot.py \
-            scripts/generate-boot-splash.py
+            tests/test_install_boot.py
+          bash -n scripts/generate-boot-splash.sh
           bash -n build.sh
           bash -n fetch-assets.sh
           bash -n test-vm.sh

@@ -3,18 +3,25 @@
 //! It gives the picture to the desktop, which keeps it on the graphics chip, and then forgets its own copy.
 //! The desktop also turns it and cuts it to size, so turning the tablet needs no new picture.
 //! `ashlar-theme` sends it SIGUSR1 when the picture is another one.
+//!
+//! It also tells the shell about a right click on the desktop, or a finger that stays there: that opens a menu.
 
 use ashlar_native::png::{self, Pixels, fitting};
-use ashlar_native::wayland::{Connection, REGISTRY, numbers, reader, text};
-use ashlar_native::{PollFd, home, running_program, runtime_dir, wait_for};
+use ashlar_native::wayland::{Connection, REGISTRY, Reader, numbers, reader, text};
+use ashlar_native::{PollFd, home, running_program, runtime_dir, tell_shell, wait_for};
 use std::fs;
 use std::io::{Seek, Write};
 use std::os::fd::AsRawFd;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 const PID_FILE: &str = "ashlar-wallpaper.pid";
+const RIGHT_BUTTON: u32 = 0x111;
+/// How long a finger has to stay, and how many points it may move meanwhile
+const HOLD: Duration = Duration::from_millis(550);
+const STILL: f64 = 12.0;
 
 static NEW_PICTURE: AtomicBool = AtomicBool::new(false);
 
@@ -46,11 +53,27 @@ struct Globals {
     shm: Option<u32>,
     layers: Option<u32>,
     viewporter: Option<u32>,
+    seat: Option<u32>,
+    cursors: Option<u32>,
+}
+
+/// The mouse and the fingers on the desktop
+#[derive(Default)]
+struct Hands {
+    pointer: Option<u32>,
+    /// Sets the look of the pointer
+    cursor: Option<u32>,
+    touch: Option<u32>,
+    at: (f64, f64),
+    /// The only finger, where it is, and since when
+    finger: Option<(u32, (f64, f64), Instant)>,
+    fingers: u32,
 }
 
 struct Wallpaper {
     desktop: Connection,
     globals: Globals,
+    hands: Hands,
     /// Screens that were there before everything needed to use them
     waiting: Vec<(u32, u32)>,
     screens: Vec<Screen>,
@@ -67,12 +90,8 @@ impl Wallpaper {
         };
         let desktop = &mut self.desktop;
         let output = desktop.bind(name, "wl_output", version.min(1));
-        let (surface, region, layer, viewport) = (desktop.new_id(), desktop.new_id(), desktop.new_id(), desktop.new_id());
+        let (surface, layer, viewport) = (desktop.new_id(), desktop.new_id(), desktop.new_id());
         desktop.send(compositor, 0, &numbers(&[surface]));
-        // Touches go through to the desktop.
-        desktop.send(compositor, 1, &numbers(&[region]));
-        desktop.send(surface, 5, &numbers(&[region])); // set_input_region
-        desktop.send(region, 0, &[]);
         // Layer 0 is behind everything.
         desktop.send(layers, 0, &[numbers(&[layer, surface, output, 0]), text("wallpaper")].concat());
         desktop.send(viewporter, 1, &numbers(&[viewport, surface]));
@@ -131,6 +150,73 @@ impl Wallpaper {
         Some(())
     }
 
+    /// The mouse and the touch screen come and go with the keyboard cover.
+    fn find_hands(&mut self, seat: u32, there: u32) {
+        if there & 1 != 0 && self.hands.pointer.is_none() {
+            let pointer = self.desktop.new_id();
+            self.desktop.send(seat, 0, &numbers(&[pointer]));
+            self.hands.pointer = Some(pointer);
+            if let Some(cursors) = self.globals.cursors {
+                let cursor = self.desktop.new_id();
+                self.desktop.send(cursors, 1, &numbers(&[cursor, pointer]));
+                self.hands.cursor = Some(cursor);
+            }
+        }
+        if there & 4 != 0 && self.hands.touch.is_none() {
+            let touch = self.desktop.new_id();
+            self.desktop.send(seat, 2, &numbers(&[touch]));
+            self.hands.touch = Some(touch);
+        }
+    }
+
+    fn pointer(&mut self, event: u16, mut content: Reader) -> Option<()> {
+        match event {
+            0 => {
+                let (serial, _surface) = (content.number()?, content.number()?);
+                self.hands.at = place(&mut content)?;
+                if let Some(cursor) = self.hands.cursor {
+                    self.desktop.send(cursor, 1, &numbers(&[serial, 1])); // the usual arrow
+                }
+            }
+            2 => {
+                content.number()?;
+                self.hands.at = place(&mut content)?;
+            }
+            3 => {
+                let (_serial, _time, button, pressed) = (content.number()?, content.number()?, content.number()?, content.number()?);
+                if button == RIGHT_BUTTON && pressed == 1 {
+                    open_menu(self.hands.at);
+                }
+            }
+            _ => {}
+        }
+        Some(())
+    }
+
+    fn touch(&mut self, event: u16, mut content: Reader) -> Option<()> {
+        match event {
+            0 => {
+                let (_serial, _time, _surface, finger) = (content.number()?, content.number()?, content.number()?, content.number()?);
+                self.hands.fingers += 1;
+                let at = place(&mut content)?;
+                self.hands.finger = (self.hands.fingers == 1).then(|| (finger, at, Instant::now()));
+            }
+            1 => {
+                self.hands.fingers = self.hands.fingers.saturating_sub(1);
+                self.hands.finger = None;
+            }
+            2 => {
+                let (_time, finger) = (content.number()?, content.number()?);
+                let at = place(&mut content)?;
+                let still = |(first, start, _): &(u32, (f64, f64), Instant)| *first == finger && (start.0 - at.0).hypot(start.1 - at.1) < STILL;
+                self.hands.finger = self.hands.finger.filter(still);
+            }
+            4 => (self.hands.fingers, self.hands.finger) = (0, None), // The desktop has taken them for a swipe.
+            _ => {}
+        }
+        Some(())
+    }
+
     /// False when the desktop no longer wants this program.
     fn handle(&mut self, object: u32, event: u16, content: &[u8]) -> Option<()> {
         let mut content = reader(content);
@@ -141,6 +227,8 @@ impl Wallpaper {
                 "wl_shm" => &mut self.globals.shm,
                 "zwlr_layer_shell_v1" => &mut self.globals.layers,
                 "wp_viewporter" => &mut self.globals.viewporter,
+                "wl_seat" if self.globals.seat.is_none() => &mut self.globals.seat,
+                "wp_cursor_shape_manager_v1" => &mut self.globals.cursors,
                 "wl_output" => {
                     self.add_screen(name, version);
                     return Some(());
@@ -159,6 +247,15 @@ impl Wallpaper {
             if let Some(at) = self.screens.iter().position(|screen| screen.name == name) {
                 self.remove_screen(at);
             }
+        } else if self.globals.seat == Some(object) {
+            if event == 0 {
+                let there = content.number()?;
+                self.find_hands(object, there);
+            }
+        } else if self.hands.pointer == Some(object) {
+            self.pointer(event, content);
+        } else if self.hands.touch == Some(object) {
+            self.touch(event, content);
         } else if let Some(at) = self.screens.iter().position(|screen| screen.layer == object) {
             if event == 1 {
                 self.remove_screen(at); // closed
@@ -195,7 +292,16 @@ impl Wallpaper {
             }
             let mut socket = [PollFd::readable(self.desktop.as_raw_fd())];
             // A minute at most, in case a signal comes just before this
-            if wait_for(&mut socket, 60_000) {
+            let mut wait = 60_000;
+            if let Some((_, at, since)) = self.hands.finger {
+                wait = HOLD.saturating_sub(since.elapsed()).as_millis() as i32;
+                if wait == 0 {
+                    self.hands.finger = None;
+                    open_menu(at);
+                    continue;
+                }
+            }
+            if wait_for(&mut socket, wait) {
                 let Some(messages) = self.desktop.receive() else { return };
                 for (object, event, content) in messages {
                     self.handle(object, event, &content);
@@ -203,6 +309,16 @@ impl Wallpaper {
             }
         }
     }
+}
+
+/// Two numbers with 8 bits after the point
+fn place(content: &mut Reader) -> Option<(f64, f64)> {
+    let mut number = || Some(f64::from(content.number()? as i32) / 256.0);
+    Some((number()?, number()?))
+}
+
+fn open_menu((x, y): (f64, f64)) {
+    std::thread::spawn(move || tell_shell("desktop-menu", &format!("open {x:.0} {y:.0}")));
 }
 
 fn main() -> ExitCode {
@@ -217,6 +333,6 @@ fn main() -> ExitCode {
     if let Some(before) = before {
         let _ = std::process::Command::new("kill").arg(before.to_string()).status();
     }
-    Wallpaper { desktop, globals: Globals::default(), waiting: Vec::new(), screens: Vec::new(), lent: Vec::new() }.run();
+    Wallpaper { desktop, globals: Globals::default(), hands: Hands::default(), waiting: Vec::new(), screens: Vec::new(), lent: Vec::new() }.run();
     ExitCode::SUCCESS
 }

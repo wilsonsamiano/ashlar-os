@@ -127,11 +127,11 @@ pub fn title(text: &str) -> Object {
 
 /// An explanation
 pub fn note(text: &str) -> Object {
-    gtk::label(text).class("dim-label").left().anywhere()
+    gtk::label(text).class("dim-label").left().anywhere().says()
 }
 
 pub fn text(text: &str) -> Object {
-    gtk::label(text).left().anywhere()
+    gtk::label(text).left().anywhere().says()
 }
 
 pub fn button(text: &str, call: impl Fn() + 'static) -> Object {

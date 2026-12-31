@@ -105,13 +105,7 @@ impl Updater {
             self.os.show(false);
             self.all.show(false);
         }
-        if busy {
-            let updater = self.clone();
-            gtk::every(120, move || {
-                updater.bar.pulse();
-                updater.busy.get()
-            });
-        }
+        self.bar.spin(busy);
     }
 
     /// Does the work on another thread, unless there is some already.
@@ -175,7 +169,7 @@ impl Updater {
 pub fn part() -> Object {
     let updater = Rc::new(Updater {
         state: note("Your files and your own changes to AshlarOS are kept."),
-        bar: gtk::meter(),
+        bar: gtk::wait_bar(),
         log: gtk::text_view().as_log(),
         os: gtk::button("Only AshlarOS"),
         all: gtk::button("Update Everything").class("suggested-action"),

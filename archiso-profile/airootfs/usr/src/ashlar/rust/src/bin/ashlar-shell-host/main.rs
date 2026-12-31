@@ -12,6 +12,7 @@ mod blackout;
 mod camera;
 mod cascade;
 mod cover;
+mod desk;
 mod gtk;
 mod home;
 mod menus;
@@ -32,6 +33,7 @@ use ashlar_native::{backlight, running, runtime_dir, screen_locked, spawn_shell}
 use airborne::Airborne;
 use blackout::Blackout;
 use cascade::Cascade;
+use desk::DeskMenu;
 use home::Home;
 use rail::Rail;
 use search::SearchScreen;
@@ -77,6 +79,7 @@ struct Shell {
     airborne: RefCell<Option<Rc<Airborne>>>,
     blackout: RefCell<Option<Rc<Blackout>>>,
     touchpad: RefCell<Option<Rc<Touchpad>>>,
+    desk_menu: RefCell<Option<Rc<DeskMenu>>>,
     wayfire: RefCell<Wayfire>,
     /// The style sheet of the theme and the user's changes, and when these were made
     style: RefCell<Option<(gtk::Style, Option<SystemTime>)>>,
@@ -134,6 +137,12 @@ impl Shell {
             ("airborne", _) => self.simple_command(|shell| &shell.airborne, action, |on_closed| Airborne::open(on_closed)),
             ("blackout", _) => self.simple_command(|shell| &shell.blackout, action, |on_closed| Some(Blackout::open(on_closed))),
             ("touchpad", _) => self.simple_command(|shell| &shell.touchpad, action, |on_closed| Touchpad::open(on_closed)),
+            ("desktop-menu", _) => {
+                // Another right click moves it.
+                self.close(&self.desk_menu);
+                let Some(at) = desk::place(action) else { return "ok".into() };
+                self.simple_command(|shell| &shell.desk_menu, "open", |on_closed| Some(DeskMenu::open(at, on_closed)))
+            }
             ("rotate", _) => rotate::command(action),
             ("brightness", _) => volume::show_brightness(action),
             _ => format!("err unknown-surface:{surface}"),
@@ -663,6 +672,7 @@ fn main() -> std::io::Result<()> {
         airborne: RefCell::new(None),
         blackout: RefCell::new(None),
         touchpad: RefCell::new(None),
+        desk_menu: RefCell::new(None),
         wayfire: RefCell::default(),
         style: RefCell::new(None),
         carrying: Cell::new(false),

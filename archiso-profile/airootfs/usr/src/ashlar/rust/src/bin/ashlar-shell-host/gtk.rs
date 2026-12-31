@@ -117,6 +117,7 @@ unsafe extern "C" {
     fn gtk_widget_set_overflow(widget: Ptr, overflow: c_int);
     fn gtk_widget_set_visible(widget: Ptr, visible: c_int);
     fn gtk_widget_get_visible(widget: Ptr) -> c_int;
+    fn gtk_widget_get_first_child(widget: Ptr) -> Ptr;
     fn gtk_widget_set_can_target(widget: Ptr, can: c_int);
     fn gtk_widget_set_opacity(widget: Ptr, opacity: f64);
     fn gtk_widget_set_tooltip_text(widget: Ptr, text: *const c_char);
@@ -138,8 +139,8 @@ unsafe extern "C" {
     fn gtk_password_entry_new() -> Ptr;
     fn gtk_password_entry_set_show_peek_icon(entry: Ptr, show: c_int);
     fn gtk_editable_set_text(entry: Ptr, text: *const c_char);
-    fn gtk_spinner_new() -> Ptr;
-    fn gtk_spinner_set_spinning(spinner: Ptr, spinning: c_int);
+    fn gtk_label_get_text(label: Ptr) -> *const c_char;
+    fn gtk_widget_has_css_class(widget: Ptr, class: *const c_char) -> c_int;
     fn gtk_scale_new_with_range(orientation: c_int, least: f64, most: f64, step: f64) -> Ptr;
     fn gtk_range_set_value(range: Ptr, value: f64);
     fn gtk_range_get_value(range: Ptr) -> f64;
@@ -151,6 +152,7 @@ unsafe extern "C" {
     fn gtk_button_new_from_icon_name(name: *const c_char) -> Ptr;
     fn gtk_button_set_icon_name(button: Ptr, name: *const c_char);
     fn gtk_gesture_set_state(gesture: Ptr, state: c_int) -> c_int;
+    fn gtk_gesture_single_set_touch_only(gesture: Ptr, only: c_int);
     fn gtk_gesture_single_set_button(gesture: Ptr, button: c_uint);
     fn gtk_box_set_homogeneous(parent: Ptr, same: c_int);
     fn gtk_orientable_set_orientation(widget: Ptr, orientation: c_int);
@@ -582,6 +584,11 @@ impl Object {
     pub fn delay(&self, factor: f64) {
         unsafe { gtk_gesture_long_press_set_delay_factor(self.0, factor) }
     }
+    /// For a gesture: a mouse or a touchpad does nothing.
+    #[allow(dead_code)] // Files uses it.
+    pub fn only_fingers(&self) {
+        unsafe { gtk_gesture_single_set_touch_only(self.0, 1) }
+    }
     /// For a gesture: whether it is a finger on the screen, and not a mouse or a touchpad
     pub fn is_finger(&self) -> bool {
         unsafe {
@@ -792,8 +799,9 @@ impl Object {
     pub fn is_switched_on(&self) -> bool {
         unsafe { gtk_switch_get_active(self.0) != 0 }
     }
+    /// For a `wait_bar`: whether its light runs
     pub fn spin(&self, on: bool) {
-        unsafe { gtk_spinner_set_spinning(self.0, c_int::from(on)) }
+        self.set_class("running", on);
     }
     pub fn set_slider(&self, value: f64) {
         unsafe { gtk_range_set_value(self.0, value) }
@@ -827,6 +835,15 @@ impl Object {
     }
     pub fn set_text(&self, text: &str) {
         unsafe { gtk_label_set_text(self.0, c(text).as_ptr()) }
+        if unsafe { gtk_widget_has_css_class(self.0, c"says".as_ptr()) } != 0 {
+            self.set_class("wait-text", text.ends_with('…'));
+        }
+    }
+    /// A label that tells what is going on. While its text ends with "…", a light runs below it.
+    pub fn says(self) -> Self {
+        let text = unsafe { CStr::from_ptr(gtk_label_get_text(self.0)) }.to_string_lossy().ends_with('…');
+        self.set_class("wait-text", text);
+        self.class("says")
     }
     /// A label that starts on the left and ends with … when there is no room
     pub fn cut_off(self) -> Self {
@@ -1215,8 +1232,16 @@ pub fn text_view() -> Object {
     view
 }
 
-pub fn spinner() -> Object {
-    Object::new(unsafe { gtk_spinner_new() })
+/// For something that takes a while, and nobody knows how long. `spin` starts it. The look of all of these is in
+/// theme/controls.css.
+pub fn wait_bar() -> Object {
+    row(0).class("wait-bar")
+}
+
+/// For something that is known to be how far: `set_meter`. A `meter` is for a level, such as the volume.
+#[allow(dead_code)] // Settings and Files use it.
+pub fn progress_bar() -> Object {
+    meter().class("running")
 }
 
 /// Tells `value-changed`.
@@ -1517,6 +1542,31 @@ pub mod app {
         fn gtk_button_get_type() -> usize;
         fn gtk_stack_remove(stack: Ptr, page: Ptr);
         fn gtk_stack_set_interpolate_size(stack: Ptr, smooth: c_int);
+        fn gtk_string_list_new(texts: *const *const c_char) -> Ptr;
+        fn gtk_string_list_splice(list: Ptr, at: c_uint, away: c_uint, texts: *const *const c_char);
+        fn gtk_multi_selection_new(model: Ptr) -> Ptr;
+        fn gtk_selection_model_get_selection(model: Ptr) -> Ptr;
+        fn gtk_selection_model_select_item(model: Ptr, at: c_uint, alone: c_int) -> c_int;
+        fn gtk_selection_model_unselect_item(model: Ptr, at: c_uint) -> c_int;
+        fn gtk_selection_model_is_selected(model: Ptr, at: c_uint) -> c_int;
+        fn gtk_selection_model_select_all(model: Ptr) -> c_int;
+        fn gtk_selection_model_unselect_all(model: Ptr) -> c_int;
+        fn gtk_bitset_get_size(set: Ptr) -> u64;
+        fn gtk_bitset_get_nth(set: Ptr, at: c_uint) -> c_uint;
+        fn gtk_bitset_unref(set: Ptr);
+        fn gtk_signal_list_item_factory_new() -> Ptr;
+        fn gtk_grid_view_new(model: Ptr, factory: Ptr) -> Ptr;
+        fn gtk_grid_view_set_factory(view: Ptr, factory: Ptr);
+        fn gtk_grid_view_set_max_columns(view: Ptr, most: c_uint);
+        fn gtk_grid_view_set_enable_rubberband(view: Ptr, on: c_int);
+        fn gtk_grid_view_scroll_to(view: Ptr, at: c_uint, how: c_int, info: Ptr);
+        fn gtk_list_item_set_child(item: Ptr, child: Ptr);
+        fn gtk_list_item_get_position(item: Ptr) -> c_uint;
+        fn gtk_image_new() -> Ptr;
+        fn gtk_image_set_from_gicon(image: Ptr, icon: Ptr);
+        fn gtk_image_set_from_paintable(image: Ptr, picture: Ptr);
+        fn gtk_editable_select_region(field: Ptr, from: c_int, to: c_int);
+        fn gtk_text_view_get_type() -> usize;
         fn gtk_file_dialog_new() -> Ptr;
         fn gtk_file_dialog_set_default_filter(dialog: Ptr, filter: Ptr);
         fn gtk_file_filter_new() -> Ptr;
@@ -1592,7 +1642,6 @@ pub mod app {
         fn gtk_text_buffer_insert_with_tags_by_name(buffer: Ptr, at: *mut TextIter, text: *const c_char, size: c_int, tag: *const c_char, ...);
         fn gtk_text_buffer_insert(buffer: Ptr, at: *mut TextIter, text: *const c_char, size: c_int);
         fn gtk_scrolled_window_set_min_content_height(scroller: Ptr, height: c_int);
-        fn gtk_progress_bar_pulse(bar: Ptr);
         fn gtk_entry_set_max_length(entry: Ptr, length: c_int);
         fn gtk_editable_set_width_chars(entry: Ptr, characters: c_int);
         fn gdk_display_get_clipboard(display: Ptr) -> Ptr;
@@ -1976,6 +2025,328 @@ pub mod app {
         }
     }
 
+    // ---- Files
+
+    unsafe extern "C" {
+        fn g_content_type_guess(name: *const c_char, start: Ptr, size: usize, unsure: Ptr) -> *mut c_char;
+        fn g_content_type_get_icon(kind: *const c_char) -> Ptr;
+        fn g_content_type_get_description(kind: *const c_char) -> *mut c_char;
+        fn g_app_info_get_all_for_type(kind: *const c_char) -> *mut Link;
+        fn g_app_info_get_name(app: Ptr) -> *const c_char;
+        fn g_app_info_launch_uris(app: Ptr, addresses: *mut Link, context: Ptr, error: *mut Ptr) -> c_int;
+        fn g_file_monitor_directory(folder: Ptr, flags: c_int, stop: Ptr, error: *mut Ptr) -> Ptr;
+        fn g_list_free(list: *mut Link);
+        fn gdk_content_provider_new_for_bytes(kind: *const c_char, bytes: Ptr) -> Ptr;
+        fn gdk_content_provider_new_union(providers: *mut Ptr, count: usize) -> Ptr;
+        fn gdk_clipboard_set_content(clipboard: Ptr, provider: Ptr) -> c_int;
+        fn gdk_clipboard_get_formats(clipboard: Ptr) -> Ptr;
+        fn gdk_content_formats_contain_mime_type(formats: Ptr, kind: *const c_char) -> c_int;
+        fn adw_toast_set_button_label(toast: Ptr, text: *const c_char);
+    }
+
+    /// `GList`
+    #[repr(C)]
+    struct Link {
+        data: Ptr,
+        next: *mut Link,
+        before: *mut Link,
+    }
+
+    /// The kind of file that has a name like this
+    fn kind_of(name: &str) -> CString {
+        unsafe {
+            let text = g_content_type_guess(c(name).as_ptr(), null_mut(), 0, null_mut());
+            let kind = CStr::from_ptr(text).to_owned();
+            g_free(text);
+            kind
+        }
+    }
+
+    /// For example "JPEG image"
+    pub fn kind_of_file(name: &str) -> String {
+        unsafe {
+            let text = g_content_type_get_description(kind_of(name).as_ptr());
+            let kind = CStr::from_ptr(text).to_string_lossy().into_owned();
+            g_free(text);
+            kind
+        }
+    }
+
+    /// The apps that open files with a name like this: their names, and themselves for `open_with`
+    pub fn apps_for(name: &str) -> Vec<(String, Object)> {
+        let mut apps = Vec::new();
+        // SAFETY: the list and its apps belong to this function, and each app is taken over by one Object.
+        unsafe {
+            let list = g_app_info_get_all_for_type(kind_of(name).as_ptr());
+            let mut link = list;
+            while !link.is_null() {
+                let app = Object::owned((*link).data);
+                apps.push((CStr::from_ptr(g_app_info_get_name(app.0)).to_string_lossy().into_owned(), app));
+                link = (*link).next;
+            }
+            g_list_free(list);
+        }
+        apps
+    }
+
+    /// Returns whether the app was started.
+    pub fn open_with(app: &Object, addresses: &[String]) -> bool {
+        let texts: Vec<CString> = addresses.iter().map(|address| c(address)).collect();
+        let mut error = null_mut();
+        // SAFETY: the list is only read. It is built from its end, and its texts and links stay until the app was started.
+        unsafe {
+            let mut links: Vec<Box<Link>> = Vec::new();
+            for text in texts.iter().rev() {
+                let next = links.last_mut().map_or(null_mut(), |link| &raw mut **link);
+                links.push(Box::new(Link { data: text.as_ptr().cast_mut().cast(), next, before: null_mut() }));
+            }
+            let first = links.last_mut().map_or(null_mut(), |link| &raw mut **link);
+            let worked = g_app_info_launch_uris(app.0, first, null_mut(), &mut error) != 0;
+            if !error.is_null() {
+                g_error_free(error);
+            }
+            worked
+        }
+    }
+
+    /// Calls the function whenever something in the folder changes, for as long as the answer is kept.
+    pub fn watch_folder(folder: &Path, call: impl Fn() + 'static) -> Option<Object> {
+        unsafe {
+            let file = Object::owned(g_file_new_for_path(c_path(folder).as_ptr()));
+            let mut error = null_mut();
+            let monitor = g_file_monitor_directory(file.0, 0, null_mut(), &mut error);
+            if !error.is_null() {
+                g_error_free(error);
+            }
+            let monitor = (!monitor.is_null()).then(|| Object::owned(monitor))?;
+            monitor.on("changed", move |_| {
+                call();
+                true
+            });
+            Some(monitor)
+        }
+    }
+
+    /// Tells `changed`.
+    pub fn clipboard() -> Object {
+        Object(unsafe { g_object_ref(gdk_display_get_clipboard(gdk_display_get_default())) })
+    }
+
+    /// An empty picture for `set_file_icon`, `set_icon` or `set_small_picture`
+    pub fn image(size: i32) -> Object {
+        let image = Object::new(unsafe { gtk_image_new() });
+        unsafe { gtk_image_set_pixel_size(image.0, size) };
+        image
+    }
+
+    /// Cells for a list of any length. Only those in sight exist, and are used again for others.
+    pub struct Cells {
+        /// Tells `activate`.
+        pub view: Object,
+        texts: Object,
+        /// Tells `selection-changed`.
+        pub chosen: Object,
+    }
+
+    /// One of them. It has another position whenever it is used again.
+    #[derive(Clone)]
+    pub struct Spot(Object);
+
+    impl Spot {
+        /// The same for as long as the cell exists
+        pub fn id(&self) -> usize {
+            self.0.0 as usize
+        }
+        pub fn position(&self) -> Option<usize> {
+            let at = unsafe { gtk_list_item_get_position(self.0.0) };
+            (at != c_uint::MAX).then_some(at as usize)
+        }
+        pub fn set_child(&self, child: &Object) {
+            unsafe { gtk_list_item_set_child(self.0.0, child.0) }
+        }
+        /// Where it is, for a function of its own child: that must not keep the cell.
+        pub fn finder(&self) -> impl Fn() -> Option<usize> + 'static {
+            let cell = self.0.0;
+            // SAFETY: the child lives no longer than its cell does.
+            move || {
+                let at = unsafe { gtk_list_item_get_position(cell) };
+                (at != c_uint::MAX).then_some(at as usize)
+            }
+        }
+    }
+
+    #[derive(Clone, Copy, PartialEq)]
+    pub enum Use {
+        /// It is new, and needs a child.
+        New,
+        /// It has a position now.
+        Shown,
+        /// It is out of sight.
+        Hidden,
+        Gone,
+    }
+
+    impl Cells {
+        pub fn new() -> Cells {
+            unsafe {
+                let texts = Object::owned(gtk_string_list_new(std::ptr::null()));
+                // The selection takes the list over, and the view takes the selection over.
+                let chosen = Object::owned(gtk_multi_selection_new(texts.clone().given()));
+                let view = Object::new(gtk_grid_view_new(chosen.clone().given(), null_mut()));
+                gtk_grid_view_set_enable_rubberband(view.0, 1);
+                Cells { view, texts, chosen }
+            }
+        }
+
+        /// Makes the cells anew, at most this many side by side.
+        pub fn make(&self, columns: u32, call: impl Fn(Use, &Spot) + 'static) {
+            let factory = Object::owned(unsafe { gtk_signal_list_item_factory_new() });
+            let call = Rc::new(call);
+            for (signal, now) in [("setup", Use::New), ("bind", Use::Shown), ("unbind", Use::Hidden), ("teardown", Use::Gone)] {
+                let call = call.clone();
+                factory.on(signal, move |values| {
+                    call(now, &Spot(values[1].object()));
+                    true
+                });
+            }
+            unsafe {
+                gtk_grid_view_set_factory(self.view.0, factory.0);
+                gtk_grid_view_set_max_columns(self.view.0, columns);
+            }
+        }
+
+        /// Takes some away and puts others there. The texts are only for screen readers and searching.
+        pub fn change(&self, at: usize, away: usize, new: &[String]) {
+            let texts: Vec<CString> = new.iter().map(|text| c(text)).collect();
+            let list: Vec<*const c_char> = texts.iter().map(|text| text.as_ptr()).chain([std::ptr::null()]).collect();
+            // SAFETY: the list ends with a null, and GTK copies the texts.
+            unsafe { gtk_string_list_splice(self.texts.0, at as c_uint, away as c_uint, list.as_ptr()) }
+        }
+
+        pub fn all_chosen(&self) -> Vec<usize> {
+            unsafe {
+                let set = gtk_selection_model_get_selection(self.chosen.0);
+                let all = (0..gtk_bitset_get_size(set)).map(|at| gtk_bitset_get_nth(set, at as c_uint) as usize).collect();
+                gtk_bitset_unref(set);
+                all
+            }
+        }
+
+        pub fn is_chosen(&self, at: usize) -> bool {
+            unsafe { gtk_selection_model_is_selected(self.chosen.0, at as c_uint) != 0 }
+        }
+
+        pub fn choose(&self, at: usize, alone: bool) {
+            unsafe { gtk_selection_model_select_item(self.chosen.0, at as c_uint, c_int::from(alone)) };
+        }
+
+        pub fn unchoose(&self, at: usize) {
+            unsafe { gtk_selection_model_unselect_item(self.chosen.0, at as c_uint) };
+        }
+
+        pub fn choose_all(&self, all: bool) {
+            let choose = if all { gtk_selection_model_select_all } else { gtk_selection_model_unselect_all };
+            unsafe { choose(self.chosen.0) };
+        }
+
+        /// Scrolls there, and gives it the focus of the keyboard.
+        pub fn go_to(&self, at: usize) {
+            unsafe { gtk_grid_view_scroll_to(self.view.0, at as c_uint, 1, null_mut()) }
+        }
+    }
+
+    impl Object {
+        /// For a function that takes the reference over
+        fn given(self) -> Ptr {
+            let object = self.0;
+            std::mem::forget(self);
+            object
+        }
+        /// Takes everything out of a row or column.
+        pub fn empty_box(&self) {
+            unsafe {
+                loop {
+                    let child = gtk_widget_get_first_child(self.0);
+                    if child.is_null() {
+                        break;
+                    }
+                    gtk_box_remove(self.0, child);
+                }
+            }
+        }
+        /// Puts something else into `toasts`.
+        pub fn set_toast_child(&self, child: &Object) {
+            unsafe { adw_toast_overlay_set_child(self.0, child.0) }
+        }
+        /// Puts something else into both parts of a `split_view`.
+        pub fn set_parts(&self, side: &Object, content: &Object) {
+            unsafe {
+                adw_overlay_split_view_set_sidebar(self.0, side.0);
+                adw_overlay_split_view_set_content(self.0, content.0);
+            }
+        }
+        /// For the `clipboard`: whether it holds this kind of content
+        pub fn holds(&self, kind: &str) -> bool {
+            unsafe { gdk_content_formats_contain_mime_type(gdk_clipboard_get_formats(self.0), c(kind).as_ptr()) != 0 }
+        }
+        /// For the `clipboard`: the same thing as several kinds of content. Without any the clipboard is empty.
+        pub fn hold(&self, kinds: &[(&str, &str)]) {
+            // SAFETY: the union takes the providers over, and the clipboard keeps a reference of its own.
+            unsafe {
+                if kinds.is_empty() {
+                    gdk_clipboard_set_content(self.0, null_mut());
+                    return;
+                }
+                let provider = |(kind, text): &(&str, &str)| {
+                    let bytes = g_bytes_new(text.as_ptr().cast(), text.len());
+                    let provider = gdk_content_provider_new_for_bytes(c(kind).as_ptr(), bytes);
+                    g_bytes_unref(bytes);
+                    provider
+                };
+                let mut providers: Vec<Ptr> = kinds.iter().map(provider).collect();
+                let all = Object::owned(gdk_content_provider_new_union(providers.as_mut_ptr(), providers.len()));
+                gdk_clipboard_set_content(self.0, all.0);
+            }
+        }
+        /// For an `image`: the icon of a folder, or of the kind of file that has a name like this
+        pub fn set_file_icon(&self, name: &str, folder: bool) {
+            let kind = if folder { c"inode/directory".to_owned() } else { kind_of(name) };
+            unsafe {
+                let icon = Object::owned(g_content_type_get_icon(kind.as_ptr()));
+                gtk_image_set_from_gicon(self.0, icon.0);
+            }
+        }
+        /// For an `image`
+        pub fn set_small_picture(&self, texture: &Object) {
+            unsafe { gtk_image_set_from_paintable(self.0, texture.0) }
+        }
+        /// Selects the first letters of a text field.
+        pub fn select_first(&self, letters: usize) {
+            unsafe { gtk_editable_select_region(self.0, 0, letters as c_int) }
+        }
+        /// For a window: whether keys go into a text now
+        pub fn is_typing(&self) -> bool {
+            unsafe {
+                let field = gtk_root_get_focus(self.0);
+                !field.is_null() && [gtk_text_get_type(), gtk_text_view_get_type()].iter().any(|kind| g_type_check_instance_is_a(field, *kind) != 0)
+            }
+        }
+        /// Shows a message with a button in `toasts` for a while.
+        pub fn add_toast_with(&self, text: &str, button: &str, call: impl Fn() + 'static) {
+            unsafe {
+                let toast = Object::owned(adw_toast_new(c(text).as_ptr()));
+                adw_toast_set_use_markup(toast.0, 0);
+                adw_toast_set_timeout(toast.0, 8);
+                adw_toast_set_button_label(toast.0, c(button).as_ptr());
+                toast.on("button-clicked", move |_| {
+                    call();
+                    true
+                });
+                adw_toast_overlay_add_toast(self.0, toast.given()); // which takes it over
+            }
+        }
+    }
+
     impl Style {
         /// Pictures that the file names are looked for next to it.
         pub fn load_file(&self, path: &Path) {
@@ -2276,10 +2647,6 @@ pub mod app {
         pub fn at_least(self, height: i32) -> Self {
             unsafe { gtk_scrolled_window_set_min_content_height(self.0, height) };
             self
-        }
-        /// Moves a `meter` that does not know how long it takes.
-        pub fn pulse(&self) {
-            unsafe { gtk_progress_bar_pulse(self.0) }
         }
         /// Scrolls to the text field in use whenever the height changes, so that the on-screen keyboard does not hide it.
         pub fn keeps_typing_in_sight(self) -> Self {

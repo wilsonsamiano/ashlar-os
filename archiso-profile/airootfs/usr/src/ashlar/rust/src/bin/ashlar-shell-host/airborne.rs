@@ -92,7 +92,7 @@ impl Airborne {
             agents: gtk::choice(&names, chosen),
             text: gtk::text_view().class("sd-text"),
             meter: gtk::meter().class("sd-meter"),
-            status: gtk::label("").class("sd-status").cut_off(),
+            status: gtk::label("").class("sd-status").cut_off().says(),
             set_up: gtk::button(set_up).class("sd-btn"),
             microphone: gtk::button("🎙").class("sd-mic").valign(Align::Center),
             field: gtk::text_field("Speak naturally or type here…").hexpand(),

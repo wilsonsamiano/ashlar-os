@@ -1,7 +1,7 @@
 AshlarOS update 1
 branch claude/project-thread-x13hta
-commit b931cd422a16a354752c5be4c670670833f168fd
-time 1798752815
+commit d2a03255e3d3a381a164d8f3ba091e5407deefd6
+time 1798753757
 file 2744827ad107e813d02ad6db18a9314d64b5b0f3007539f5de75a9f789636dec .github/workflows/ci.yml
 file bb42be9e36ff011e69146338c6dfb2f619a24d3acbc117152bad48eb4c14133b .github/workflows/release.yml
 file c2aa14b3b25ab741fc98c1e6aad7e95bdad4abbfdae36bd7650bf704139bf8b0 .gitignore
@@ -452,7 +452,7 @@ file d0d2a409c7ddb9533d7aa7b0a90391f2ec33536effe588ce9e3bfa5a9121b45a archiso-pr
 file a09e868362779dbd633c99df29a73ddcf106e485f042ee1c9b3297206bb8c39d archiso-profile/airootfs/usr/src/ashlar/rust/src/theme/controls.css
 file cae6adf25792ea7ffd8ecf71f4d22ce81355a5a47846b25bd3ed5a9abd2bdf34 archiso-profile/airootfs/usr/src/ashlar/rust/src/theme/gtk3.css
 file 4392f2cd9249e83bba39bb27a10052f0fc8ea9dd8aca7eb11c5d782ce98237f0 archiso-profile/airootfs/usr/src/ashlar/rust/src/theme/gtk4.css
-file c99a74463f0a87fd507fc139b4e2101d4e0741c07a8a5d6006308eb6941a14b0 archiso-profile/airootfs/usr/src/ashlar/rust/src/theme/shell.css
+file ba991f1bff329edefd10704598963081f2db010f7fa2e8bce8821c7e4ec297b2 archiso-profile/airootfs/usr/src/ashlar/rust/src/theme/shell.css
 file 817f9635523ec3360655f59476a4e68316680a2acadbdabd50fa6bc8b8231f10 archiso-profile/airootfs/usr/src/ashlar/rust/src/tictactoe.rs
 file 2b037d84d72b2bef1f64486bf8057543f05c954c7aa81033b70593874f557f15 archiso-profile/airootfs/usr/src/ashlar/rust/src/tiles.rs
 file 4c4ad06f98f274fd5aebb5837ae7ff5eb7f4299bb72e6e947832786cf7560333 archiso-profile/airootfs/usr/src/ashlar/rust/src/timesync.rs
@@ -490,6 +490,6 @@ program 9f2fb52068613778639e3e6bf05d56d2aad04663f0658f4883b1d85cd6ced9fb update.
 -----BEGIN SSH SIGNATURE-----
 U1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgIuURVwaM/I35MMNH4MBugEuZ+v
 qT+I94s9HH05DJRfcAAAANYXNobGFyLXVwZGF0ZQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtz
-c2gtZWQyNTUxOQAAAEA5qEcQ5a+p/8SACo1ZXCct2PutWiK5QDNR0tPka8iPuuZYebfNII
-b9uVq7ygOxE+Cr9ICtj/DOdYFm3+i94yUC
+c2gtZWQyNTUxOQAAAEAOg1tgOA2aF3b3PFb1mY9mHqY8BrL96oxDn8SFHZ62gs7vW9A0YY
+r3KKt5KBGJoS5Y8iXnx2BuOFRH1JEDaboF
 -----END SSH SIGNATURE-----

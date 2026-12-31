@@ -438,7 +438,7 @@ pub fn listen(store: &Store, changed: &dyn Fn()) -> Option<()> {
 // ---- Pasting
 
 /// Terminals have another key for it.
-fn is_terminal(app: &str) -> bool {
+pub fn is_terminal(app: &str) -> bool {
     let app = app.to_lowercase();
     ["foot", "footclient", "alacritty", "kitty", "ghostty", "xterm", "com.mitchellh.ghostty"].contains(&app.as_str())
         || ["terminal", "konsole", "wezterm", "ptyxis", "org.gnome.console"].iter().any(|name| app.contains(name))

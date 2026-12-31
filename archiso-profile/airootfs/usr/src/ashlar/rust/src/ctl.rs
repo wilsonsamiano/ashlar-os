@@ -6,7 +6,7 @@ use crate::power::ChargeLimit;
 use crate::recipes::program;
 use crate::snapshots::{Snapshots, mount_card};
 use crate::wayfire::Wayfire;
-use crate::{browser, clock, detached, home, media, output, screens, sound, quote_word, remote, runtime_dir, settings, tell_shell, used_memory, whole_memory};
+use crate::{browser, clipboard, clock, detached, home, media, output, screens, sound, quote_word, remote, runtime_dir, settings, tell_shell, used_memory, whole_memory};
 use std::fs::{self, File};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -23,7 +23,7 @@ pub const USAGE: &str = "Usage: ashlar-ctl <command>
   snap <left|right|max> [window] | fullscreen <window> | show-desktop
   rotate | gamemode [enter|exit] | screens [next|extend|same|only]
   volume [get|set <percent>|up|down|mute] | microphone [on|off|toggle] | equalizer [on|off] | brightness [get|set <percent>|up|down]
-  media <play-pause|next|previous> | charge-limit [80|full]
+  media <play-pause|stop|next|previous> | refresh | mail | charge-limit [80|full]
   browser [url <address>] | youtube [search <words>] | games | keyboard | update | power <reboot|poweroff|suspend>
   reload [all|css|wayfire|shell|gestures|autorotate|prism-bar] | rebuild | snapshot [note] | rollback";
 
@@ -192,6 +192,31 @@ fn scroll(words: &[&str]) -> Done {
     let steps = if words.len() > 1 { number(words.get(1), "the steps")? } else { 3 };
     let down = words.first().is_none_or(|way| *way == "down");
     run(&["ydotool", "mousemove", "--wheel", "-x", "0", "-y", &if down { -steps } else { steps }.to_string()])
+}
+
+/// For the key of some keyboards: loads a page or a folder again. Few apps know that key, but most know F5.
+fn refresh() -> Done {
+    let front = crate::wayfire::windows().into_iter().find(|window| window.activated);
+    if front.is_none_or(|window| clipboard::is_terminal(&window.app_id)) {
+        return Ok(0); // It would only write something odd there.
+    }
+    run(&["wtype", "-k", "F5"])
+}
+
+/// The user's app for mails, or Gmail in the browser when there is none
+fn open_mail() -> Done {
+    let app = output(5, &["xdg-mime", "query", "default", "x-scheme-handler/mailto"]).1;
+    match mail_app(&app) {
+        Some(app) => start(Command::new("gtk-launch").arg(app)),
+        None => open_address("https://mail.google.com"),
+    }
+}
+
+/// A browser also says that it takes mail addresses, but would only show an empty window.
+fn mail_app(launcher: &str) -> Option<&str> {
+    let app = launcher.trim().trim_end_matches(".desktop");
+    let browser = ["brave", "firefox", "chrom", "browser", "zen", "librewolf", "vivaldi"].iter().any(|name| app.to_lowercase().contains(name));
+    (!app.is_empty() && !browser).then_some(app)
 }
 
 /// The words for `wtype` that press these keys together: "ctrl+shift+t"
@@ -515,6 +540,8 @@ pub fn command(name: &str, words: &[&str]) -> Done {
         ("brightness", "set") if words.len() > 1 => return run(&["brightnessctl", "set", &percent(words[1])]),
         ("brightness", way @ ("up" | "down")) => return step_brightness(way == "up"),
         ("media", what) => return worked(media::press(what)?),
+        ("refresh", _) => return refresh(),
+        ("mail", _) => return open_mail(),
         ("brightness", "" | "get") => println!("{}", output(5, &["brightnessctl", "get"]).1),
         ("browser", "open" | "url") if words.len() > 1 => return open_address(words[1]),
         ("browser", _) => return start(Command::new(tool("ashlar-browser")).args(words)),
@@ -694,6 +721,12 @@ mod tests {
         assert_eq!(walk(1, true, 7), [3, 5, 7, 9, 11, 16, 21]);
         assert_eq!(walk(92, true, 3), [97, 100, 100]);
         assert_eq!([next_brightness(30, false, 10), next_brightness(15, false, 10), next_brightness(12, true, 2)], [20, 10, 14]);
+    }
+
+    #[test]
+    fn a_browser_is_no_mail_app() {
+        assert_eq!(mail_app("org.mozilla.Thunderbird.desktop\n"), Some("org.mozilla.Thunderbird"));
+        assert_eq!([mail_app("\n"), mail_app("ashlar-brave.desktop"), mail_app("firefox.desktop")], [None; 3]);
     }
 
     #[test]

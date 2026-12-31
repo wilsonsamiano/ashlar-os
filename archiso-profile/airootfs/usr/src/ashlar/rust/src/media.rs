@@ -1,4 +1,4 @@
-//! Play, pause, next and previous, for the keys of the Type Cover and of headphones: `ashlar-ctl media play-pause`
+//! Play, pause, stop, next and previous, for the keys of the Type Cover and of headphones: `ashlar-ctl media play-pause`
 //!
 //! Browsers and music apps tell the desktop what they are playing (MPRIS), and can be told to stop. mpv does not, but takes
 //! these keys itself while it is in front.
@@ -38,7 +38,8 @@ pub fn press(what: &str) -> Result<bool, String> {
         "play-pause" => ("PlayPause", "XF86AudioPlay"),
         "next" => ("Next", "XF86AudioNext"),
         "previous" => ("Previous", "XF86AudioPrev"),
-        _ => return Err("play-pause, next or previous?".into()),
+        "stop" => ("Stop", "XF86AudioStop"),
+        _ => return Err("play-pause, stop, next or previous?".into()),
     };
     // Wayfire keeps the key for this program, and does not look at keys typed this way, so it does not come back here.
     let hand_on = || output(2, &["wtype", "-k", key]).0;

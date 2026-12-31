@@ -9,12 +9,10 @@ use std::path::{Path, PathBuf};
 pub const FOLDER: &str = "/usr/share/ashlar/wallpapers";
 
 /// Their files and names. The first one is what a new installation shows.
-pub const ALL: [(&str, &str); 9] = [
+pub const ALL: [(&str, &str); 7] = [
     ("garden", "Garden Paradise"),
     ("fuji", "Fuji"),
     ("hills", "Chocolate Hills"),
-    ("lake", "Vista"),
-    ("meadow", "Experience"),
     ("waves", "Hawaii Waves"),
     ("san-diego", "San Diego at Night"),
     ("cosmos", "Cosmos"),

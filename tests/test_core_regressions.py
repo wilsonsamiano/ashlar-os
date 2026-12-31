@@ -854,7 +854,7 @@ class Themes(unittest.TestCase):
         folder = AIROOTFS / "usr/share/ashlar/wallpapers"
         source = (AIROOTFS / "usr/src/ashlar/rust/src/wallpapers.rs").read_text()
         known = re.findall(r'(?m)^    \("([a-z-]+)", "', source)
-        self.assertEqual((len(known), known[0]), (9, "garden"))
+        self.assertEqual((len(known), known[0]), (7, "garden"))
         for name in known:
             self.assertLess((folder / f"{name}.jpg").stat().st_size, 1_000_000, "larger files are not published")
         self.assertEqual({p.stem for p in (folder / "small").iterdir()}, {*known, "theme"})

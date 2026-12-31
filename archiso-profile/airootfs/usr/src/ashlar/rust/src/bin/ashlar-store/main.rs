@@ -1,6 +1,7 @@
 //! ashlar-store — the App Store of AshlarOS, for fingers: apps of Arch, Flathub, their makers and Wilson, and updates
 //!
 //!   ashlar-store [--updates]
+//!   ashlar-store --category <name>  shows its apps, e.g. "AI Apps"
 //!   ashlar-store --install <id>
 //!
 //! For AI agents, which can change the catalog (~/.config/ashlar/store-catalog.json) while the Store is open:

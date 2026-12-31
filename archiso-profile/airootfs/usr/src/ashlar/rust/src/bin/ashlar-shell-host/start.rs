@@ -156,7 +156,7 @@ impl Start {
             button
         };
         let power = gtk::row(6)
-            .with(&power("system-shutdown-symbolic", "Shut down", "systemctl poweroff").class("start-power-off"))
+            .with(&power("system-shutdown-symbolic", "Shut down", "systemctl poweroff").class("ends"))
             .with(&power("system-reboot-symbolic", "Restart", "systemctl reboot"))
             .with(&power("system-lock-screen-symbolic", "Lock", "/usr/local/bin/ashlar-lock"));
 

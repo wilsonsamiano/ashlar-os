@@ -433,7 +433,8 @@ impl Theme {
     fn gtk_css(&self, day: bool, template: &str, button: &str, prefix: &str, rows: &str) -> String {
         let mut words = self.window_words(day);
         let plain = "button:not(.flat):not(.titlebutton):not(.close):not(.minimize):not(.maximize)";
-        words.extend([("plain", format!("{prefix}{plain}")), ("rows", rows.into())]);
+        let [_, _, key_red] = self.button_faces();
+        words.extend([("key_red", key_red), ("plain", format!("{prefix}{plain}")), ("rows", rows.into())]);
         words.insert("controls", fill(CONTROLS, &words));
         words.insert("buttons", self.window_buttons(button));
         soften(&fill(template, &words))

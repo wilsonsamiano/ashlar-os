@@ -146,7 +146,7 @@ impl Airborne {
             head = head.with(&gtk::icon_or(ICON, 24, "🎙"));
         }
         let head = head.with(&gtk::label("Airborne Voice AI").class("sd-title").left().hexpand());
-        let head = head.with(&self.agents).with(&button("✕", |screen| (screen.on_closed)()));
+        let head = head.with(&self.agents).with(&button("✕", |screen| (screen.on_closed)()).class("ends"));
         let log = gtk::scroller(&self.text, false).class("sd-log").vexpand();
         log.on_new_height(self.handler(|screen, _| screen.text.show_end()));
         let send = button("Send", Airborne::send_typed);

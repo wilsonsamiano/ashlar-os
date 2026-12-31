@@ -243,7 +243,7 @@ impl Rail {
         let back = gtk::button("◀ Side Rail").class("quick-btn");
         self.on_click(&back, |rail| rail.show_buttons());
         let title = gtk::label("Devices & Quick Settings").left().hexpand();
-        let top = gtk::row(8).with(&back).with(&title).with(&self.quick("✕", ""));
+        let top = gtk::row(8).with(&back).with(&title).with(&self.quick("✕", "").class("ends"));
 
         let sound = gtk::slider(0.0, 100.0, 5.0, 50.0);
         let slider = sound.clone();
@@ -299,7 +299,7 @@ impl Rail {
             let install = self.quick("⬇ Install Ashlar OS to Surface Go 2", "/usr/local/bin/ashlar-installer");
             page = page.with(&install.class("install-btn"));
         }
-        let off = self.quick("⏻ Power Off", "systemctl poweroff").class("danger-btn");
+        let off = self.quick("⏻ Power Off", "systemctl poweroff").class("danger-btn").class("ends");
         let power = gtk::row(8)
             .margins(12, 0, 0)
             .with(&self.quick("🔒 Lock", "/usr/local/bin/ashlar-lock").hexpand())

@@ -1518,6 +1518,10 @@ pub mod app {
         fn gtk_stack_remove(stack: Ptr, page: Ptr);
         fn gtk_stack_set_interpolate_size(stack: Ptr, smooth: c_int);
         fn gtk_file_dialog_new() -> Ptr;
+        fn gtk_file_dialog_set_default_filter(dialog: Ptr, filter: Ptr);
+        fn gtk_file_filter_new() -> Ptr;
+        fn gtk_file_filter_set_name(filter: Ptr, name: *const c_char);
+        fn gtk_file_filter_add_mime_type(filter: Ptr, kind: *const c_char);
         fn gtk_file_dialog_set_title(dialog: Ptr, title: *const c_char);
         fn gtk_file_dialog_open(dialog: Ptr, window: Ptr, stop: Ptr, done: unsafe extern "C" fn(Ptr, Ptr, Ptr), data: Ptr);
         fn gtk_file_dialog_open_finish(dialog: Ptr, result: Ptr, error: *mut Ptr) -> Ptr;
@@ -1616,7 +1620,19 @@ pub mod app {
         fn g_free(memory: *mut c_char);
     }
 
-    // GTK itself draws with it, so it is always there.
+    // GTK itself needs both, so they are always there.
+    #[link(name = "gdk_pixbuf-2.0")]
+    unsafe extern "C" {
+        fn gdk_pixbuf_get_file_info(file: *const c_char, width: *mut c_int, height: *mut c_int) -> Ptr;
+        fn gdk_pixbuf_new_from_file_at_scale(file: *const c_char, width: c_int, height: c_int, keep: c_int, error: *mut Ptr) -> Ptr;
+        fn gdk_pixbuf_apply_embedded_orientation(picture: Ptr) -> Ptr;
+        fn gdk_pixbuf_get_width(picture: Ptr) -> c_int;
+        fn gdk_pixbuf_get_height(picture: Ptr) -> c_int;
+        fn gdk_pixbuf_get_n_channels(picture: Ptr) -> c_int;
+        fn gdk_pixbuf_get_rowstride(picture: Ptr) -> c_int;
+        fn gdk_pixbuf_read_pixels(picture: Ptr) -> *const u8;
+    }
+
     #[link(name = "cairo")]
     unsafe extern "C" {
         fn cairo_move_to(pen: Ptr, x: f64, y: f64);
@@ -1852,15 +1868,54 @@ pub mod app {
 
     /// Lets the user pick a file.
     pub fn pick_file(window: &Object, title: &str, call: impl FnOnce(std::path::PathBuf) + 'static) {
-        ask_for_file(window, title, None, Box::new(call));
+        ask_for_file(window, title, None, false, Box::new(call));
     }
 
     /// Lets the user choose where to save something, and under which name. A file that is there already is asked about.
     pub fn pick_place(window: &Object, title: &str, name: &str, call: impl FnOnce(std::path::PathBuf) + 'static) {
-        ask_for_file(window, title, Some(name), Box::new(call));
+        ask_for_file(window, title, Some(name), false, Box::new(call));
     }
 
-    fn ask_for_file(window: &Object, title: &str, save_as: Option<&str>, call: Box<dyn FnOnce(std::path::PathBuf)>) {
+    /// Lets the user pick a photo or another picture.
+    pub fn pick_picture(window: &Object, title: &str, call: impl FnOnce(std::path::PathBuf) + 'static) {
+        ask_for_file(window, title, None, true, Box::new(call));
+    }
+
+    /// Reads a picture of any kind that GTK knows, upright and not larger than this on its longer side. It is read in that
+    /// size right away, as the photo of a phone would need 50 MB and more otherwise.
+    pub fn read_picture(file: &Path, most: i32) -> Option<ashlar_native::png::Picture> {
+        let file = c_path(file);
+        let (mut width, mut height, mut error) = (0, 0, null_mut());
+        // SAFETY: the pixels are copied while the picture is there. The last row may be shorter than the others.
+        unsafe {
+            if gdk_pixbuf_get_file_info(file.as_ptr(), &mut width, &mut height).is_null() {
+                return None;
+            }
+            let most = most.min(width.max(height)).max(1);
+            let read = gdk_pixbuf_new_from_file_at_scale(file.as_ptr(), most, most, 1, &mut error);
+            if !error.is_null() {
+                g_error_free(error);
+            }
+            let read = (!read.is_null()).then(|| Object::owned(read))?;
+            let upright = Object::owned(gdk_pixbuf_apply_embedded_orientation(read.0));
+            let (width, height) = (gdk_pixbuf_get_width(upright.0) as usize, gdk_pixbuf_get_height(upright.0) as usize);
+            let (parts, row) = (gdk_pixbuf_get_n_channels(upright.0) as usize, gdk_pixbuf_get_rowstride(upright.0) as usize);
+            let start = gdk_pixbuf_read_pixels(upright.0);
+            if start.is_null() || width == 0 || height == 0 || !(3..=4).contains(&parts) {
+                return None;
+            }
+            let bytes = std::slice::from_raw_parts(start, row * (height - 1) + width * parts);
+            let mut pixels = Vec::with_capacity(width * height * 3);
+            for pixel in bytes.chunks(row).flat_map(|line| line[..width * parts].chunks_exact(parts)) {
+                // What can be seen through becomes dark.
+                let solid = pixel.get(3).map_or(255, |solid| u32::from(*solid));
+                pixels.extend(pixel[..3].iter().map(|part| (u32::from(*part) * solid / 255) as u8));
+            }
+            Some(ashlar_native::png::Picture { width, height, pixels })
+        }
+    }
+
+    fn ask_for_file(window: &Object, title: &str, save_as: Option<&str>, pictures: bool, call: Box<dyn FnOnce(std::path::PathBuf)>) {
         unsafe extern "C" fn picked(dialog: Ptr, result: Ptr, data: Ptr) {
             // SAFETY: GTK calls this once, with the box from below.
             let (finish, call) = *unsafe { Box::from_raw(data.cast::<Picked>()) };
@@ -1883,6 +1938,12 @@ pub mod app {
         unsafe {
             let dialog = Object::owned(gtk_file_dialog_new());
             gtk_file_dialog_set_title(dialog.0, c(title).as_ptr());
+            if pictures {
+                let filter = Object::owned(gtk_file_filter_new());
+                gtk_file_filter_set_name(filter.0, c"Pictures".as_ptr());
+                gtk_file_filter_add_mime_type(filter.0, c"image/*".as_ptr());
+                gtk_file_dialog_set_default_filter(dialog.0, filter.0);
+            }
             let data = |finish: Finish| Box::into_raw(Box::<Picked>::new((finish, call))).cast();
             if let Some(name) = save_as {
                 gtk_file_dialog_set_initial_name(dialog.0, c(name).as_ptr());

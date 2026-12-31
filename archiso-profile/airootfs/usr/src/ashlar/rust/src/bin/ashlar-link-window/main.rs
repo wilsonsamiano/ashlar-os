@@ -316,7 +316,7 @@ fn computer(link: &Rc<Link>, device: &Device) -> Object {
         if let Some(link) = main.upgrade() {
             link.show_first();
         }
-    }));
+    })).class("ends");
 
     let (asked, ask_volume) = (device.clone(), ask.clone());
     let (shown, level) = (state.clone(), volume.clone());

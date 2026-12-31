@@ -224,7 +224,7 @@ impl Home {
         let user = gtk::button_with(&user.with(&gtk::label("ashlar"))).class("tile-btn");
         let user = user.tooltip("Lock Screen (Surface Go 2 IR Face Unlock)");
         self.on_click(&user, |home| home.launch("/usr/local/bin/ashlar-lock"));
-        let power = small("sys-power.svg", "⏻");
+        let power = small("sys-power.svg", "⏻").class("ends");
         self.on_click(&power, |home| home.launch("/usr/local/bin/ashlar-rail controls"));
 
         let header = symbol("ashlar-logo.svg", 34).iter().fold(gtk::row(12), |header, logo| header.with(logo));
@@ -572,7 +572,7 @@ impl Home {
     /// The cross and the corner of a tile
     fn mark(&self, shown: &mut Shown) {
         let key = shown.key;
-        let cross = gtk::button("✕").class("tile-cross").halign(Align::Start).valign(Align::Start).never_focused();
+        let cross = gtk::button("✕").class("tile-cross").class("ends").halign(Align::Start).valign(Align::Start).never_focused();
         self.on_click(&cross, move |home| home.remove_tile(key));
         let corner = gtk::label("⤡").class("tile-corner").halign(Align::End).valign(Align::End).pass_through();
         shown.widget.add_overlay(&cross);

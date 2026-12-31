@@ -5,9 +5,10 @@ use crate::gtk::{self, Align, Object, Style, app as window};
 use crate::wifi::WifiPanel;
 use crate::{changes, face, updates};
 use ashlar_native::settings::{self, capital};
+use ashlar_native::store::{self, Installed};
 use ashlar_native::approve::{self, Safe};
 use ashlar_native::rest;
-use ashlar_native::{clock, disk, json::Json, output, power, spawn, spawn_shell, theme, volume};
+use ashlar_native::{clock, disk, json::Json, output, png, power, spawn, spawn_shell, theme, volume};
 use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::process::Command;
@@ -21,11 +22,6 @@ const FACE_FILE: &str = "/etc/keyboardpop/face/ashlar.npy";
 
 fn page() -> Object {
     gtk::column(14).class("settings-content").margins(18, 18, 22)
-}
-
-/// Runs a command in a terminal, which stays until a key is pressed.
-fn in_terminal(command: &str) {
-    spawn(&["foot", "-e", "/bin/bash", "-lc", &format!("{command}; echo; read -n1 -r -p 'Press any key to close...'")]);
 }
 
 /// Calls the function once the finger rests on a slider, so that not every step on the way is a program that runs.
@@ -96,6 +92,58 @@ impl Look {
             }
         });
     }
+}
+
+/// Changes the desktop background: a picture of the user's own, or the one in the colors of the theme.
+fn background(saved: &Json) -> Object {
+    const THEMES: &str = "In the colors of the theme";
+    const OWN: &str = "Your own picture. A theme leaves it as it is.";
+    let own = saved.text("wallpaper") == "own";
+    let state = note(if own { OWN } else { THEMES });
+    let (choose, back) = (gtk::button("Choose…"), gtk::button("Reset").tooltip("The one in the colors of the theme"));
+    back.show(own);
+    /// Also turned, it covers the screen of the tablet.
+    const MOST: i32 = 2160;
+    let change = {
+        let (state, choose, back) = (state.clone(), choose.clone(), back.clone());
+        Rc::new(move |file: Option<std::path::PathBuf>| {
+            let (state, buttons, back, own) = (state.clone(), [choose.clone(), back.clone()], back.clone(), file.is_some());
+            state.set_text("One moment…");
+            buttons.iter().for_each(|button| button.enable(false));
+            let work = move || {
+                let _one = APPLYING.lock();
+                let theme = |what: &std::ffi::OsStr| {
+                    Command::new("/usr/local/bin/ashlar-theme").arg("wallpaper").arg(what).status().is_ok_and(|status| status.success())
+                };
+                let Some(file) = file else { return theme("theme".as_ref()) };
+                let Some(picture) = window::read_picture(&file, MOST) else { return false };
+                let new = ashlar_native::runtime_dir().join("ashlar-new-wallpaper.png");
+                let worked = png::write(&new, &picture).is_some() && theme(new.as_os_str());
+                let _ = std::fs::remove_file(&new);
+                worked
+            };
+            gtk::in_background(work, move |worked| {
+                buttons.iter().for_each(|button| button.enable(true));
+                state.set_text(match (worked, own) {
+                    (true, true) => OWN,
+                    (true, false) => THEMES,
+                    (false, _) => "This picture could not be opened. Try a JPEG or PNG.",
+                });
+                if worked {
+                    back.show(own);
+                }
+            });
+        })
+    };
+    let new = change.clone();
+    app::on_click(choose.clone(), move || {
+        let new = new.clone();
+        if let Some(window) = app::window() {
+            window::pick_picture(&window, "Choose a Background", move |file| new(Some(file)));
+        }
+    });
+    app::on_click(back.clone(), move || change(None));
+    line_with("Background", Some(&state), &gtk::row(8).with(&back).with(&choose))
 }
 
 pub fn look() -> Object {
@@ -169,6 +217,7 @@ pub fn look() -> Object {
         .with(&group(&[
             &line("Night Mode", "Dark windows, easier on the eyes in the evening", &night),
             &line("Your own color", "Pick any color. A loud one is made calm.", &picker),
+            &background(&saved),
             &line_above("Glass", &note("How much shows through"), &glass),
         ]))
         .with(&title("Games"))
@@ -511,7 +560,7 @@ pub fn security() -> Object {
         gtk::in_background(|| output(120, &["sudo", approve::PROGRAM, "face-remove"]), move |_| {
             shown.set_text(if Path::new(FACE_FILE).exists() { "Your face was not removed." } else { "Removed" });
         });
-    });
+    }).class("ends");
     let shown = face.clone();
     let test = button("Test", move || {
         shown.set_text("Look at the camera…");
@@ -578,7 +627,7 @@ pub fn security() -> Object {
         } else {
             change(None);
         }
-    });
+    }).class("ends");
     // The fields are only there when somebody wants to change it.
     let fields = gtk::folded();
     fields.set_folded(&gtk::column(10).margins(4, 14, 14).with(&old).with(&pin).with(&window::wrapping_row(8).wrap(&save).wrap(&clear)));
@@ -679,7 +728,7 @@ fn administrators() -> (Object, impl Fn() + Clone + 'static) {
             }
         });
     });
-    let (times, stop) = (choices.list.clone(), gtk::button("End Now"));
+    let (times, stop) = (choices.list.clone(), gtk::button("End Now").class("ends"));
     let refresh = {
         let (state, stop) = (state.clone(), stop.clone());
         move || {
@@ -721,26 +770,69 @@ fn administrators() -> (Object, impl Fn() + Clone + 'static) {
 
 // ---- Apps
 
+const AI: &str = "AI Apps";
+
+/// The AI apps from the App Store that are installed: their name, what they do, and what opens them
+fn ai_apps() -> Vec<[String; 3]> {
+    let installed = Installed::read();
+    let here = store::catalog().into_iter().filter(|item| item.text("category") == AI && store::backend(item) != "builtin");
+    here.filter(|item| installed.has(item))
+        .map(|item| {
+            let about = item.text("desc").split(" · ").next().unwrap_or_default();
+            [item.text("name"), about, if item.text("cmd").is_empty() { item.text("id") } else { item.text("cmd") }].map(String::from)
+        })
+        .collect()
+}
+
 pub fn apps() -> Object {
-    const AIS: [(&str, &str); 6] =
-        [("claude", "Claude Code"), ("agy", "Antigravity"), ("grok", "Grok"), ("gemini", "Gemini CLI"), ("codex", "Codex"), ("opencode", "OpenCode")];
-    let store = main_button("Open", || spawn(&["/usr/local/bin/ashlar-store"]));
+    let open_store = main_button("Open", || spawn(&["/usr/local/bin/ashlar-store"]));
     let airborne = button("Open", || spawn(&["/usr/local/bin/airborne-voice", "open"]));
-    let ais = Pick::new(&AIS, "claude", |_| ());
-    let chosen = ais.list.clone();
-    let sign_in = button("Sign In", move || {
-        if let Some((id, _)) = AIS.get(chosen.chosen()) {
-            in_terminal(&format!("/usr/local/bin/ashlar-agents signin {id}"));
-        }
-    });
+    let more = button("Get More", || spawn(&["/usr/local/bin/ashlar-store", "--category", AI]));
+    let (place, state) = (gtk::column(0), note("Looking for your AI apps…"));
+    let shown: Rc<RefCell<(Vec<[String; 3]>, Option<Object>)>> = Rc::default();
+    let (list, says) = (place.clone(), state.clone());
+    let refresh = move || {
+        let (list, says, shown) = (list.clone(), says.clone(), shown.clone());
+        gtk::in_background(ai_apps, move |found: Vec<[String; 3]>| {
+            says.set_text(match found.is_empty() {
+                true => "You have none yet. Get one from the App Store.",
+                false => "An app asks you to sign in only when it needs to. To use another account, sign out in the app itself.",
+            });
+            let mut shown = shown.borrow_mut();
+            if shown.0 == found {
+                return;
+            }
+            if let Some(old) = shown.1.take() {
+                list.remove(&old);
+            }
+            let lines: Vec<Object> = found
+                .iter()
+                .map(|[name, about, command]| {
+                    let command = command.clone();
+                    line(name, about, &button("Open", move || spawn_shell(&command)))
+                })
+                .collect();
+            if !lines.is_empty() {
+                let new = group(&lines.iter().collect::<Vec<_>>());
+                list.clone().with(&new);
+                shown.1 = Some(new);
+            }
+            shown.0 = found;
+        });
+    };
+    refresh();
+    app::when_back(refresh);
     page()
         .with(&title("Apps"))
-        .with(&group(&[&line("Ashlar App Store", "Get, update and remove apps and games", &store)]))
+        .with(&group(&[&line("Ashlar App Store", "Get, update and remove apps and games", &open_store)]))
         .with(&title("AI"))
         .with(&group(&[
             &line("Airborne", "Talk to your tablet", &airborne),
-            &line_above("Sign in to an AI", &note("Also installs it if it is not there yet"), &gtk::row(8).with(&ais.list).with(&sign_in)),
+            &line("AI apps", "Install or remove them in the App Store", &more),
         ]))
+        .with(&title("Your AI Apps"))
+        .with(&state)
+        .with(&place)
 }
 
 // ---- System

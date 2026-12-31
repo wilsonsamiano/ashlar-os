@@ -32,7 +32,6 @@ struct Agent {
     program: &'static str,
     name: &'static str,
     from: Source,
-    sign_in: &'static [&'static str],
     remote: Remote,
 }
 
@@ -41,20 +40,18 @@ const AGENTS: [Agent; 6] = [
         program: "agy",
         name: "Google Antigravity",
         from: Source::Recipe("agy"),
-        sign_in: &[],
         remote: Remote::Own("start", "stop"),
     },
     Agent {
         program: "claude",
         name: "Claude Code",
         from: Source::Recipe("claude-code"),
-        sign_in: &[],
         remote: Remote::Terminal("claude remote-control"),
     },
-    Agent { program: "grok", name: "Grok Build CLI", from: Source::Recipe("grok"), sign_in: &["login"], remote: Remote::Terminal("grok") },
-    Agent { program: "codex", name: "OpenAI Codex CLI", from: Source::Arch("openai-codex"), sign_in: &[], remote: Remote::No },
-    Agent { program: "gemini", name: "Gemini CLI", from: Source::Recipe("gemini-cli"), sign_in: &[], remote: Remote::No },
-    Agent { program: "opencode", name: "OpenCode", from: Source::Arch("opencode"), sign_in: &[], remote: Remote::No },
+    Agent { program: "grok", name: "Grok Build CLI", from: Source::Recipe("grok"), remote: Remote::Terminal("grok") },
+    Agent { program: "codex", name: "OpenAI Codex CLI", from: Source::Arch("openai-codex"), remote: Remote::No },
+    Agent { program: "gemini", name: "Gemini CLI", from: Source::Recipe("gemini-cli"), remote: Remote::No },
+    Agent { program: "opencode", name: "OpenCode", from: Source::Arch("opencode"), remote: Remote::No },
 ];
 
 const UPDATER: &str = "/usr/local/sbin/ashlar-updater";
@@ -76,15 +73,15 @@ pub fn install(name: &str) -> Result {
     find_program(agent.program).map(|_| ()).ok_or("the installer finished but the assistant is missing".into())
 }
 
-/// Opens the assistant in this terminal to sign in, and installs it first if it is missing. Only returns when that
-/// fails.
+/// Opens the assistant in this terminal, and installs it first if it is missing. Each asks for a sign-in by itself when it
+/// needs one: `grok login` asked for a new one every time. Only returns when that fails.
 pub fn sign_in(name: &str) -> Result {
     let agent = agent(name)?;
     if find_program(agent.program).is_none() {
         install(name)?;
     }
     let file = find_program(agent.program).ok_or("the assistant is missing")?;
-    let error = Command::new(file).args(agent.sign_in).env("PATH", program_path()).current_dir(home("")).exec();
+    let error = Command::new(file).env("PATH", program_path()).current_dir(home("")).exec();
     Err(format!("{}: {error}", agent.name))
 }
 

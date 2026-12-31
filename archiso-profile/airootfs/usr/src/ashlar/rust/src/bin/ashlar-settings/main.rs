@@ -115,6 +115,14 @@ fn main() {
     names.select_row(asked_page(&words));
 
     window.set_content(&whole);
+    app::keep_window(&window);
+    let this = window.clone();
+    window.on("notify::is-active", move |_| {
+        if this.is_active() {
+            app::is_back();
+        }
+        true
+    });
     app::ends_with(&window);
     window.fills_upright_screen();
     window.present();

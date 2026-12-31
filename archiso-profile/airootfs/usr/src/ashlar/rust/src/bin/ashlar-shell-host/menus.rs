@@ -79,7 +79,7 @@ impl Taskbar {
     }
 
     fn close_button(&self) -> Object {
-        let close = gtk::button("✕").valign(Align::Start);
+        let close = gtk::button("✕").class("ends").valign(Align::Start);
         self.on_click(&close, Taskbar::close_menu);
         close
     }
@@ -116,7 +116,7 @@ impl Taskbar {
             .size(210, -1)
             .with(&title(&name))
             .with(&gtk::row(6).with(&left.hexpand()).with(&right.hexpand()))
-            .with(&self.action("✕ Unpin from Taskbar", move |taskbar| taskbar.change(|config| unpin(config, i))))
+            .with(&self.action("✕ Unpin from Taskbar", move |taskbar| taskbar.change(|config| unpin(config, i))).class("ends"))
             .with(&self.action("⚙ Customize Taskbar…", Taskbar::customize_menu));
         self.show_menu(&format!("pin-{i}"), content, Align::Start, 48, None);
     }
@@ -130,7 +130,7 @@ impl Taskbar {
         };
         let snaps = gtk::row(6).with(&snap("◧ Snap Left", "left")).with(&snap("◨ Snap Right", "right"));
         let pin = match self.config.borrow().find(&window.app_id, "") {
-            Some(i) => self.action("✕ Unpin from Taskbar", move |taskbar| taskbar.change(|config| unpin(config, i))),
+            Some(i) => self.action("✕ Unpin from Taskbar", move |taskbar| taskbar.change(|config| unpin(config, i))).class("ends"),
             None => {
                 let (app_id, name) = (window.app_id.clone(), name.clone());
                 self.action("📌 Pin to Taskbar", move |taskbar| {
@@ -142,7 +142,7 @@ impl Taskbar {
                 })
             }
         };
-        let close = gtk::button("✕ Close Window");
+        let close = gtk::button("✕ Close Window").class("ends");
         self.starts(&close, &format!("/usr/local/bin/ashlar-toplevel close {id}"));
         let content = gtk::column(6)
             .size(230, -1)
@@ -378,7 +378,7 @@ impl Customize {
             right.enable(i + 1 < config.pins.len());
             let name = gtk::label(pin_title(pin)).cut_off().hexpand();
             let row = gtk::row(6).with(&app_icon(&taskbar.pin_icon(pin), 20)).with(&name);
-            rows.push(row.with(&left).with(&right).with(&button("✕", unpin, i)));
+            rows.push(row.with(&left).with(&right).with(&button("✕", unpin, i).class("ends")));
         }
         if rows.is_empty() {
             rows.push(note("No pinned icons. Add any app below."));

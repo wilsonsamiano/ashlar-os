@@ -208,7 +208,7 @@ impl WifiPanel {
         self.on_row(&join, "clicked", &row, WifiPanel::join_with_password);
         self.on_row(&row.password, "activate", &row, WifiPanel::join_with_password);
         row.ask.set_folded(&gtk::row(8).class("wifi-more").with(&row.password).with(&join));
-        let leave = gtk::button("Disconnect");
+        let leave = gtk::button("Disconnect").class("ends");
         self.on_row(&leave, "clicked", &row, WifiPanel::disconnect);
         row.leave.set_folded(&gtk::row(0).class("wifi-more").with(&leave));
         row.widget.clone().with(&line).with(&row.ask).with(&row.leave);

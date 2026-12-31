@@ -68,6 +68,15 @@ impl Picture {
         Picture { width, height, pixels }
     }
 
+    /// Darker when it is so bright on average that white words on it could not be read.
+    pub fn dimmed(mut self, most: usize) -> Picture {
+        let average = self.pixels.iter().map(|part| usize::from(*part)).sum::<usize>() / self.pixels.len().max(1);
+        if average > most {
+            self.pixels.iter_mut().for_each(|part| *part = (usize::from(*part) * most / average) as u8);
+        }
+        self
+    }
+
     /// Each pixel becomes the average of those this far around it, twice, which looks like frosted glass.
     pub fn blurred(self, radius: usize) -> Picture {
         let Picture { width, height, mut pixels } = self;

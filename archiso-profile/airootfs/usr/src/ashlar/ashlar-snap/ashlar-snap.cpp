@@ -790,7 +790,33 @@ class ashlar_snap_t : public wf::plugin_interface_t, public wf::per_output_track
             s.left = left->weak_from_this();
             s.right = right->weak_from_this();
             place_divider(output, s);
+            stack_divider(views[0], s);
         }
+    }
+
+    /* Puts the bar right in front of its two windows and behind everything else. Wayfire keeps the dialogs of a window
+     * inside of the node of that window, so the bar goes in there, too, between the front window and its dialogs. */
+    void stack_divider(wayfire_toplevel_view front, output_state_t& s) {
+        auto parent = std::dynamic_pointer_cast<wf::scene::floating_inner_node_t>(front->get_root_node());
+        if (s.shown && s.divider->parent() != parent.get()) hide(s);
+        if (!parent) return;
+        auto old = parent->get_children();
+        auto list = old;
+        list.erase(std::remove(list.begin(), list.end(), s.divider), list.end());
+        /* The first one is the one in front. */
+        auto window = std::find_if(list.begin(), list.end(), [&] (const wf::scene::node_ptr& child) {
+            for (wf::scene::node_t *at = front->get_surface_root_node().get(); at; at = at->parent()) {
+                if (at == child.get()) return true;
+            }
+            return false;
+        });
+        list.insert(window, s.divider);
+        if (list != old) {
+            parent->set_children_list(list);
+            wf::scene::update(parent, wf::scene::update_flag::CHILDREN_LIST);
+            wf::scene::damage_node(s.divider, s.divider->get_bounding_box());
+        }
+        s.shown = true;
     }
 
     void place_divider(wf::output_t *output, output_state_t& s) {
@@ -802,12 +828,7 @@ class ashlar_snap_t : public wf::plugin_interface_t, public wf::per_output_track
         if (s.shown) wf::scene::damage_node(s.divider, s.divider->get_bounding_box());
         s.divider->x = area.x + std::round(area.width * s.split);
         s.divider->y = area.y + area.height / 2.0;
-        if (s.shown) {
-            wf::scene::damage_node(s.divider, s.divider->get_bounding_box());
-        } else {
-            wf::scene::add_front(output->node_for_layer(wf::scene::layer::WORKSPACE), s.divider);
-            s.shown = true;
-        }
+        if (s.shown) wf::scene::damage_node(s.divider, s.divider->get_bounding_box());
     }
 
     void drag_divider(wf::output_t *output, double x, bool done) {
@@ -852,6 +873,10 @@ class ashlar_snap_t : public wf::plugin_interface_t, public wf::per_output_track
     wf::signal::connection_t<wf::keyboard_focus_changed_signal> on_kbd_focus = [this] (auto) { update_soon(); };
     wf::signal::connection_t<wf::view_disappeared_signal> on_gone = [this] (wf::view_disappeared_signal *ev) {
         if (auto view = wf::toplevel_cast(ev->view)) free_neighbour(view);
+        /* The bar is inside of a window, and must be out of it before that is gone. */
+        for (auto& [_, s] : outputs) {
+            if (s.shown && s.divider->parent() == ev->view->get_root_node().get()) hide(s);
+        }
         update_soon();
     };
     wf::signal::connection_t<wf::view_minimized_signal> on_minimized = [this] (wf::view_minimized_signal *ev) {

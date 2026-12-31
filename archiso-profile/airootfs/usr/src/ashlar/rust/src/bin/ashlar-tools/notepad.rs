@@ -119,7 +119,7 @@ impl Window {
         let _ = self.ask.clone().wrap(&self.ask_text).wrap(&self.ask_yes).wrap(&self.ask_no).wrap(&cancel);
         self.ask.show(false);
 
-        let (back, on, close) = (gtk::button("▲").never_focused(), gtk::button("▼").never_focused(), gtk::button("✕").never_focused());
+        let (back, on, close) = (gtk::button("▲").never_focused(), gtk::button("▼").never_focused(), gtk::button("✕").class("ends").never_focused());
         self.on_click(&back, |window| window.find(true, false));
         self.on_click(&on, |window| window.find(false, false));
         self.on_click(&close, |window| window.show_find(false));

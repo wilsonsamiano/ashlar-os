@@ -53,7 +53,7 @@ fn soft_wallpaper_file() -> PathBuf {
 }
 
 fn save_soft_wallpaper(picture: &Picture) {
-    save_picture(&soft_wallpaper_file(), &picture.smaller(8).blurred(5));
+    save_picture(&soft_wallpaper_file(), &picture.smaller(8).blurred(5).dimmed(120));
 }
 
 /// The wallpaper's color in this theme, without the calm. The original is blue already.
@@ -82,6 +82,10 @@ fn tint_wallpaper(theme: &Theme) {
         save_picture(&wallpaper_file(), &picture);
         save_soft_wallpaper(&picture);
     }
+    show_wallpaper();
+}
+
+fn show_wallpaper() {
     let quiet = |program: &mut Command| drop(program.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status());
     if let Some(pid) = running_program("ashlar-wallpaper.pid", "ashlar-wallpaper") {
         quiet(Command::new("kill").args(["-USR1", &pid.to_string()]));
@@ -90,6 +94,35 @@ fn tint_wallpaper(theme: &Theme) {
         let mut wallpaper = Command::new("/usr/local/bin/ashlar-wallpaper");
         let _ = wallpaper.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0).spawn();
     }
+}
+
+/// Whether the user picked a picture, which a theme must not replace
+fn has_own_wallpaper(saved: &Json) -> bool {
+    saved.text("wallpaper") == "own" && wallpaper_file().exists()
+}
+
+/// Shows a PNG file as the wallpaper until `restore_wallpaper`.
+fn take_wallpaper(file: &Path) -> bool {
+    let Some(picture) = png::read(file, Pixels::Rgb) else { return false };
+    save_picture(&wallpaper_file(), &picture);
+    save_soft_wallpaper(&picture);
+    let mut saved = settings();
+    saved.set("wallpaper", "own".into());
+    write(&settings_file(), &saved.pretty());
+    show_wallpaper();
+    tell_shell("css", "reload");
+    app_look::set_up_apps();
+    true
+}
+
+/// Goes back to the wallpaper in the colors of the theme.
+fn restore_wallpaper(theme: &Theme) {
+    let mut saved = settings();
+    saved.set("wallpaper", "theme".into());
+    write(&settings_file(), &saved.pretty());
+    tint_wallpaper(theme);
+    tell_shell("css", "reload");
+    app_look::set_up_apps();
 }
 
 fn save_picture(path: &Path, picture: &Picture) {
@@ -110,7 +143,7 @@ fn apply(theme: &Theme, day: bool, restoring: bool) {
     saved.set("start_bg", start.as_str().into());
     saved.set("accent", theme.accent.as_str().into());
     // Once after the update that brought the calmer colors
-    let renew = !restoring || (saved.text("wallpaper_look") != "calm" && has_old_wallpaper(theme));
+    let renew = !has_own_wallpaper(&saved) && (!restoring || (saved.text("wallpaper_look") != "calm" && has_old_wallpaper(theme)));
     saved.set("wallpaper_look", "calm".into());
     write(&settings_file(), &saved.pretty());
 
@@ -211,6 +244,14 @@ fn main() -> ExitCode {
             let theme = find(&kept("theme", "crystal")).with_frost(glass / 100.0);
             apply(&theme, kept("color_mode", "day") == "day", true);
         }
+        "wallpaper" => match words.get(1).copied() {
+            Some("theme") => restore_wallpaper(&find(&kept("theme", "crystal"))),
+            Some(file) if take_wallpaper(Path::new(file)) => {}
+            _ => {
+                eprintln!("Usage: ashlar-theme wallpaper <picture.png | theme>. Settings also takes other kinds of pictures.");
+                return ExitCode::FAILURE;
+            }
+        },
         "restore" => apply(&find(&kept("theme", "crystal")), kept("color_mode", "day") == "day", true),
         "custom" => {
             let (color, mode) = (word(1, "custom_hex", "#47857c"), word(2, "color_mode", "day"));
@@ -226,7 +267,7 @@ fn main() -> ExitCode {
         "flatpak" => app_look::set_up_flatpak(),
         "terminal" => app_look::set_up_ais(words.get(1) == Some(&"day")),
         _ => {
-            eprintln!("Usage: ashlar-theme <apply [theme] [day|night] | custom <#RRGGBB> [day|night] | glass <0-100> | restore | list | apps | flatpak | terminal <day|night>>");
+            eprintln!("Usage: ashlar-theme <apply [theme] [day|night] | custom <#RRGGBB> [day|night] | glass <0-100> | wallpaper <picture.png | theme> | restore | list | apps | flatpak | terminal <day|night>>");
             return ExitCode::FAILURE;
         }
     }

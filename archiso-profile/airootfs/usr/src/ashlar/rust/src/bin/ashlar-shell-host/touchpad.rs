@@ -60,7 +60,7 @@ impl Touchpad {
     }
 
     fn build(&self) {
-        let close = gtk::button("✕").class("tpad-close").tooltip("Close the touchpad");
+        let close = gtk::button("✕").class("tpad-close").class("ends").tooltip("Close the touchpad");
         self.on_click(&close, |touchpad| (touchpad.on_closed)());
         let grip = gtk::label("⠿").class("tpad-grip");
         let bar = gtk::row(8).class("tpad-bar").with(&grip).with(&gtk::label("Touchpad").left().hexpand());

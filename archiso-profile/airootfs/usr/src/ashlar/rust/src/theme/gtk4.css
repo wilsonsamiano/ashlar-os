@@ -108,6 +108,9 @@ headerbar button:not(.close):not(.maximize):not(.minimize) {
     font-size: 12px;
 }
 
+/* The title bar ends without a gap, so that Close reaches the corner. A dialog has a button of its own there, like Select. */
+headerbar > windowhandle > box > box.end > button:last-child { margin-right: 8px; }
+
 headerbar label,
 headerbar image {
     color: #ffffff;

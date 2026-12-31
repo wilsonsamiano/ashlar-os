@@ -10,6 +10,8 @@
 @plain@:disabled { opacity: 0.55; }
 @plain@.suggested-action { background-image: @primary@; border-color: @shade_acc_0_24@; color: #ffffff; box-shadow: inset 0 1px 0 rgba(255,255,255,0.20); }
 @plain@.destructive-action { background-image: @danger@; border-color: alpha(#000000, 0.35); color: #ffffff; box-shadow: inset 0 1px 0 rgba(255,255,255,0.20); }
+/* What closes, removes or ends something is red under the pointer, like Close */
+@plain@.ends:hover, @plain@.ends:active, @plain@.destructive-action:hover, @plain@.destructive-action:active { background-image: @key_red@; border-color: alpha(#000000, 0.35); color: #ffffff; }
 entry, .linked > entry {
     background-image: none; background-color: @view@; color: @fg@;
     border: 1px solid @line@; border-radius: 2px; box-shadow: none;

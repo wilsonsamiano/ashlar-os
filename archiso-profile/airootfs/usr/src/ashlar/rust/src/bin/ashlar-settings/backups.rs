@@ -329,7 +329,7 @@ pub fn page() -> Object {
     let all = page.clone();
     let copy = main_button("Back Up Now", move || all.start(Task::Copy, "Backing up… You can close this window.", &["now"], String::new()));
     let all = page.clone();
-    let disconnect = button("Disconnect", move || all.start(Task::Disconnect, "", &["disconnect"], String::new()));
+    let disconnect = button("Disconnect", move || all.start(Task::Disconnect, "", &["disconnect"], String::new())).class("ends");
 
     // Each folder has a switch, and new ones are copied, too.
     let folders = backup.folders().into_iter().fold(gtk::column(0), |lines, name| {

@@ -276,6 +276,13 @@ impl Store {
                 }
             }
             ["--updates", ..] => self.switch_to(Tab::Updates),
+            ["--category", wanted, ..] => {
+                if let Some(name) = CATEGORIES.iter().find(|name| **name == wanted) {
+                    self.category.set(name);
+                    self.search.type_in("");
+                    self.switch_to(Tab::Browse);
+                }
+            }
             ["--show", id, ..] => {
                 let needle = id.to_lowercase();
                 let found = self.catalog.borrow().iter().find(|item| {

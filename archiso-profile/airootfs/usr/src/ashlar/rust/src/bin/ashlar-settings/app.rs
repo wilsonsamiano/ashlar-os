@@ -156,6 +156,30 @@ pub fn group(lines: &[&Object]) -> Object {
     lines.iter().fold(gtk::column(0).class("group"), |group, line| group.with(line))
 }
 
+thread_local! {
+    static WINDOW: std::cell::RefCell<Option<Object>> = const { std::cell::RefCell::new(None) };
+    static BACK: std::cell::RefCell<Vec<Rc<dyn Fn()>>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Keeps the window, for the pages that ask something in one of their own.
+pub fn keep_window(window: &Object) {
+    WINDOW.set(Some(window.clone()));
+}
+
+pub fn window() -> Option<Object> {
+    WINDOW.with_borrow(Clone::clone)
+}
+
+/// Calls the function each time the user comes back to the window, as something may have changed in the meantime.
+pub fn when_back(call: impl Fn() + 'static) {
+    BACK.with_borrow_mut(|calls| calls.push(Rc::new(call)));
+}
+
+pub fn is_back() {
+    let calls = BACK.with_borrow(Vec::clone);
+    calls.iter().for_each(|call| call());
+}
+
 /// One setting: its name, a few words about it, and what changes it on the right
 pub fn line(name: &str, about: &str, control: &Object) -> Object {
     line_with(name, (!about.is_empty()).then(|| note(about)).as_ref(), control)

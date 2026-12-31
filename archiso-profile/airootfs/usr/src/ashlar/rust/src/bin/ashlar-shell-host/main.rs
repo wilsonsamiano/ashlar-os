@@ -11,6 +11,7 @@ mod airborne;
 mod blackout;
 mod camera;
 mod cascade;
+mod clipboard;
 mod cover;
 mod desk;
 mod gtk;
@@ -33,6 +34,7 @@ use ashlar_native::{backlight, running, runtime_dir, screen_locked, spawn_shell}
 use airborne::Airborne;
 use blackout::Blackout;
 use cascade::Cascade;
+use clipboard::ClipboardScreen;
 use desk::DeskMenu;
 use home::Home;
 use rail::Rail;
@@ -76,6 +78,7 @@ struct Shell {
     rail: RefCell<Option<Rc<Rail>>>,
     start: RefCell<Option<Rc<Start>>>,
     search: RefCell<Option<Rc<SearchScreen>>>,
+    clipboard: RefCell<Option<Rc<ClipboardScreen>>>,
     airborne: RefCell<Option<Rc<Airborne>>>,
     blackout: RefCell<Option<Rc<Blackout>>>,
     touchpad: RefCell<Option<Rc<Touchpad>>>,
@@ -120,6 +123,7 @@ impl Shell {
                 self.close(&self.rail);
                 self.close(&self.start);
                 self.close(&self.search);
+                self.close(&self.clipboard);
                 self.close(&self.airborne);
                 self.close(&self.touchpad);
                 "ok closed".into()
@@ -134,6 +138,7 @@ impl Shell {
             ("prism-bar", _) => self.taskbar_command(action),
             ("start", _) => self.simple_command(|shell| &shell.start, action, |on_closed| Some(Start::open(on_closed))),
             ("search", _) => self.simple_command(|shell| &shell.search, action, |on_closed| Some(SearchScreen::open(on_closed))),
+            ("clipboard", _) => self.simple_command(|shell| &shell.clipboard, action, |on_closed| Some(ClipboardScreen::open(on_closed))),
             ("airborne", _) => self.simple_command(|shell| &shell.airborne, action, |on_closed| Airborne::open(on_closed)),
             ("blackout", _) => self.simple_command(|shell| &shell.blackout, action, |on_closed| Some(Blackout::open(on_closed))),
             ("touchpad", _) => self.simple_command(|shell| &shell.touchpad, action, |on_closed| Touchpad::open(on_closed)),
@@ -669,6 +674,7 @@ fn main() -> std::io::Result<()> {
         rail: RefCell::new(None),
         start: RefCell::new(None),
         search: RefCell::new(None),
+        clipboard: RefCell::new(None),
         airborne: RefCell::new(None),
         blackout: RefCell::new(None),
         touchpad: RefCell::new(None),
@@ -680,6 +686,7 @@ fn main() -> std::io::Result<()> {
         sliding: Cell::new(false),
         slide_from: Cell::new(0.0),
     });
+    clipboard::listen();
     let on_drag = shell.clone();
     gtk::on_readable(shell.drag_line.as_raw_fd(), move || {
         on_drag.read_drag_line();

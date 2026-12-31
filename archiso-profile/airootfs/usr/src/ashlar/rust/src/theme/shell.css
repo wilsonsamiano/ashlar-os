@@ -83,15 +83,18 @@ entry.start-search, entry.search-input { background-color: rgba(0,0,0,0.24); bor
 .tile-btn, .app-row, .tile-search { background-image: @frost@; background-color: transparent; color: @frost_text@; border: 1px solid rgba(255,255,255,0.40); }
 /* One reaction for every button of the shell: that of minimize, maximize and close. At rest a button is glass, or has their
    face; under the pointer or a finger it gets their brighter face, and what closes, removes or ends something (`.ends`) a red one. */
-.start-power, .sd-btn, .quick-btn:checked, .tile-btn:checked { background-image: @key@; background-color: transparent; border: 1px solid @trim@; color: #ffffff; box-shadow: inset 0 1px 0 rgba(255,255,255,0.45); }
-.start-power:hover, .start-power:active, .quick-btn:hover, .quick-btn:active, .tile-btn:hover, .tile-btn:active, .sd-btn:hover, .sd-btn:active, .rail-btn:hover, .rail-btn:active, .prism-ql:hover, .prism-ql:active, .prism-show-desktop:hover, .prism-show-desktop:active, .pad-btn:hover, .pad-btn:active, .ashlar-circle-arrow:hover, .ashlar-circle-arrow:active, .tpad-btn:hover, .tpad-btn:active, .tile-corner:hover, .tile-corner:active, window.rotate-offer button.rotate-btn:hover, window.rotate-offer button.rotate-btn:active {
+.start-power, .sd-btn, .clip-on, .quick-btn:checked, .tile-btn:checked { background-image: @key@; background-color: transparent; border: 1px solid @trim@; color: #ffffff; box-shadow: inset 0 1px 0 rgba(255,255,255,0.45); }
+.clip-key { background-image: none; background-color: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.26); color: @frost_text@; box-shadow: none; }
+.clip-key.clip-on { background-image: @key@; background-color: transparent; border-color: @trim@; color: #ffffff; }
+.clip-empty { color: @frost_text@; }
+.clip-key:hover, .clip-key:active, .start-power:hover, .start-power:active, .quick-btn:hover, .quick-btn:active, .tile-btn:hover, .tile-btn:active, .sd-btn:hover, .sd-btn:active, .rail-btn:hover, .rail-btn:active, .prism-ql:hover, .prism-ql:active, .prism-show-desktop:hover, .prism-show-desktop:active, .pad-btn:hover, .pad-btn:active, .ashlar-circle-arrow:hover, .ashlar-circle-arrow:active, .tpad-btn:hover, .tpad-btn:active, .tile-corner:hover, .tile-corner:active, window.rotate-offer button.rotate-btn:hover, window.rotate-offer button.rotate-btn:active {
     background-image: @key_hot@; background-color: transparent; border-color: @trim@; color: #ffffff; transform: none;
 }
 .ends:hover, .ends:active, window.tpad-window button.tpad-close:hover, window.tpad-window button.tpad-close:active {
     background-image: @key_red@; background-color: transparent; border-color: @trim@; color: #ffffff; transform: none;
 }
-.start-power:active, .quick-btn:active, .tile-btn:active, .sd-btn:active, .rail-btn:active, .prism-ql:active, .prism-show-desktop:active, .pad-btn:active, .ashlar-circle-arrow:active, .tpad-btn:active, .tile-corner:active, window.rotate-offer button.rotate-btn:active, .ends:active, window.tpad-window button.tpad-close:active { opacity: 0.88; }
+.clip-key:active, .start-power:active, .quick-btn:active, .tile-btn:active, .sd-btn:active, .rail-btn:active, .prism-ql:active, .prism-show-desktop:active, .pad-btn:active, .ashlar-circle-arrow:active, .tpad-btn:active, .tile-corner:active, window.rotate-offer button.rotate-btn:active, .ends:active, window.tpad-window button.tpad-close:active { opacity: 0.88; }
 /* And one for everything in a list */
-.start-row:hover, .start-row:active, .start-row:focus-visible, .start-place:hover, .start-place:active, .search-row:hover, .search-row:active, .search-row-sel, .app-row:hover, .app-row:active, .flyout-link:hover, .flyout-link:active {
+.start-row:hover, .start-row:active, .start-row:focus-visible, .start-place:hover, .start-place:active, .search-row:hover, .search-row:active, .search-row-sel, .clip-sel, .app-row:hover, .app-row:active, .flyout-link:hover, .flyout-link:active {
     background-image: none; background-color: alpha(@glow@, 0.34); border-color: transparent;
 }

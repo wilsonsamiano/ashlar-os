@@ -177,6 +177,7 @@ fn run() -> Option<()> {
     let closed = switch.as_ref().is_some_and(|file| tablet::is_closed(file));
     let mut program = Program::new(closed);
     unused.follow(&program.rest.plan);
+    let mut situation = None;
     let (mut read, mut slept_before, mut looked) = (changed(), slept(), Instant::now());
     loop {
         let wait = program.sleeps_at.map_or(LOOK_MS, |at| at.saturating_duration_since(Instant::now()).as_millis().min(LOOK_MS as u128) as i32);
@@ -229,6 +230,14 @@ fn run() -> Option<()> {
         if looked.elapsed() >= Duration::from_millis(LOOK_MS as u64 - 100) {
             looked = Instant::now();
             switch = switch.or_else(cover);
+            // Plugged in Performance, unplugged Balanced, and Battery Saver from 30 % on. udev starts the same, but not every
+            // battery tells the kernel when it has less, and a charger may come or go during sleep. A mode that was chosen
+            // by hand stays: the script only does something when one of the three begins.
+            let now = Some(power::situation());
+            if now != situation {
+                situation = now;
+                spawn(&["sudo", "-n", "/usr/local/sbin/ashlar-power", "auto"]);
+            }
             // The charger has no message for programs like this one, and the file is only read when it is new.
             let new = changed();
             if new != read || power::plugged_in() != program.plugged_in {

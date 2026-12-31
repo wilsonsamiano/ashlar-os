@@ -2,6 +2,7 @@
 //! nothing here runs a command that came from the other side.
 
 use crate::json::{Json, object};
+use crate::link::Device;
 use crate::share::Edge;
 use crate::{apps, home, output, power, screen_locked, spawn, spawn_shell, volume};
 use std::fs;
@@ -28,6 +29,8 @@ pub enum Request {
     File { size: u64, name: String },
     /// Its keyboard and pointer work here, and go back over this edge. `share.rs` does it.
     Input(Option<Edge>),
+    /// The same files and chats on both. `link_sync.rs` does it.
+    Sync { how: String, kinds: String },
 }
 
 impl Request {
@@ -45,15 +48,17 @@ impl Request {
             ["text"] => Request::Text,
             ["clipboard"] => Request::Clipboard,
             ["file", size, name] => Request::File { size: size.parse().ok()?, name: file_name(name)? },
+            ["sync", "1", how @ ("now" | "quiet" | "clipboard"), kinds] => Request::Sync { how: how.into(), kinds: kinds.into() },
             ["input", "none"] => Request::Input(None),
             ["input", edge] => Request::Input(Some(Edge::read(edge)?)),
             _ => return None,
         })
     }
 
-    /// Somebody who has only one of the computers must not get past the lock of the other.
+    /// Somebody who has only one of the computers must not get past the lock of the other. What is kept the same is on both
+    /// anyway, and people lock one before they go to the other.
     fn works_while_locked(&self) -> bool {
-        matches!(self, Request::Status | Request::Lock | Request::Mute | Request::Volume(_) | Request::File { .. })
+        matches!(self, Request::Status | Request::Lock | Request::Mute | Request::Volume(_) | Request::File { .. } | Request::Sync { .. })
     }
 }
 
@@ -126,7 +131,8 @@ pub fn is_link(text: &str) -> bool {
 }
 
 /// Does what the computer with this name asks for. The answer is for its user, and so is the reason why not.
-pub fn serve(from: &str, line: &str, mut input: impl Read) -> Result<String, String> {
+pub fn serve(device: &Device, line: &str, mut input: impl Read) -> Result<String, String> {
+    let from = device.card.name.as_str();
     let request = Request::read(line).ok_or("This computer does not know that yet. Update AshlarOS on it.")?;
     if screen_locked() && !request.works_while_locked() {
         return Err("It is locked. Unlock it there first.".into());
@@ -155,6 +161,7 @@ pub fn serve(from: &str, line: &str, mut input: impl Read) -> Result<String, Str
             "The update has started. It may ask for the PIN or the face there.".into()
         }
         Request::Input(edge) => crate::share::receive(from, edge).map(|()| String::new())?,
+        Request::Sync { how, kinds } => crate::link_sync::receive(device, &how, &kinds).map(|()| String::new())?,
         Request::Mute => {
             spawn(&["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]);
             "Done".into()

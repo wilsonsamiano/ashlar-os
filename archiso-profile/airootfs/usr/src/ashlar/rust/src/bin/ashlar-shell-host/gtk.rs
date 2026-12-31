@@ -177,6 +177,9 @@ unsafe extern "C" {
     fn gtk_stack_set_transition_type(stack: Ptr, kind: c_int);
     fn gtk_stack_set_visible_child(stack: Ptr, child: Ptr);
     fn gtk_widget_get_width(widget: Ptr) -> c_int;
+    fn gtk_widget_compute_point(widget: Ptr, other: Ptr, at: *const Point, there: *mut Point) -> c_int;
+    #[allow(dead_code)]
+    fn gtk_widget_measure(widget: Ptr, across: c_int, other: c_int, min: *mut c_int, natural: *mut c_int, a: *mut c_int, b: *mut c_int);
     #[allow(dead_code)]
     fn gtk_widget_get_height(widget: Ptr) -> c_int;
     fn gtk_widget_set_name(widget: Ptr, name: *const c_char);
@@ -641,6 +644,25 @@ impl Object {
     #[allow(dead_code)] // The Store uses it.
     pub fn set_shown(&self, visible: bool) {
         unsafe { gtk_widget_set_visible(self.0, c_int::from(visible)) }
+    }
+    /// Puts it with its middle at this place across a window that is so wide, but never over the side of the window.
+    #[allow(dead_code)] // The menus of the taskbar use it.
+    pub fn centered_at(&self, middle: i32, window: i32, room: i32) {
+        let mut wide = 0;
+        unsafe {
+            // Without its margins, which count in what is measured
+            gtk_widget_set_margin_start(self.0, 0);
+            gtk_widget_set_margin_end(self.0, 0);
+            gtk_widget_measure(self.0, 0, -1, null_mut(), &mut wide, null_mut(), null_mut());
+            gtk_widget_set_margin_start(self.0, (middle - wide / 2).min(window - wide - room).max(room));
+        }
+    }
+    /// Where the middle of this widget is, across its window
+    #[allow(dead_code)]
+    pub fn middle_in(&self, window: &Object) -> i32 {
+        let (at, mut there) = (Point { x: self.width() as f32 / 2.0, y: 0.0 }, Point { x: 0.0, y: 0.0 });
+        unsafe { gtk_widget_compute_point(self.0, window.0, &at, &mut there) };
+        there.x as i32
     }
     pub fn margins(self, top: i32, sides: i32, bottom: i32) -> Self {
         unsafe {
@@ -1596,7 +1618,6 @@ pub mod app {
         fn gtk_file_dialog_save_finish(dialog: Ptr, result: Ptr, error: *mut Ptr) -> Ptr;
         fn gtk_drawing_area_set_draw_func(area: Ptr, draw: unsafe extern "C" fn(Ptr, Ptr, c_int, c_int, Ptr), data: Ptr, free: Notify);
         fn gtk_widget_queue_draw(widget: Ptr);
-        fn gtk_widget_compute_point(widget: Ptr, other: Ptr, at: *const Point, there: *mut Point) -> c_int;
         fn gtk_text_view_set_top_margin(view: Ptr, margin: c_int);
         fn gtk_text_view_set_bottom_margin(view: Ptr, margin: c_int);
         fn gtk_text_view_set_left_margin(view: Ptr, margin: c_int);

@@ -35,6 +35,7 @@
 }
 .rail-btn:hover { background: rgba(255,255,255,0.12); }
 .rail-btn:active { background: #3f6b94; transform: scale(0.95); }
+.rail-many .rail-btn { min-height: 68px; padding: 6px 8px; }
 .rail-icon { font-size: 26px; }
 .rail-text { font-size: 11px; font-weight: 600; }
 .quick-btn {

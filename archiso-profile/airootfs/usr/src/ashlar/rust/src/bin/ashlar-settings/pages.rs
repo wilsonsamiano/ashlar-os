@@ -10,7 +10,7 @@ use ashlar_native::store::{self, Installed};
 use ashlar_native::approve::{self, Safe};
 use ashlar_native::power::ChargeLimit;
 use ashlar_native::rest;
-use ashlar_native::{clock, disk, json::Json, output, png, power, spawn, spawn_shell, theme, volume};
+use ashlar_native::{clipboard, clock, disk, json::Json, output, png, power, spawn, spawn_shell, theme, volume};
 use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::process::Command;
@@ -311,7 +311,7 @@ const TOP_ROW: [(&str, &str); 6] = [
 ];
 
 /// What `wayfire.ini` has with the Windows key
-const SHORTCUTS: [(&str, &str); 10] = [
+const SHORTCUTS: [(&str, &str); 11] = [
     ("❖", "Start on the desktop, or back from Home"),
     ("❖ Space", "Search"),
     ("❖ Enter", "Terminal"),
@@ -320,7 +320,8 @@ const SHORTCUTS: [(&str, &str); 10] = [
     ("❖ Tab", "Switch windows"),
     ("❖ ← → ↑", "Window to a half, or as large as the screen"),
     ("❖ K", "On-screen keyboard"),
-    ("❖ V", "Airborne"),
+    ("❖ V", "What you copied, and your favorites"),
+    ("❖ A", "Airborne"),
     ("❖ L", "Lock the screen"),
 ];
 
@@ -568,6 +569,7 @@ fn change_pin(entered: &str, new: Option<&str>) -> (bool, String) {
 }
 
 pub fn security() -> Object {
+    let clipboard = switch(settings::load().flag(clipboard::ON, true), |on| settings::save(clipboard::ON, on));
     let enrolled = || Path::new(FACE_FILE).exists();
     let says = |on: bool| if on { "Set up ✓  Look at the screen to unlock it." } else { "Unlocks the screen when you look at it" };
     let face = note(says(enrolled()));
@@ -660,6 +662,8 @@ pub fn security() -> Object {
             "With a PIN, AshlarOS also asks for it, or for your face, before a program or an AI may change the system. Use 6 \
              digits or more.",
         ))
+        .with(&title("Clipboard"))
+        .with(&group(&[&line("Keep what I copy", "Texts, pictures and files, for 30 days (❖ V). Not what a password manager marks as secret", &clipboard)]))
         .with(&administrators)
         .with(&protection(refresh))
 }

@@ -59,7 +59,7 @@ impl Drop for Menu {
 
 pub struct Taskbar {
     pub me: Weak<Taskbar>,
-    window: Object,
+    pub window: Object,
     pins_box: Object,
     windows_box: Object,
     update: Object,
@@ -320,8 +320,9 @@ impl Taskbar {
             });
         });
         self.on_button_hold(&button, move |taskbar| {
-            if let Some(window) = taskbar.window_with(id) {
-                taskbar.window_menu(&window);
+            let button = taskbar.pills.borrow().iter().find(|pill| pill.window.id == id).map(|pill| pill.button.clone());
+            if let Some((window, button)) = taskbar.window_with(id).zip(button) {
+                taskbar.window_menu(&window, &button);
             }
         });
         Pill { window, button, text }
@@ -350,7 +351,13 @@ impl Taskbar {
             let button = gtk::button_with(&app_icon(&self.pin_icon(pin), 20)).class("prism-ql").valign(Align::Center);
             button.set_tooltip(pin_title(pin));
             self.starts(&button, pin.text("cmd"));
-            self.on_button_hold(&button, move |taskbar| taskbar.pin_menu(i));
+            let place = self.pins.borrow().len();
+            self.on_button_hold(&button, move |taskbar| {
+                let button = taskbar.pins.borrow().get(place).cloned();
+                if let Some(button) = button {
+                    taskbar.pin_menu(i, &button);
+                }
+            });
             self.pins_box.clone().with(&button);
             self.pins.borrow_mut().push(button);
         }

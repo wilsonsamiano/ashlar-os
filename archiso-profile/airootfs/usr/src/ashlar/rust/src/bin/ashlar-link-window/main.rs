@@ -12,7 +12,8 @@ mod pairing;
 use app::{button, group, line, line_with, main_button, note, switch, text, title};
 use ashlar_native::json::Json;
 use ashlar_native::link::{self, Device};
-use ashlar_native::{output, settings, share, spawn};
+use ashlar_native::link_sync::{self, Deleted, Failed, How, Side};
+use ashlar_native::{clock, output, settings, share, spawn};
 use gtk::{Object, app as window};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -343,6 +344,8 @@ fn computer(link: &Rc<Link>, device: &Device) -> Object {
     page(link.back(), &device.card.name)
         .with(&state)
         .with(&said)
+        .with(&title("Continue There"))
+        .with(&carry_on(device))
         .with(&title("Send"))
         .with(&window::wrapping_row(8).wrap(&field).wrap(&send_typed))
         .with(&group(&[
@@ -366,6 +369,70 @@ fn computer(link: &Rc<Link>, device: &Device) -> Object {
         ]))
         .with(&title("Trust"))
         .with(&group(&[&line("Remove this computer", "It can then no longer reach this one. Remove this one there, too.", &remove)]))
+}
+
+/// How it went the last time, and what the user has to look at
+fn last_text(id: &str) -> (String, bool) {
+    let side = Side::own();
+    if !side.is_on() {
+        return ("Switch on below My Computers what should be the same, on both computers.".into(), false);
+    }
+    let Some(last) = side.last(id) else { return ("They have not met yet.".into(), false) };
+    let when = clock::text_at(last.when as i64, "%d %b, %H:%M");
+    let problems: Vec<&str> = last.problems.lines().collect();
+    let more = if problems.len() > 6 { format!("\nand {} more", problems.len() - 6) } else { String::new() };
+    (format!("Last time {when}: {}.\n{}{more}", last.text, problems[..problems.len().min(6)].join("\n")).trim_end().into(), last.asks)
+}
+
+/// Files and chats go there, and come from there.
+fn carry_on(device: &Device) -> Object {
+    let (text, asks) = last_text(&device.id());
+    let (state, bar) = (note(&text), gtk::progress_bar());
+    bar.show(false);
+    let decide = window::wrapping_row(8);
+    let meter = {
+        let bar = bar.clone();
+        gtk::line(move |part: f64| {
+            bar.set_meter(part);
+            true
+        })
+        .ok()
+    };
+    let start = {
+        let (state, bar, decide, device) = (state.clone(), bar.clone(), decide.clone(), device.clone());
+        Rc::new(move |deleted: Deleted| {
+            let (state, bar, decide, device, id) = (state.clone(), bar.clone(), decide.clone(), device.clone(), device.id());
+            state.set_text("Looking at both computers…");
+            bar.set_meter(0.0);
+            bar.show(true);
+            app::set_busy(true);
+            let line = meter.clone();
+            let work = move || {
+                let last = Cell::new(0);
+                let progress = |part: f64| {
+                    let percent = (part * 100.0) as u64;
+                    if last.replace(percent) != percent && let Some(line) = &line {
+                        line.send(part);
+                    }
+                };
+                link_sync::meet(&device, &How { carry_on: true, wait: true, only_clipboard: false, deleted }, &progress).map_err(|(Failed::Away(why) | Failed::Busy(why) | Failed::Other(why))| why)
+            };
+            gtk::in_background(work, move |answer| {
+                bar.show(false);
+                let (text, asks) = last_text(&id);
+                state.set_text(&answer.map_or_else(|why| why, |_| format!("Carry on there. {text}")));
+                decide.show(asks);
+                app::set_busy(false);
+            });
+        })
+    };
+    let (go, too, back) = (start.clone(), start.clone(), start);
+    let go = main_button("Continue There", move || go(Deleted::Ask));
+    let decide = decide
+        .wrap(&button("Delete Them on Both", move || too(Deleted::Agree)).class("ends"))
+        .wrap(&button("Bring Them Back", move || back(Deleted::Undo)));
+    decide.show(asks);
+    gtk::column(10).with(&state).with(&bar).with(&decide).with(&window::wrapping_row(8).wrap(&go))
 }
 
 /// Being found by others, and its name
@@ -398,6 +465,11 @@ fn this_computer() -> Object {
 
     let lent = switch(settings::load().flag(share::ALLOWED, false), |on| settings::save(share::ALLOWED, on));
 
+    let files = switch(settings::load().flag(link_sync::WITH_FILES, false), |on| settings::save(link_sync::WITH_FILES, on));
+    let chats = switch(settings::load().flag(link_sync::WITH_CHATS, false), |on| settings::save(link_sync::WITH_CHATS, on));
+
+    let copied = switch(settings::load().flag(link_sync::WITH_CLIPBOARD, false), |on| settings::save(link_sync::WITH_CLIPBOARD, on));
+
     // From outside the home network it needs Tailscale.
     let (away, sign_in) = (note("…"), button("Set Up", || {
         let set_up = "sudo systemctl enable --now tailscaled && sudo tailscale up; echo; read -rp 'Press Enter to close.'";
@@ -420,6 +492,9 @@ fn this_computer() -> Object {
         &line_with("My computers can reach this one", Some(&state), &on),
         &line("Its name", "", &name),
         &line("Use this one with their keyboard and pointer", "Not while it is locked", &lent),
+        &line("Keep my files the same", "Documents, Desktop, Pictures, Music, Videos and Projects. Both computers need this on", &files),
+        &line("Keep my AI chats the same", "Claude Code, agy and Codex, without their sign-ins. Both computers need this on", &chats),
+        &line("Keep my clipboard history the same", "What you copied, and your favorites (❖ V). Both computers need this on", &copied),
         &line_with("Away from home", Some(&away), &sign_in),
     ])
 }
@@ -459,7 +534,7 @@ fn main() {
         .with(&this_computer())
         .with(&note(
             "Only computers that you added yourself can reach this one, and everything is encrypted. While this one is locked, \
-             they can only send files, change the volume and see how it is.",
+             they can only send files, change the volume, see how it is and keep the same what you chose to keep the same.",
         ));
     link.first.clone().with(&gtk::scroller(&first, false).keeps_typing_in_sight().vexpand());
     stack.add_page(&link.first);

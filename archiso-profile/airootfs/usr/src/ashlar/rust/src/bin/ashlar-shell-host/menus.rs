@@ -45,6 +45,15 @@ fn note(text: &str) -> Object {
 impl Taskbar {
     /// Shows a menu, or closes it when it was open already. A tap outside or Escape closes it too.
     fn show_menu(&self, name: &str, content: Object, align: Align, sides: i32, parts: Option<Rc<dyn Any>>) {
+        self.show_menu_at(name, content, align, sides, None, parts);
+    }
+
+    /// Above this button of the taskbar
+    fn show_menu_above(&self, button: &Object, name: &str, content: Object) {
+        self.show_menu_at(name, content, Align::Start, 10, Some(button.middle_in(&self.window)), None);
+    }
+
+    fn show_menu_at(&self, name: &str, content: Object, align: Align, sides: i32, middle: Option<i32>, parts: Option<Rc<dyn Any>>) {
         let was_open = self.is_open(name);
         self.close_menu();
         if was_open {
@@ -67,9 +76,13 @@ impl Taskbar {
         outside.add_controller(tap);
         let card = gtk::column(0).class("prism-flyout-card").halign(align).valign(Align::End).margins(6, sides, 6);
         let whole = gtk::overlay(&outside);
-        whole.add_overlay(&card.with(&content));
+        let card = card.with(&content);
+        whole.add_overlay(&card);
         let window = window.class("prism-flyout-win");
         window.set_child(&whole);
+        if let Some(middle) = middle {
+            card.centered_at(middle, self.window.width(), sides);
+        }
         window.present();
         self.menu.replace(Some(Menu { name: name.into(), window, _parts: parts }));
     }
@@ -102,7 +115,7 @@ impl Taskbar {
 
     // ---- Pinned apps and windows
 
-    pub fn pin_menu(&self, i: usize) {
+    pub fn pin_menu(&self, i: usize, button: &Object) {
         let (name, count) = {
             let pins = &self.config.borrow().pins;
             let Some(pin) = pins.get(i) else { return };
@@ -118,10 +131,10 @@ impl Taskbar {
             .with(&gtk::row(6).with(&left.hexpand()).with(&right.hexpand()))
             .with(&self.action("✕ Unpin from Taskbar", move |taskbar| taskbar.change(|config| unpin(config, i))).class("ends"))
             .with(&self.action("⚙ Customize Taskbar…", Taskbar::customize_menu));
-        self.show_menu(&format!("pin-{i}"), content, Align::Start, 48, None);
+        self.show_menu_above(button, &format!("pin-{i}"), content);
     }
 
-    pub fn window_menu(&self, window: &Window) {
+    pub fn window_menu(&self, window: &Window, button: &Object) {
         let (id, name) = (window.id, window_title(window).to_string());
         let snap = |text: &str, side: &str| {
             let button = gtk::button(text).hexpand();
@@ -151,7 +164,7 @@ impl Taskbar {
             .with(&pin)
             .with(&self.action("⚙ Customize Taskbar…", Taskbar::customize_menu))
             .with(&close);
-        self.show_menu(&format!("win-{id}"), content, Align::Center, 10, None);
+        self.show_menu_above(button, &format!("win-{id}"), content);
     }
 
     pub fn customize_menu(&self) {

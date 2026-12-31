@@ -1,6 +1,8 @@
 # Plugged in → Performance. Unplugged → Balanced. At 30% on battery → Battery Saver.
+# Not every battery tells the kernel when it has less, so ashlar-rest looks as well.
 # The script does nothing when that situation has not changed, so battery updates stay cheap.
 SUBSYSTEM=="power_supply", ATTR{type}=="Mains", ACTION=="change", RUN+="/usr/local/sbin/ashlar-power auto"
+SUBSYSTEM=="power_supply", ATTR{type}=="USB", ACTION=="change", RUN+="/usr/local/sbin/ashlar-power auto"
 SUBSYSTEM=="power_supply", ATTR{type}=="Battery", ACTION=="change", RUN+="/usr/local/sbin/ashlar-power auto"
 # Allow unprivileged smooth Auto-Brightness daemon (ashlar in video group) to write raw high-res PWM steps
 ACTION=="add", SUBSYSTEM=="backlight", RUN+="/bin/chgrp video /sys/class/backlight/%k/brightness", RUN+="/bin/chmod g+w /sys/class/backlight/%k/brightness"

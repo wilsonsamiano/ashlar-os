@@ -4,7 +4,7 @@
 use crate::gtk::{self, Align, Layer, Object, Screen, Style};
 use crate::panel::{CLOSED_AFTER_MS, EdgePanel};
 use ashlar_native::network::{self, Network};
-use ashlar_native::{apps, clock, link, power, runtime_dir, spawn_shell, used_memory, volume};
+use ashlar_native::{apps, clock, link, link_sync, power, runtime_dir, spawn_shell, used_memory, volume};
 use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::process::Command;
@@ -162,9 +162,14 @@ impl Rail {
             starts(button("ashlar-logo.svg", "▤", "Home"), "/usr/local/bin/ashlar-desktop exit");
         }
         starts(button("rail-touchpad.svg", "▭", "Touchpad"), "/usr/local/bin/ashlar-open touchpad toggle");
+        starts(button("rail-clipboard.svg", "▣", "Clipboard"), "/usr/local/bin/ashlar-open clipboard open");
         // With a paired computer: this keyboard and pointer work there.
         if !link::devices().is_empty() {
             starts(button("rail-share.svg", "⇄", "Other PC"), "/usr/local/bin/ashlar-link use");
+            // Files and chats go there, to carry on at that one.
+            if link_sync::Side::own().is_on() {
+                starts(button("rail-continue.svg", "⇥", "Continue"), "/usr/local/bin/ashlar-link continue");
+            }
         }
         self.on_click(&button("rail-controls.svg", "≡", "Controls"), |rail| {
             if !rail.pulled.get() {
@@ -172,6 +177,8 @@ impl Rail {
             }
         });
         starts(button("app-settings.svg", "⬡", "Settings"), "/usr/local/bin/ashlar-settings");
+        // More than seven do not fit in landscape at their full height.
+        self.buttons.set_class("rail-many", !link::devices().is_empty());
     }
 
     pub fn is_closing(&self) -> bool {

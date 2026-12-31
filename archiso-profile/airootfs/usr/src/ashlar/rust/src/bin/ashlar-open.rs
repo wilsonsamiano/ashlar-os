@@ -3,8 +3,8 @@
 //!   ashlar-open <screen> [open|close|toggle]
 //!
 //! It is also there under the names that the screens had when each was a program of its own: ashlar-home,
-//! ashlar-rail, ashlar-switcher, ashlar-cascade, ashlar-prism-bar, ashlar-start, ashlar-search, ashlar-blackout
-//! and airborne-voice.
+//! ashlar-rail, ashlar-switcher, ashlar-cascade, ashlar-prism-bar, ashlar-start, ashlar-search,
+//! ashlar-clipboard, ashlar-blackout and airborne-voice.
 
 use ashlar_native::{apps, backlight, running, runtime_dir, screen_locked, tell_shell};
 use std::process::{Command, ExitCode};
@@ -51,7 +51,7 @@ fn main() -> ExitCode {
         name => name.trim_start_matches("ashlar-").into(),
     };
     if screen.is_empty() || screen.starts_with('-') {
-        eprintln!("Usage: ashlar-open <home|rail|switcher|cascade|prism-bar|start|search|airborne|blackout|touchpad> [open|close|toggle]");
+        eprintln!("Usage: ashlar-open <home|rail|switcher|cascade|prism-bar|start|search|clipboard|airborne|blackout|touchpad> [open|close|toggle]");
         return ExitCode::FAILURE;
     }
     let action = words.next().unwrap_or(if screen == "prism-bar" { "open" } else { "toggle" }.into());

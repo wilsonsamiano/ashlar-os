@@ -28,11 +28,19 @@ fn hours(minutes: i64, what: &str) -> String {
     if minutes >= 60 { format!("{}h {:02}m {what}", minutes / 60, minutes % 60) } else { format!("{minutes}m {what}") }
 }
 
+/// Where the kernel tells about the charger and the battery. Tests have pretend ones.
+fn folder() -> PathBuf {
+    std::env::var_os("ASHLAR_POWER_SUPPLY").map_or("/sys/class/power_supply".into(), PathBuf::from)
+}
+
+/// Whether the charger is there, and how full the battery is. `ashlar-power auto` chooses the power mode from these.
+pub fn situation() -> (bool, Option<i64>) {
+    (plugged_in(), read(&folder()).percent)
+}
+
 /// Whether the charger is there
 pub fn plugged_in() -> bool {
-    // A pretend one in tests
-    let folder = std::env::var_os("ASHLAR_POWER_SUPPLY").map_or("/sys/class/power_supply".into(), PathBuf::from);
-    supplies(&folder).iter().any(|supply| number(supply.join("online")) == Some(1))
+    supplies(&folder()).iter().any(|supply| number(supply.join("online")) == Some(1))
 }
 
 /// Which sleep was chosen with `ashlar-power sleep-kind`
@@ -42,7 +50,7 @@ pub fn sleep_kind() -> &'static str {
 }
 
 pub fn battery() -> Battery {
-    read(Path::new("/sys/class/power_supply"))
+    read(&folder())
 }
 
 fn read(folder: &Path) -> Battery {

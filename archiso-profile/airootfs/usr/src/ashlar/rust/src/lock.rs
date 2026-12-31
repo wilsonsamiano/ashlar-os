@@ -213,6 +213,44 @@ pub fn sha256(data: &[u8]) -> String {
     hex(&finish(START, 0, data))
 }
 
+/// The same for data that comes in pieces
+pub struct Sha256 {
+    state: [u32; 8],
+    before: usize,
+    waiting: Vec<u8>,
+}
+
+impl Sha256 {
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> Self {
+        Sha256 { state: START, before: 0, waiting: Vec::new() }
+    }
+
+    pub fn add(&mut self, mut data: &[u8]) {
+        if !self.waiting.is_empty() {
+            let more = data.len().min(64 - self.waiting.len());
+            self.waiting.extend(&data[..more]);
+            data = &data[more..];
+            if self.waiting.len() < 64 {
+                return;
+            }
+            add_block(&mut self.state, &self.waiting);
+            self.waiting.clear();
+            self.before += 64;
+        }
+        let blocks = data.chunks_exact(64);
+        self.waiting.extend(blocks.remainder());
+        for block in blocks {
+            add_block(&mut self.state, block);
+            self.before += 64;
+        }
+    }
+
+    pub fn text(self) -> String {
+        hex(&finish(self.state, self.before, &self.waiting))
+    }
+}
+
 /// Adds the last part of the data, after so many bytes that are in the state already
 fn finish(mut state: [u32; 8], before: usize, data: &[u8]) -> [u32; 8] {
     let mut padded = data.to_vec();
@@ -277,6 +315,11 @@ mod tests {
             std::fs::write(&file, &data).unwrap();
             let done = Command::new("sha256sum").arg(&file).output().unwrap();
             assert_eq!(String::from_utf8_lossy(&done.stdout).split(' ').next().unwrap(), sha256(&data), "{size}");
+            for piece in [1, 7, 63, 64, 65, 500] {
+                let mut hash = Sha256::new();
+                data.chunks(piece).for_each(|piece| hash.add(piece));
+                assert_eq!(hash.text(), sha256(&data), "{size} in pieces of {piece}");
+            }
         }
         std::fs::remove_file(file).unwrap();
     }

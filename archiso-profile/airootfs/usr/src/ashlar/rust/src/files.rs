@@ -324,7 +324,7 @@ fn c_path(path: &Path) -> io::Result<CString> {
 }
 
 /// Renames, unless there is something with the new name.
-fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+pub(crate) fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
     const HERE: c_int = -100; // AT_FDCWD
     let (old, new) = (c_path(from)?, c_path(to)?);
     // SAFETY: both texts end with a zero.

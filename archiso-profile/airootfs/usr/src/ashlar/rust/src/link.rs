@@ -421,21 +421,32 @@ impl Line {
 /// The connection stays open for two minutes afterwards, so that going back and forth does not take a new greeting
 /// each time.
 pub fn open_line(device: &Device, request: &str) -> Result<Line, String> {
+    open_line_with(device, request, true)
+}
+
+/// The same with a connection of its own, for a lot of data: it must not hold up a keyboard that works there.
+pub fn open_own_line(device: &Device, request: &str) -> Result<Line, String> {
+    open_line_with(device, request, false)
+}
+
+fn open_line_with(device: &Device, request: &str, shared: bool) -> Result<Line, String> {
     let away = format!("{} is not there. Is it on, awake, and is Ashlar Link switched on?", device.card.name);
     let try_at = |address: Ipv4Addr| -> Result<Option<Line>, String> {
         let mut command = ssh(&folder(), device, address, request);
-        // First of all, as SSH takes the options only before the address.
-        let mut all = Command::new("ssh");
-        for option in [
-            "IPQoS=ef".into(), // Wi-Fi sends what is marked like a call first.
-            "ControlMaster=auto".into(),
-            "ControlPersist=120".into(),
-            format!("ControlPath={}/ashlar-link-{}-{address}", runtime_dir().display(), device.id()),
-        ] {
-            all.args(["-o", &option]);
+        if shared {
+            // First of all, as SSH takes the options only before the address.
+            let mut all = Command::new("ssh");
+            for option in [
+                "IPQoS=ef".into(), // Wi-Fi sends what is marked like a call first.
+                "ControlMaster=auto".into(),
+                "ControlPersist=120".into(),
+                format!("ControlPath={}/ashlar-link-{}-{address}", runtime_dir().display(), device.id()),
+            ] {
+                all.args(["-o", &option]);
+            }
+            all.args(command.get_args());
+            command = all;
         }
-        all.args(command.get_args());
-        command = all;
         let child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
         let mut child = child.map_err(|error| error.to_string())?;
         let (Some(to), Some(mut from)) = (child.stdin.take(), child.stdout.take()) else { return Ok(None) };

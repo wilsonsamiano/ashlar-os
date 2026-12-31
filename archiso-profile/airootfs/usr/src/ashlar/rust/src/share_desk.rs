@@ -250,14 +250,18 @@ impl Desk {
                     number()?;
                     all.push(Heard::Input(Said::Button(number()?, number()? == 1)));
                 }
+                // The way first: in `ways[number()] += number()` the right side would be read first.
                 4 => {
-                    number()?;
-                    *self.scroll.ways.get_mut(number()? as usize)? += fixed(number()?);
+                    let (_, axis, way) = (number()?, number()? as usize, number()?);
+                    *self.scroll.ways.get_mut(axis)? += fixed(way);
                 }
                 5 if covers => self.scrolled(all),
                 6 => self.scroll.from_wheel = number()? == 0,
                 7 => self.scroll.stopped = true,
-                8 => *self.scroll.notches.get_mut(number()? as usize)? += number()? as i32,
+                8 => {
+                    let (axis, notches) = (number()? as usize, number()? as i32);
+                    *self.scroll.notches.get_mut(axis)? += notches;
+                }
                 _ => (),
             }
         } else if Some(object) == self.relative {

@@ -7,6 +7,11 @@
 //!   text <computer> <text>        Onto its clipboard. A link is opened.
 //!   send <computer> <file>…       Into its Downloads
 //!   use [computer]                This keyboard, mouse and touchpad work there. The same again brings them back.
+//!   continue [computer]           Brings all files and chats that are kept the same there, now, to carry on there
+//!   sync [computer] [--delete-too | --bring-back]
+//!                                 The same without telling anybody. The last two decide about many deleted files.
+//!   sync --clipboard              Only what was copied, to all of them (started by the shell)
+//!   sync --background             Meets the computers it is time for (started by run)
 //!   delay <computer>              How fast the line to it is
 //!   start                         Starts the background program if it is on (after the desktop)
 //!   run                           The background program: about 1 MB, and the SSH server
@@ -14,6 +19,7 @@
 //!   serve <id>                    For the SSH server: answers a paired computer
 
 use ashlar_native::link::{self, Device};
+use ashlar_native::link_sync::{self, Deleted, Failed, How, Outcome, Side};
 use ashlar_native::{link_serve, share, spawn, lock, runtime_dir, settings, stop_on_signals, stopping, terminate};
 use std::error::Error;
 use std::fs;
@@ -27,6 +33,36 @@ const SERVER: &str = "/usr/bin/sshd";
 
 fn start_server(folder: &Path) -> io::Result<Child> {
     Command::new(SERVER).args(["-D", "-f"]).arg(folder.join("sshd_config")).stdin(Stdio::null()).spawn()
+}
+
+/// Looks every now and then whether something has to go to the other computers, with a program of its own: what that needs
+/// is given back when it ends.
+struct Keeper {
+    works: Option<(Child, Instant)>,
+    next: Instant,
+}
+
+impl Keeper {
+    const EVERY: Duration = Duration::from_secs(20);
+    const NOT_THERE: Duration = Duration::from_secs(60);
+
+    fn look(&mut self) {
+        if let Some((child, started)) = &mut self.works {
+            if let Ok(Some(status)) = child.try_wait() {
+                // With very many files looking takes longer, and is done less often.
+                let pause = if status.success() { Self::EVERY } else { Self::NOT_THERE };
+                self.next = Instant::now() + pause.max((started.elapsed() * 5).min(Self::NOT_THERE));
+                self.works = None;
+            }
+        } else if Instant::now() >= self.next {
+            self.next = Instant::now() + Self::EVERY;
+            if Side::own().is_on() {
+                let mut work = Command::new("nice");
+                work.args(["-n", "10", link::PROGRAM, "sync", "--background"]);
+                self.works = work.stdin(Stdio::null()).spawn().ok().map(|child| (child, Instant::now()));
+            }
+        }
+    }
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
@@ -50,11 +86,17 @@ fn run() -> Result<(), Box<dyn Error>> {
     let socket = link::answering_socket()?;
     fs::write(runtime.join(link::PID), std::process::id().to_string())?;
     let (mut server, mut started) = (start_server(&folder)?, Instant::now());
+    let mut keeper = Keeper { works: None, next: Instant::now() + Duration::from_secs(10) };
     while !stopping() {
         link::answer(&socket, &own.id()); // waits up to 5 s
+        keeper.look();
         if server.try_wait()?.is_some() && started.elapsed() > Duration::from_secs(5) {
             (server, started) = (start_server(&folder)?, Instant::now());
         }
+    }
+    if let Some((mut child, _)) = keeper.works {
+        terminate(&child);
+        let _ = child.wait();
     }
     terminate(&server);
     let _ = server.wait();
@@ -65,7 +107,8 @@ fn run() -> Result<(), Box<dyn Error>> {
 fn serve(id: &str) -> Result<String, String> {
     let device = link::devices().into_iter().find(|device| device.id() == id).ok_or("These computers are not paired anymore.")?;
     let request = std::env::var("SSH_ORIGINAL_COMMAND").unwrap_or_default();
-    link_serve::serve(&device.card.name, &request, io::stdin().lock())
+    // Not locked: what goes on for long reads by itself.
+    link_serve::serve(&device, &request, io::stdin())
 }
 
 /// The computer with this name or id
@@ -83,6 +126,41 @@ fn list() -> Result<String, String> {
     };
     let all: String = link::devices().into_iter().map(line).collect();
     Ok(if all.is_empty() { "No computer is paired yet. Open Ashlar Link to add one.".into() } else { all.trim_end().into() })
+}
+
+fn meet(device: &Device, carry_on: bool, deleted: Deleted) -> Result<Outcome, String> {
+    link_sync::meet(device, &How { carry_on, wait: true, only_clipboard: false, deleted }, &|_| ()).map_err(|(Failed::Away(why) | Failed::Busy(why) | Failed::Other(why))| why)
+}
+
+/// For the button: nobody sees an answer, so it is a notification.
+fn carry_on(name: Option<&&str>) -> Result<String, String> {
+    let tell = |title: &str, text: &str| spawn(&["notify-send", "-a", "Ashlar Link", "-t", "10000", title, text]);
+    let device = name.map_or_else(share::usual, |name| named(name));
+    let done = device.and_then(|device| {
+        tell(&format!("Getting {} ready…", device.card.name), "Files and AI chats go there. Leave this computer on until it is done.");
+        meet(&device, true, Deleted::Ask).map(|outcome| (device, outcome))
+    });
+    match &done {
+        Ok((device, outcome)) => {
+            let problems: String = outcome.problems().chars().take(400).collect();
+            tell(&format!("Carry on at {}", device.card.name), format!("{}\n{problems}", outcome.text()).trim_end());
+        }
+        Err(why) => tell("Not everything is there", why),
+    }
+    done.map(|(_, outcome)| outcome.text())
+}
+
+fn sync(words: &[&str]) -> Result<String, String> {
+    let (options, names): (Vec<&str>, Vec<&str>) = words.iter().partition(|word| word.starts_with("--"));
+    let deleted = match options[..] {
+        [] => Deleted::Ask,
+        ["--delete-too"] => Deleted::Agree,
+        ["--bring-back"] => Deleted::Undo,
+        _ => return Err("ashlar-link sync [computer] [--delete-too | --bring-back]".into()),
+    };
+    let device = names.first().map_or_else(share::usual, |name| named(name))?;
+    let outcome = meet(&device, false, deleted)?;
+    Ok(format!("{}\n{}", outcome.text(), outcome.problems()).trim_end().into())
 }
 
 fn switch(on: bool) -> Result<String, String> {
@@ -115,6 +193,13 @@ fn main() -> ExitCode {
             stop_on_signals();
             share::wait_at_edge().map(|()| String::new())
         }
+        ["continue", ref name @ ..] if name.len() < 2 => carry_on(name.first()),
+        ["sync", "--background"] => if link_sync::in_background() { Ok(String::new()) } else { Err(String::new()) },
+        ["sync", "--clipboard"] => {
+            link_sync::clipboard_only();
+            Ok(String::new())
+        }
+        ["sync", ref words @ ..] => sync(words),
         ["delay", name] => named(name).and_then(|device| share::measure(&device)),
         ["on"] => switch(true),
         ["off"] => switch(false),
@@ -126,7 +211,7 @@ fn main() -> ExitCode {
             let sent: Result<Vec<String>, String> = files.iter().map(|file| link::send_file(&device, Path::new(file), |_| ())).collect();
             Ok(sent?.join("\n"))
         }),
-        _ => Err("Usage: ashlar-link <on | off | status | list | use [computer] | delay <computer> | ask <computer> <request> | text <computer> <text> | send <computer> <file>…>".into()),
+        _ => Err("Usage: ashlar-link <on | off | status | list | continue [computer] | sync [computer] | use [computer] | delay <computer> | ask <computer> <request> | text <computer> <text> | send <computer> <file>…>".into()),
     };
     // For another computer both are the answer, and only the exit code tells them apart.
     let (text, worked) = match answer {
@@ -135,7 +220,7 @@ fn main() -> ExitCode {
     };
     if worked || words.first() == Some(&"serve") {
         let _ = io::stdout().write_all(if text.is_empty() { String::new() } else { format!("{text}\n") }.as_bytes());
-    } else {
+    } else if !text.is_empty() {
         eprintln!("{text}");
     }
     if worked { ExitCode::SUCCESS } else { ExitCode::FAILURE }

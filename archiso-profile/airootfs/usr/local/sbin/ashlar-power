@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ashlar-power — Zero-RAM AC/Battery power optimizer for Surface Go 2 (Intel 4425Y / m3-8100Y)
-# Triggered by udev when the cord or the battery changes, and at sign-in.
+# Started by udev and by ashlar-rest when the cord or the battery changes, and at sign-in.
 # Usage: ashlar-power <auto|battery|balanced|performance|status|self-test|sleep-kind <instant|deep>>
 #
 # Plugged in → Performance. Unplugged → Balanced. At 30% on battery → Battery Saver.

@@ -2,6 +2,7 @@
 
 use crate::device::Device;
 use crate::json::{Json, object};
+use crate::power::ChargeLimit;
 use crate::recipes::program;
 use crate::snapshots::{Snapshots, mount_card};
 use crate::wayfire::Wayfire;
@@ -21,7 +22,7 @@ pub const USAGE: &str = "Usage: ashlar-ctl <command>
   home | start | rail | switcher | cascade | desktop | blackout [open|close|toggle] | lock | super
   snap <left|right|max> [window] | fullscreen <window> | show-desktop
   rotate | gamemode [enter|exit] | volume [get|set <percent>|mute] | brightness [get|set <percent>|up|down]
-  media <play-pause|next|previous>
+  media <play-pause|next|previous> | charge-limit [80|full]
   browser [url <address>] | youtube [search <words>] | games | keyboard | update | power <reboot|poweroff|suspend>
   reload [all|css|wayfire|shell|gestures|autorotate|prism-bar] | rebuild | snapshot [note] | rollback";
 
@@ -465,6 +466,16 @@ pub fn command(name: &str, words: &[&str]) -> Done {
         }
         ("lock", _) => return start(&mut Command::new(tool("ashlar-lock"))),
         ("reload", _) => return reload(word(0, "all")),
+        ("charge-limit", choice) => {
+            let limit = ChargeLimit::of_this_device().ok_or("This device cannot stop charging at 80 %, or its BIOS is too old for it.")?;
+            match choice {
+                "80" => limit.set(true)?,
+                "full" => limit.set(false)?,
+                "" | "status" => {}
+                _ => return Err("Usage: sudo ashlar-ctl charge-limit <80|full>".into()),
+            }
+            println!("Charges to {} %", if limit.is_on() { ChargeLimit::STOPS_AT } else { 100 });
+        }
         ("rebuild", _) => return rebuild(),
         ("snapshot", _) => {
             mount_card();

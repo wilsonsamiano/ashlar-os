@@ -118,6 +118,92 @@ pub fn mode() -> String {
     if ["battery", "performance"].contains(&mode.as_str()) { mode } else { "balanced".into() }
 }
 
+/// Where charging stops: at 80 %, which a battery that is mostly plugged in likes better, or when it is full.
+/// The device remembers it by itself, also when it is off. Not every device can do it: the Surface Go 2 cannot.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ChargeLimit {
+    /// Dell, Lenovo and others: the battery itself takes two numbers
+    Numbers(PathBuf),
+    /// HP: a choice in the BIOS, which is called "Battery Health Manager"
+    Bios(PathBuf),
+}
+
+impl ChargeLimit {
+    pub const STOPS_AT: i64 = 80;
+
+    pub fn of_this_device() -> Option<ChargeLimit> {
+        ChargeLimit::find(Path::new("/sys/class"))
+    }
+
+    fn find(class: &Path) -> Option<ChargeLimit> {
+        let has_numbers = |battery: &PathBuf| battery.join("charge_control_end_threshold").exists();
+        if let Some(battery) = supplies(&class.join("power_supply")).into_iter().find(has_numbers) {
+            return Some(ChargeLimit::Numbers(battery));
+        }
+        let bios = supplies(&class.join("firmware-attributes/hp-bioscfg/attributes")).into_iter();
+        let limits = bios.map(ChargeLimit::Bios).filter(|limit| limit.name().contains("battery health"));
+        limits.into_iter().find(|limit| limit.bios_choice(true).is_some() && limit.bios_choice(false).is_some())
+    }
+
+    fn name(&self) -> String {
+        let (ChargeLimit::Numbers(path) | ChargeLimit::Bios(path)) = self;
+        path.file_name().unwrap_or_default().to_string_lossy().to_lowercase()
+    }
+
+    /// What this BIOS calls it. The words are different from one version to the next.
+    fn bios_choice(&self, limited: bool) -> Option<String> {
+        let ChargeLimit::Bios(folder) = self else { return None };
+        let choices = fs::read_to_string(folder.join("possible_values")).ok()?;
+        let find = |words: &str| choices.trim().split(';').find(|choice| choice.to_lowercase().contains(words)).map(String::from);
+        if limited { find("battery health") } else { find("let hp manage").or_else(|| find("battery duration")) }
+            .filter(|choice| !limited || choice.to_lowercase().contains("maximize"))
+    }
+
+    pub fn is_on(&self) -> bool {
+        match self {
+            ChargeLimit::Numbers(battery) => {
+                // A Dell keeps the numbers while it does not follow them: "Trickle Fast [Standard] Adaptive Custom".
+                let kind = fs::read_to_string(battery.join("charge_types")).unwrap_or_default();
+                let follows = !kind.contains("Custom") || kind.contains("[Custom]");
+                follows && number(battery.join("charge_control_end_threshold")).is_some_and(|end| (1..100).contains(&end))
+            }
+            ChargeLimit::Bios(folder) => {
+                let now = fs::read_to_string(folder.join("current_value")).unwrap_or_default();
+                self.bios_choice(true).is_some_and(|choice| choice == now.trim())
+            }
+        }
+    }
+
+    /// Only for the administrator. An error unless the device says afterwards that it does so.
+    pub fn set(&self, limited: bool) -> Result<(), String> {
+        match self {
+            ChargeLimit::Numbers(battery) => {
+                let write = |file: &str, text: &str| fs::write(battery.join(file), text).is_ok();
+                let kinds = fs::read_to_string(battery.join("charge_types")).unwrap_or_default();
+                let end = if limited { ChargeLimit::STOPS_AT } else { 100 };
+                if kinds.contains("Custom") && !limited && kinds.contains("Standard") {
+                    write("charge_types", "Standard");
+                } else {
+                    if kinds.contains("Custom") {
+                        write("charge_types", "Custom");
+                    }
+                    // The two may never be too close, whatever they were before, so some devices need it twice.
+                    for _ in 0..2 {
+                        write("charge_control_start_threshold", &(end - 5).to_string());
+                        write("charge_control_end_threshold", &end.to_string());
+                    }
+                }
+            }
+            ChargeLimit::Bios(folder) => {
+                let choice = self.bios_choice(limited).ok_or("This BIOS does not have it.")?;
+                let written = fs::write(folder.join("current_value"), choice);
+                written.map_err(|error| format!("The BIOS did not take it ({error}). With a BIOS password it can only be changed there."))?;
+            }
+        }
+        if self.is_on() == limited { Ok(()) } else { Err("The device did not take it.".into()) }
+    }
+}
+
 /// The brightness of the screen in percent
 pub fn brightness() -> f64 {
     let light = supplies(Path::new("/sys/class/backlight")).into_iter().next();
@@ -128,6 +214,75 @@ pub fn brightness() -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A pretend device with these files. The kernel's own checks of what is written are not in it.
+    fn device(name: &str, files: &[(&str, &str)]) -> PathBuf {
+        let folder = std::env::temp_dir().join(format!("ashlar-charge-{}-{name}", std::process::id()));
+        for (file, text) in files {
+            let path = folder.join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+        folder
+    }
+
+    #[test]
+    fn charging_stops_at_80() {
+        // The Surface Go 2
+        let folder = device("surface", &[("power_supply/BAT1/capacity", "50")]);
+        assert_eq!(ChargeLimit::find(&folder), None);
+        fs::remove_dir_all(folder).unwrap();
+
+        let folder = device("plain", &[
+            ("power_supply/BAT0/charge_control_start_threshold", "0"),
+            ("power_supply/BAT0/charge_control_end_threshold", "100"),
+        ]);
+        let limit = ChargeLimit::find(&folder).unwrap();
+        assert!(!limit.is_on());
+        limit.set(true).unwrap();
+        assert!(limit.is_on());
+        assert_eq!(number(folder.join("power_supply/BAT0/charge_control_end_threshold")), Some(80));
+        assert_eq!(number(folder.join("power_supply/BAT0/charge_control_start_threshold")), Some(75));
+        limit.set(false).unwrap();
+        assert!(!limit.is_on());
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_dell_only_follows_its_numbers_when_told_to() {
+        let folder = device("dell", &[
+            ("power_supply/BAT0/charge_types", "Trickle Fast [Standard] Adaptive Custom"),
+            ("power_supply/BAT0/charge_control_start_threshold", "50"),
+            ("power_supply/BAT0/charge_control_end_threshold", "80"),
+        ]);
+        let limit = ChargeLimit::find(&folder).unwrap();
+        assert!(!limit.is_on());
+        fs::write(folder.join("power_supply/BAT0/charge_types"), "Trickle Fast Standard Adaptive [Custom]").unwrap();
+        assert!(limit.is_on());
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn an_hp_has_it_in_the_bios() {
+        let bios = "firmware-attributes/hp-bioscfg/attributes";
+        let value = |name: &str, file: &str| format!("{bios}/{name}/{file}");
+        let choices = "Let HP manage my battery charging;Maximize my battery health";
+        let folder = device("hp", &[
+            (&value("Fingerprint Device", "possible_values"), "Disable;Enable"),
+            (&value("Battery Health Manager", "possible_values"), choices),
+            (&value("Battery Health Manager", "current_value"), "Let HP manage my battery charging\n"),
+        ]);
+        let limit = ChargeLimit::find(&folder).unwrap();
+        assert!(!limit.is_on());
+        limit.set(true).unwrap();
+        assert_eq!(fs::read_to_string(folder.join(value("Battery Health Manager", "current_value"))).unwrap(), "Maximize my battery health");
+        limit.set(false).unwrap();
+        assert!(!limit.is_on());
+        // An older BIOS without that choice
+        fs::write(folder.join(value("Battery Health Manager", "possible_values")), "Disable;Enable").unwrap();
+        assert_eq!(ChargeLimit::find(&folder), None);
+        fs::remove_dir_all(folder).unwrap();
+    }
 
     fn with(name: &str, files: &[(&str, &str)]) -> Battery {
         let folder = std::env::temp_dir().join(format!("ashlar-power-{}-{name}", std::process::id()));

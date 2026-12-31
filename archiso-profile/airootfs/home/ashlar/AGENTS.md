@@ -111,6 +111,8 @@ You have **root through `sudo`, which asks the user for the PIN or the face (see
 ## Other devices
 - AshlarOS also runs on Wilson's HP EliteBook x360 1030 G2 (i7-7600U, 16 GB, 1920x1080, Wacom touch and pen, smart card reader). **It is one system with the same signed updates**, never a branch of its own: what is fitted to one device asks `Device::this()` in `/usr/src/ashlar/rust/src/device.rs`, scripts read `/sys/class/dmi/id/product_name`. Only what an ISO has in addition (packages, the name of the computer) is in `archiso-profile/devices/<device>` in the repo, for `sudo ./build.sh --device elitebook`; an update does not bring it.
 - `ashlar-autorotate fit-screen` (from `ashlar-session`) sets the scale of the built-in screen, about 853 points along its short side, as long as `wayfire.ini` has the 1.5 of the Surface. A laptop turns its picture only when its keyboard is folded back.
+- Stop charging at 80 % (Settings → Battery, `sudo ashlar-ctl charge-limit <80|full>`): `ChargeLimit` in `/usr/src/ashlar/rust/src/power.rs`. Dell and others take two numbers in `/sys/class/power_supply/BAT*`, HP has it in the BIOS ("Battery Health Manager", over `hp-bioscfg`). It shows only on devices that can do it, which the Surface Go 2 cannot. Not tried on a real laptop yet.
+- Planned last: Wilson's Dell XPS 15 9560 (64 GB, 2 TB, Intel and NVIDIA graphics). Nothing is built for it yet.
 - Not there yet: its infrared camera (04f2:b58e, a USB camera, not the sensor of the Surface) and its fingerprint reader (138a:0092).
 
 ## Critical Surface Go 2 Hardware Guardrails

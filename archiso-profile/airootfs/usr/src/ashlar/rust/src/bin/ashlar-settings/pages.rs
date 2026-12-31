@@ -8,6 +8,7 @@ use ashlar_native::device::Device;
 use ashlar_native::settings::{self, capital};
 use ashlar_native::store::{self, Installed};
 use ashlar_native::approve::{self, Safe};
+use ashlar_native::power::ChargeLimit;
 use ashlar_native::rest;
 use ashlar_native::{clock, disk, json::Json, output, png, power, spawn, spawn_shell, theme, volume};
 use std::cell::{Cell, RefCell};
@@ -510,10 +511,24 @@ pub fn power() -> Object {
             shown.set_text(if done { "Saved ✓  It counts from the next sleep on." } else { "Not changed." });
         });
     });
+    // Only on devices that can do it
+    let limit = ChargeLimit::of_this_device().map(|limit| {
+        let about = note("80 % is easier on a battery that is mostly plugged in.");
+        let shown = about.clone();
+        let steps = [("80", "Stop at 80 %"), ("full", "Charge fully")];
+        let pick = Pick::new(&steps, if limit.is_on() { "80" } else { "full" }, move |choice| {
+            let shown = shown.clone();
+            gtk::in_background(move || output(100, &["sudo", "/usr/local/bin/ashlar-ctl", "charge-limit", choice]).0, move |done| {
+                shown.set_text(if done { "Saved ✓  The device remembers it, also when it is off." } else { "Not changed." });
+            });
+        });
+        line_with("Charging", Some(&about), &pick.list)
+    });
+    let mode = line_with("Power mode", Some(&state), &profiles.list);
     page()
         .with(&title("Battery"))
         .with(&text(&level).class("heading"))
-        .with(&group(&[&line_with("Power mode", Some(&state), &profiles.list)]))
+        .with(&group(&std::iter::once(&mode).chain(&limit).collect::<Vec<_>>()))
         .with(&note(
             "Plugged in, the tablet switches to Performance, and unplugged to Balanced. At 30 % it switches to Battery Saver, until \
              the battery is above 35 % or you plug in. Your choice holds until the next of those.",

@@ -71,13 +71,13 @@ class app_slide_t {
     int64_t last_ms = 0;
 
     wf::effect_hook_t on_frame = [this] () { step(); };
+    // A window also disappears when it is minimized. It lives on then, so what moved it has to be taken off as well.
     wf::signal::connection_t<wf::view_disappeared_signal> on_gone = [this] (wf::view_disappeared_signal *ev) {
         if (!ev->view) return;
         uint32_t id = ev->view->get_id();
         for (auto& card : cards) {
             auto view = open(card);
             if (view && view->get_id() == id) {
-                card.node.reset();
                 halt();
                 return;
             }
@@ -115,8 +115,8 @@ class app_slide_t {
         bool visible = std::abs(dx) < width * 0.98;
         if (visible && view->minimized && !card.woke) {
             card.woke = true;
-            wf::get_core().default_wm->minimize_request(view, false);
-            if (auto keep = open(cards[current])) wf::get_core().default_wm->focus_request(keep);
+            // Not `minimize_request`: that gives it the keyboard, and Wayfire can crash when it changes to and fro.
+            view->set_minimized(false);
         }
         if (!card.node) {
             card.node = std::make_shared<wf::scene::view_2d_transformer_t>(view);
@@ -157,16 +157,6 @@ class app_slide_t {
         settling = false;
     }
 
-    void restore_minimized(wayfire_toplevel_view keep) {
-        for (auto& card : cards) {
-            auto view = open(card);
-            if (card.woke && view && view != keep && view->is_mapped()) {
-                wf::get_core().default_wm->minimize_request(view, true);
-            }
-            card.woke = false;
-        }
-    }
-
   public:
     app_slide_t() {
         activation.cancel = [this] () { halt(); };
@@ -175,18 +165,25 @@ class app_slide_t {
     app_slide_t(const app_slide_t&) = delete;
     app_slide_t& operator =(const app_slide_t&) = delete;
 
-    void halt() {
+    /** Puts every window back where it belongs, and those that were only woken for this to sleep, apart from `keep`. */
+    void halt(wayfire_toplevel_view keep = nullptr) {
         if (halting) return;
         halting = true;
-        bool was = dragging || settling || output;
+        on_gone.disconnect();
         stop_hook();
         dragging = false;
-        restore_minimized(nullptr);
+        // First all windows are back in their places, and only then something else may happen to them.
         for (auto& card : cards) drop_node(card);
+        auto done = std::move(cards);
         cards.clear();
-        if (was && output) output->deactivate_plugin(&activation);
-        on_gone.disconnect();
+        if (output) output->deactivate_plugin(&activation);
         output = nullptr;
+        for (auto& card : done) {
+            auto view = open(card);
+            if (card.woke && view && view != keep && view->is_mapped()) {
+                view->set_minimized(true);
+            }
+        }
         halting = false;
     }
 
@@ -264,9 +261,7 @@ class app_slide_t {
             place(offset);
             auto incoming = neighbor(commit_dir);
             if (incoming && incoming->is_mapped()) wf::get_core().default_wm->focus_raise_view(incoming);
-            restore_minimized(incoming);
-            for (auto& card : cards) card.woke = false;
-            halt();
+            halt(incoming);
             return;
         }
         place(offset);

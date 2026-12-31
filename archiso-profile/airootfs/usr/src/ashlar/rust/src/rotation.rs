@@ -34,7 +34,25 @@ pub fn built_in(printed: &str) -> Option<&str> {
 
 pub fn is_touchscreen(name: &str) -> bool {
     let name = name.to_lowercase();
-    ["elan9038", "ipts", "touchscreen"].iter().any(|part| name.contains(part))
+    ["elan9038", "ipts", "touchscreen", "wacom hid"].iter().any(|part| name.contains(part))
+}
+
+/// How large to draw things on a screen with this many pixels: about 853 points along its short side, as on the Surface.
+pub fn scale_for((width, height): (u32, u32)) -> f64 {
+    ((f64::from(width.min(height)) / 853.0 * 4.0 + 0.01).floor() / 4.0).clamp(1.0, 3.0)
+}
+
+/// wayfire.ini with that scale for the built-in screen, if it still has the one AshlarOS comes with. None: nothing to change
+pub fn fitted(ini: &str, output: &str, pixels: (u32, u32)) -> Option<String> {
+    let mut lines: Vec<String> = ini.lines().map(Into::into).collect();
+    let range = section(&lines, &format!("[output:{output}]"))?;
+    let scale = lines[range].iter_mut().find(|line| line.replace(' ', "") == "scale=1.5")?;
+    let wanted = format!("scale = {}", scale_for(pixels));
+    if *scale == wanted {
+        return None;
+    }
+    *scale = wanted;
+    Some(lines.join("\n") + "\n")
 }
 
 /// The lines of this section, without its heading
@@ -117,6 +135,18 @@ pub fn offer_left(elapsed_ms: u128) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_screen_gets_its_scale() {
+        for (pixels, scale) in [((1920, 1280), 1.5), ((1280, 1920), 1.5), ((1920, 1080), 1.25), ((3840, 2160), 2.5), ((1366, 768), 1.0)] {
+            assert_eq!(scale_for(pixels), scale);
+        }
+        let ini = "[output:eDP-1]\nscale = 1.5\n\n[output:DP-1]\nscale = 1.5\n";
+        assert_eq!(fitted(ini, "eDP-1", (1920, 1280)), None);
+        assert_eq!(fitted(ini, "eDP-1", (1920, 1080)).unwrap(), "[output:eDP-1]\nscale = 1.25\n\n[output:DP-1]\nscale = 1.5\n");
+        // Somebody chose another one.
+        assert_eq!(fitted("[output:eDP-1]\nscale = 2\n", "eDP-1", (1920, 1080)), None);
+    }
 
     #[test]
     fn turns_only_the_built_in_screen() {

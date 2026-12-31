@@ -2,9 +2,10 @@
 //!
 //! Without a command it follows the sensor, through iio-sensor-proxy. The commands are listed in USAGE.
 
+use ashlar_native::device::Device;
 use ashlar_native::json::Json;
 use ashlar_native::rotation::{self, CALIBRATION, transform_for};
-use ashlar_native::{home, runtime_dir, tell_shell};
+use ashlar_native::{home, runtime_dir, tablet, tell_shell};
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::fs;
 use std::io::Write;
@@ -13,7 +14,7 @@ use std::process::{Command, ExitCode, Stdio};
 use std::ptr::{null, null_mut};
 use std::time::Duration;
 
-const USAGE: &str = "Usage: ashlar-autorotate [lock|unlock|status|rotate|reapply|set <normal|90|180|270>|game-portrait-enter [90|270]|game-portrait-exit]";
+const USAGE: &str = "Usage: ashlar-autorotate [lock|unlock|status|rotate|reapply|fit-screen|set <normal|90|180|270>|game-portrait-enter [90|270]|game-portrait-exit]";
 const TASKBAR: &str = "/usr/local/bin/ashlar-prism-bar";
 
 // ---- What is remembered, in ~/.local/state/autorotate
@@ -134,6 +135,26 @@ fn turn(transform: &str) -> bool {
     }
     remember("calibration", CALIBRATION);
     true
+}
+
+/// Before Wayfire starts (`ashlar-session`): the scale in wayfire.ini is that for the Surface, and this fits it to the
+/// screen that is there.
+fn fit_screen() {
+    let ini = home(".config/wayfire.ini");
+    let Ok(before) = fs::read_to_string(&ini) else { return };
+    for screen in fs::read_dir("/sys/class/drm").into_iter().flatten().flatten().map(|entry| entry.path()) {
+        let name = screen.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        // Such as "card1-eDP-1", with the sizes it can show, the best one first: "1920x1080"
+        let Some((_, output)) = name.split_once('-').filter(|(_, output)| output.starts_with("eDP-")) else { continue };
+        let modes = fs::read_to_string(screen.join("modes")).unwrap_or_default();
+        let size = modes.lines().next().and_then(|mode| mode.split_once('x'));
+        let Some((Ok(width), Ok(height))) = size.map(|(width, height)| (width.parse(), height.parse())) else { continue };
+        if let Some(after) = rotation::fitted(&before, output, (width, height)) {
+            let new = home(".config/wayfire.ini.rotate");
+            let _ = fs::write(&new, after).and_then(|()| fs::rename(&new, &ini));
+            return;
+        }
+    }
 }
 
 /// Turns the screen the way the tablet was held last.
@@ -292,6 +313,9 @@ impl Drop for Sensor {
 }
 
 fn follow(orientation: &str) {
+    // A laptop stands on its keyboard, however far its screen is tilted. It turns only when that is folded back.
+    let is_laptop = !Device::this().is_surface() && tablet::cover_is_away() == Some(false);
+    let orientation = if is_laptop { "normal" } else { orientation };
     let Some(transform) = transform_for(orientation) else { return };
     if remembered("orientation").as_deref() != Some(orientation) {
         remember("orientation", orientation);
@@ -366,6 +390,7 @@ fn main() -> ExitCode {
             }
         }
         ["status"] => println!("{}", if locked() { "locked" } else { "unlocked" }),
+        ["fit-screen"] => fit_screen(),
         ["lock"] if locked() => {
             lock(false);
             notify(1500, &["Rotation unlocked"]);

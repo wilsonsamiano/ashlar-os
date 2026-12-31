@@ -26,6 +26,16 @@ for cfg in /etc/brave/ashlar-flags.conf "$HOME/.config/brave-flags.conf"; do
     fi
 done
 
+# Smart cards, where their software is installed (it is part of the version for the EliteBook): the browser finds a card
+# only through this list of its own, and changes to that count from its next start.
+CARDS=/usr/lib/opensc-pkcs11.so
+LIST="$HOME/.pki/nssdb"
+if [[ -e "$CARDS" ]] && ! grep -qs "$CARDS" "$LIST/pkcs11.txt"; then
+    mkdir -p -m 700 "$LIST"
+    [[ -e "$LIST/cert9.db" ]] || timeout 10 certutil -N --empty-password -d "sql:$LIST" </dev/null >/dev/null 2>&1 || true
+    timeout 10 modutil -force -dbdir "sql:$LIST" -add "Smart Cards" -libfile "$CARDS" </dev/null >/dev/null 2>&1 || true
+fi
+
 # The theme's title bar instead of Brave's own, unless that was chosen in Brave's settings
 /usr/local/bin/ashlar-theme apps 2>/dev/null || true
 

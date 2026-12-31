@@ -1,8 +1,8 @@
-# Ashlar OS (Surface Go 2 Edition)
+# AshlarOS
 
 **Website: https://wilsonsamiano.github.io/ashlar-os/**
 
-A lightweight (**under 512 MB RAM on idle**), multipurpose, **touch-first** Arch Linux OS crafted for the **Surface Go 2** (`8 GB RAM`, `128 GB SSD`, `1920×1280` 10.5" touch display, Intel UHD 615, Intel AX200 Wi-Fi 6, OV7251 IR camera) — with one luminous **glass look** for Home, the desktop and every window, a graphical **App Store + Download Installer**, studio-tuned **PipeWire Speaker DSP**, and **full AI agent live hackability**.
+A multipurpose, **touch-first** Arch Linux OS, made on and for the **Surface Go 2** (8 GB RAM, 128 GB SSD), with one luminous **glass look** for Home, the desktop and every window, a graphical **App Store + Download Installer**, studio-tuned speakers, and **full AI agent live hackability**. After a start it uses **about 1 GB of memory** on a real Surface Go 2, everything included. A version for the **HP EliteBook x360 1030 G2** is built from the same source and is new: it has not run on that laptop yet.
 
 ---
 
@@ -24,8 +24,8 @@ A lightweight (**under 512 MB RAM on idle**), multipurpose, **touch-first** Arch
   - **See-Through Frosted Top Bezels + Luminous Window Trim**: live Kawase GPU blur shining behind translucent top bezels, glowing glass outer borders, and **1:1 square glossy candy Minimize, Maximize & Ruby-Red Close buttons** (`ashlar-theme`).
   - **Prism Bar (`ashlar-prism-bar`)**: glossy bottom bar with the **3D glowing Ashlar Jewel**, **Cascade 3D** Quick Launch button, live window pills, 2-line clock, and Show Desktop sliver over the **Aurora** wallpaper.
   - **Cascade 3D (`ashlar-cascade`)**: cascading diagonal 3D glass window stack over the clean Aurora backdrop (zero ghost windows behind cards).
-- **Graphical App Store (100 Popular Apps, Agent-Editable), Download Installer & Baked-In LocalSend**
-  - **Ashlar App Store (`ashlar-store`)**: ships pre-populated with **369 apps** across 9 categories, including 71 AI apps (official desktop apps, `agy`, Claude Code and other terminal agents), in `~/.config/ashlar/store-catalog.json` (AI agents can add/edit/remove apps anytime via `ashlar-store --add '<json>'`), live Arch + `[multilib]` (Steam) + Flathub search, and a dedicated touch-friendly **Updates tab** with graphical check + one-tap Update All (zero terminal commands).
+- **Graphical App Store (376 Apps, Agent-Editable), Download Installer & Baked-In LocalSend**
+  - **Ashlar App Store (`ashlar-store`)**: ships pre-populated with **376 apps** in 10 categories, including 71 AI apps (official desktop apps, `agy`, Claude Code and other terminal agents), in `~/.config/ashlar/store-catalog.json` (AI agents can add/edit/remove apps anytime via `ashlar-store --add '<json>'`), live Arch + `[multilib]` (Steam) + Flathub search, and a dedicated touch-friendly **Updates tab** with graphical check + one-tap Update All (zero terminal commands).
   - **Calculator and Notepad (`ashlar-tools`)**: sums, functions, up to four graphs and a table of values; and a plain text editor that never loses a file.
   - **Ashlar Files (`ashlar-files`)**: a file manager of our own, next to Thunar: copy, move, rename and search, a trash that gives everything back, Undo, USB drives, and pictures of your photos.
   - **Ashlar App Installer (`ashlar-pkg-install`)**: tap any downloaded `.AppImage`, `.flatpakref`, `.pkg.tar.zst`, or `.tar.gz` from Brave Downloads or Files to install it in one tap, with a tile on Home if you like.
@@ -38,7 +38,7 @@ A lightweight (**under 512 MB RAM on idle**), multipurpose, **touch-first** Arch
   - **Surface Go 2 Studio Speaker DSP (`20-surface-go2-audio.conf`)**: PipeWire multiband EQ (+5.5 dB warm bass, 92 Hz rattle filter, vocal clarity & sparkle) with zero extra daemon RAM.
   - **Zero-RAM AC/Battery Power Optimizer (`ashlar-power`)**: automatic `intel_pstate` EPP, PCIe ASPM, i915 FBC (panel self-refresh stays off: it makes the Go 2 screen flicker), audio codec power-save, and AX200 Wi-Fi power-save on battery.
 - **Quiet Boot Splash (`plymouth` + Ashlar theme)**
-  - Dark `#001f33` field, dressed-stone emblem, and a light three-dot pulse from initramfs through systemd until `greetd` / Wayfire takes over — so a long `quiet` boot never looks frozen. Debug boot stays verbose.
+  - The four stones of the emblem are laid one after the other, and then a light runs along below it, from initramfs through systemd until `greetd` / Wayfire takes over — so a long `quiet` boot never looks frozen. Debug boot stays verbose.
 - **Native Baseline `x86-64` Rust Hot Path + Instant-Wake Shell**
   - `ashlar-gestures` (~1.5 MB RSS, 0.2 ms Unix socket IPC), `ashlar-toplevel` (~3 ms), and `libashlar-glass-anim.so` compiled strictly with `-march=x86-64 -mno-avx -mno-avx2` (safe for both Pentium Gold 4425Y and Core m3-8100Y) paired with the pre-warmed `ashlar-shell` GTK4 host (~12–18 ms swipe response).
 - **Policy-Stripped Brave, Airborne Voice AI & Portrait Gaming**
@@ -46,17 +46,19 @@ A lightweight (**under 512 MB RAM on idle**), multipurpose, **touch-first** Arch
 
 ---
 
-## Idle RAM Budget (< 512 MB)
+## Memory
 
-Measured on 2026-12-26 on an installed system in a virtual machine, at Home with nothing open: **445 MB** as the
-side rail counts it (`MemTotal - MemAvailable`). A Surface adds its touch, Bluetooth and graphics drivers.
+Measured on 2026-12-31 on a real Surface Go 2, four minutes after a start, with a terminal open: **988 MB** in use
+(`free -m`, the same as `MemTotal - MemAvailable`). The goal is less than 512 MB, and that is still far away.
 
-| Component | Own memory |
+| Part | About |
 |---|---|
-| Linux, systemd, NetworkManager, PipeWire, portals and the memory the kernel keeps free | ~280 MB |
-| `ashlar-shell` with Home open | ~90 MB |
-| `wayfire` with its plugins | ~50 MB |
-| `keyboardpop hide` | ~3 MB (~25 MB when this was measured, before it was rewritten in Rust) |
+| Programs' own memory (`wayfire`, `ashlar-shell-host`, PipeWire, portals and so on) | 190 MB |
+| Pictures of the screen and the windows | 195 MB |
+| Blocks that drivers keep, which the kernel does not itemize. 64 MB of them were Wi-Fi buffers, now smaller | 350 MB |
+| Everything else in the kernel, and what it keeps free | the rest |
+
+An earlier number here, 445 MB, came from a virtual machine, which does not have the Surface's drivers.
 
 `tailscaled` adds about 15 MB, and only runs once somebody has signed in to it.
 
@@ -82,6 +84,8 @@ Run **Actions → Build & Release Ashlar OS ISO → Run workflow** to download a
 sudo ./build.sh
 # Leave out the Airborne voice engine (~120 MB); the tablet can download it later:
 sudo ./build.sh --without-voice
+# For the HP EliteBook x360 1030 G2 (archiso-profile/devices/elitebook):
+sudo ./build.sh --device elitebook
 ```
 
-Flash `out/ashlar-os-*.iso` to USB (`dd`), disable Secure Boot in Surface Go 2 UEFI (**Volume Up + Power**), boot USB, connect Wi-Fi, tap **Brave** (it is downloaded on the first tap, as are Brightguard and Ember OS, to keep the ISO small) and sign into **Brave Sync** for your passwords, and tap **Install Ashlar** on Home (or Side Rail → Controls) to install onto your 128 GB SSD.
+Flash `out/ashlar-os-*.iso` to USB (`dd`), disable Secure Boot in Surface Go 2 UEFI (**Volume Up + Power**), boot USB, connect Wi-Fi, tap **Brave** (it is downloaded on the first tap, as are Brightguard and Ember OS, to keep the ISO small) and sign into **Brave Sync** for your passwords, and tap **Install Ashlar** on Home (or Side Rail → Controls) to install it. On the EliteBook, F9 while it starts chooses the USB drive.

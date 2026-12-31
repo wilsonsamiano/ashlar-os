@@ -37,6 +37,9 @@ if [[ -f /etc/keyboardpop/face/ashlar.npy || -e /var/lib/ashlar/pin || -s "$HOME
     env -u WAYLAND_DISPLAY /usr/local/bin/ashlar-lock-first >/dev/null 2>&1 &
 fi
 
+# How large things are on this screen, if it is not that of the Surface
+/usr/local/bin/ashlar-autorotate fit-screen 2>/dev/null || true
+
 if [[ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ]]; then
     exec wayfire
 else

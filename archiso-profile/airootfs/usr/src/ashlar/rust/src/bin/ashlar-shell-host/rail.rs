@@ -296,7 +296,7 @@ impl Rail {
             .with(&bed)
             .with(&grid);
         if Path::new("/run/archiso").exists() {
-            let install = self.quick("⬇ Install Ashlar OS to Surface Go 2", "/usr/local/bin/ashlar-installer");
+            let install = self.quick("⬇ Install AshlarOS", "/usr/local/bin/ashlar-installer");
             page = page.with(&install.class("install-btn"));
         }
         let off = self.quick("⏻ Power Off", "systemctl poweroff").class("danger-btn").class("ends");

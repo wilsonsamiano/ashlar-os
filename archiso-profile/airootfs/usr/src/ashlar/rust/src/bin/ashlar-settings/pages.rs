@@ -4,6 +4,7 @@ use crate::app::{self, Pick, button, group, line, line_above, line_with, main_bu
 use crate::gtk::{self, Align, Object, Style, app as window};
 use crate::wifi::WifiPanel;
 use crate::{changes, face, updates};
+use ashlar_native::device::Device;
 use ashlar_native::settings::{self, capital};
 use ashlar_native::store::{self, Installed};
 use ashlar_native::approve::{self, Safe};
@@ -383,10 +384,11 @@ pub fn audio() -> Object {
             spawn_shell(&format!("wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 && wpctl set-volume @DEFAULT_AUDIO_SINK@ {percent}%"));
         });
     });
-    page()
-        .with(&title("Volume"))
-        .with(&slider)
-        .with(&title("Speakers"))
+    let page = page().with(&title("Volume")).with(&slider);
+    if !Device::this().is_surface() {
+        return page;
+    }
+    page.with(&title("Speakers"))
         .with(&group(&[&line("Studio sound", "Warmer bass and clearer voices, tuned for the speakers of the Surface Go 2", &tuning)]))
 }
 
@@ -570,14 +572,15 @@ pub fn security() -> Object {
     let enroll = button("Set Up", face::set_up);
     let faces = gtk::row(8).with(&test).with(&remove).with(&enroll);
     // It is set up and removed in windows of their own.
+    let has_camera = Device::this().is_surface();
     let (shown, was) = (face.clone(), Cell::new(None));
     let look = move || {
         let on = enrolled();
         if was.replace(Some(on)) != Some(on) {
             test.show(on);
             remove.show(on);
-            enroll.show(!on);
-            shown.set_text(says(on));
+            enroll.show(!on && has_camera);
+            shown.set_text(if on || has_camera { says(on) } else { "Only on the Surface Go 2 so far" });
         }
         true
     };
@@ -660,7 +663,7 @@ fn protection(rights_changed: impl Fn() + Clone + 'static) -> Object {
         shown.set_text(if on { "Firewall: on ✓  Other devices reach only what they need." } else { "Firewall: OFF. Restart the tablet to switch it on." });
     });
     let part = gtk::column(12)
-        .with(&title("Protection of This Tablet"))
+        .with(&title("Protection of This Device"))
         .with(&text(disk::protection()))
         .with(&text(secure))
         .with(&wall)
@@ -877,8 +880,8 @@ pub fn system() -> Object {
     page()
         .with(&title("Updates"))
         .with(&updates::part())
-        .with(&title("This Tablet"))
-        .with(&text(&format!("AshlarOS {} on Surface Go 2  ·  Memory: {memory}", version.trim())))
+        .with(&title("This Device"))
+        .with(&text(&format!("AshlarOS {} on {}  ·  Memory: {memory}", version.trim(), Device::this().name())))
         .with(&time_zone())
         .with(&changes::part())
         .with(&title("Support"))

@@ -9,7 +9,7 @@ use std::process::Command;
 use std::time::Duration;
 
 const TOOLS: &str = r#"[
-{"name":"screen_capture","description":"Capture the Surface Go 2 Wayland screen as JPEG.","inputSchema":{"type":"object","properties":{"max_width":{"type":"integer"}}}},
+{"name":"screen_capture","description":"Capture the Wayland screen as JPEG.","inputSchema":{"type":"object","properties":{"max_width":{"type":"integer"}}}},
 {"name":"mouse_click","description":"Click logical (x, y) on screen.","inputSchema":{"type":"object","properties":{"x":{"type":"integer"},"y":{"type":"integer"},"button":{"type":"string"},"double":{"type":"boolean"}},"required":["x","y"]}},
 {"name":"mouse_scroll","description":"Scroll up or down.","inputSchema":{"type":"object","properties":{"direction":{"type":"string"},"steps":{"type":"integer"}}}},
 {"name":"keyboard_type","description":"Type text via Wayland virtual keyboard.","inputSchema":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}},

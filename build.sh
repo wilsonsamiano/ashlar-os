@@ -1,10 +1,27 @@
 #!/usr/bin/env bash
+# Usage: sudo ./build.sh [--device elitebook] [--without-voice]
+# The devices other than the Surface Go 2 are in archiso-profile/devices: a list of additional packages and files.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROFILE_DIR="$SCRIPT_DIR/archiso-profile"
 WORK_DIR="$SCRIPT_DIR/work"
 OUT_DIR="$SCRIPT_DIR/out"
+
+DEVICE=""
+REST=()
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --device) DEVICE="${2:?which device?}"; shift ;;
+        *) REST+=("$1") ;;
+    esac
+    shift
+done
+set -- "${REST[@]}"
+if [[ -n "$DEVICE" && ! -f "$PROFILE_DIR/devices/$DEVICE/packages" ]]; then
+    echo "ERROR: There is no archiso-profile/devices/$DEVICE." >&2
+    exit 1
+fi
 
 if [[ "$EUID" -ne 0 ]]; then
     echo "ERROR: build.sh must be run as root (e.g. sudo ./build.sh)." >&2
@@ -92,7 +109,17 @@ echo "==> Cleaning previous work directory..."
 rm -rf "$WORK_DIR"
 mkdir -p "$OUT_DIR"
 
-echo "==> Building Ashlar OS (Surface Go 2) ISO..."
+if [[ -n "$DEVICE" ]]; then
+    # In a copy, so that the next ISO for the Surface gets nothing of it
+    mkdir -p "$WORK_DIR"
+    cp -a "$PROFILE_DIR" "$WORK_DIR/profile"
+    PROFILE_DIR="$WORK_DIR/profile"
+    cat "$PROFILE_DIR/devices/$DEVICE/packages" >> "$PROFILE_DIR/packages.x86_64"
+    cp -a "$PROFILE_DIR/devices/$DEVICE/airootfs/." "$PROFILE_DIR/airootfs/"
+    sed -i "s/^iso_name=.*/iso_name=\"ashlar-os-$DEVICE\"/" "$PROFILE_DIR/profiledef.sh"
+fi
+
+echo "==> Building the AshlarOS ISO${DEVICE:+ for $DEVICE}..."
 mkarchiso -v -w "$WORK_DIR" -o "$OUT_DIR" "$PROFILE_DIR"
 
 # An ISO for another branch must not get its updates from main.

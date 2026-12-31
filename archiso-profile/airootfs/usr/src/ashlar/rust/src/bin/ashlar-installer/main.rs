@@ -103,7 +103,7 @@ impl Installer {
         self.choices
             .clone()
             .with(&app::text(
-                "This copies AshlarOS from the USB drive to the built-in storage. It takes about 5 to 15 minutes. Keep the Surface \
+                "This copies AshlarOS from the USB drive to the built-in storage. It takes about 5 to 15 minutes. Keep this device \
                  plugged in and the USB drive connected.",
             ))
             .with(&app::text("1.  Choose where to install").class("heading"))
@@ -114,7 +114,7 @@ impl Installer {
             .with(&app::text("3.  Protect it").class("heading"))
             .with(&self.encrypt)
             .with(&app::note(if self.encrypt.is_checked() {
-                "Nobody can read your files then without your PIN, even if they take the drive out. The tablet still starts by itself."
+                "Nobody can read your files then without your PIN, even if they take the drive out. It still starts by itself."
             } else {
                 "This device has no security chip (TPM 2.0) that is switched on, so its drive cannot be encrypted."
             }))
@@ -140,7 +140,7 @@ impl Installer {
             .with(&app::text("Your recovery key").class("heading"))
             .with(&self.key)
             .with(&app::text(
-                "Write it down on paper, or take a picture with your phone, and keep it away from the tablet. The tablet asks for it \
+                "Write it down on paper, or take a picture with your phone, and keep it away from this device, which asks for it \
                  when its firmware settings were changed. Without it, your files are lost then. It is not shown again.",
             ))
             .with(&written)
@@ -180,7 +180,7 @@ impl Installer {
             *self.chosen_pin.borrow_mut() = Some(pin);
         }
         self.show_question(true);
-        let outside = if drive.kind == Kind::BuiltIn { "" } else { "This is not the storage inside the tablet.\n\n" };
+        let outside = if drive.kind == Kind::BuiltIn { "" } else { "This is not the built-in storage.\n\n" };
         if upgrade {
             self.heading.set_text("Upgrade AshlarOS?");
             self.details.set_text(&format!(

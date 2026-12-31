@@ -1,5 +1,6 @@
 //! What `ashlar-ctl` can do. It operates the tablet for shortcuts, for the AIs, and for whoever comes in from outside.
 
+use crate::device::Device;
 use crate::json::{Json, object};
 use crate::recipes::program;
 use crate::snapshots::{Snapshots, mount_card};
@@ -155,7 +156,7 @@ fn volume() -> String {
 fn status() -> String {
     let version = fs::read_to_string("/etc/ashlar-version").unwrap_or("dev".into());
     object([
-        ("os", "Ashlar OS (Surface Go 2)".into()),
+        ("os", format!("Ashlar OS ({})", Device::this().name()).as_str().into()),
         ("version", version.trim().into()),
         ("screen", screen()),
         ("ram", memory()),

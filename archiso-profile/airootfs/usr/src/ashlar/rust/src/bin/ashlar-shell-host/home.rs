@@ -222,7 +222,7 @@ impl Home {
         let user = gtk::row(6);
         let user = symbol("sys-user.svg", 16).iter().fold(user, |user, icon| user.with(icon));
         let user = gtk::button_with(&user.with(&gtk::label("ashlar"))).class("tile-btn");
-        let user = user.tooltip("Lock Screen (Surface Go 2 IR Face Unlock)");
+        let user = user.tooltip("Lock Screen");
         self.on_click(&user, |home| home.launch("/usr/local/bin/ashlar-lock"));
         let power = small("sys-power.svg", "⏻").class("ends");
         self.on_click(&power, |home| home.launch("/usr/local/bin/ashlar-rail controls"));

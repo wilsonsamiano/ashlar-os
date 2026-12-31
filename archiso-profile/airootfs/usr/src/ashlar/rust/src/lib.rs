@@ -16,6 +16,7 @@ pub mod calculator;
 pub mod cascade_anim;
 pub mod clock;
 pub mod ctl;
+pub mod device;
 pub mod disk;
 pub mod downloads;
 pub mod drives;

@@ -43,7 +43,7 @@ const WEB_ENDINGS: [&str; 10] = ["com", "org", "net", "io", "dev", "ai", "gg", "
 const SETTINGS: [(&str, &str, &str, &str); 9] = [
     ("Appearance & Themes", "Day/Night mode, colors, wallpaper, Glass vs Tile mode", "look", "theme color dark light wallpaper background picture photo glass"),
     ("Display & Brightness", "Screen brightness, Night Eye Protection, auto-rotate", "display", "brightness night light rotate portrait screen"),
-    ("Sound & Studio Speakers", "Master volume, Surface Go 2 Studio Speaker DSP", "audio", "volume audio speaker dsp sound mute"),
+    ("Sound & Studio Speakers", "Volume and tuned speakers", "audio", "volume audio speaker dsp sound mute"),
     ("Wi-Fi, Bluetooth & LocalSend", "Connect Wi-Fi, pair Bluetooth devices, LocalSend", "wifi", "wifi network internet bluetooth localsend"),
     ("Battery & Power", "Power Saver, Balanced, Performance profiles, battery health", "power", "battery power saver performance energy"),
     ("Security & PIN", "Face unlock, PIN, encryption, Secure Boot, administrator rights", "security", "face unlock pin lock password security encryption recovery key secure boot firewall administrator"),

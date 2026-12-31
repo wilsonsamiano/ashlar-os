@@ -22,8 +22,8 @@ use std::time::{Duration, Instant};
 
 /// Written by `faceunlock enroll`
 const FACE_FILE: &str = "/etc/keyboardpop/face/ashlar.npy";
-const RETRY: &str = "👁 Retry IR Face Unlock";
-const LOOKING: &str = "👁 Looking for you (Surface IR)…";
+const RETRY: &str = "👁 Retry Face Unlock";
+const LOOKING: &str = "👁 Looking for you…";
 const SWIPE: f64 = 70.0;
 
 /// The lock screen on one monitor. All of them show the same.

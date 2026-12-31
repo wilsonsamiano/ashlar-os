@@ -129,7 +129,7 @@ EOF
         ucode_line="initrd   /intel-ucode.img"
     fi
     {
-        echo "title    Ashlar OS (Surface Go 2)"
+        echo "title    AshlarOS"
         echo "linux    /vmlinuz-linux-surface"
         if [[ -n "$ucode_line" ]]; then
             echo "$ucode_line"
@@ -228,7 +228,7 @@ install_bootloader() {
     local efi_part="$2"
     local sd_boot=""
 
-    progress 92 "Installing systemd-boot for Surface Go 2 UEFI..."
+    progress 92 "Installing the boot loader..."
     sd_boot="$(find_systemd_boot_binary)" \
         || die "systemd-bootx64.efi was not found in the live system or installed root."
     install_systemd_boot_files "$sd_boot" "$ESP_MNT"
@@ -639,7 +639,7 @@ EOF
 
     configure_boot
 
-    progress 99 "Syncing writes to Surface Go 2 storage..."
+    progress 99 "Writing everything to the drive..."
     sync
     [[ "$ENCRYPT" -eq 0 ]] || echo "RECOVERY:$RECOVERY_KEY"
     progress 100 "Ashlar OS installed! Tap Reboot and remove the USB drive."

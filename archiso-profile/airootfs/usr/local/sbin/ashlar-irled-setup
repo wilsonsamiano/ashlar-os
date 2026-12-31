@@ -8,6 +8,9 @@ if [[ "$EUID" -ne 0 ]]; then
     exit 1
 fi
 
+# The light belongs to the Surface Go 2.
+[[ "$(cat /sys/class/dmi/id/product_name 2>/dev/null)" == "Surface Go 2" ]] || exit 0
+
 MOD_SRC="/usr/src/tps68470-irled-0.1"
 if [[ ! -d "$MOD_SRC" ]]; then
     echo "ERROR: $MOD_SRC not found." >&2

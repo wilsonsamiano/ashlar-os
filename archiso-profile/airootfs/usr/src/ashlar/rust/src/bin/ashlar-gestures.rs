@@ -31,6 +31,7 @@
 //!   --replay                                                       read touch events from stdin
 //!   --replay-pad                                                   read touchpad events from stdin
 
+use ashlar_native::device::Device;
 use ashlar_native::{
     POLL_GONE, POLLIN, PollFd, home, now_s, running, runtime_dir, screen_locked, sleep, spawn_shell, stop_on_signals,
     stopping, wait_for,
@@ -697,13 +698,18 @@ fn device_name(file: &File) -> String {
     String::from_utf8_lossy(&buf[..end]).into_owned()
 }
 
-fn is_touchscreen(device: &Path) -> bool {
-    let udev = fs::metadata(device).ok().and_then(|data| {
+/// What udev found out about it
+fn udev_says(device: &Path) -> Option<String> {
+    fs::metadata(device).ok().and_then(|data| {
         let id = data.rdev();
         let major = ((id >> 8) & 0xfff) | ((id >> 32) & !0xfff);
         let minor = (id & 0xff) | ((id >> 12) & !0xff);
         fs::read_to_string(format!("/run/udev/data/c{major}:{minor}")).ok()
-    });
+    })
+}
+
+fn is_touchscreen(device: &Path) -> bool {
+    let udev = udev_says(device);
     // The Type Cover's name contains "surface", which used to count as the screen.
     if udev.as_ref().is_some_and(|text| text.contains("E:ID_INPUT_TOUCHPAD=1")) {
         return false;
@@ -1146,6 +1152,8 @@ impl Pad {
 fn pad_source() -> Option<PadSource> {
     let mut real = None;
     let mut clone = None;
+    // A laptop has its own touchpad. It is only read, never taken over: libinput ignores palms on a pad of that size.
+    let is_laptop = !Device::this().is_surface();
     let nodes = fs::read_dir("/dev/input").into_iter().flatten().flatten().map(|entry| entry.path());
     for path in nodes {
         if !path.file_name().is_some_and(|name| name.as_encoded_bytes().starts_with(b"event")) {
@@ -1155,6 +1163,12 @@ fn pad_source() -> Option<PadSource> {
         match device_name(&file).as_str() {
             PAD_CLONE => clone = Some(path),
             PAD_REAL => real = Some(path),
+            _ if is_laptop && real.is_none() => {
+                let has_fingers = axis_range(file.as_raw_fd(), ABS_MT_POSITION_X).is_some();
+                if has_fingers && udev_says(&path).is_some_and(|text| text.contains("E:ID_INPUT_TOUCHPAD=1")) {
+                    real = Some(path);
+                }
+            }
             _ => {}
         }
     }

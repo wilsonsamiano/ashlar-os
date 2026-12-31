@@ -99,6 +99,49 @@ pub fn custom(color: &str) -> Theme {
     }
 }
 
+/// The theme in the colors of the wallpaper. `color` is its `main_color`.
+pub fn automatic(color: &str) -> Theme {
+    Theme { id: "auto".into(), name: "From the background".into(), ..custom(color) }
+}
+
+/// The color that a picture is remembered by: the hue that most of its colorful parts have, as light as the other themes
+pub fn main_color(picture: &crate::png::Picture) -> String {
+    const HUES: usize = 36;
+    let small = picture.smaller((picture.width / 120).max(1));
+    // Hue, how colorful, and how much it counts
+    let colors: Vec<(f64, f64, f64)> = small.pixels.chunks_exact(3).map(|pixel| {
+        let color = [0, 1, 2].map(|part| f64::from(pixel[part]) / 255.0);
+        let colorful = color.iter().copied().fold(0.0, f64::max) - color.iter().copied().fold(1.0, f64::min);
+        (to_hls(color).0, colorful, colorful * colorful)
+    }).collect();
+    let mut hues = [0.0; HUES];
+    for (hue, _, counts) in &colors {
+        hues[(hue * HUES as f64) as usize % HUES] += counts;
+    }
+    let around = |at: usize| {
+        let sum: f64 = [(34, 0.5), (35, 1.0), (0, 1.0), (1, 1.0), (2, 0.5)].iter().map(|(step, times)| hues[(at + step) % HUES] * times).sum();
+        // Sand, wood, skin and evening light are in most pictures, and brown windows are nobody's wish.
+        if (2..7).contains(&at) { sum * 0.5 } else { sum }
+    };
+    let most = (0..HUES).fold(0, |most, at| if around(at) > around(most) { at } else { most });
+    let middle = (most as f64 + 0.5) / HUES as f64;
+    let far = |hue: f64| (hue - middle + 0.5).rem_euclid(1.0) - 0.5;
+    let near = || colors.iter().filter(|(hue, ..)| far(*hue).abs() < 2.5 / HUES as f64);
+    let all: f64 = near().map(|(.., counts)| counts).sum();
+    if all < colors.len() as f64 * 0.0004 {
+        return named("slate").accent; // a picture without colors
+    }
+    let mut hue = (middle + near().map(|(hue, _, counts)| far(*hue) * counts).sum::<f64>() / all).rem_euclid(1.0);
+    let mut saturation = (near().map(|(_, colorful, counts)| colorful * counts).sum::<f64>() / all * 1.1).clamp(0.28, 0.55);
+    // Leaves in the sun are closer to yellow than anybody remembers them: as a theme that would be khaki.
+    if (0.125..0.278).contains(&hue) {
+        (hue, saturation) = (0.278 + (hue - 0.125) * 0.36, saturation.max(0.32));
+    }
+    // Blue looks darker than yellow, so the same number would not be the same light.
+    let light = (20..80).map(|light| f64::from(light) / 100.0).find(|light| gray(to_rgb(hue, *light, saturation).map(|part| (part * 255.0) as u8)) >= 115);
+    hex(to_rgb(hue, light.unwrap_or(0.5), saturation))
+}
+
 // ---- Colors
 
 /// Red, green and blue of "#0078d7", from 0 to 1
@@ -596,6 +639,25 @@ mod tests {
                     assert!(line.split_once("=#").is_some_and(|(_, color)| matches!(color.len(), 6 | 8)), "{line}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_picture_gives_the_theme_its_color() {
+        let picture = |most: [u8; 3], rest: [u8; 3]| {
+            let pixels = (0..240 * 160).flat_map(|i| if i % 240 < 150 { most } else { rest }).collect();
+            crate::png::Picture { width: 240, height: 160, pixels }
+        };
+        let hue = |most, rest| (to_hls(parts(&main_color(&picture(most, rest)))).0 * 360.0).round() as i32;
+        assert!((200..220).contains(&hue([60, 120, 200], [40, 40, 40])));
+        assert!((95..125).contains(&hue([110, 115, 50], [240, 235, 220])), "leaves are green");
+        assert!((195..225).contains(&hue([240, 205, 165], [30, 80, 140])), "not the sand");
+        assert!(!(20..340).contains(&hue([200, 40, 50], [0, 0, 0])), "red is on both ends");
+        assert_eq!(main_color(&picture([128; 3], [20; 3])), named("slate").accent);
+        for color in [[255, 0, 0], [255, 255, 0], [0, 255, 0], [0, 0, 255], [255, 0, 255], [255, 140, 0]] {
+            let theme = automatic(&main_color(&picture(color, [90; 3])));
+            assert!((108..126).contains(&gray(bytes(&theme.accent))) && to_hls(parts(&theme.accent)).2 < 0.57, "{color:?} {}", theme.accent);
+            assert_eq!(automatic(&theme.accent), theme, "it is read from the settings again");
         }
     }
 

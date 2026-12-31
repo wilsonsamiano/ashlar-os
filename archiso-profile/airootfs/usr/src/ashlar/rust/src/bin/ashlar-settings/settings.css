@@ -8,6 +8,10 @@
 .settings-content .title-2 { font-size: 17px; margin-top: 8px; }
 button.theme-dot { min-width: 40px; min-height: 40px; padding: 0; border-radius: 99px; border: 2px solid transparent; outline: 2px solid transparent; outline-offset: 1px; }
 button.theme-dot.chosen { outline-color: currentColor; }
+.dot-auto { background: conic-gradient(#5b8a47, #349080, #3f7fbd, #8066bd, #bb5469, #a16b2f, #5b8a47); background-origin: border-box; }
+button.wall { padding: 0; min-height: 76px; border-radius: 10px; outline: 2px solid transparent; outline-offset: 1px; }
+button.wall.chosen { outline-color: currentColor; }
+.wall-picture { border-radius: 10px; }
 .update-done { color: #5aa574; font-weight: 700; }
 .face-picture { border-radius: 14px; background-color: black; }
 .link-digits { font-size: 44px; font-weight: 700; letter-spacing: 4px; }

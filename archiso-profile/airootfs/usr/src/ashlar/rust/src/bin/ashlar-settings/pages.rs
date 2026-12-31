@@ -244,7 +244,7 @@ pub fn look() -> Object {
         .with(&look.status)
         .with(&group(&[
             &line("Night Mode", "Dark windows, easier on the eyes in the evening", &night),
-            &line("Your own color", "Pick any color. A loud one is made calm.", &picker),
+            &line("Your own color", "Pick any color", &picker),
             &line_above("Glass", &note("How much shows through"), &glass),
         ]))
         .with(&title("Games"))

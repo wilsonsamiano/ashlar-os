@@ -151,7 +151,8 @@ install_tree() {
         runuser -u ashlar -- env HOME=/home/ashlar XDG_RUNTIME_DIR=/run/user/1000 \
             DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
             /usr/local/bin/ashlar-theme restore >/dev/null 2>&1 || true
-        # The new wayfire.ini does not know how this tablet is turned.
+        # The new wayfire.ini does not know the size of this screen, and not how it is turned.
+        runuser -u ashlar -- env HOME=/home/ashlar /usr/local/bin/ashlar-autorotate fit-screen >/dev/null 2>&1 || true
         runuser -u ashlar -- env HOME=/home/ashlar XDG_RUNTIME_DIR=/run/user/1000 \
             WAYLAND_DISPLAY="$(find /run/user/1000 -maxdepth 1 -name 'wayland-*' ! -name '*.lock' -printf '%f\n' 2>/dev/null | head -n 1)" \
             /usr/local/bin/ashlar-autorotate reapply >/dev/null 2>&1 || true

@@ -96,6 +96,16 @@ class TabletChanges(unittest.TestCase):
         self.merge()
         self.assertIn("scale = 2", (self.new / WAYFIRE).read_text())
 
+    def test_the_scale_that_fits_the_screen_is_not_an_edit(self):
+        modes = self.root / "sys/class/drm/card1-eDP-1/modes"
+        modes.parent.mkdir(parents=True)
+        modes.write_text("1920x1080\n1280x720\n")
+        ini = "[output:eDP-1]\n%sscale = %s\n\n[glass]\nactive_color = 1 1 1 1\n"
+        shipped = (ini % ("", "1.5")).encode()
+        for scale, wanted in (("1.25", "1.5"), ("1.75", "1.75")):
+            here = (ini % ("transform = 90\n", scale)).encode()
+            self.assertEqual(os_changes.tablet_content(WAYFIRE, here, shipped, self.root), (ini % ("", wanted)).encode())
+
     def test_a_clash_waits_for_the_user_and_saves_their_version(self):
         tree = self.root.parent / "tree"
         (tree / "archiso-profile").mkdir(parents=True)

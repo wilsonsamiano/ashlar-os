@@ -1,6 +1,9 @@
 //! Where the rotation of the screen is kept: in wayfire.ini, which Wayfire applies as soon as it is saved.
 //! Setting it with wlr-randr did not last: any later reload, such as picking a theme, silently undid it.
 
+use std::fs;
+use std::path::Path;
+
 /// Wayfire already turns touch with the screen. Another 180° on 90° and 270° lands the tap on the opposite
 /// corner, so this stays as it is in every position. Writing it also clears what an older version stored.
 pub const CALIBRATION: &str = "1 0 0 0 1 0";
@@ -53,6 +56,19 @@ pub fn fitted(ini: &str, output: &str, pixels: (u32, u32)) -> Option<String> {
     }
     *scale = wanted;
     Some(lines.join("\n") + "\n")
+}
+
+/// The built-in screens of this computer and how many pixels they have. `root` is `/`, except in tests.
+pub fn built_in_sizes(root: &Path) -> Vec<(String, (u32, u32))> {
+    let screens = fs::read_dir(root.join("sys/class/drm")).into_iter().flatten().flatten().map(|entry| entry.path());
+    screens.filter_map(|screen| {
+        let name = screen.file_name()?.to_string_lossy().into_owned();
+        // Such as "card1-eDP-1", with the sizes it can show, the best one first: "1920x1080"
+        let (_, output) = name.split_once('-').filter(|(_, output)| output.starts_with("eDP-"))?;
+        let modes = fs::read_to_string(screen.join("modes")).ok()?;
+        let (width, height) = modes.lines().next()?.split_once('x')?;
+        Some((output.to_string(), (width.parse().ok()?, height.parse().ok()?)))
+    }).collect()
 }
 
 /// The lines of this section, without its heading

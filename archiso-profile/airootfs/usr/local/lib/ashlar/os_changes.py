@@ -77,10 +77,25 @@ def _files(top: Path) -> list[str]:
     return sorted(found)
 
 
-def tablet_content(rel: str, tablet: bytes, shipped: bytes) -> bytes:
-    """The tablet's file without what AshlarOS itself writes into it: the theme's lines and the rotation."""
+def _with_shipped_scale(root: Path, text: bytes) -> bytes:
+    """wayfire.ini with the scale AshlarOS comes with, where `ashlar-autorotate fit-screen` chose the one for this screen."""
+    for modes in (root / "sys/class/drm").glob("*-eDP-*/modes"):
+        size = re.match(rb"(\d+)x(\d+)", modes.read_bytes())
+        if not size:
+            continue
+        # The same as scale_for in rotation.rs
+        scale = min(max(int(min(map(int, size.groups())) / 853 * 4 + 0.01) / 4, 1), 3)
+        output = re.escape(modes.parent.name.split("-", 1)[1].encode())
+        text = re.sub(rb"(?m)^(\[output:%s\]\n(?:(?!\[).*\n)*?)scale = %s$" % (output, re.escape(b"%g" % scale)), rb"\1scale = 1.5", text)
+    return text
+
+
+def tablet_content(rel: str, tablet: bytes, shipped: bytes, root: Path = Path("/")) -> bytes:
+    """The tablet's file without what AshlarOS itself writes into it: the theme's lines, the scale and the rotation."""
     if rel != f"{HOME}/.config/wayfire.ini":
         return tablet
+    if re.search(rb"(?m)^\[output:eDP-\d+\]\n(?:(?!\[).*\n)*?scale = 1\.5$", shipped):
+        tablet = _with_shipped_scale(root, tablet)
     theme = (b"active_color =", b"inactive_color =", b"kawase_offset =")
     was = {name: l for l in reversed(shipped.splitlines()) for name in theme if l.startswith(name)}
     shipped_transforms = [l for l in shipped.splitlines() if l.replace(b" ", b"").startswith(b"transform=")]
@@ -119,7 +134,7 @@ def shipped_changes(root: Path, base: Path) -> list[Change]:
             continue
         if (root / rel).is_dir() and not (root / rel).is_symlink():
             continue
-        new = tablet_content(rel, _read(root / rel), old)
+        new = tablet_content(rel, _read(root / rel), old, root)
         if new != old:
             found.append(Change(rel, "changed", old, new))
     return found
@@ -260,7 +275,7 @@ class History:
             here = root / rel
             if not blob.strip("0"):
                 continue
-            if not here.is_file() or self._name(tablet_content(rel, here.read_bytes(), self._git("cat-file", "blob", blob))) != blob:
+            if not here.is_file() or self._name(tablet_content(rel, here.read_bytes(), self._git("cat-file", "blob", blob), root)) != blob:
                 return True
         return False
 

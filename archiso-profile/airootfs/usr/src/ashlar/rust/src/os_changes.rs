@@ -9,6 +9,7 @@
 use crate::clock;
 use crate::json::{Json, object};
 use crate::recipes::{Result, Workplace, program};
+use crate::rotation;
 use crate::sync_repo::source_of;
 use std::collections::HashSet;
 use std::fs;
@@ -158,13 +159,36 @@ fn generated_section(text: &str) -> Option<&str> {
 /// What `ashlar-theme` writes into wayfire.ini
 const THEME_LINES: [&str; 3] = ["active_color =", "inactive_color =", "kawase_offset ="];
 
-/// The tablet's file without what AshlarOS itself writes into it: the colors of the theme, how clear the glass is, and
-/// the rotation
-fn without_own_marks(path: &str, tablet: Vec<u8>, shipped: &[u8]) -> Vec<u8> {
+/// wayfire.ini with the scale AshlarOS comes with, where `ashlar-autorotate fit-screen` chose the one for this screen.
+/// Otherwise the scale of one computer would be published for all of them.
+fn with_shipped_scale(root: &Path, text: &str, shipped: &str) -> String {
+    let mut lines: Vec<String> = text.lines().map(Into::into).collect();
+    for (output, pixels) in rotation::built_in_sizes(root) {
+        let fitted = rotation::fitted(shipped, &output, pixels);
+        let heading = format!("[output:{output}]");
+        let scale_in = |lines: &[String]| {
+            let range = rotation::section(lines, &heading)?;
+            range.into_iter().find(|&i| lines[i].replace(' ', "").starts_with("scale="))
+        };
+        let shipped: Vec<String> = shipped.lines().map(Into::into).collect();
+        let fitted: Vec<String> = fitted.iter().flat_map(|text| text.lines()).map(Into::into).collect();
+        if let (Some(here), Some(old), Some(new)) = (scale_in(&lines), scale_in(&shipped), scale_in(&fitted))
+            && lines[here] == fitted[new]
+        {
+            lines[here] = shipped[old].clone();
+        }
+    }
+    lines.join("\n") + "\n"
+}
+
+/// The tablet's file without what AshlarOS itself writes into it: the colors of the theme, how clear the glass is, the
+/// scale that fits the screen, and the rotation
+fn without_own_marks(root: &Path, path: &str, tablet: Vec<u8>, shipped: &[u8]) -> Vec<u8> {
     let (Ok(text), Ok(shipped)) = (std::str::from_utf8(&tablet), std::str::from_utf8(shipped)) else { return tablet };
     if path != WAYFIRE {
         return tablet;
     }
+    let text = with_shipped_scale(root, text, shipped);
     let turns = |line: &&str| line.replace(' ', "").starts_with("transform=");
     let theme = |line: &str| THEME_LINES.into_iter().find(|name| line.starts_with(name));
     let turn = shipped.lines().find(turns);
@@ -209,7 +233,7 @@ fn edited(root: &Path, base: &Path, shipped: &[String]) -> Result<Vec<Change>> {
         if !is_there(&here) {
             found.push(change(path, Kind::Removed, old, Vec::new()));
         } else if is_link(&here) || !here.is_dir() {
-            let new = without_own_marks(path, read(&here)?, &old);
+            let new = without_own_marks(root, path, read(&here)?, &old);
             if new != old {
                 found.push(change(path, Kind::Changed, old, new));
             }
@@ -630,6 +654,18 @@ mod tests {
         let found = world.find();
         let wayfire = found.all.iter().find(|change| change.path == WAYFIRE).unwrap();
         assert_eq!(String::from_utf8_lossy(&wayfire.new), "[output:eDP-1]\nscale = 2\n\n[glass]\nkawase_offset = 2\nactive_color = 1 1 1 1\ninactive_color = 1 1 1 1\n");
+    }
+
+    #[test]
+    fn the_scale_that_fits_the_screen_is_no_edit() {
+        let world = World::new();
+        let ini = |scale: &str| format!("[output:eDP-1]\ntransform = 90\nscale = {scale}\n\n[output:DP-1]\nscale = {scale}\n");
+        world.both(WAYFIRE, &ini("1.5").replace("transform = 90\n", "").replace("[output:DP-1]\nscale = 1.5", "[output:DP-1]\nscale = 1.25"));
+        world.edit("sys/class/drm/card1-eDP-1/modes", "1920x1080\n1280x720\n");
+        world.edit(WAYFIRE, &ini("1.25"));
+        assert!(world.find().all.is_empty());
+        world.edit(WAYFIRE, &ini("1.25").replacen("1.25", "1.75", 1)); // chosen by the user
+        assert_eq!(world.find().all.len(), 1);
     }
 
     #[test]

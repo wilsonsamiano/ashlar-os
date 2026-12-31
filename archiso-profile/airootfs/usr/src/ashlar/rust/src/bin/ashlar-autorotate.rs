@@ -9,7 +9,7 @@ use ashlar_native::{home, runtime_dir, tablet, tell_shell};
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::fs;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::ptr::{null, null_mut};
 use std::time::Duration;
@@ -142,14 +142,8 @@ fn turn(transform: &str) -> bool {
 fn fit_screen() {
     let ini = home(".config/wayfire.ini");
     let Ok(before) = fs::read_to_string(&ini) else { return };
-    for screen in fs::read_dir("/sys/class/drm").into_iter().flatten().flatten().map(|entry| entry.path()) {
-        let name = screen.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        // Such as "card1-eDP-1", with the sizes it can show, the best one first: "1920x1080"
-        let Some((_, output)) = name.split_once('-').filter(|(_, output)| output.starts_with("eDP-")) else { continue };
-        let modes = fs::read_to_string(screen.join("modes")).unwrap_or_default();
-        let size = modes.lines().next().and_then(|mode| mode.split_once('x'));
-        let Some((Ok(width), Ok(height))) = size.map(|(width, height)| (width.parse(), height.parse())) else { continue };
-        if let Some(after) = rotation::fitted(&before, output, (width, height)) {
+    for (output, pixels) in rotation::built_in_sizes(Path::new("/")) {
+        if let Some(after) = rotation::fitted(&before, &output, pixels) {
             let new = home(".config/wayfire.ini.rotate");
             let _ = fs::write(&new, after).and_then(|()| fs::rename(&new, &ini));
             return;

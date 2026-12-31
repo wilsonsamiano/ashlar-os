@@ -4,16 +4,21 @@
 //! The desktop also turns it and cuts it to size, so turning the tablet needs no new picture.
 //! `ashlar-theme` sends it SIGUSR1 when the picture is another one.
 //!
+//! Where the background has a film, `ashlar-wallpaper-video` shows that on top of the picture. This program starts it only while
+//! somebody can see it, and ends it soon after, so that it takes no memory otherwise.
+//!
 //! It also tells the shell about a right click on the desktop, or a finger that stays there: that opens a menu.
 
 use ashlar_native::png::{self, Pixels, fitting};
 use ashlar_native::wayland::{Connection, REGISTRY, Reader, numbers, reader, text};
-use ashlar_native::{PollFd, home, running_program, runtime_dir, tell_shell, wait_for};
+use ashlar_native::json::object;
+use ashlar_native::wayfire::Wayfire;
+use ashlar_native::{PollFd, home, power, running_program, runtime_dir, screen_locked, settings, tell_shell, wait_for, wallpapers};
 use std::fs;
 use std::io::{Seek, Write};
 use std::os::fd::AsRawFd;
 use std::path::PathBuf;
-use std::process::ExitCode;
+use std::process::{Child, Command, ExitCode};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -32,6 +37,87 @@ extern "C" fn on_signal(_: i32) {
 unsafe extern "C" {
     fn signal(signal: i32, handler: usize) -> usize;
     fn malloc_trim(keep: usize) -> i32;
+    fn kill(pid: i32, signal: i32) -> i32;
+}
+
+const STOP: i32 = 19;
+const GO_ON: i32 = 18;
+/// How often it looks whether the film can be seen, and how long one waits that cannot
+const LOOK: Duration = Duration::from_secs(2);
+const REST: Duration = Duration::from_secs(30);
+
+/// The film of the background
+#[derive(Default)]
+struct Film {
+    player: Option<(Child, PathBuf)>,
+    /// Since when it is stopped
+    resting: Option<Instant>,
+    /// One that cannot be played on this computer
+    broken: Option<PathBuf>,
+    looked: Option<Instant>,
+    desktop: Wayfire,
+}
+
+impl Film {
+    /// How many milliseconds it has time
+    fn wait(&self) -> i32 {
+        self.looked.map_or(0, |looked| LOOK.saturating_sub(looked.elapsed()).as_millis() as i32)
+    }
+
+    fn look(&mut self) {
+        self.looked = Some(Instant::now());
+        let film = fs::read_link(home(wallpapers::FILM)).ok();
+        if let Some((player, playing)) = &mut self.player {
+            match player.try_wait() {
+                Ok(None) => {}
+                ended => {
+                    if !ended.is_ok_and(|ended| ended.is_some_and(|ended| ended.success())) {
+                        self.broken = Some(playing.clone());
+                    }
+                    (self.player, self.resting) = (None, None);
+                }
+            }
+        }
+        if self.player.as_ref().is_some_and(|(_, playing)| Some(playing) != film.as_ref()) {
+            self.end();
+        }
+        let Some(film) = film.filter(|film| self.broken.as_ref() != Some(film)) else { return };
+        let wanted = wallpapers::may_move(&settings::load(), power::plugged_in)
+            && !screen_locked()
+            && self.desktop.call("window-rules/list-views", object([])).is_some_and(|views| wallpapers::is_visible(&views));
+        match (&self.player, wanted) {
+            (None, true) => {
+                let player = Command::new("/usr/local/bin/ashlar-wallpaper-video").arg(&film).spawn();
+                match player {
+                    Ok(player) => self.player = Some((player, film)),
+                    Err(_) => self.broken = Some(film),
+                }
+            }
+            (Some((player, _)), true) if self.resting.take().is_some() => tell(player, GO_ON),
+            (Some((player, _)), false) => match self.resting {
+                None => {
+                    tell(player, STOP);
+                    self.resting = Some(Instant::now());
+                }
+                Some(since) if since.elapsed() > REST => self.end(),
+                Some(_) => {}
+            },
+            _ => {}
+        }
+    }
+
+    fn end(&mut self) {
+        if let Some((mut player, _)) = self.player.take() {
+            let _ = player.kill();
+            let _ = player.wait();
+        }
+        self.resting = None;
+    }
+}
+
+fn tell(player: &Child, signal: i32) {
+    // SAFETY: sends a signal to a program that this one started and has not waited for, so the number is still its own.
+    unsafe { kill(player.id() as i32, signal) };
 }
 
 /// The wallpaper on one screen
@@ -79,6 +165,7 @@ struct Wallpaper {
     screens: Vec<Screen>,
     /// Pictures that the desktop has not finished reading: the buffer and its pool
     lent: Vec<(u32, u32)>,
+    film: Film,
 }
 
 impl Wallpaper {
@@ -289,13 +376,19 @@ impl Wallpaper {
                         self.show(at);
                     }
                 }
+                // The new picture may have another film, or none.
+                self.film.looked = None;
+            }
+            if self.film.wait() == 0 {
+                self.film.look();
             }
             let mut socket = [PollFd::readable(self.desktop.as_raw_fd())];
-            // A minute at most, in case a signal comes just before this
-            let mut wait = 60_000;
+            // Not long, as a signal may come just before this
+            let mut wait = self.film.wait().max(1);
             if let Some((_, at, since)) = self.hands.finger {
-                wait = HOLD.saturating_sub(since.elapsed()).as_millis() as i32;
-                if wait == 0 {
+                let left = HOLD.saturating_sub(since.elapsed()).as_millis() as i32;
+                wait = wait.min(left);
+                if left == 0 {
                     self.hands.finger = None;
                     open_menu(at);
                     continue;
@@ -333,6 +426,6 @@ fn main() -> ExitCode {
     if let Some(before) = before {
         let _ = std::process::Command::new("kill").arg(before.to_string()).status();
     }
-    Wallpaper { desktop, globals: Globals::default(), hands: Hands::default(), waiting: Vec::new(), screens: Vec::new(), lent: Vec::new() }.run();
+    Wallpaper { desktop, globals: Globals::default(), hands: Hands::default(), waiting: Vec::new(), screens: Vec::new(), lent: Vec::new(), film: Film::default() }.run();
     ExitCode::SUCCESS
 }

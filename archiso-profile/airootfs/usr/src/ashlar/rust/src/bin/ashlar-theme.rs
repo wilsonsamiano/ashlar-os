@@ -83,6 +83,17 @@ fn color_of_wallpaper(saved: &Json, day: bool) -> String {
     picture.or_else(|| png::read(Path::new(AURORA), Pixels::Rgb)).map_or_else(|| theme::named("crystal").accent, |picture| theme::main_color(&picture))
 }
 
+/// Tells `ashlar-wallpaper` which film belongs to the background, if any.
+fn link_film(saved: &Json, day: bool) {
+    let (link, film) = (home(wallpapers::FILM), wallpapers::film(saved.text("wallpaper"), day));
+    if fs::read_link(&link).ok() != film {
+        let _ = fs::remove_file(&link);
+        if let Some(film) = film {
+            let _ = std::os::unix::fs::symlink(film, link);
+        }
+    }
+}
+
 /// Shows the chosen background of AshlarOS as it is by day or at night, or the one in the colors of the theme.
 fn renew_wallpaper(theme: &Theme, day: bool) {
     if let Some(picture) = wallpapers::read(settings().text("wallpaper"), day) {
@@ -129,6 +140,7 @@ fn change_wallpaper(what: &str, find: impl Fn(&str) -> Theme) -> bool {
     let is_ours = what == "theme" || wallpapers::is_known(what);
     if !is_ours {
         let Some(picture) = png::read(Path::new(what), Pixels::Rgb) else { return false };
+        let _ = fs::remove_file(home(wallpapers::FILM));
         save_picture(&wallpaper_file(), &picture);
         save_soft_wallpaper(&picture);
         show_wallpaper();
@@ -136,6 +148,7 @@ fn change_wallpaper(what: &str, find: impl Fn(&str) -> Theme) -> bool {
     saved.set("wallpaper", if is_ours { what } else { "own" }.into());
     write(&settings_file(), &saved.pretty());
     let day = saved.text("color_mode") != "night";
+    link_film(&saved, day);
     if saved.text("theme") == "auto" {
         // Everything gets the color of the new one.
         let color = color_of_wallpaper(&saved, day);
@@ -168,6 +181,7 @@ fn apply(theme: &Theme, day: bool, restoring: bool) {
     saved.set("start_bg", start.as_str().into());
     saved.set("accent", theme.accent.as_str().into());
     // Once after the update that brought the calmer colors
+    link_film(&saved, day);
     let missing = wallpapers::is_known(saved.text("wallpaper")) && !wallpaper_file().exists();
     let renew = !has_own_wallpaper(&saved) && (!restoring || missing || (!wallpapers::is_known(saved.text("wallpaper")) && saved.text("wallpaper_look") != "calm" && has_old_wallpaper(theme)));
     saved.set("wallpaper_look", "calm".into());

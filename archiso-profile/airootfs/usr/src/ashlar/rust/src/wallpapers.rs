@@ -1,6 +1,8 @@
 //! The backgrounds that come with AshlarOS: `<id>.jpg` in this folder, and `<id>-night.jpg` for the night where there is one.
 //! Without one, the picture of the day is shown in moonlight. Previews for Settings are in `small`.
+//! `<id>.mp4` and `<id>-night.mp4` move. The picture has to be the first one of its film, or it jumps when that starts.
 
+use crate::json::Json;
 use crate::png::{Picture, from_library};
 use std::ffi::{c_int, c_ulong, c_void};
 use std::fs;
@@ -28,6 +30,43 @@ pub fn is_known(id: &str) -> bool {
 
 pub fn preview(id: &str) -> PathBuf {
     Path::new(FOLDER).join("small").join(format!("{id}.jpg"))
+}
+
+/// A link to the film of the chosen background, while it has one
+pub const FILM: &str = ".config/ashlar/wallpaper.mp4";
+
+/// The film for this time of the day
+pub fn film(id: &str, day: bool) -> Option<PathBuf> {
+    let file = Path::new(FOLDER).join(format!("{id}{}.mp4", if day { "" } else { "-night" }));
+    (is_known(id) && file.exists()).then_some(file)
+}
+
+/// Whether the background may move now, which the user chooses in Settings
+pub fn may_move(settings: &Json, plugged_in: impl FnOnce() -> bool) -> bool {
+    match settings.text("wallpaper_moves") {
+        "always" => true,
+        "never" => false,
+        _ => plugged_in(),
+    }
+}
+
+/// Whether enough of the desktop is free to see something move. `views` is the compositor's list of everything on the screen.
+pub fn is_visible(views: &Json) -> bool {
+    let area = |view: &Json| {
+        let area = view.get("geometry")?;
+        Some([area.number("x")?, area.number("y")?, area.number("width")?, area.number("height")?])
+    };
+    let is_there = |view: &&Json| view.flag("mapped", true) && !view.flag("minimized", false);
+    let (behind, front): (Vec<&Json>, Vec<&Json>) = views.list().iter().filter(is_there).partition(|view| view.text("layer") == "background");
+    let Some([left, top, width, height]) = behind.into_iter().find_map(area) else { return false };
+    let front: Vec<_> = front.into_iter().filter_map(area).collect();
+    const STEPS: usize = 12;
+    let points = (0..STEPS * STEPS).map(|at| {
+        let part = |step: usize| (step as f64 + 0.5) / STEPS as f64;
+        (left + width * part(at % STEPS), top + height * part(at / STEPS))
+    });
+    let free = points.filter(|(x, y)| !front.iter().any(|[left, top, width, height]| (*left..left + width).contains(x) && (*top..top + height).contains(y)));
+    free.count() * 5 >= STEPS * STEPS // The strip that a taskbar leaves free is not enough.
 }
 
 /// The picture as it is in the file, and whether it was made for this time of the day
@@ -110,6 +149,29 @@ mod tests {
         let night = moonlight(of(200)).pixels;
         assert!(night[0] < night[1] && night[1] < night[2] && night[2] < 70, "{:?}", &night[..3]);
         assert_eq!(moonlight(of(40)).pixels, of(40).pixels);
+    }
+
+    #[test]
+    fn it_moves_only_where_somebody_sees_it() {
+        let view = |layer: &str, [x, y, width, height]: [i32; 4], minimized: bool| {
+            format!(r#"{{"layer":"{layer}","mapped":true,"minimized":{minimized},"geometry":{{"x":{x},"y":{y},"width":{width},"height":{height}}}}}"#)
+        };
+        let desk = view("background", [0, 0, 1280, 853], false);
+        let bar = view("top", [0, 812, 1280, 41], false);
+        let sees = |views: &[String]| is_visible(&Json::parse(&format!("[{}]", views.join(","))).unwrap());
+        assert!(sees(&[desk.clone(), bar.clone()]) && !sees(&[bar.clone()]));
+        assert!(!sees(&[desk.clone(), bar.clone(), view("workspace", [0, 0, 1280, 812], false)]));
+        assert!(sees(&[desk.clone(), bar.clone(), view("workspace", [0, 0, 1280, 812], true)]));
+        assert!(sees(&[desk.clone(), bar.clone(), view("workspace", [200, 100, 700, 500], false)]));
+        let halves = [[0, 0, 640, 812], [640, 0, 640, 812]].map(|area| view("workspace", area, false));
+        assert!(!sees(&[&[desk, bar][..], &halves].concat()));
+    }
+
+    #[test]
+    fn on_battery_it_rests_unless_the_user_wants_it() {
+        let moves = |settings: &str, plugged_in: bool| may_move(&Json::parse(settings).unwrap(), || plugged_in);
+        assert!(moves("{}", true) && !moves("{}", false));
+        assert!(moves(r#"{"wallpaper_moves": "always"}"#, false) && !moves(r#"{"wallpaper_moves": "never"}"#, true));
     }
 
     #[test]

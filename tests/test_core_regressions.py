@@ -46,7 +46,7 @@ def rust_programs() -> Path:
     """The folder with AshlarOS's Rust programs, compiled from this repository."""
     target = Path(tempfile.gettempdir(), f"ashlar-rust-tests-{os.getuid()}")
     # The shell needs GTK's libraries, which a computer that only runs the tests does not have.
-    small = ("ashlar-gestures", "ashlar-palm", "ashlar-toplevel", "ashlar-autobrightness", "ashlar-theme", "ashlar-wallpaper", "ashlar-open", "ashlar-ai", "ashlar-games", "ashlar-ctl", "ashlar-agents", "ashlar-timesync", "ashlar-changes", "ashlar-sync-repo", "faceunlock", "ashlar-stand-in", "ashlar-disk", "ashlar-lock-first", "ashlar-nightlight", "ashlar-link", "ashlar-backup", "ashlar-rest", "airborne-mcp",
+    small = ("ashlar-gestures", "ashlar-palm", "ashlar-toplevel", "ashlar-autobrightness", "ashlar-theme", "ashlar-wallpaper", "ashlar-wallpaper-video", "ashlar-open", "ashlar-ai", "ashlar-games", "ashlar-ctl", "ashlar-agents", "ashlar-timesync", "ashlar-changes", "ashlar-sync-repo", "faceunlock", "ashlar-stand-in", "ashlar-disk", "ashlar-lock-first", "ashlar-nightlight", "ashlar-link", "ashlar-backup", "ashlar-rest", "airborne-mcp",
              "airborne-web")
     cargo(target, "build", *(f"--bin={name}" for name in small))
     return target / "release"
@@ -858,6 +858,9 @@ class Themes(unittest.TestCase):
         for name in known:
             self.assertLess((folder / f"{name}.jpg").stat().st_size, 1_000_000, "larger files are not published")
         self.assertEqual({p.stem for p in (folder / "small").iterdir()}, {*known, "theme"})
+        for film in folder.glob("*.mp4"):
+            self.assertTrue(film.with_suffix(".jpg").exists(), "the picture that a film starts from")
+        self.assertTrue((folder / "garden.mp4").exists() and (folder / "garden-night.mp4").exists())
         settings = json.loads((AIROOTFS / "home/ashlar/.config/ashlar/settings.json").read_text())
         self.assertEqual((settings["theme"], settings["wallpaper"]), ("auto", "garden"))
 

@@ -108,6 +108,21 @@ headerbar button:not(.close):not(.maximize):not(.minimize) {
     font-size: 12px;
 }
 
+/* What some apps have in the middle of their title bar (Weather: Hourly and Daily) must not make it higher than @bar@px,
+   as the window buttons are stretched with it. When it is narrow, there is room for the words, but not for the icons. */
+headerbar viewswitcher { min-height: 0px; margin: 0px; padding: 0px; }
+headerbar viewswitcher button.toggle { min-height: 0px; padding: 0px 4px; margin-top: 3px; margin-bottom: 3px; }
+headerbar viewswitcher button.toggle > stack > box { min-height: 0px; padding: 1px 6px; margin: 0px; border-spacing: 0px; }
+headerbar viewswitcher button.toggle > stack > box.wide { border-spacing: 6px; }
+headerbar viewswitcher button.toggle > stack > box > label { padding: 0px; margin: 0px; font-size: 12px; }
+headerbar viewswitcher button.toggle > stack > box.narrow > indicatorbin > image { -gtk-icon-size: 0px; }
+headerbar viewswitcher button.toggle > stack > box.narrow indicator, headerbar viewswitcher button.toggle > stack > box.narrow mask { min-height: 0px; min-width: 0px; padding: 0px; margin: 0px; }
+
+headerbar entry { min-height: 20px; margin-top: 2px; margin-bottom: 2px; font-size: 12px; }
+headerbar toggle-group { min-height: 0px; margin-top: 2px; margin-bottom: 2px; }
+headerbar toggle-group > toggle { min-height: 0px; padding: 2px 10px; font-size: 12px; }
+headerbar toggle-group > toggle:checked { background-image: none; background-color: rgba(255, 255, 255, 0.30); box-shadow: none; }
+
 /* The title bar ends without a gap, so that Close reaches the corner. A dialog has a button of its own there, like Select. */
 headerbar > windowhandle > box > box.end > button:last-child { margin-right: 8px; }
 

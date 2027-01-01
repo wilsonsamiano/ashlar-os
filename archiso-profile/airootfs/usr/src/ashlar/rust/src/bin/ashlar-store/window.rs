@@ -404,7 +404,9 @@ impl Store {
         let only_installed = self.tab.get() == Tab::Installed;
         let fits = |item: &&Json| {
             let words = || ["name", "desc", "category", "pkg"].map(|key| item.text(key).to_lowercase()).join(" ");
-            (category == CATEGORIES[0] || item.text("category") == category)
+            (category == CATEGORIES[0]
+                || item.text("category") == category
+                || (category == "My Apps" && store_details::is_wilsons(item)))
                 && (wanted.is_empty() || words().contains(&wanted))
                 && (!only_installed || self.installed.borrow().has(item))
         };

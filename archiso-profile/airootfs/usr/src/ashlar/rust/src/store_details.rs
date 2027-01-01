@@ -386,10 +386,19 @@ pub fn parse_flathub_appstream(json: &Json, details: &mut AppDetails) {
 }
 
 pub fn parse_odrs_reviews(json: &Json) -> (Option<f32>, Vec<WrittenReview>) {
+    parse_odrs_reviews_for("", json)
+}
+
+/// Parses ODRS written reviews, ensuring every review matches `expected_app_id` (when provided)
+/// and computing `avg` over the exact reviews returned so the rating and count always agree.
+pub fn parse_odrs_reviews_for(expected_app_id: &str, json: &Json) -> (Option<f32>, Vec<WrittenReview>) {
     let mut sum: f32 = 0.0;
-    let mut rated = 0_usize;
     let mut reviews = Vec::new();
     for entry in json.list() {
+        let entry_app_id = entry.text("app_id").trim();
+        if !expected_app_id.is_empty() && !entry_app_id.is_empty() && !entry_app_id.eq_ignore_ascii_case(expected_app_id) {
+            continue;
+        }
         let raw_rating = entry.number("rating").unwrap_or(-1.0);
         if !(0.0..=100.0).contains(&raw_rating) {
             continue;
@@ -400,19 +409,19 @@ pub fn parse_odrs_reviews(json: &Json) -> (Option<f32>, Vec<WrittenReview>) {
         if summary.is_empty() && body.is_empty() {
             continue;
         }
+        let author = match entry.text("user_display").trim() {
+            "" => "Community User".to_string(),
+            name => name.to_string(),
+        };
+        let version = entry.text("version").trim().to_string();
+        let date = entry.number("date_created").map(|n| date_from_unix(n as i64)).unwrap_or_default();
         sum += stars as f32;
-        rated += 1;
-        if reviews.len() < 6 {
-            let author = match entry.text("user_display").trim() {
-                "" => "Community User".to_string(),
-                name => name.to_string(),
-            };
-            let version = entry.text("version").trim().to_string();
-            let date = entry.number("date_created").map(|n| date_from_unix(n as i64)).unwrap_or_default();
-            reviews.push(WrittenReview { author, rating: stars, summary, body, version, date });
+        reviews.push(WrittenReview { author, rating: stars, summary, body, version, date });
+        if reviews.len() >= 6 {
+            break;
         }
     }
-    let avg = (rated > 0).then(|| sum / rated as f32);
+    let avg = (!reviews.is_empty()).then(|| sum / reviews.len() as f32);
     (avg, reviews)
 }
 
@@ -466,8 +475,55 @@ fn balanced_json_object(text: &str) -> Option<&str> {
     None
 }
 
+fn words_of(text: &str) -> Vec<String> {
+    text.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(String::from)
+        .collect()
+}
+
+/// Checks whether a YouTube video title mentions a distinctive word from the app name so unrelated
+/// results are filtered out.
+pub fn video_matches_app(title: &str, app_name: &str) -> bool {
+    if app_name.trim().is_empty() {
+        return true;
+    }
+    const STOP: &[&str] = &[
+        "app", "the", "for", "and", "desktop", "client", "editor", "viewer", "player", "manager",
+        "media", "browser", "linux", "cli", "foss", "oss", "free", "open", "source", "online",
+        "gnome", "kde", "ai", "review", "text", "image", "document", "disk", "usage", "analyzer",
+        "archive", "firewall", "camera", "borg", "backup", "2fa", "3ds", "plus",
+    ];
+    let name_words = words_of(app_name);
+    let distinctive: Vec<&str> = name_words
+        .iter()
+        .map(String::as_str)
+        .filter(|w| w.len() >= 2 && !STOP.contains(w))
+        .collect();
+    let needles: Vec<&str> = if distinctive.is_empty() {
+        name_words.iter().map(String::as_str).filter(|w| w.len() >= 2).collect()
+    } else {
+        distinctive
+    };
+    if needles.is_empty() {
+        return true;
+    }
+    let title_lower = title.to_lowercase();
+    let title_words = words_of(title);
+    needles.iter().any(|needle| {
+        title_words.iter().any(|tw| tw == needle || (needle.len() >= 4 && tw.contains(needle)))
+            || (needle.len() >= 4 && title_lower.contains(needle))
+    })
+}
+
 /// Extracts up to 4 top YouTube review videos directly from `ytInitialData` without parsing the full HTML.
 pub fn parse_youtube_reviews(html: &str) -> Vec<VideoReview> {
+    parse_youtube_reviews_for("", html)
+}
+
+/// Extracts up to 4 relevant YouTube review videos matching `app_name`.
+pub fn parse_youtube_reviews_for(app_name: &str, html: &str) -> Vec<VideoReview> {
     let needle = "\"videoRenderer\":";
     let search_in = html.find("var ytInitialData = ").map(|i| &html[i..]).unwrap_or(html);
     let mut seen = HashSet::new();
@@ -481,6 +537,9 @@ pub fn parse_youtube_reviews(html: &str) -> Vec<VideoReview> {
         let title = joined_runs(vr.get("title"));
         let duration = joined_runs(vr.get("lengthText"));
         if video_id.is_empty() || title.is_empty() || duration.is_empty() || !seen.insert(video_id.clone()) {
+            continue;
+        }
+        if !video_matches_app(&title, app_name) {
             continue;
         }
         let channel = {
@@ -715,18 +774,47 @@ fn fetch_odrs(app_id: &str) -> (Option<f32>, Vec<WrittenReview>) {
     let Some(json) = Json::parse(&resp) else {
         return (None, Vec::new());
     };
-    parse_odrs_reviews(&json)
+    parse_odrs_reviews_for(app_id, &json)
+}
+
+/// Cleans an app's display name for YouTube review queries (strips parenthetical tags like "(Discord)"
+/// or "(OSS)", resolves generic GNOME/Arch names, and keeps the distinctive name before "/").
+pub fn youtube_search_name(item: &Json) -> String {
+    match item.text("id") {
+        "gufw" => return "GUFW".to_string(),
+        "file-roller" => return "File Roller".to_string(),
+        "baobab" => return "GNOME Disk Usage Analyzer".to_string(),
+        "gnome-text-editor" => return "GNOME Text Editor".to_string(),
+        "gnome-clocks" => return "GNOME Clocks".to_string(),
+        "gnome-weather" => return "GNOME Weather".to_string(),
+        "gnome-maps" => return "GNOME Maps".to_string(),
+        "snapshot" => return "GNOME Snapshot".to_string(),
+        "papers" => return "GNOME Papers".to_string(),
+        "loupe" => return "GNOME Loupe".to_string(),
+        "authenticator" => return "GNOME Authenticator".to_string(),
+        _ => {}
+    }
+    let name = item.text("name").trim();
+    let base = name.split('(').next().unwrap_or(name).split('/').next().unwrap_or(name).trim();
+    if base.is_empty() { name.to_string() } else { base.to_string() }
 }
 
 /// Where YouTube shows reviews of this app
 pub fn youtube_search(item: &Json) -> String {
-    // "Amp" or "Goose" alone would find other things.
-    let kind = if store::backend(item) == "ai" { "AI" } else { "app" };
-    format!("https://www.youtube.com/results?search_query={}", url_encode(&format!("{} {kind} review", item.text("name"))))
+    let query_name = youtube_search_name(item);
+    // "Amp" or "Goose" alone would find other things; games shouldn't say "app" (returns mobile app videos).
+    let query = if store::backend(item) == "ai" || item.text("category") == "AI Apps" {
+        format!("{query_name} AI review")
+    } else if item.text("category") == "Gaming" {
+        format!("{query_name} review")
+    } else {
+        format!("{query_name} app review")
+    };
+    format!("https://www.youtube.com/results?search_query={}", url_encode(&query))
 }
 
-fn fetch_youtube(url: &str) -> Vec<VideoReview> {
-    curl_get(url, BROWSER_UA, "8").map(|html| parse_youtube_reviews(&html)).unwrap_or_default()
+fn fetch_youtube(url: &str, query_name: &str) -> Vec<VideoReview> {
+    curl_get(url, BROWSER_UA, "8").map(|html| parse_youtube_reviews_for(query_name, &html)).unwrap_or_default()
 }
 
 /// The text AshlarOS brings for an app that Flathub does not know
@@ -873,8 +961,9 @@ pub fn fetch_details(item: &Json) -> AppDetails {
     add_builtin_assets(item, &mut details);
 
     let videos = youtube_search(item);
+    let query_name = youtube_search_name(item);
     let own = is_wilsons(item);
-    let yt_thread = std::thread::spawn(move || if own { Vec::new() } else { fetch_youtube(&videos) });
+    let yt_thread = std::thread::spawn(move || if own { Vec::new() } else { fetch_youtube(&videos, &query_name) });
 
     let mut complete = true;
     // Flathub metadata + stats + ODRS written reviews
@@ -1133,17 +1222,57 @@ mod tests {
     #[test]
     fn parses_odrs_written_reviews() {
         let raw = r#"[
-            {"rating":100,"summary":"Great","description":"Works fast.","user_display":"Alex","version":"3.0","date_created":1735689600},
-            {"rating":60,"summary":"Okay","description":"Good enough.","user_display":"","version":"2.10","date_created":0},
+            {"app_id":"org.gimp.GIMP","rating":100,"summary":"Great","description":"Works fast.","user_display":"Alex","version":"3.0","date_created":1735689600},
+            {"app_id":"org.other.App","rating":20,"summary":"Wrong app","description":"Should be skipped.","user_display":"Other"},
+            {"app_id":"org.gimp.GIMP","rating":60,"summary":"Okay","description":"Good enough.","user_display":"","version":"2.10","date_created":0},
             {"rating":80,"summary":"","description":"","user_display":"Empty"}
         ]"#;
-        let (avg, reviews) = parse_odrs_reviews(&Json::parse(raw).unwrap());
+        let (avg, reviews) = parse_odrs_reviews_for("org.gimp.GIMP", &Json::parse(raw).unwrap());
         assert_eq!(reviews.len(), 2);
         assert_eq!(reviews[0].rating, 5);
         assert_eq!(reviews[0].date, "2025-01-01");
         assert_eq!(reviews[1].rating, 3);
         assert_eq!(reviews[1].author, "Community User");
         assert!((avg.unwrap() - 4.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn parses_odrs_avg_matches_returned_reviews() {
+        let raw = r#"[
+            {"rating":100,"summary":"1","description":"a"},
+            {"rating":100,"summary":"2","description":"b"},
+            {"rating":100,"summary":"3","description":"c"},
+            {"rating":100,"summary":"4","description":"d"},
+            {"rating":100,"summary":"5","description":"e"},
+            {"rating":100,"summary":"6","description":"f"},
+            {"rating":20,"summary":"7","description":"g"},
+            {"rating":20,"summary":"8","description":"h"}
+        ]"#;
+        let (avg, reviews) = parse_odrs_reviews(&Json::parse(raw).unwrap());
+        assert_eq!(reviews.len(), 6);
+        assert!((avg.unwrap() - 5.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn cleans_youtube_queries_and_filters_irrelevant_videos() {
+        let ollama = object([("id", "ollama".into()), ("name", "Ollama".into()), ("category", "AI Apps".into()), ("backend", "pacman".into())]);
+        assert!(youtube_search(&ollama).ends_with("Ollama+AI+review"));
+        let steam = object([("id", "steam".into()), ("name", "Steam".into()), ("category", "Gaming".into()), ("backend", "pacman".into())]);
+        assert!(youtube_search(&steam).ends_with("Steam+review"));
+        let vesktop = object([("id", "vesktop".into()), ("name", "Vesktop (Discord)".into()), ("category", "Communication".into()), ("backend", "flatpak".into())]);
+        assert!(youtube_search(&vesktop).ends_with("Vesktop+app+review"));
+        let gufw = object([("id", "gufw".into()), ("name", "Firewall (GUFW)".into()), ("category", "Utilities".into()), ("backend", "pacman".into())]);
+        assert!(youtube_search(&gufw).ends_with("GUFW+app+review"));
+        let clocks = object([("id", "gnome-clocks".into()), ("name", "Clocks".into()), ("category", "Utilities".into()), ("backend", "flatpak".into())]);
+        assert!(youtube_search(&clocks).ends_with("GNOME+Clocks+app+review"));
+
+        let html = r#"<script>var ytInitialData = {"x":[
+            {"videoRenderer":{"videoId":"bad1","title":{"simpleText":"Best iPhone Apps 2026"},"lengthText":{"simpleText":"9:00"}}},
+            {"videoRenderer":{"videoId":"good1","title":{"simpleText":"VLC Media Player Review"},"lengthText":{"simpleText":"4:30"}}}
+        ]};</script>"#;
+        let vids = parse_youtube_reviews_for("VLC Media Player", html);
+        assert_eq!(vids.len(), 1);
+        assert_eq!(vids[0].video_id, "good1");
     }
 
     #[test]

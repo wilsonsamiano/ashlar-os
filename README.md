@@ -1,6 +1,6 @@
 # Ashlar OS (Surface Go 2 Edition)
 
-A lightweight (**under 512 MB RAM on idle**), multipurpose, **touch-first** Arch Linux OS crafted for the **Surface Go 2** (`8 GB RAM`, `128 GB SSD`, `1920×1280` 10.5" touch display, Intel UHD 615, Intel AX200 Wi-Fi 6, OV7251 IR camera) — pairing a **taskbar-free Tile Mode** with a luminous **Glass Desktop Mode**, graphical **App Store + Download Installer**, studio-tuned **PipeWire Speaker DSP**, and **full AI agent live hackability**.
+A multipurpose, **touch-first** Arch Linux OS crafted for the **Surface Go 2** (`8 GB RAM`, `128 GB SSD`, `1920×1280` 10.5" touch display, Intel UHD 615, Intel AX200 Wi-Fi 6, OV7251 IR camera) — pairing a **taskbar-free Tile Mode** with a luminous **Glass Desktop Mode**, graphical **App Store + Download Installer**, studio-tuned **PipeWire Speaker DSP**, and **full AI agent live hackability**.
 
 ---
 
@@ -41,17 +41,17 @@ A lightweight (**under 512 MB RAM on idle**), multipurpose, **touch-first** Arch
 
 ---
 
-## Idle RAM Budget (< 512 MB)
+## Memory
 
-Measured on 2026-12-26 on an installed system in a virtual machine, at Tile Home with nothing open: **445 MB** as the
-side rail counts it (`MemTotal - MemAvailable`). A Surface adds its touch, Bluetooth and graphics drivers.
+Measured on 2026-12-31 on a real Surface Go 2, four minutes after a start, with a terminal open: **988 MB** in use
+(`free -m`, the same as `MemTotal - MemAvailable`).
 
-| Component | Own memory |
+| Part | About |
 |---|---|
-| Linux, systemd, NetworkManager, PipeWire, portals and the memory the kernel keeps free | ~280 MB |
-| `ashlar-shell` with Tile Home open | ~90 MB |
-| `wayfire` with its plugins | ~50 MB |
-| `keyboardpop hide` | ~3 MB (~25 MB when this was measured, before it was rewritten in Rust) |
+| Programs' own memory (`wayfire`, `ashlar-shell-host`, PipeWire, portals and so on) | 190 MB |
+| Pictures of the screen and the windows | 195 MB |
+| Blocks that drivers keep, which the kernel does not itemize. 64 MB of them were Wi-Fi buffers, now smaller | 350 MB |
+| Everything else in the kernel, and what it keeps free | the rest |
 
 `tailscaled` adds about 15 MB, and only runs once somebody has signed in to it.
 

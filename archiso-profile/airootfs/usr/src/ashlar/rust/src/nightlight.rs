@@ -183,6 +183,47 @@ pub fn warm_file() -> PathBuf {
     home(".local/state/ashlar-night-light")
 }
 
+/// In settings.json: whether Bed Mode ends by itself when it is day
+pub const BED_ENDS: &str = "bed_ends_by_day";
+/// Without a light sensor, this is the morning.
+const GET_UP: i64 = 8 * 3600;
+/// Daylight at a window. A lamp in the evening is below that.
+const BRIGHT: f64 = 250.0;
+/// A bedroom at night, also with a small lamp
+const DARK: f64 = 60.0;
+/// How long it must be bright: not just a door that opens
+const BRIGHT_S: f64 = 15.0;
+/// Bed Mode from this long ago was not switched on for now.
+const LONG_AGO_S: f64 = 1800.0;
+
+/// Finds out when Bed Mode should end, as hardly anything can be seen on such a dark screen in daylight. Whoever
+/// switches it on while it is bright wants it like that, so it has to have been dark in between.
+#[derive(Default)]
+pub struct Morning {
+    was_dark: bool,
+    bright_s: f64,
+}
+
+impl Morning {
+    /// `age` is how long ago Bed Mode was switched on, and `passed` how long ago this was asked last, in seconds.
+    pub fn is_here(&mut self, second: i64, age: f64, lux: Option<f64>, passed: f64) -> bool {
+        let second = second.rem_euclid(DAY);
+        let Some(lux) = lux else {
+            return (GET_UP..SUNSET).contains(&second) && age > (second - GET_UP) as f64;
+        };
+        self.was_dark |= lux < DARK || age > LONG_AGO_S;
+        let bright = lux >= BRIGHT && (SUNRISE - 3600..SUNSET).contains(&second);
+        self.bright_s = if bright && self.was_dark { self.bright_s + passed.min(5.0) } else { 0.0 };
+        self.bright_s >= BRIGHT_S
+    }
+}
+
+/// How long ago Bed Mode was switched on, in seconds
+pub fn bed_age() -> f64 {
+    let since = fs::metadata(bed_file()).and_then(|file| file.modified()).ok().and_then(|since| since.elapsed().ok());
+    since.map_or(0.0, |since| since.as_secs_f64())
+}
+
 /// What was there before Bed Mode: "on 648" is the mode and the backlight. The file stays until the backlight is back.
 pub fn bed_file() -> PathBuf {
     home(".local/state/ashlar-bed")
@@ -278,5 +319,23 @@ mod tests {
         assert_eq!((remembered("off 15"), remembered("bed")), (Some(("off".into(), 15)), Some(("off".into(), 0))));
         let settings = Json::parse(r#"{"night_light_mode":"on","night_light_temp":900}"#).unwrap();
         assert_eq!(Wanted::of(&settings), Wanted { mode: "on".into(), kelvins: 2500.0 });
+    }
+
+    #[test]
+    fn bed_mode_ends_in_the_morning() {
+        const HOUR: i64 = 3600;
+        let after = |hour: i64, age: f64, light: &[(f64, u32)]| {
+            let mut morning = Morning::default();
+            light.iter().any(|(lux, seconds)| (0..*seconds).any(|i| morning.is_here(hour * HOUR, age + f64::from(i), Some(*lux), 1.0)))
+        };
+        assert!(after(9, 10.0, &[(5.0, 5), (400.0, 20)]), "the curtains are opened");
+        assert!(after(9, 7.0 * 3600.0, &[(400.0, 20)]), "the device was asleep while it got bright");
+        assert!(!after(9, 10.0, &[(5.0, 5), (400.0, 8), (20.0, 2), (400.0, 8)]), "a door");
+        assert!(!after(14, 1.0, &[(900.0, 600)]), "somebody wants it now");
+        assert!(!after(23, 7200.0, &[(5.0, 5), (400.0, 60)]), "a bright lamp at night");
+        assert!(!after(11, 7200.0, &[(20.0, 600)]), "still dark behind the curtains");
+        // Without a light sensor
+        let clock = |second: i64, age: f64| Morning::default().is_here(second, age, None, 1.0);
+        assert_eq!([clock(8 * HOUR - 1, 36000.0), clock(8 * HOUR, 36000.0), clock(10 * HOUR, 3.0 * 3600.0), clock(10 * HOUR, 3600.0), clock(23 * HOUR, 80000.0)], [false, true, true, false, false]);
     }
 }

@@ -12,7 +12,8 @@
 //! These save what is wanted. One program in the background (`run`) holds the colors, moves them there together with the
 //! backlight, and ends once there is nothing to hold. It is told about changes on ashlar-nightlight.sock.
 
-use ashlar_native::nightlight::{self, BED_LEVEL, Look, MODE_S, SLIDER_S, Wanted, before_bed, bed_file, ease, from_eye, to_eye};
+use ashlar_native::light::Sensor;
+use ashlar_native::nightlight::{self, BED_LEVEL, Look, MODE_S, Morning, SLIDER_S, Wanted, before_bed, bed_file, ease, from_eye, to_eye};
 use ashlar_native::wayland::{Connection, DISPLAY, REGISTRY, numbers, reader};
 use ashlar_native::{PollFd, clock, detached, now_s, output, runtime_dir, settings, spawn, stop_on_signals, stopping, wait_for};
 use std::fs::{self, File};
@@ -171,6 +172,10 @@ struct Night {
     movement: Option<Movement>,
     /// Whether the colors were warm when it was last looked at
     warm: Option<bool>,
+    /// For the end of Bed Mode: the light in the room, and when it was last looked at
+    sensor: Option<Sensor>,
+    morning: Morning,
+    looked: f64,
 }
 
 impl Night {
@@ -212,6 +217,27 @@ impl Night {
     fn from_here(&self, lamp: Lamp) -> Lamp {
         let most = self.backlight.as_ref().map_or(1.0, |backlight| backlight.most);
         Lamp { from: to_eye(lamp.written as f64 / most), ..lamp }
+    }
+
+    /// In daylight hardly anything can be seen in Bed Mode, so it ends then, unless the user does not want that.
+    fn end_bed_by_day(&mut self) {
+        if !self.wanted.is_bed() {
+            self.morning = Morning::default();
+            return;
+        }
+        let now = now_s();
+        let passed = now - self.looked;
+        if passed < 1.0 {
+            return;
+        }
+        self.looked = now;
+        let lux = self.sensor.as_ref().and_then(Sensor::lux);
+        if self.morning.is_here(clock::second_of_day(), nightlight::bed_age(), lux, passed) && settings::load().flag(nightlight::BED_ENDS, true) {
+            settings::save("night_light_mode", before_bed().map_or("off".into(), |(mode, _)| mode).as_str());
+            self.morning = Morning::default();
+            self.follow(false);
+            spawn(&["notify-send", "-a", "Ashlar", "-t", "6000", "Bed Mode has ended", "It is day. Settings → Display can keep it on."]);
+        }
     }
 
     /// Down for Bed Mode, and up to where it was after that
@@ -277,7 +303,7 @@ impl Night {
 fn hold(listener: &UnixListener) -> bool {
     let Some(screens) = Screens::open() else { return false };
     let wanted = Wanted::load();
-    let mut night = Night { screens, backlight: Backlight::find(), wanted, goal: Look::NONE, movement: None, warm: None };
+    let mut night = Night { screens, backlight: Backlight::find(), wanted, goal: Look::NONE, movement: None, warm: None, sensor: Sensor::find(), morning: Morning::default(), looked: now_s() };
     let mut ready = false;
     let patience = now_s() + 3.0;
     while !stopping() {
@@ -291,6 +317,7 @@ fn hold(listener: &UnixListener) -> bool {
         }
         if ready {
             night.follow_mode();
+            night.end_bed_by_day();
             if night.frame().is_none() {
                 return false;
             }

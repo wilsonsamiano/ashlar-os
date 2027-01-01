@@ -12,9 +12,6 @@ pub const SENT_BY_OURS: &str = "ASHLAR_TERMINAL_SENT";
 
 /// What a word has to look like to be opened by a tap
 pub const ADDRESS: &str = r#"(?:https?|ftp|file)://[^\s<>"'`{}|\\^]*[^\s<>"'`{}|\\^.,;:!?()\[\]]"#;
-/// Solid enough to read on, and clear enough to see that it is glass
-pub const SOLID: std::ops::RangeInclusive<f64> = 50.0..=100.0;
-pub const USUAL_SOLID: f64 = 86.0;
 pub const LETTERS: std::ops::RangeInclusive<f64> = 7.0..=32.0;
 pub const USUAL_LETTERS: f64 = 12.0;
 
@@ -203,12 +200,12 @@ pub const NIGHT: Colors = Colors {
 };
 
 pub const DAY: Colors = Colors {
-    text: "#1a1f26",
+    text: "#000000",
     ground: "#fbfcfe",
     chosen: "#b9d9f5",
     all: [
-        "#1f2328", "#b3261e", "#1a7030", "#805500", "#0b57a8", "#8a2b9c", "#0e6a78", "#57606a",
-        "#66707c", "#c62b22", "#1f7a37", "#8a5c00", "#1668c7", "#9c3bb0", "#117385", "#3a424d",
+        "#1f2328", "#b3261e", "#1a7030", "#805500", "#0b57a8", "#8a2b9c", "#0e6a78", "#30363d",
+        "#434c56", "#c62b22", "#1f7a37", "#8a5c00", "#1668c7", "#9c3bb0", "#117385", "#1c2127",
     ],
 };
 

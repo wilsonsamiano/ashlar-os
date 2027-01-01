@@ -10,7 +10,8 @@ use ashlar_native::limits::{self, Account, Limit};
 use ashlar_native::settings::{self, capital};
 use ashlar_native::store::{self, Installed};
 use ashlar_native::approve::{self, Safe};
-use ashlar_native::nightlight::WITH_NIGHT_MODE;
+use ashlar_native::light::Sensor;
+use ashlar_native::nightlight::{BED_ENDS, WITH_NIGHT_MODE};
 use ashlar_native::power::ChargeLimit;
 use ashlar_native::rest;
 use ashlar_native::{clipboard, clock, disk, json::Json, output, png, power, screens, spawn, spawn_shell, theme, wallpapers};
@@ -230,23 +231,31 @@ pub fn look() -> Object {
         true
     });
 
-    let glass = gtk::slider(0.0, 100.0, 5.0, (theme::frost(&saved) * 100.0).round()).hexpand();
-    let moves = Rc::new(Cell::new(0_u32));
-    when_moved(&glass, move |glass| {
-        moves.set(moves.get() + 1);
-        let (moves, this) = (moves.clone(), moves.get());
-        // Every window gets its new glass, so not at each step of the finger.
-        gtk::once_after(180, move || {
-            if moves.get() == this {
-                gtk::in_background(move || {
-                    let _one = APPLYING.lock();
-                    let _ = Command::new("/usr/local/bin/ashlar-theme").args(["glass", &glass.to_string()]).status();
-                }, |_| ());
-            }
-        });
-    });
+    let glass = gtk::slider(0.0, 100.0, 1.0, (theme::frost(&saved) * 100.0).round()).hexpand();
+    let solid = gtk::slider(*theme::WINDOWS.start(), *theme::WINDOWS.end(), 1.0, theme::windows_solid(&saved)).hexpand();
     let small = |words: &str| gtk::label(words).class("dim-label");
-    let glass = gtk::row(8).with(&small("Clear")).with(&glass).with(&small("Frosted"));
+    // The number is there to set another device the same.
+    let pane = |slider: &Object, what: &'static str, from: &str, to: &str| {
+        let percent = gtk::label(&format!("{:.0} %", slider.slider_value())).class("percent");
+        let (shown, moves) = (percent.clone(), Rc::new(Cell::new(0_u32)));
+        when_moved(slider, move |value| {
+            shown.set_text(&format!("{value} %"));
+            moves.set(moves.get() + 1);
+            let (moves, this) = (moves.clone(), moves.get());
+            // Every window gets its new glass, so not at each step of the finger.
+            gtk::once_after(180, move || {
+                if moves.get() == this {
+                    gtk::in_background(move || {
+                        let _one = APPLYING.lock();
+                        let _ = Command::new("/usr/local/bin/ashlar-theme").args([what, &value.to_string()]).status();
+                    }, |_| ());
+                }
+            });
+        });
+        gtk::row(8).with(&small(from)).with(slider).with(&small(to)).with(&percent)
+    };
+    let glass = pane(&glass, "glass", "Clear", "Frosted");
+    let solid = pane(&solid, "windows", "Frosted", "Solid");
     let angle = Pick::new(&[("90", "USB-C side down"), ("270", "Left side down")], &or("portrait_game_transform", "90"), |angle| {
         settings::save("portrait_game_transform", angle);
     });
@@ -261,7 +270,8 @@ pub fn look() -> Object {
         .with(&group(&[
             &line("Night Mode", "Dark windows. It can also come with the night light: see Display.", &night),
             &line("Your own color", "Pick any color", &picker),
-            &line_above("Glass", &note("How much shows through"), &glass),
+            &line_above("Title bars and menus", &note("The taskbar, Start and Home have the same glass"), &glass),
+            &line_above("Windows", &note("Files, Terminal, Settings and all other apps of AshlarOS"), &solid),
         ]))
         .with(&title("Games"))
         .with(&group(&[&line("Upright games", "How you hold the device in Portrait Game Mode", &angle.list)]))
@@ -335,11 +345,14 @@ pub fn display() -> Object {
         None => page,
     };
     let together = switch(saved.flag(WITH_NIGHT_MODE, true), |on| settings::save(WITH_NIGHT_MODE, on));
+    let ends = switch(saved.flag(BED_ENDS, true), |on| settings::save(BED_ENDS, on));
+    let morning = if Sensor::find().is_some() { "As soon as it is bright around you, since a screen this dark can't be read then" } else { "At 8 in the morning, as this device has no light sensor" };
     page.with(&title("Brightness"))
         .with(&group(&[&line_above("Screen", &note("The keys and the side rail change it, too"), &brightness), &line("Automatic", "Follows the light in the room. Moving the slider teaches it what you like.", &automatic)]))
         .with(&title("Night Light"))
         .with(&group(&[
             &line("Less blue light", "Warmer colors. Bed Mode is also as dark as the screen goes.", &filter.list),
+            &line("End Bed Mode by day", morning, &ends),
             &line("Night Mode with it", "Windows turn dark when the colors get warm, and bright again after that", &together),
             &line_above("Warmth", &state, &slider),
         ]))

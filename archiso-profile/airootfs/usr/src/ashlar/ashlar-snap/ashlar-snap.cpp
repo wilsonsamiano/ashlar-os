@@ -81,13 +81,14 @@ constexpr double KEEP_VISIBLE = 140;   /* how much of a title bar has to stay on
 constexpr double SPRING_RESPONSE = 0.28;
 constexpr double SPRING_DAMPING = 0.90;
 constexpr double FADE_MS = 140.0;
-constexpr double DEFER_COMMIT_MS = 140.0;
 
 constexpr double SPLIT_MIN = 0.28;
 
 /* Zero-stretch crossfade transformer: renders both the old snapshot and the live view at
  * strict 1:1 native pixel scale (scale_x == scale_y == 1.0), clipped cleanly to the
- * animating window frame. Text and icons never stretch like rubber during snaps/resizes. */
+ * animating window frame. Text and icons never stretch like rubber during snaps/resizes.
+ * While waiting for the app's new frame (show_live_view == false), ONLY the snapshot is
+ * drawn so two mismatched copies of the window can never appear at the same time. */
 class aspect_crossfade_node_t : public wf::scene::view_2d_transformer_t {
   public:
     wayfire_toplevel_view view;
@@ -95,28 +96,34 @@ class aspect_crossfade_node_t : public wf::scene::view_2d_transformer_t {
     wf::geometry_t original_geometry{};
     wf::geometry_t displayed_geometry{};
     double overlay_alpha = 0.0;
+    bool show_live_view = false;
 
     explicit aspect_crossfade_node_t(wayfire_toplevel_view v) : view_2d_transformer_t(v), view(v) {
-        capture_current_contents();
+        capture_current_contents(false);
     }
 
-    void capture_current_contents() {
-        displayed_geometry = view->get_geometry();
-        original_geometry = displayed_geometry;
+    void capture_current_contents(bool keep_displayed = false) {
+        auto g = view->get_geometry();
+        if (!keep_displayed) displayed_geometry = g;
+        original_geometry = g;
         overlay_alpha = 0.0;
+        show_live_view = false;
+
+        auto output = view->get_output();
+        if (!output || g.width < 1 || g.height < 1) return;
 
         auto root_node = view->get_surface_root_node();
         const wf::geometry_t bbox = root_node->get_bounding_box();
-        const float scale = view->get_output()->handle->scale;
+        const float scale = output->handle->scale;
         original_buffer.allocate(wf::dimensions(original_geometry), scale,
-            wf::buffer_allocation_hints_t{.hdr_linear = view->get_output() && view->get_output()->is_hdr()});
+            wf::buffer_allocation_hints_t{.hdr_linear = output->is_hdr()});
 
         wf::render_target_t target{original_buffer};
         target.geometry = original_geometry;
         target.scale = scale;
 
         std::vector<wf::scene::render_instance_uptr> instances;
-        root_node->gen_render_instances(instances, [] (auto) {}, view->get_output());
+        root_node->gen_render_instances(instances, [] (auto) {}, output);
 
         wf::render_pass_params_t params;
         params.background_color = {0, 0, 0, 0};
@@ -177,9 +184,15 @@ class aspect_crossfade_render_instance_t : public wf::scene::render_instance_t {
     }
 
     void render(const wf::scene::render_instruction_t& data) override {
-        double oa = std::clamp(self->overlay_alpha, 0.0, 1.0);
-        double fade_out = 1.0 - (oa < 0.5 ? 2.0 * oa * oa : 1.0 - std::pow(-2.0 * oa + 2.0, 2.0) / 2.0);
-        if (fade_out <= 0.005) return;
+        if (!self->original_buffer.get_buffer()) return;
+
+        double fade_out = 1.0;
+        if (self->show_live_view) {
+            double oa = std::clamp(self->overlay_alpha, 0.0, 1.0);
+            double inv = 1.0 - oa;
+            fade_out = inv * inv * inv; /* smooth cubic ease-out */
+            if (fade_out <= 0.005) return;
+        }
 
         auto tex = wf::texture_t::from_buffer(
             self->original_buffer.get_buffer(), self->original_buffer.get_texture());
@@ -191,11 +204,17 @@ class aspect_crossfade_render_instance_t : public wf::scene::render_instance_t {
             self->original_geometry.height,
         };
         auto clipped = data.damage & self->displayed_geometry;
+        if (clipped.empty()) return;
+        if (!self->show_live_view) {
+            /* Fill any expanding edge with a subtle frosted glass tint while waiting for the app's new frame. */
+            data.pass->add_rect({0.10, 0.12, 0.16, 0.55}, data.target, self->displayed_geometry, clipped);
+        }
         data.pass->add_texture(tex, data.target, unstretched, clipped, static_cast<float>(fade_out));
     }
 };
 
-/* Wraps the child view's render instance so incoming content is also clipped to displayed_geometry. */
+/* Wraps the child view's render instance so incoming content is only drawn once the app has
+ * committed the new geometry (preventing double ghost images) and is clipped to displayed_geometry. */
 class clipped_view_render_instance_t : public wf::scene::render_instance_t {
     std::shared_ptr<aspect_crossfade_node_t> self;
     wf::scene::render_instance_uptr inner;
@@ -206,10 +225,12 @@ class clipped_view_render_instance_t : public wf::scene::render_instance_t {
 
     void schedule_instructions(std::vector<wf::scene::render_instruction_t>& instructions,
         const wf::render_target_t& target, wf::regionf_t& damage) override {
+        if (!self->show_live_view) return;
         auto clipped = damage & self->displayed_geometry;
         if (clipped.empty()) return;
+        wf::regionf_t sub_damage = clipped;
         std::vector<wf::scene::render_instruction_t> sub;
-        inner->schedule_instructions(sub, target, clipped);
+        inner->schedule_instructions(sub, target, sub_damage);
         for (auto& inst : sub) {
             inst.damage &= self->displayed_geometry;
             if (!inst.damage.empty()) instructions.push_back(std::move(inst));
@@ -318,7 +339,7 @@ class spring_move_t : public wf::custom_data_t {
     wf::output_t *output;
     std::shared_ptr<aspect_crossfade_node_t> node;
     std::shared_ptr<wf::scene::view_2d_transformer_t> move_tr;
-    std::array<double, 4> pos{}, vel{}, start_pos{}, target{};
+    std::array<double, 4> pos{}, vel{}, target{};
     wf::geometry_t target_box{};
     int target_edges = -1;
     bool size_changed = false;
@@ -387,6 +408,7 @@ class spring_move_t : public wf::custom_data_t {
         view->get_transformed_node()->begin_transform_update();
         if (node) {
             node->displayed_geometry = shown();
+            node->show_live_view = applied_ms != 0;
             node->overlay_alpha = applied_ms ?
                 std::clamp((wf::get_current_time() - applied_ms) / FADE_MS, 0.0, 1.0) : 0.0;
         } else if (move_tr) {
@@ -426,21 +448,6 @@ class spring_move_t : public wf::custom_data_t {
         pos[2] = std::max(pos[2], 1.0);
         pos[3] = std::max(pos[3], 1.0);
 
-        /* For resizes, defer the client configure until the spring is mostly settled (or timeout),
-         * keeping the GPU transform at locked 60fps with zero mid-flight reflow stutter. */
-        if (!tx_sent) {
-            double elapsed = static_cast<double>(now - started_ms);
-            double dist = 0.0, total = 0.0;
-            for (int i = 0; i < 4; i++) {
-                dist = std::max(dist, std::abs(target[i] - pos[i]));
-                total = std::max(total, std::abs(target[i] - start_pos[i]));
-            }
-            bool nearly_there = total < 1.0 || dist <= total * 0.12;
-            if (nearly_there || elapsed >= DEFER_COMMIT_MS) {
-                send_tx();
-            }
-        }
-
         bool fade_done = !size_changed || (applied_ms && (now - applied_ms) >= FADE_MS);
         bool still = tx_sent && fade_done;
         for (int i = 0; i < 4; i++) {
@@ -455,9 +462,13 @@ class spring_move_t : public wf::custom_data_t {
     }
 
   public:
+    void cancel() {
+        tx_sent = true; /* never fire a stale snap target when the user takes over the window */
+        view->erase_data<spring_move_t>(); /* deletes this */
+    }
+
     spring_move_t(wayfire_toplevel_view v) : view(v), output(v->get_output()) {
         pos = to_array(view->get_geometry());
-        start_pos = pos;
         output->render->add_effect(&on_frame, wf::OUTPUT_EFFECT_PRE);
         output->connect(&on_gone);
     }
@@ -479,7 +490,6 @@ class spring_move_t : public wf::custom_data_t {
     void go(wf::geometry_t to, int edges, std::optional<wf::geometry_t> from, wf::pointf_t speed) {
         bool restarted = started_ms != 0;
         if (from) pos = to_array(*from);
-        start_pos = pos;
         if (speed.x != 0.0 || speed.y != 0.0) vel = {speed.x, speed.y, 0.0, 0.0};
         target_box = to;
         target_edges = edges;
@@ -487,6 +497,7 @@ class spring_move_t : public wf::custom_data_t {
         size_changed = !same_size(pos, target) || !same_size(to_array(view->get_geometry()), target);
         started_ms = wf::get_current_time();
         last_ms = started_ms;
+        bool had_applied = applied_ms != 0;
         applied_ms = 0;
         tx_sent = false;
         ++serial; /* invalidate any previous tx callback */
@@ -499,10 +510,13 @@ class spring_move_t : public wf::custom_data_t {
             if (!node) {
                 node = std::make_shared<aspect_crossfade_node_t>(view);
                 view->get_transformed_node()->add_transformer(node, wf::TRANSFORMER_2D);
-            } else if (restarted) {
-                node->capture_current_contents();
+            } else if (restarted && had_applied) {
+                /* Preserve current displayed frame so retargeting mid-spring never jumps back. */
+                node->capture_current_contents(true);
             }
             show();
+            /* Send the single configure immediately so the app renders in parallel with the spring. */
+            send_tx();
         } else {
             if (node) {
                 view->get_transformed_node()->rem_transformer<aspect_crossfade_node_t>();
@@ -512,7 +526,6 @@ class spring_move_t : public wf::custom_data_t {
                 move_tr = std::make_shared<wf::scene::view_2d_transformer_t>(view);
                 view->get_transformed_node()->add_transformer(move_tr, wf::TRANSFORMER_2D, MOVE_TR_NAME);
             }
-            /* Pure moves don't reflow content — send geometry immediately. */
             send_tx();
             show();
         }
@@ -653,6 +666,9 @@ class ashlar_snap_t : public wf::plugin_interface_t, public wf::per_output_track
         [this] (wf::move_drag::drag_focus_output_signal*) {
         if (dragging || !drag->view) return;
         dragging = true;
+        if (auto moving = drag->view->get_data<spring_move_t>()) {
+            moving->cancel();
+        }
         path.start(drag->tentative_grab_position.value_or(wf::pointf_t{0, 0}));
         slot_before_drag = slot_of(drag->view);
         hide_dividers();
@@ -960,6 +976,25 @@ class ashlar_snap_t : public wf::plugin_interface_t, public wf::per_output_track
             want.y = area.y + std::round((area.height - want.height) / 2);
         }
         ev->carried_out = true;
+        if (dragging && drag->view == ev->view) {
+            /* Do not attach spring_move_t/aspect_crossfade_node_t while move-drag owns the view,
+             * otherwise two transformers fight over its position and create jumping ghost windows. */
+            if (auto moving = ev->view->get_data<spring_move_t>()) {
+                moving->cancel();
+            }
+            ev->view->erase_data<slot_data_t>();
+            ev->view->erase_data<made_room_t>();
+            auto& pending = ev->view->toplevel()->pending();
+            wf::get_core().default_wm->update_last_windowed_geometry(ev->view);
+            pending.fullscreen = false;
+            pending.tiled_edges = 0;
+            pending.geometry = want;
+            auto tx = wf::txn::transaction_t::create();
+            tx->add_object(ev->view->toplevel());
+            wf::get_core().tx_manager->schedule_transaction(std::move(tx));
+            update_soon();
+            return;
+        }
         send(ev->view, 0, want);
         if (!dragging) free_neighbour(ev->view); /* a dragged one may go to the other side next */
         update_soon();
@@ -1015,6 +1050,7 @@ class ashlar_snap_t : public wf::plugin_interface_t, public wf::per_output_track
     }
 
     void hide(output_state_t& s) {
+        clear_divider_previews(s, {s.divider ? s.divider->x : 0.0, s.divider ? s.divider->y : 0.0});
         if (s.shown) {
             wf::scene::remove_child(s.divider);
             s.shown = false;

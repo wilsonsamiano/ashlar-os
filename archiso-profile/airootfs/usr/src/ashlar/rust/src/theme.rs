@@ -30,10 +30,23 @@ pub struct Theme {
     frame: String,
     /// What the user chose in Settings: 0 is clear glass, 1 is frosted glass that hides almost everything behind it.
     frost: f64,
+    /// How solid the windows of AshlarOS are: 1 hides everything behind them.
+    windows: f64,
 }
 
 /// Until the user chooses
 pub const FROST: f64 = 0.35;
+/// Solid enough to read on, and clear enough to see that it is glass. In percent, as the user sees it.
+pub const WINDOWS: std::ops::RangeInclusive<f64> = 30.0..=100.0;
+pub const USUAL_WINDOWS: f64 = 80.0;
+/// In settings.json
+pub const SAVED_WINDOWS: &str = "windows_solid";
+
+/// How solid the windows are, in percent. Before all of them were glass, only the terminal had such a number.
+pub fn windows_solid(settings: &crate::json::Json) -> f64 {
+    let saved = settings.number(SAVED_WINDOWS).or_else(|| settings.number("terminal_solid"));
+    saved.unwrap_or(USUAL_WINDOWS).clamp(*WINDOWS.start(), *WINDOWS.end())
+}
 
 /// What the slider in Settings has saved (`glass`, 0 to 100), from 0 to 1
 pub fn frost(settings: &crate::json::Json) -> f64 {
@@ -59,6 +72,7 @@ pub fn themes() -> Vec<Theme> {
         trim: trim.into(),
         frame: frame.into(),
         frost: FROST,
+        windows: USUAL_WINDOWS / 100.0,
     };
     THEMES.into_iter().map(theme).collect()
 }
@@ -100,6 +114,7 @@ pub fn custom(color: &str) -> Theme {
         trim: glass(0.84, 0.75, 0.80),
         frame: solid(0.26, 1.0),
         frost: FROST,
+        windows: USUAL_WINDOWS / 100.0,
     }
 }
 
@@ -281,6 +296,11 @@ impl Theme {
         Theme { frost, ..self }
     }
 
+    /// The glass and the windows as they are in settings.json
+    pub fn as_saved(self, settings: &crate::json::Json) -> Theme {
+        Theme { windows: windows_solid(settings) / 100.0, ..self.with_frost(frost(settings)) }
+    }
+
     fn solid(&self, clear: f64, frosted: f64) -> f64 {
         solid(self.frost, clear, frosted)
     }
@@ -392,8 +412,8 @@ impl Theme {
             [
                 ("win", "#f0f4f9".into()),
                 ("view", "#ffffff".into()),
-                ("fg", "#1a1a1a".into()),
-                ("dim", "#5a6672".into()),
+                ("fg", "#000000".into()),
+                ("dim", "#36414c".into()),
                 ("side", "linear-gradient(180deg, #fcfdfe 0%, #dfe9f5 100%)".into()),
                 ("bar_glass", face(["#ffffff", "#e8eff8", "#d5e1f0", "#e4edf8"])),
                 ("btn", "linear-gradient(180deg, #fbfcfd 0%, #e9edf2 100%)".into()),
@@ -411,7 +431,7 @@ impl Theme {
                 ("win", "#1b232e".into()),
                 ("view", "#121921".into()),
                 ("fg", "#eef4fc".into()),
-                ("dim", "#a5b4c5".into()),
+                ("dim", "#b9c6d4".into()),
                 ("side", "linear-gradient(180deg, #26313f 0%, #1a222d 100%)".into()),
                 ("bar_glass", face(["#3a4859", "#2b3745", "#1d2733", "#283442"])),
                 ("btn", "linear-gradient(180deg, #43526a 0%, #364459 100%)".into()),
@@ -432,7 +452,9 @@ impl Theme {
             ("card_bg", pick("#ffffff", "rgba(255, 255, 255, 0.065)")),
             ("card_bd", pick("rgba(16, 28, 42, 0.12)", "rgba(180, 220, 255, 0.14)")),
             ("log_bg", pick("#ffffff", "#0d1219")),
-            ("log_fg", pick("#101c2a", "#d6e8ff")),
+            ("log_fg", pick("#000000", "#d6e8ff")),
+            // Where the next letter goes has to be seen on every glass.
+            ("caret", pick("#000000", "#ffffff")),
             ("edge", pick("rgba(40, 58, 78, 0.26)", "rgba(190, 212, 236, 0.20)")),
             // Frosted glass for the menus of windows. There is writing below them, so they are never as clear as the slider
             // allows for the shell.
@@ -495,7 +517,17 @@ impl Theme {
         words.insert("menus", fill(menus, &words));
         words.insert("controls", fill(CONTROLS, &words));
         words.insert("buttons", self.window_buttons(button));
-        soften(&fill(template, &words))
+        // The panes of our own windows are made for this softness already, and have the colors of the terminal.
+        let ground = if day { crate::terminal::DAY.ground } else { crate::terminal::NIGHT.ground };
+        let part = |clear: f64| solid(self.windows, clear, 1.0);
+        let panes = HashMap::from([
+            ("pane", format!("alpha({ground}, {:.3})", self.windows)),
+            ("pane_side", if day { "alpha(#ffffff, 0.22)".into() } else { "alpha(#ffffff, 0.035)".to_string() }),
+            ("pane_card", if day { format!("alpha(#ffffff, {:.3})", part(0.30) * 0.7) } else { "alpha(#ffffff, 0.065)".into() }),
+            ("pane_field", if day { format!("alpha(#ffffff, {:.3})", part(0.55)) } else { format!("alpha(#0c1118, {:.3})", part(0.45)) }),
+            ("pane_line", if day { "alpha(#000000, 0.34)".into() } else { "alpha(#ffffff, 0.30)".to_string() }),
+        ]);
+        fill(&soften(&fill(template, &words)), &panes)
     }
 
     pub fn gtk4_css(&self, day: bool) -> String {
@@ -614,7 +646,7 @@ mod tests {
                 let words = css.split('@').skip(1).filter(|word| !["define-color", "keyframes"].iter().any(|rule| word.starts_with(rule)));
                 assert_eq!(words.count(), 0, "{}", theme.id);
                 assert_eq!(css.matches('{').count(), css.matches('}').count());
-                assert!(css.contains(&hex(soft(parts(&theme.accent)))) && !css.contains("#ffffff"));
+                assert!(css.contains(&hex(soft(parts(&theme.accent)))) && !css.replace("alpha(#ffffff", "").contains("#ffffff"));
             }
         }
     }
@@ -691,6 +723,15 @@ mod tests {
         assert_eq!(tints[127], bytes(&theme.accent));
         assert_eq!((tints[0], tints[255]), (bytes(&shade(&theme.accent, 0.05)), bytes(&shade(&theme.accent, 0.82))));
         assert_eq!((gray([255; 3]), gray([0; 3])), (255, 0));
+    }
+
+    #[test]
+    fn windows_are_as_solid_as_the_user_wants() {
+        let saved = |text| windows_solid(&crate::json::Json::parse(text).unwrap());
+        assert_eq!([saved("{}"), saved(r#"{"terminal_solid": 50}"#), saved(r#"{"terminal_solid": 50, "windows_solid": 64}"#), saved(r#"{"windows_solid": 3}"#)], [USUAL_WINDOWS, 50.0, 64.0, 30.0]);
+        let theme = named("crystal").as_saved(&crate::json::Json::parse(r#"{"windows_solid": 64, "glass": 10}"#).unwrap());
+        assert_eq!((theme.windows, theme.frost), (0.64, 0.1));
+        assert!(theme.gtk4_css(true).contains("alpha(#fbfcfe, 0.640)") && theme.gtk4_css(false).contains("alpha(#11171f, 0.640)"));
     }
 
     #[test]

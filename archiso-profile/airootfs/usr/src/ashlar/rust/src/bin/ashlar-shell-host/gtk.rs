@@ -186,6 +186,7 @@ unsafe extern "C" {
     fn gtk_widget_get_height(widget: Ptr) -> c_int;
     fn gtk_widget_set_name(widget: Ptr, name: *const c_char);
     fn gtk_overlay_set_child(overlay: Ptr, child: Ptr);
+    fn gtk_overlay_remove_overlay(overlay: Ptr, child: Ptr);
     fn gtk_overlay_add_overlay(overlay: Ptr, child: Ptr);
     fn gtk_fixed_new() -> Ptr;
     fn gtk_fixed_put(fixed: Ptr, child: Ptr, x: f64, y: f64);
@@ -753,6 +754,9 @@ impl Object {
     }
     pub fn add_overlay(&self, child: &Object) {
         unsafe { gtk_overlay_add_overlay(self.0, child.0) }
+    }
+    pub fn remove_overlay(&self, child: &Object) {
+        unsafe { gtk_overlay_remove_overlay(self.0, child.0) }
     }
     pub fn put(&self, child: &Object, x: i32, y: i32) {
         unsafe { gtk_fixed_put(self.0, child.0, f64::from(x), f64::from(y)) }
@@ -1716,6 +1720,9 @@ pub mod app {
         fn gtk_text_buffer_set_modified(buffer: Ptr, modified: c_int);
         fn gtk_text_buffer_get_modified(buffer: Ptr) -> c_int;
         fn gtk_text_buffer_undo(buffer: Ptr);
+        fn gtk_text_buffer_begin_user_action(buffer: Ptr);
+        fn gtk_text_buffer_end_user_action(buffer: Ptr);
+        fn gtk_text_buffer_delete(buffer: Ptr, start: *mut TextIter, end: *mut TextIter);
         fn gtk_text_buffer_redo(buffer: Ptr);
         fn gtk_text_iter_get_offset(at: *const TextIter) -> c_int;
         fn gtk_native_get_surface(window: Ptr) -> Ptr;
@@ -1991,7 +1998,7 @@ pub mod app {
             let window = Object::new(adw_window_new());
             gtk_window_set_title(window.0, c(title).as_ptr());
             gtk_window_set_default_size(window.0, width, height);
-            window
+            window.class("frost")
         }
     }
 
@@ -3243,6 +3250,38 @@ pub mod app {
         }
         pub fn redo(&self) {
             unsafe { gtk_text_buffer_redo(self.0) }
+        }
+        /// Other letters in place of these in the `text_buffer`, as one step for Undo. The cursor is after them.
+        pub fn put_text(&self, (from, to): (usize, usize), text: &str) {
+            let (mut start, mut end) = (TextIter([0; 80]), TextIter([0; 80]));
+            unsafe {
+                gtk_text_buffer_begin_user_action(self.0);
+                gtk_text_buffer_get_iter_at_offset(self.0, &mut start, from as c_int);
+                gtk_text_buffer_get_iter_at_offset(self.0, &mut end, to as c_int);
+                gtk_text_buffer_delete(self.0, &mut start, &mut end);
+                gtk_text_buffer_insert(self.0, &mut start, c(text).as_ptr(), -1);
+                gtk_text_buffer_select_range(self.0, &start, &start);
+                gtk_text_buffer_end_user_action(self.0);
+            }
+        }
+        /// Puts the cursor of a `text_buffer` behind this many letters.
+        pub fn move_cursor(&self, at: usize) {
+            let mut here = TextIter([0; 80]);
+            unsafe {
+                gtk_text_buffer_get_iter_at_offset(self.0, &mut here, at as c_int);
+                gtk_text_buffer_select_range(self.0, &here, &here);
+            }
+        }
+        /// For a `scroller`: whether it also scrolls sideways when that is needed
+        pub fn scrolls_across(&self, across: bool) {
+            unsafe { gtk_scrolled_window_set_policy(self.0, if across { 1 } else { 2 }, 1) }
+        }
+        /// For a `text_view`: whether long lines go on below, and whether all letters are as wide as the others
+        pub fn writes_like(&self, wrapped: bool, same_width: bool) {
+            unsafe {
+                gtk_text_view_set_wrap_mode(self.0, if wrapped { 3 } else { 0 });
+                gtk_text_view_set_monospace(self.0, c_int::from(same_width));
+            }
         }
         /// Where the selection of the `text_buffer` begins and ends, in letters. Without one both are at the cursor.
         pub fn selection(&self) -> (usize, usize) {

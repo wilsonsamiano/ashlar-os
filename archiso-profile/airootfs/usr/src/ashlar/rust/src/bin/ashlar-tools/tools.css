@@ -29,3 +29,16 @@
 .notes-ask { padding: 8px 12px; background-color: alpha(@accent_bg_color, 0.30); }
 .notes-ask button { min-height: 42px; }
 .notes-count { font-size: 13px; opacity: 0.72; padding: 4px 14px; }
+.notes-tabs { padding: 6px 10px 0; }
+.notes-tabs button { min-height: 34px; padding: 0 12px; }
+.notes-tabs button.notes-add { min-width: 34px; padding: 0; }
+.notes-tab > button { min-width: 84px; border-radius: 8px 0 0 8px; border-right: none; }
+.notes-tab > button.notes-close { min-width: 32px; padding: 0; border-radius: 0 8px 8px 0; border-right: 1px solid alpha(currentColor, 0.20); }
+.notes-tab.here > button:not(:hover) { background-image: none; background-color: alpha(@accent_bg_color, 0.40); }
+.notes-tab.here label { font-weight: 700; }
+.notes-menu { min-width: 260px; }
+.notes-menu button { min-height: 38px; padding: 0 12px; }
+.notes-menu button.flat { background: none; border-color: transparent; box-shadow: none; }
+.notes-menu button.flat:hover { background-color: alpha(currentColor, 0.10); }
+.notes-key { font-size: 11.5px; opacity: 0.66; }
+.notes-part { font-size: 12px; opacity: 0.72; padding: 6px 12px 2px; }

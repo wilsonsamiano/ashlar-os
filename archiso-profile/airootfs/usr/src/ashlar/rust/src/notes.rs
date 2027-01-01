@@ -1,6 +1,7 @@
 //! The files of Notepad: plain text, read and written so that nothing is lost. The window is in
 //! bin/ashlar-tools/notepad.rs.
 
+use crate::json::{Json, object};
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -124,6 +125,166 @@ pub fn find(text: &str, words: &str, after: usize, back: bool) -> Option<(usize,
     at.map(|at| (at, at + words.len()))
 }
 
+/// How many of these words there are, and the text with others in their place
+pub fn replace_all(text: &str, words: &str, with: &str) -> (String, usize) {
+    let lower = |c: char| c.to_lowercase().next().unwrap_or(c);
+    let (all, wanted): (Vec<char>, Vec<char>) = (text.chars().collect(), words.chars().map(lower).collect());
+    let (mut out, mut at, mut count) = (String::with_capacity(text.len()), 0, 0);
+    while at < all.len() {
+        let is_here = !wanted.is_empty() && all[at..].len() >= wanted.len() && all[at..].iter().zip(&wanted).all(|(c, wanted)| lower(*c) == *wanted);
+        if is_here {
+            out.push_str(with);
+            at += wanted.len();
+            count += 1;
+        } else {
+            out.push(all[at]);
+            at += 1;
+        }
+    }
+    (out, count)
+}
+
+const OPEN: &str = "☐ ";
+const DONE: &str = "☑ ";
+
+/// Lines as a list to tick off: first each one gets a box, then it is ticked, and then open again.
+pub fn tick(lines: &str) -> String {
+    let all: Vec<&str> = lines.split('\n').collect();
+    let has_box = |line: &str| line.trim_start().starts_with(OPEN) || line.trim_start().starts_with(DONE);
+    let some = |line: &&str| !line.trim().is_empty() || all.len() == 1;
+    let make = all.iter().filter(|line| some(line)).any(|line| !has_box(line));
+    let finish = all.iter().any(|line| line.trim_start().starts_with(OPEN));
+    let change = |line: &&str| {
+        let (room, rest) = line.split_at(line.len() - line.trim_start().len());
+        match (make, finish) {
+            (true, _) if some(line) && !has_box(line) => format!("{room}{OPEN}{rest}"),
+            (false, true) => format!("{room}{}", rest.strip_prefix(OPEN).map_or(rest.to_string(), |rest| format!("{DONE}{rest}"))),
+            (false, false) => format!("{room}{}", rest.strip_prefix(DONE).map_or(rest.to_string(), |rest| format!("{OPEN}{rest}"))),
+            _ => line.to_string(),
+        }
+    };
+    all.iter().map(change).collect::<Vec<String>>().join("\n")
+}
+
+/// What the tab of a text is called that has no file yet: its first words
+pub fn tab_name(text: &str) -> String {
+    let start: String = text.chars().take(400).collect();
+    name_for(&start).trim_end_matches(".txt").to_string()
+}
+
+// ---- What is kept without being saved
+
+/// A tab as it was left
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Kept {
+    pub id: u64,
+    pub path: Option<PathBuf>,
+    /// The text, if it is not the same as in its file
+    pub draft: Option<String>,
+    pub style: Style,
+    /// When its file was changed last, as far as Notepad knows
+    pub changed: Option<SystemTime>,
+    /// Where the cursor was, in letters
+    pub cursor: usize,
+}
+
+/// The tabs of Notepad, in a folder that only the user can read. Each text that is not saved is a file of its own there.
+pub struct Keeper {
+    folder: PathBuf,
+}
+
+const LIST: &str = "tabs.json";
+
+/// Writes a file so that there is never half of it, also when the battery runs out.
+fn write_private(file: &Path, text: &str) -> io::Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let new = file.with_extension("new");
+    let mut out = fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&new)?;
+    out.write_all(text.as_bytes())?;
+    out.sync_all()?;
+    fs::rename(new, file)
+}
+
+impl Keeper {
+    pub fn new(folder: PathBuf) -> Keeper {
+        Keeper { folder }
+    }
+
+    fn draft(&self, id: u64) -> PathBuf {
+        self.folder.join(format!("{id}.txt"))
+    }
+
+    pub fn write_draft(&self, id: u64, text: &str) -> Result<(), String> {
+        use std::os::unix::fs::DirBuilderExt;
+        let made = fs::DirBuilder::new().recursive(true).mode(0o700).create(&self.folder);
+        made.and_then(|()| write_private(&self.draft(id), text)).map_err(|error| why(&error))
+    }
+
+    /// Which tabs there are, in their order, and which one is in front. Texts of tabs that are gone are deleted.
+    pub fn write_list(&self, tabs: &[Kept], shown: usize) -> Result<(), String> {
+        let time = |time: SystemTime| {
+            let since = time.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default();
+            format!("{}.{:09}", since.as_secs(), since.subsec_nanos())
+        };
+        let entry = |tab: &Kept| {
+            let path = tab.path.as_ref().map(|path| path.to_string_lossy().into_owned()).unwrap_or_default();
+            object([
+                ("id", (tab.id as f64).into()),
+                ("path", path.as_str().into()),
+                ("draft", tab.draft.is_some().into()),
+                ("windows", tab.style.windows.into()),
+                ("mark", tab.style.mark.into()),
+                ("changed", tab.changed.map(time).unwrap_or_default().as_str().into()),
+                ("cursor", (tab.cursor as f64).into()),
+            ])
+        };
+        let list = object([("shown", (shown as f64).into()), ("tabs", Json::List(tabs.iter().map(entry).collect()))]);
+        fs::create_dir_all(&self.folder).and_then(|()| write_private(&self.folder.join(LIST), &list.pretty())).map_err(|error| why(&error))?;
+        for (id, file) in self.drafts() {
+            if !tabs.iter().any(|tab| tab.id == id && tab.draft.is_some()) {
+                let _ = fs::remove_file(file);
+            }
+        }
+        Ok(())
+    }
+
+    fn drafts(&self) -> Vec<(u64, PathBuf)> {
+        let files = fs::read_dir(&self.folder).into_iter().flatten().flatten().map(|entry| entry.path());
+        let mut found: Vec<_> = files.filter(|file| file.extension().is_some_and(|end| end == "txt")).filter_map(|file| Some((file.file_stem()?.to_str()?.parse().ok()?, file))).collect();
+        found.sort();
+        found
+    }
+
+    /// The tabs from the last time, and which one was in front. A text that is there without being in the list comes back,
+    /// too: the device may have been switched off in between.
+    pub fn load(&self) -> (Vec<Kept>, usize) {
+        let list = fs::read_to_string(self.folder.join(LIST)).ok().and_then(|text| Json::parse(&text)).unwrap_or(Json::Null);
+        let time = |text: &str| {
+            let (seconds, parts) = text.split_once('.')?;
+            SystemTime::UNIX_EPOCH.checked_add(std::time::Duration::new(seconds.parse().ok()?, parts.parse().ok()?))
+        };
+        let mut drafts = self.drafts();
+        let mut tabs = Vec::new();
+        for entry in list.get("tabs").map(Json::list).unwrap_or_default() {
+            let id = entry.number("id").unwrap_or(0.0) as u64;
+            let at = drafts.iter().position(|(draft, _)| *draft == id);
+            let draft = at.map(|at| drafts.remove(at).1).and_then(|file| fs::read_to_string(file).ok());
+            let path = Some(entry.text("path")).filter(|path| !path.is_empty()).map(PathBuf::from);
+            tabs.push(Kept {
+                id,
+                path,
+                draft,
+                style: Style { windows: entry.flag("windows", false), mark: entry.flag("mark", false) },
+                changed: time(entry.text("changed")),
+                cursor: entry.number("cursor").unwrap_or(0.0) as usize,
+            });
+        }
+        tabs.extend(drafts.into_iter().filter_map(|(id, file)| Some(Kept { id, draft: Some(fs::read_to_string(file).ok()?), ..Kept::default() })));
+        let shown = (list.number("shown").unwrap_or(0.0) as usize).min(tabs.len().saturating_sub(1));
+        (tabs, shown)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -193,5 +354,50 @@ mod tests {
         let text = "Über alles, über";
         assert_eq!([find(text, "über", 0, false), find(text, "über", 1, false), find(text, "über", 13, false)], [Some((0, 4)), Some((12, 16)), Some((0, 4))]);
         assert_eq!([find(text, "über", 12, true), find(text, "über", 0, true), find(text, "nie", 0, false), find("", "a", 0, false)], [Some((0, 4)), Some((12, 16)), None, None]);
+    }
+
+    #[test]
+    fn replaces_words_whatever_their_case() {
+        assert_eq!(replace_all("Milk, milk and MILK", "milk", "tea"), ("tea, tea and tea".into(), 3));
+        assert_eq!(replace_all("aaa", "aa", "b"), ("ba".into(), 1));
+        assert_eq!((replace_all("Über", "ü", "U"), replace_all("same", "", "x")), (("Uber".into(), 1), ("same".into(), 0)));
+    }
+
+    #[test]
+    fn lines_become_a_list_to_tick_off() {
+        let once = tick("milk\n\n  eggs");
+        assert_eq!(once, "☐ milk\n\n  ☐ eggs");
+        assert_eq!((tick(&once), tick(&tick(&once))), ("☑ milk\n\n  ☑ eggs".into(), once));
+        assert_eq!((tick(""), tick("☑ milk\neggs")), ("☐ ".into(), "☑ milk\n☐ eggs".into()));
+    }
+
+    #[test]
+    fn tabs_come_back_without_being_saved() {
+        let folder = folder("tabs");
+        let keeper = Keeper::new(folder.join("kept"));
+        assert_eq!(keeper.load(), (vec![], 0));
+        let file = folder.join("a.txt");
+        fs::write(&file, "saved").unwrap();
+        let note = Kept { id: 1, draft: Some("only here\n漢字".into()), cursor: 4, ..Kept::default() };
+        let style = Style { windows: true, mark: false };
+        let edited = Kept { id: 2, path: Some(file.clone()), draft: Some("changed".into()), style, changed: changed(&file), cursor: 0 };
+        let saved = Kept { id: 3, path: Some(file.clone()), changed: changed(&file), ..Kept::default() };
+        for tab in [&note, &edited] {
+            keeper.write_draft(tab.id, tab.draft.as_ref().unwrap()).unwrap();
+        }
+        let all = vec![note.clone(), edited.clone(), saved.clone()];
+        keeper.write_list(&all, 1).unwrap();
+        assert_eq!(keeper.load(), (all, 1));
+        assert_eq!(fs::read_to_string(&file).unwrap(), "saved", "the file itself is only written when the user saves");
+        assert_eq!(fs::metadata(folder.join("kept/1.txt")).unwrap().permissions().mode() & 0o777, 0o600);
+        // A tab that was closed is gone for good.
+        keeper.write_list(&[edited.clone()], 0).unwrap();
+        assert!(!folder.join("kept/1.txt").exists() && keeper.load().0 == [edited]);
+        // Switched off before the list was written, or with a broken one: no text is lost.
+        keeper.write_draft(9, "late").unwrap();
+        assert_eq!(keeper.load().0.last().unwrap().draft.as_deref(), Some("late"));
+        fs::write(folder.join("kept/tabs.json"), "{").unwrap();
+        assert_eq!(keeper.load().0.iter().map(|tab| tab.draft.as_deref().unwrap()).collect::<Vec<_>>(), ["changed", "late"]);
+        fs::remove_dir_all(folder).unwrap();
     }
 }

@@ -190,3 +190,24 @@ window.csd headerbar button:not(.flat):not(.titlebutton):not(.close):not(.minimi
 window.csd headerbar button.suggested-action:not(.flat):not(.titlebutton):not(.close):not(.minimize):not(.maximize) {
     background-image: linear-gradient(180deg, rgba(255,255,255,0.75) 0%, rgba(255,255,255,0.45) 48%, rgba(255,255,255,0.25) 50%, rgba(255,255,255,0.45) 100%);
 }
+
+/* ---- The windows of AshlarOS: one pane of frosted glass, first made for the terminal. Wayfire blurs what is behind it.
+   How solid it is, is one number for all of them (Settings, or the menu of the terminal). Only the window itself has the
+   glass: a second layer on top of it would be more solid. */
+window.csd.frost { background-image: @lights@, linear-gradient(180deg, transparent @bar_1@px, @pane@ @bar_1@px); }
+window.csd.frost.maximized, window.csd.frost.fullscreen { background-image: linear-gradient(180deg, transparent @bar_1@px, @pane@ @bar_1@px); }
+window.csd.frost .ashlar-body, window.csd.frost > box > :not(headerbar), window.csd.frost > widget > :not(headerbar),
+window.csd.frost toolbarview, window.csd.frost overlay-split-view > widget, window.csd.frost .content-pane,
+window.csd.frost .view, window.csd.frost list, window.csd.frost listview, window.csd.frost gridview, window.csd.frost columnview,
+window.csd.frost textview, window.csd.frost textview text { background-color: transparent; }
+window.csd.frost .sidebar-pane, window.csd.frost .navigation-sidebar { background-image: none; background-color: transparent; }
+window.csd.frost overlay-split-view > .sidebar-pane { background-color: @pane_side@; }
+/* As a drawer it covers what is written below it. */
+window.csd.frost overlay-split-view.collapsed > .sidebar-pane { background-color: @win@; }
+window.csd.frost .card { background-color: @pane_card@; }
+window.csd.frost entry { background-color: @pane_field@; border-color: @pane_line@; }
+/* ---- Typing: the cursor is as strong as the text, in every theme */
+entry > text, spinbutton > text, textview, textview text { caret-color: @caret@; }
+textview text selection, entry > text > selection { background-color: @acc@; color: #ffffff; }
+/* Saving a file: room for its name */
+filechooser entry, window.filechooser entry, dialog.filechooser entry { min-height: 38px; min-width: 300px; font-size: 15px; padding: 0 12px; }

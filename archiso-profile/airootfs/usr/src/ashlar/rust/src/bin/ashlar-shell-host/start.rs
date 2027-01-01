@@ -1,13 +1,15 @@
 //! The Start menu of the glass desktop: programs with search on the left, places and settings on the right,
 //! and power and lock at the bottom. Typing searches, and Enter opens the first program.
-//! Holding a program, or a right click on it, uninstalls it.
+//! Holding a program or a place, or a right click on it, opens its menu: new windows, pinning, the App Store, uninstalling.
 
 use crate::gtk::{self, Align, Layer, Object, Screen, Style};
+use crate::row_menu::{Line, RowMenu};
 use crate::taskbar::app_icon;
 use crate::uninstall::Uninstaller;
 use ashlar_native::apps::{self, App, Icons};
 use ashlar_native::json::Json;
-use ashlar_native::{home, spawn_shell};
+use ashlar_native::taskbar::{Config, Pinnable};
+use ashlar_native::{home, quote_word, spawn_shell, tell_shell, tiles};
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::fs;
@@ -17,6 +19,8 @@ const ALWAYS: [&str; 6] = ["ashlar-brave", "ashlar-files", "ashlar-store", "ashl
 /// The programs that were opened last, newest first
 const RECENT_FILE: &str = ".local/state/ashlar/start-recent.json";
 const MOST_RECENT: usize = 5;
+/// Those that the user keeps at the top
+const PINNED_FILE: &str = ".config/ashlar/start-pinned.json";
 
 const LIST_WIDTH: i32 = 300;
 /// The whole menu also fits above the on-screen keyboard, so its size never changes.
@@ -49,6 +53,7 @@ pub struct Start {
     /// The ids of those that were uninstalled since Start is open
     gone: RefCell<HashSet<String>>,
     uninstaller: Rc<Uninstaller>,
+    menu: Rc<RowMenu>,
     icons: Icons,
     rows: RefCell<Vec<Object>>,
     showing_all: Cell<bool>,
@@ -68,18 +73,26 @@ impl Screen for Start {
 }
 
 fn recent() -> Vec<String> {
-    let read = fs::read_to_string(home(RECENT_FILE)).ok().and_then(|text| Json::parse(&text));
+    ids_in(RECENT_FILE).into_iter().take(MOST_RECENT).collect()
+}
+
+fn ids_in(file: &str) -> Vec<String> {
+    let read = fs::read_to_string(home(file)).ok().and_then(|text| Json::parse(&text));
     let ids = read.iter().flat_map(Json::list).filter_map(|id| match id {
         Json::Text(id) => Some(id.clone()),
         _ => None,
     });
-    ids.take(MOST_RECENT).collect()
+    ids.collect()
 }
 
 fn remember(app: &str) {
     let ids = [app.to_string()].into_iter().chain(recent().into_iter().filter(|id| id != app)).take(MOST_RECENT);
-    let ids = Json::List(ids.map(|id| id.as_str().into()).collect());
-    let file = home(RECENT_FILE);
+    write_ids(RECENT_FILE, ids.collect());
+}
+
+fn write_ids(file: &str, ids: Vec<String>) {
+    let ids = Json::List(ids.iter().map(|id| id.as_str().into()).collect());
+    let file = home(file);
     let _ = file.parent().map(fs::create_dir_all);
     if let Err(error) = fs::write(&file, ids.to_string()) {
         eprintln!("{}: {error}", file.display());
@@ -110,6 +123,7 @@ impl Start {
                     }
                 })
             },
+            menu: RowMenu::new(),
             rows: RefCell::default(),
             showing_all: Cell::new(false),
             on_closed: Box::new(on_closed),
@@ -130,6 +144,7 @@ impl Start {
         keys.on("key-pressed", move |values| {
             let escape = values[1].uint() == ESCAPE;
             if let Some(start) = me.upgrade().filter(|_| escape)
+                && !start.menu.close()
                 && !start.uninstaller.close()
             {
                 (start.on_closed)();
@@ -165,6 +180,8 @@ impl Start {
             };
             let button = gtk::button_with(&gtk::label(name).left()).class("start-place");
             self.on_click(&button, move |start| start.launch(command));
+            let row = button.clone();
+            self.on_button_hold(&button, move |start| start.place_menu(name, command, &row));
             self.places.clone().with(&button);
         }
         let power = |icon: &str, name: &str, command: &'static str| {
@@ -183,6 +200,7 @@ impl Start {
         let menu = gtk::row(8).class("start-menu").halign(Align::Start).valign(Align::End).with(&left).with(&right);
         let whole = gtk::overlay(&outside);
         whole.add_overlay(&menu);
+        whole.add_overlay(&self.menu.layer);
         whole.add_overlay(&self.uninstaller.layer);
         self.window.set_child(&whole);
     }
@@ -214,8 +232,9 @@ impl Start {
         if self.showing_all.get() {
             return (0..self.apps.len()).collect();
         }
-        let mut ids: Vec<String> = ALWAYS.map(String::from).into();
-        ids.extend(self.apps.iter().filter(|app| app.is_ai_tool()).map(|app| app.id.clone()));
+        let mut ids = ids_in(PINNED_FILE);
+        ids.extend(ALWAYS.map(String::from).into_iter().filter(|id| !ids.contains(id)).collect::<Vec<_>>());
+        ids.extend(self.apps.iter().filter(|app| app.is_ai_tool() && !ids.contains(&app.id)).map(|app| app.id.clone()).collect::<Vec<_>>());
         ids.extend(recent().into_iter().filter(|id| !ids.contains(id)).collect::<Vec<_>>());
         ids.iter().filter_map(|id| self.apps.iter().position(|app| app.id == *id)).collect()
     }
@@ -241,11 +260,97 @@ impl Start {
         let row = gtk::row(10).with(&app_icon(&self.icons.of_app(app), 28)).with(&gtk::label(&app.title).cut_off());
         let row = gtk::button_with(&row).class("start-row");
         self.on_click(&row, move |start| start.open_app(i));
-        self.on_button_hold(&row, move |start| {
+        let held = row.clone();
+        self.on_button_hold(&row, move |start| start.app_menu(i, &held));
+        row
+    }
+
+    /// A line of a menu that does something with Start
+    fn line(&self, icon: &'static str, text: &str, call: impl Fn(&Start) + 'static) -> Line {
+        let me = self.me.clone();
+        let call = move || {
+            if let Some(start) = me.upgrade() {
+                call(&start);
+            }
+        };
+        Some((icon, text.to_string(), Box::new(call)))
+    }
+
+    fn show_menu(&self, name: &str, lines: Vec<Line>, row: &Object) {
+        let layer = &self.window;
+        let (x, y) = layer.from_window(row, (f64::from(row.width()) * 0.45, 8.0));
+        self.menu.open(name, lines, (x as i32, y as i32), (layer.width(), layer.height()));
+    }
+
+    fn app_menu(&self, i: usize, row: &Object) {
+        let app = &self.apps[i];
+        let icon = self.icons.of_app(app);
+        let mut lines = vec![self.line("document-open-symbolic", "Open", move |start| start.open_app(i))];
+        for (name, command) in apps::actions(&app.id).into_iter().take(5) {
+            lines.push(self.line("tab-new-symbolic", &name, move |start| start.launch(&command)));
+        }
+        lines.push(None);
+        let on_taskbar = Config::load().find(&app.id, &app.command).is_some();
+        let pin = Pinnable::of(app, &self.icons);
+        lines.push(self.line("view-pin-symbolic", if on_taskbar { "Unpin from Taskbar" } else { "Pin to Taskbar" }, move |_| {
+            let mut config = Config::load();
+            match config.find(&pin.id, &pin.command) {
+                Some(at) => drop(config.pins.remove(at)),
+                None => config.pin(&pin),
+            }
+            if let Err(error) = config.save() {
+                eprintln!("taskbar.json: {error}");
+            }
+            // The answer comes from this very thread, so it must not wait for it.
+            std::thread::spawn(|| tell_shell("prism-bar", "pins"));
+        }));
+        let on_home = tiles::find(&tiles::load(&[]), app).is_some();
+        let pinned = app.clone();
+        lines.push(self.line("view-app-grid-symbolic", if on_home { "Remove from Home" } else { "Add to Home" }, move |_| {
+            if let Err(error) = tiles::turn(&pinned, &icon) {
+                eprintln!("tiles.json: {error}");
+            }
+            std::thread::spawn(|| tell_shell("home", "tiles"));
+        }));
+        let id = app.id.clone();
+        let on_top = ids_in(PINNED_FILE).contains(&id);
+        lines.push(self.line("go-top-symbolic", if on_top { "Don't Keep at the Top" } else { "Keep at the Top of Start" }, move |start| {
+            let mut ids = ids_in(PINNED_FILE);
+            match ids.iter().position(|other| *other == id) {
+                Some(at) => drop(ids.remove(at)),
+                None => ids.push(id.clone()),
+            }
+            write_ids(PINNED_FILE, ids);
+            start.fill();
+        }));
+        let id = app.id.clone();
+        if recent().contains(&id) {
+            lines.push(self.line("edit-clear-history-symbolic", "Forget It Was Opened", move |start| {
+                write_ids(RECENT_FILE, recent().into_iter().filter(|other| *other != id).collect());
+                start.fill();
+            }));
+        }
+        lines.push(None);
+        if let Some(file) = apps::launcher_file(&app.id) {
+            let show = format!("/usr/local/bin/ashlar-stand-in show {}", quote_word(&file.to_string_lossy()));
+            lines.push(self.line("folder-open-symbolic", "Show in Files", move |start| start.launch(&show)));
+        }
+        lines.push(self.line("user-trash-symbolic", "Uninstall…", move |start| {
             let app = &start.apps[i];
             start.uninstaller.ask(&app.id, &app.title, &app.command);
-        });
-        row
+        }));
+        self.show_menu(&app.title, lines, row);
+    }
+
+    /// The menu of Documents, Settings and the others on the right
+    fn place_menu(&self, name: &str, command: &'static str, row: &Object) {
+        let mut lines = vec![self.line("document-open-symbolic", "Open", move |start| start.launch(command))];
+        if let Some((before, folder)) = command.rsplit_once("gio open ") {
+            let (window, terminal) = (format!("{before}ashlar-files --new {folder}"), format!("{before}cd {folder} && /usr/local/bin/xdg-terminal-exec"));
+            lines.push(self.line("tab-new-symbolic", "Open in New Window", move |start| start.launch(&window)));
+            lines.push(self.line("utilities-terminal", "Open Terminal Here", move |start| start.launch(&terminal)));
+        }
+        self.show_menu(name, lines, row);
     }
 
     fn open_app(&self, i: usize) {

@@ -17,11 +17,12 @@
 //!   ashlar-autobrightness --self-test  check the movement against made-up rooms
 
 use ashlar_native::json::Json;
+use ashlar_native::light::{Sensor, entries, read_number};
 use ashlar_native::nightlight::{bed_file, from_eye, to_eye};
 use ashlar_native::{home, now_s, sleep, stop_on_signals, stopping};
 use std::fs::{self, File, OpenOptions};
 use std::os::unix::fs::FileExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -185,28 +186,6 @@ impl Control {
     }
 }
 
-fn read_number(path: &Path) -> Option<f64> {
-    fs::read_to_string(path).ok()?.trim().parse().ok()
-}
-
-fn entries(dir: &str) -> impl Iterator<Item = PathBuf> {
-    fs::read_dir(dir).into_iter().flatten().flatten().map(|entry| entry.path())
-}
-
-/// The light sensor's file, and what to multiply its number with to get lux
-fn find_sensor() -> Option<(PathBuf, f64)> {
-    entries("/sys/bus/iio/devices").find_map(|device| {
-        let lux = device.join("in_illuminance_input");
-        if read_number(&lux).is_some() {
-            return Some((lux, 1.0));
-        }
-        let raw = device.join("in_illuminance_raw");
-        read_number(&raw)?;
-        let scale = read_number(&device.join("in_illuminance_scale")).filter(|s| *s > 0.0);
-        Some((raw, scale.unwrap_or(1.0)))
-    })
-}
-
 /// The backlight's file and its highest level
 fn find_backlight() -> Option<(PathBuf, i64)> {
     let intel = PathBuf::from("/sys/class/backlight/intel_backlight");
@@ -228,10 +207,10 @@ fn write_level(file: &File, level: i64) -> bool {
 }
 
 fn follow_the_light() -> Option<()> {
-    let (sensor, scale) = find_sensor()?;
+    let sensor = Sensor::find()?;
     let (backlight, max_raw) = find_backlight()?;
     let level = || Some(read_number(&backlight)?.round() as i64);
-    let lux = || Some(read_number(&sensor)? * scale);
+    let lux = || sensor.lux();
     let file = OpenOptions::new().write(true).open(&backlight).ok()?;
 
     let mut control = Control::new(max_raw, level()?, lux().unwrap_or(50.0));

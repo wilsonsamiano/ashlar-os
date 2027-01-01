@@ -6,6 +6,7 @@
 //!   ashlar-theme wallpaper <id | picture.png | theme>   a background of AshlarOS, an own one, or the one in the theme's colors
 //!   ashlar-theme wallpapers       lists those of AshlarOS
 //!   ashlar-theme glass <0-100>    how frosted the glass is: 0 is clear
+//!   ashlar-theme windows <30-100> how solid the windows of AshlarOS are: 100 hides what is behind them
 //!   ashlar-theme restore          writes the chosen theme again, after an update
 //!   ashlar-theme list
 //!   ashlar-theme apps             only the settings of other apps
@@ -152,7 +153,7 @@ fn change_wallpaper(what: &str, find: impl Fn(&str) -> Theme) -> bool {
     if saved.text("theme") == "auto" {
         // Everything gets the color of the new one.
         let color = color_of_wallpaper(&saved, day);
-        apply(&theme::automatic(&color).with_frost(theme::frost(&saved)), day, false);
+        apply(&theme::automatic(&color).as_saved(&saved), day, false);
         return true;
     }
     if is_ours {
@@ -189,7 +190,7 @@ fn apply(theme: &Theme, day: bool, restoring: bool) {
 
     let icons = if day { "Papirus" } else { "Papirus-Dark" };
     let ini = format!(
-        "[Settings]\ngtk-application-prefer-dark-theme={}\ngtk-icon-theme-name={icons}\ngtk-decoration-layout=menu:minimize,maximize,close\n",
+        "[Settings]\ngtk-application-prefer-dark-theme={}\ngtk-icon-theme-name={icons}\ngtk-decoration-layout=menu:minimize,maximize,close\ngtk-cursor-aspect-ratio=0.1\n",
         u8::from(!day)
     );
     for (folder, css) in [(".config/gtk-3.0", theme.gtk3_css(day)), (".config/gtk-4.0", theme.gtk4_css(day))] {
@@ -263,12 +264,12 @@ fn main() -> ExitCode {
     let saved = settings();
     let kept = |key: &str, otherwise: &str| Some(saved.text(key)).filter(|text| !text.is_empty()).unwrap_or(otherwise).to_string();
     let word = |at: usize, key, otherwise| words.get(at).map_or_else(|| kept(key, otherwise), |word| word.to_string());
-    let custom = |color: &str| theme::custom(color).with_frost(theme::frost(&saved));
+    let custom = |color: &str| theme::custom(color).as_saved(&saved);
     let find = |id: &str| match id {
         "custom" => custom(&kept("custom_hex", "#47857c")),
         // The color was found when the background was chosen.
-        "auto" => theme::automatic(&kept("accent", "#5b8a47")).with_frost(theme::frost(&saved)),
-        id => theme::named(id).with_frost(theme::frost(&saved)),
+        "auto" => theme::automatic(&kept("accent", "#5b8a47")).as_saved(&saved),
+        id => theme::named(id).as_saved(&saved),
     };
     match words.first().copied().unwrap_or("list") {
         "list" => {
@@ -289,6 +290,18 @@ fn main() -> ExitCode {
             let theme = find(&kept("theme", "crystal")).with_frost(glass / 100.0);
             apply(&theme, kept("color_mode", "day") == "day", true);
         }
+        "windows" => {
+            let Some(solid) = words.get(1).and_then(|word| word.parse::<f64>().ok()).filter(|solid| theme::WINDOWS.contains(solid)) else {
+                eprintln!("Usage: ashlar-theme windows <30-100>");
+                return ExitCode::FAILURE;
+            };
+            let mut new = settings();
+            new.set(theme::SAVED_WINDOWS, solid.round().into());
+            write(&settings_file(), &new.pretty());
+            // Only the windows change, so nothing else is made again.
+            let theme = find(&kept("theme", "crystal")).as_saved(&new);
+            write(&home(".config/gtk-4.0/gtk.css"), &theme.gtk4_css(kept("color_mode", "day") == "day"));
+        }
         "wallpaper" => match words.get(1).copied() {
             Some(what) if change_wallpaper(what, find) => {}
             _ => {
@@ -305,7 +318,7 @@ fn main() -> ExitCode {
         "apply" => {
             let (id, mode) = (word(1, "theme", "crystal"), word(2, "color_mode", "day"));
             let theme = match id.as_str() {
-                "auto" => theme::automatic(&color_of_wallpaper(&saved, mode == "day")).with_frost(theme::frost(&saved)),
+                "auto" => theme::automatic(&color_of_wallpaper(&saved, mode == "day")).as_saved(&saved),
                 id => find(id),
             };
             apply(&theme, mode == "day", false);
@@ -319,14 +332,14 @@ fn main() -> ExitCode {
             let id = kept("theme", "crystal");
             let day = words[1] == "day";
             let theme = match id.as_str() {
-                "auto" => theme::automatic(&color_of_wallpaper(&saved, day)).with_frost(theme::frost(&saved)),
+                "auto" => theme::automatic(&color_of_wallpaper(&saved, day)).as_saved(&saved),
                 id => find(id),
             };
             apply(&theme, day, false);
         }
         "terminal" => app_look::set_up_ais(words.get(1) == Some(&"day")),
         _ => {
-            eprintln!("Usage: ashlar-theme <apply [theme] [day|night] | custom <#RRGGBB> [day|night] | mode <day|night> | glass <0-100> | wallpaper <name | picture.png | theme> | wallpapers | restore | list | apps | flatpak | terminal <day|night>>");
+            eprintln!("Usage: ashlar-theme <apply [theme] [day|night] | custom <#RRGGBB> [day|night] | mode <day|night> | glass <0-100> | windows <30-100> | wallpaper <name | picture.png | theme> | wallpapers | restore | list | apps | flatpak | terminal <day|night>>");
             return ExitCode::FAILURE;
         }
     }

@@ -472,6 +472,12 @@ impl Taskbar {
         }
     }
 
+    /// Start has changed what is pinned, and has written that already.
+    pub fn read_pins(&self) {
+        self.config.replace(Config::load());
+        self.show_pins();
+    }
+
     /// Changes what is pinned, saves it and shows it.
     pub fn change(&self, change: impl FnOnce(&mut Config)) {
         change(&mut self.config.borrow_mut());

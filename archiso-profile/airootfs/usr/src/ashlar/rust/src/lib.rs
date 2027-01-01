@@ -32,6 +32,7 @@ pub mod finger;
 mod finger_tables;
 pub mod games;
 pub mod json;
+pub mod light;
 pub mod limits;
 pub mod link;
 pub mod link_serve;

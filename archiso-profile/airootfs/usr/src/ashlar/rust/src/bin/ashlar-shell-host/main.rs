@@ -20,6 +20,7 @@ mod menus;
 mod panel;
 mod rail;
 mod rotate;
+mod row_menu;
 mod search;
 mod start;
 mod taskbar;
@@ -199,6 +200,12 @@ impl Shell {
         let open = self.home.borrow().is_some();
         match action {
             "close" => self.leave_home(),
+            // Start has changed what is pinned there.
+            "tiles" => {
+                if let Some(home) = self.home.borrow().as_ref() {
+                    home.read_tiles();
+                }
+            }
             // From `ashlar-autostart`: Home is ready behind the lock screen when that opens.
             "start" if open => {}
             _ if action != "start" && screen_locked() => return "ok locked".into(),
@@ -255,6 +262,11 @@ impl Shell {
         let open = self.taskbar.borrow().is_some();
         match action {
             "close" => self.close(&self.taskbar),
+            "pins" => {
+                if let Some(taskbar) = self.taskbar.borrow().as_ref() {
+                    taskbar.read_pins();
+                }
+            }
             _ if screen_locked() => return "ok locked".into(),
             // The cover is off or folded back. Attaching a keyboard brings the bar back.
             _ if cover::keyboard_away() => {

@@ -2,7 +2,7 @@
 
 use crate::apps::{App, launchable};
 use crate::home;
-use crate::json::Json;
+use crate::json::{Json, object};
 use std::fs;
 use std::io::Result;
 
@@ -41,6 +41,42 @@ pub fn save(tiles: &[Json]) -> Result<()> {
     fs::create_dir_all(home(".config/ashlar"))?;
     fs::write(&new, Json::List(tiles.to_vec()).pretty())?;
     fs::rename(new, file)
+}
+
+const PIN_COLORS: [&str; 8] =
+    ["#4d7ca8", "#437a85", "#4c7f55", "#96566a", "#a56b54", "#75659c", "#5f86a8", "#665c94"];
+
+/// The tile of an app. It keeps its color, whoever pins it.
+pub fn tile_of(app: &App, icon: &str) -> Json {
+    let color = app.id.bytes().fold(7_usize, |sum, byte| sum.wrapping_mul(31).wrapping_add(byte.into()));
+    object([
+        ("id", app.id.as_str().into()),
+        ("title", app.title.chars().take(16).collect::<String>().as_str().into()),
+        ("glyph", app.title.chars().take(1).collect::<String>().to_uppercase().as_str().into()),
+        ("color", PIN_COLORS[color % PIN_COLORS.len()].into()),
+        ("cmd", app.command.as_str().into()),
+        (if icon.starts_with('/') { "icon" } else { "icon_name" }, icon.into()),
+    ])
+}
+
+/// Where this app is on Home. Its tile may have been there from the start, with a name of its own.
+pub fn find(tiles: &[Json], app: &App) -> Option<usize> {
+    let started = |command: &str| {
+        let command = command.strip_prefix("/usr/local/bin/ashlar-desktop enter ").unwrap_or(command);
+        command.strip_prefix("/usr/local/bin/").unwrap_or(command).to_string()
+    };
+    tiles.iter().position(|tile| tile.text("id") == app.id || started(tile.text("cmd")) == started(&app.command))
+}
+
+/// Puts an app on Home, or takes it off.
+pub fn turn(app: &App, icon: &str) -> Result<()> {
+    // Also those that are hidden, as their app was removed, or they would be lost
+    let mut tiles = load(&[]);
+    match find(&tiles, app) {
+        Some(at) => drop(tiles.remove(at)),
+        None => tiles.push(tile_of(app, icon)),
+    }
+    save(&tiles)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -324,5 +360,15 @@ mod tests {
         ] {
             assert_eq!(with_taskbar(command), wanted);
         }
+    }
+
+    #[test]
+    fn finds_the_tile_of_an_app() {
+        let app = |id: &str, command: &str| App { id: id.into(), title: "Files".into(), icon: String::new(), command: command.into(), window_class: String::new(), categories: String::new() };
+        let tiles = Json::parse(DEFAULT_TILES).unwrap().list().to_vec();
+        assert_eq!(find(&tiles, &app("ashlar-files", "ashlar-files")).map(|at| tiles[at].text("id")), Some("files"));
+        assert_eq!(find(&tiles, &app("gimp", "gimp")), None);
+        let made = tile_of(&app("gimp", "gimp"), "gimp");
+        assert_eq!((made.text("icon_name"), made.text("glyph"), find(&[made.clone()], &app("gimp", "x"))), ("gimp", "F", Some(0)));
     }
 }

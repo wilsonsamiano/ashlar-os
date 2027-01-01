@@ -2,14 +2,13 @@
 
 use crate::gtk::terminal::{Color, Terminal};
 use crate::gtk::{self, Object, Screen, Style, app as window};
-use ashlar_native::terminal::{self, ADDRESS, Asked, LETTERS, SOLID, USUAL_LETTERS, USUAL_SOLID, in_order, word_at};
+use ashlar_native::terminal::{self, ADDRESS, Asked, LETTERS, USUAL_LETTERS, in_order, word_at};
 use ashlar_native::{app_look, settings, theme};
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
 // In settings.json
 const SAVED_LETTERS: &str = "terminal_letters";
-const SAVED_SOLID: &str = "terminal_solid";
 /// The room around the text, as in terminal.css
 const ROOM: (f64, f64) = (12.0, 8.0);
 
@@ -33,12 +32,13 @@ struct Look {
 /// Reads how it should look, and follows Night Mode.
 pub fn get_ready() {
     let saved = settings::load();
-    let or = |key: &str, usual: f64, range: &std::ops::RangeInclusive<f64>| saved.number(key).unwrap_or(usual).clamp(*range.start(), *range.end());
+    let letters = saved.number(SAVED_LETTERS).unwrap_or(USUAL_LETTERS).clamp(*LETTERS.start(), *LETTERS.end());
     let style = Style::new(811);
     // The theme makes windows solid below the bar. This one is glass all over, with the same light in its strip.
     style.load(&format!(
         "window.csd.term {{ background-image: {}, linear-gradient(transparent, transparent); }} \
-         window.csd.term.maximized, window.csd.term.fullscreen {{ background-image: linear-gradient(transparent, transparent); }}",
+         window.csd.term.maximized, window.csd.term.fullscreen {{ background-image: linear-gradient(transparent, transparent); }} \
+         vte-terminal.turned {{ filter: invert(1) hue-rotate(180deg); }}",
         theme::lights()
     ));
     let planned = Rc::new(Cell::new(false));
@@ -47,13 +47,14 @@ pub fn get_ready() {
             let planned = planned.clone();
             gtk::once_after(120, move || {
                 planned.set(false);
+                follow_glass();
                 follow_mode();
             });
         }
     });
     LOOK.set(Some(Rc::new(Look {
-        letters: Cell::new(or(SAVED_LETTERS, USUAL_LETTERS, &LETTERS)),
-        solid: Cell::new(or(SAVED_SOLID, USUAL_SOLID, &SOLID)),
+        letters: Cell::new(letters),
+        solid: Cell::new(theme::windows_solid(&saved)),
         style,
         _watching: watching,
     })));
@@ -68,20 +69,32 @@ fn each_tab(call: impl Fn(&Tab)) {
     windows.iter().flat_map(|window| window.tabs.borrow().clone()).for_each(|tab| call(&tab));
 }
 
-/// Shells follow Night Mode at once. What an AI chat or another program has written keeps its colors, as it would be
-/// unreadable on the other background: such a tab waits until the program has ended.
+/// The glass of all windows is one number, which can also be changed in Settings.
+fn follow_glass() {
+    let solid = theme::windows_solid(&settings::load());
+    if look().solid.replace(solid) != solid {
+        each_tab(Tab::color);
+    }
+}
+
+/// Everything follows Night Mode at once. A shell gets the other colors. An AI chat or another program goes on writing in
+/// those it began with, so its picture is turned over instead: light becomes dark, and every hue stays. That ends with the
+/// program.
 fn follow_mode() {
     thread_local!(static WAITS: Cell<bool> = const { Cell::new(false) });
     let day = !settings::is_night();
     let behind = Cell::new(false);
     each_tab(|tab| {
         if tab.day.get() == day {
+            tab.terminal.0.set_class("turned", false);
             return;
         }
         if app_look::only_shells(tab.shell.get()) {
             tab.day.set(day);
             tab.color();
+            tab.terminal.0.set_class("turned", false);
         } else {
+            tab.terminal.0.set_class("turned", true);
             behind.set(true);
         }
     });
@@ -610,15 +623,33 @@ impl Window {
             keep_letters();
             true
         });
-        let glass = gtk::slider(*SOLID.start(), *SOLID.end(), 2.0, look().solid.get());
-        glass.on("value-changed", |values| {
-            look().solid.set(values[0].object().slider_value().round());
-            settings::save(SAVED_SOLID, look().solid.get());
-            each_tab(Tab::color);
+        let size = gtk::label(&format!("{:.0}", look().letters.get())).class("term-part");
+        let shown = size.clone();
+        letters.on("value-changed", move |values| {
+            shown.set_text(&format!("{:.0}", values[0].object().slider_value()));
             true
         });
-        for (name, slider) in [("Text size", &letters), ("Glass, from clear to solid", &glass)] {
-            let _ = content.clone().with(&gtk::label(name).class("term-part").left()).with(slider);
+        let glass = gtk::slider(*theme::WINDOWS.start(), *theme::WINDOWS.end(), 1.0, look().solid.get());
+        let percent = gtk::label(&format!("{:.0} %", look().solid.get())).class("term-part");
+        let (shown, moves) = (percent.clone(), Rc::new(Cell::new(0_u32)));
+        glass.on("value-changed", move |values| {
+            let solid = values[0].object().slider_value().round();
+            shown.set_text(&format!("{solid:.0} %"));
+            look().solid.set(solid);
+            each_tab(Tab::color);
+            // This window follows the finger, and all others once it rests.
+            moves.set(moves.get() + 1);
+            let (moves, this) = (moves.clone(), moves.get());
+            gtk::once_after(180, move || {
+                if moves.get() == this {
+                    ashlar_native::spawn(&["/usr/local/bin/ashlar-theme", "windows", &format!("{solid:.0}")]);
+                }
+            });
+            true
+        });
+        for (name, value, slider) in [("Text size", &size, &letters), ("All windows, from frosted to solid", &percent, &glass)] {
+            let words = gtk::row(8).with(&gtk::label(name).class("term-part").left().hexpand()).with(value);
+            let _ = content.clone().with(&words).with(slider);
         }
         self.menu.popup_at(&content, x.round() as i32, y.round() as i32);
     }

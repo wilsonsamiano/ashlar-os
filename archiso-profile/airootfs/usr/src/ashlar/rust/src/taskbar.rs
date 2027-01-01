@@ -92,7 +92,7 @@ pub struct Pinnable {
 }
 
 impl Pinnable {
-    fn of(app: &App, icons: &Icons) -> Pinnable {
+    pub fn of(app: &App, icons: &Icons) -> Pinnable {
         let known = || icons.of_command(&app.id, &app.title, &app.command);
         Pinnable {
             id: app.id.clone(),

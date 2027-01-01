@@ -36,3 +36,8 @@ menubar, toolbar, .primary-toolbar { background-image: @bar_glass@; background-c
 statusbar { background-image: @side@; color: @dim@; }
 toolbar button { border-color: transparent; background-image: none; box-shadow: none; }
 @controls@
+/* The cursor in text is as strong as the text, and the name of a saved file has room. */
+entry, textview { caret-color: @caret@; }
+filechooser entry { min-height: 36px; font-size: 15px; }
+/* Saving a file has the field for its name in the title bar, which gets higher for it. */
+dialog headerbar entry { min-height: 36px; min-width: 420px; margin-top: 6px; margin-bottom: 6px; padding: 0px 12px; font-size: 15px; }

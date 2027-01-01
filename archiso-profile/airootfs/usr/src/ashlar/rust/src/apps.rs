@@ -128,6 +128,51 @@ pub fn launchable(command: &str, removed: &[String]) -> bool {
     !["foot", "thunar"].contains(&program.as_str()) || Path::new("/usr/bin").join(program).exists()
 }
 
+/// What a launcher starts, without places for files, like %U, and Flatpak's marks around them, @@u … @@
+fn command_of(exec: &str) -> Option<String> {
+    let words = split_words(exec)?.into_iter().filter(|word| !word.starts_with('%') && !word.starts_with("@@"));
+    let mut words: Vec<String> = words.collect();
+    // GParted cannot ask for administrator rights by itself, so AshlarOS has a script that does.
+    if words.first().is_some_and(|program| program == "/usr/bin/gparted") {
+        words[0] = "/usr/local/bin/gparted".into();
+    }
+    Some(words.iter().map(|word| quote_word(word)).collect::<Vec<_>>().join(" "))
+}
+
+/// What else an app offers in its launcher, such as a new private window: names and commands
+fn actions_in(launcher: &str) -> Vec<(String, String)> {
+    let mut actions: Vec<(String, String)> = Vec::new();
+    let mut inside = false;
+    for line in launcher.lines().map(str::trim) {
+        if line.starts_with('[') {
+            inside = line.starts_with("[Desktop Action ");
+            if inside {
+                actions.push(Default::default());
+            }
+        } else if inside && let (Some((key, value)), Some(action)) = (line.split_once('='), actions.last_mut()) {
+            match key.trim() {
+                "Name" => action.0 = value.trim().into(),
+                "Exec" => action.1 = command_of(value.trim()).unwrap_or_default(),
+                _ => {}
+            }
+        }
+    }
+    actions.retain(|(name, command)| !name.is_empty() && !command.is_empty());
+    actions
+}
+
+/// The file with the launcher of this app. The user's own counts more than the system's.
+pub fn launcher_file(id: &str) -> Option<PathBuf> {
+    let is_it = |path: &PathBuf| {
+        path.extension().is_some_and(|end| end == "desktop") && path.file_stem().is_some_and(|stem| stem.to_string_lossy().to_lowercase() == id)
+    };
+    launcher_folders().iter().rev().find_map(|folder| fs::read_dir(folder).ok()?.flatten().map(|entry| entry.path()).find(is_it))
+}
+
+pub fn actions(id: &str) -> Vec<(String, String)> {
+    launcher_file(id).and_then(|file| fs::read_to_string(file).ok()).map(|text| actions_in(&text)).unwrap_or_default()
+}
+
 pub fn read_launcher(path: &Path) -> Option<App> {
     let text = String::from_utf8_lossy(&fs::read(path).ok()?).into_owned();
     let mut values = HashMap::new();
@@ -140,14 +185,7 @@ pub fn read_launcher(path: &Path) -> Option<App> {
     if get("Name").is_empty() || hidden("NoDisplay") || hidden("Hidden") {
         return None;
     }
-    // Without places for files, like %U, and Flatpak's marks around them, @@u … @@
-    let words = split_words(get("Exec"))?.into_iter().filter(|word| !word.starts_with('%') && !word.starts_with("@@"));
-    let mut words: Vec<String> = words.collect();
-    // GParted cannot ask for administrator rights by itself, so AshlarOS has a script that does.
-    if words.first().is_some_and(|program| program == "/usr/bin/gparted") {
-        words[0] = "/usr/local/bin/gparted".into();
-    }
-    let command = words.iter().map(|word| quote_word(word)).collect::<Vec<_>>().join(" ");
+    let command = command_of(get("Exec"))?;
     let id = path.file_stem()?.to_string_lossy().to_lowercase();
     (!command.is_empty()).then(|| App {
         icon: known_icon(&id).unwrap_or(get("Icon").to_string()),
@@ -354,5 +392,13 @@ mod tests {
         ] {
             assert_eq!(launchable(command, &removed), wanted, "{command}");
         }
+    }
+
+    #[test]
+    fn finds_what_else_an_app_offers() {
+        let launcher = "[Desktop Entry]\nName=Web\nExec=web %U\nActions=new;private;\n[Desktop Action new]\nName=New Window\nName[de]=Neues Fenster\nExec=web --new %U\n\n[Desktop Action private]\nName=New Private Window\nExec=web --private\n[Desktop Action broken]\nName=Nothing\n";
+        let pair = |name: &str, command: &str| (name.to_string(), command.to_string());
+        assert_eq!(actions_in(launcher), [pair("New Window", "web --new"), pair("New Private Window", "web --private")]);
+        assert!(actions_in("[Desktop Entry]\nName=A\nExec=a").is_empty());
     }
 }

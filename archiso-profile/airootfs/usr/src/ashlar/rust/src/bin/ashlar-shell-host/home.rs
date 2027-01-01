@@ -22,8 +22,6 @@ use std::fs;
 use std::path::Path;
 use std::rc::{Rc, Weak};
 
-const PIN_COLORS: [&str; 8] =
-    ["#4d7ca8", "#437a85", "#4c7f55", "#96566a", "#a56b54", "#75659c", "#5f86a8", "#665c94"];
 const ESCAPE: u32 = 0xff1b;
 
 // GtkPositionType, the edge at which the user tries to scroll on
@@ -885,6 +883,28 @@ impl Home {
         Row { app: i, widget, pin }
     }
 
+    /// Start has put an app on Home or taken it off, and has written that already.
+    pub fn read_tiles(&self) {
+        let now = tiles::load(&apps::removed_apps());
+        let same = |one: &Json, other: &Json| ["id", "cmd"].iter().all(|key| one.text(key) == other.text(key));
+        let gone: Vec<_> = (0..self.tiles.borrow().len()).filter(|&i| !now.iter().any(|tile| same(tile, &self.tiles.borrow()[i]))).collect();
+        for i in gone.into_iter().rev() {
+            self.tiles.borrow_mut().remove(i);
+            let shown = self.shown.borrow_mut().remove(i);
+            self.grid.remove(&shown.widget);
+        }
+        for tile in now {
+            if !self.tiles.borrow().iter().any(|old| same(old, &tile)) {
+                let last = self.tiles.borrow().len();
+                self.tiles.borrow_mut().push(tile);
+                self.add_tile(last);
+            }
+        }
+        self.color_tiles();
+        self.make_room();
+        self.show_pins();
+    }
+
     fn show_pins(&self) {
         let tiles = self.tiles.borrow();
         for row in self.list.rows.get().into_iter().flatten() {
@@ -910,17 +930,8 @@ impl Home {
             let shown = self.shown.borrow_mut().remove(pinned);
             self.grid.remove(&shown.widget);
         } else {
-            let icon = self.app_icon(app);
-            let kind = if icon.starts_with('/') { "icon" } else { "icon_name" };
             let last = self.tiles.borrow().len();
-            self.tiles.borrow_mut().push(ashlar_native::json::object([
-                ("id", app.id.as_str().into()),
-                ("title", app.title.chars().take(16).collect::<String>().as_str().into()),
-                ("glyph", app.title.chars().take(1).collect::<String>().to_uppercase().as_str().into()),
-                ("color", PIN_COLORS[i % PIN_COLORS.len()].into()),
-                ("cmd", app.command.as_str().into()),
-                (kind, icon.as_str().into()),
-            ]));
+            self.tiles.borrow_mut().push(tiles::tile_of(app, &self.app_icon(app)));
             self.add_tile(last);
         }
         self.color_tiles();

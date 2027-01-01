@@ -36,3 +36,4 @@ button.wall.chosen { outline-color: currentColor; }
 .update-done { color: #5aa574; font-weight: 700; }
 .face-picture { border-radius: 14px; background-color: black; }
 .link-digits { font-size: 44px; font-weight: 700; letter-spacing: 4px; }
+.percent { min-width: 46px; font-weight: 600; font-feature-settings: "tnum"; }

@@ -1,6 +1,8 @@
 /* The theme makes the card and its buttons glass (theme/shell.css). */
 .uninstall-veil { background-color: rgba(0,0,0,0.42); }
 .uninstall-back { background-color: rgba(14,18,22,0.80); border-radius: 16px; }
+/* The menu of a program in Start: nothing of what is below may be read through it. */
+.row-menu-back { background-color: rgba(14,18,22,0.95); border-radius: 16px; }
 .uninstall-card { padding: 18px; }
 .uninstall-title { font-size: 18px; font-weight: 700; }
 .uninstall-text { font-size: 14px; }

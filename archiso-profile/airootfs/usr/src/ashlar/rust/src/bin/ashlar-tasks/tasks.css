@@ -21,8 +21,10 @@
     font-weight: 600;
 }
 .tasks-tab:checked, .tasks-sort:checked {
+    background-image: none;
     background-color: @accent_bg_color;
     color: @accent_fg_color;
+    font-weight: 700;
 }
 
 .tasks-list-frame {

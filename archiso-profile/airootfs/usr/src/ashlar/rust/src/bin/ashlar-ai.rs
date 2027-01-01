@@ -2,9 +2,11 @@
 //!
 //!   ashlar-ai install|remove|run <app>
 //!   ashlar-ai update | list
+//!   ashlar-ai limits      how much of the subscriptions is used, and when their limits start again
 //!   ashlar-ai check       asks the makers for their newest versions, and installs nothing
 
 use ashlar_native::ai_apps::{all, command_of, install, installed, newest_versions, remove, start, update_all};
+use ashlar_native::{clock, limits};
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
@@ -21,6 +23,15 @@ fn main() -> ExitCode {
             }
             Ok(())
         }
+        ["limits", ..] => {
+            for account in limits::ask() {
+                match account.limits {
+                    Some(all) => all.iter().for_each(|limit| println!("{}\t{}", limit.name(account.app), limit.about(clock::seconds()))),
+                    None => println!("{}\tdid not say", account.app),
+                }
+            }
+            Ok(())
+        }
         ["check", ..] => {
             for (app, newest) in newest_versions() {
                 match newest {
@@ -31,7 +42,7 @@ fn main() -> ExitCode {
             Ok(())
         }
         _ => {
-            println!("Usage: ashlar-ai <install|remove|run> <app> | update | list | check");
+            println!("Usage: ashlar-ai <install|remove|run> <app> | update | list | limits | check");
             return ExitCode::FAILURE;
         }
     };

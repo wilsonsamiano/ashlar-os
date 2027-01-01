@@ -56,6 +56,17 @@ fn write(time: Time, format: &str) -> String {
     String::from_utf8_lossy(&text[..size]).into_owned()
 }
 
+/// Now, in seconds since 1970
+pub fn seconds() -> i64 {
+    // SAFETY: a null pointer is allowed there.
+    unsafe { time(std::ptr::null_mut()) }
+}
+
+/// The number of the local day at this time: the next day has the next number
+pub fn day_of(seconds: i64) -> i64 {
+    (seconds + at(seconds).offset).div_euclid(86_400)
+}
+
 /// Year, month and day
 pub fn today() -> (i32, i32, i32) {
     let time = now();

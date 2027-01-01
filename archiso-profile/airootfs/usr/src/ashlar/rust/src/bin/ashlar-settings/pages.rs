@@ -6,6 +6,7 @@ use crate::wifi::WifiPanel;
 use crate::{changes, face, finger, updates};
 use ashlar_native::defaults::{self, Choice, KINDS, Kind};
 use ashlar_native::device::Device;
+use ashlar_native::limits::{self, Account, Limit};
 use ashlar_native::settings::{self, capital};
 use ashlar_native::store::{self, Installed};
 use ashlar_native::approve::{self, Safe};
@@ -899,6 +900,88 @@ fn opener(kind: &'static Kind, choice: &Choice) -> Object {
     list
 }
 
+/// The bar of one limit with its words, which change with the time
+type Shown = (Limit, Object);
+
+fn limit_line(app: &str, limit: &Limit) -> (Object, Object) {
+    let (words, bar) = (note(""), gtk::meter());
+    bar.set_meter(limit.used);
+    (line_above(&limit.name(app), &words, &bar), words)
+}
+
+/// How much of each subscription is used, and when it starts again. The AIs are only asked while this can be seen.
+fn ai_limits() -> Object {
+    const ASK_AGAIN: i64 = 180;
+    let place = gtk::column(0);
+    let state = note("Asking your AI apps…");
+    let whole = gtk::column(14).with(&title("Your Limits")).with(&state).with(&place);
+    let on_screen = Rc::new(Cell::new(false));
+    // When they were asked, what they said, and what shows it
+    let asked = Rc::new(Cell::new(0));
+    let shown: Rc<RefCell<(Option<Vec<Account>>, Option<Object>, Vec<Shown>)>> = Rc::default();
+    let write = |lines: &[Shown]| lines.iter().for_each(|(limit, words)| words.set_text(&limit.about(clock::seconds())));
+    let (seen, list) = (on_screen.clone(), place.clone());
+    let refresh = Rc::new(move || {
+        if !seen.get() {
+            return;
+        }
+        write(&shown.borrow().2);
+        if (0..ASK_AGAIN).contains(&(clock::seconds() - asked.get())) {
+            return;
+        }
+        asked.set(clock::seconds());
+        let (list, state, shown) = (list.clone(), state.clone(), shown.clone());
+        gtk::in_background(limits::ask, move |found: Vec<Account>| {
+            state.set_text(match found.is_empty() {
+                true => "Claude, Antigravity and Grok show here how much is used once they are installed.",
+                false => "Your use on all devices counts. Looking here uses nothing.",
+            });
+            let mut shown = shown.borrow_mut();
+            if shown.0.as_ref() == Some(&found) {
+                return;
+            }
+            if let Some(old) = shown.1.take() {
+                list.take_out(&old);
+            }
+            let (mut lines, mut texts) = (Vec::new(), Vec::new());
+            for account in &found {
+                for limit in account.limits.iter().flatten() {
+                    let (line, words) = limit_line(account.app, limit);
+                    lines.push(line);
+                    texts.push((limit.clone(), words));
+                }
+                if account.limits.is_none() {
+                    lines.push(fact(account.app, &note("It did not say. Open it and type /usage. You may have to sign in there first.")));
+                }
+            }
+            write(&texts);
+            if !lines.is_empty() {
+                let new = group(&lines.iter().collect::<Vec<_>>());
+                list.clone().with(&new);
+                shown.1 = Some(new);
+            }
+            (shown.0, shown.2) = (Some(found), texts);
+        });
+    });
+    let (seen, again) = (on_screen.clone(), refresh.clone());
+    place.on("map", move |_| {
+        seen.set(true);
+        again();
+        true
+    });
+    place.on("unmap", move |_| {
+        on_screen.set(false);
+        true
+    });
+    let again = refresh.clone();
+    app::when_back(move || again());
+    gtk::every(60_000, move || {
+        refresh();
+        true
+    });
+    whole
+}
+
 pub fn apps() -> Object {
     let open_store = button("Open", || spawn(&["/usr/local/bin/ashlar-store"]));
     let airborne = button("Open", || spawn(&["/usr/local/bin/airborne-voice", "open"]));
@@ -950,6 +1033,7 @@ pub fn apps() -> Object {
         .with(&title("Your AI Apps"))
         .with(&state)
         .with(&place)
+        .with(&ai_limits())
 }
 
 // ---- System

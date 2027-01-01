@@ -194,7 +194,7 @@ fn known(id: &str) -> Result<Recipe> {
 }
 
 /// Where the tools are, before all other places
-fn path() -> OsString {
+pub fn path() -> OsString {
     let own = [".local/bin", ".grok/bin", ".amp/bin", ".npm-global/bin"].map(home);
     let others = std::env::var_os("PATH").unwrap_or("/usr/local/bin:/usr/bin:/bin".into());
     std::env::join_paths(own.into_iter().chain(std::env::split_paths(&others))).unwrap_or(others)

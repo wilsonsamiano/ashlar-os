@@ -32,6 +32,7 @@ fn known_icon(name: &str) -> Option<String> {
         "notepad" | "ashlar-notepad" | "com.ashlar.notepad" => own("app-notepad.svg"),
         "ashlar-pictures" | "com.ashlar.pictures" => own("app-pictures.svg"),
         "ashlar-player" | "com.ashlar.player" => own("app-player.svg"),
+        "tasks" | "ashlar-tasks" | "com.ashlar.tasks" => own("app-tasks.svg"),
         "files" | "ashlar-files" | "com.ashlar.files" => own("app-files.svg"),
         "terminal" | "ashlar-terminal" | "com.ashlar.terminal" => own("app-terminal.svg"),
         "keyboard" | "keyboardpop" => own("app-keyboard.svg"),

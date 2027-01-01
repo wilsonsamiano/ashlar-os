@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Task Manager
+Comment=See CPU and memory usage, and force quit apps that refuse to close
+Exec=ashlar-tasks
+Icon=/usr/share/ashlar/icons/app-tasks.svg
+Categories=System;Monitor;
+Keywords=task;manager;kill;force;quit;close;process;cpu;ram;memory;freeze;hung;
+StartupWMClass=com.ashlar.Tasks

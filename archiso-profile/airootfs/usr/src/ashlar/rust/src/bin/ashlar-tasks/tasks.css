@@ -1,0 +1,104 @@
+/* Task Manager styling. Colors follow the active Ashlar theme. */
+
+.tasks-root { padding: 12px 14px 14px; }
+
+.tasks-stat {
+    padding: 10px 12px;
+    border-radius: 12px;
+    background-color: alpha(currentColor, 0.06);
+    border: 1px solid alpha(currentColor, 0.10);
+}
+.tasks-stat-label { font-size: 12px; opacity: 0.72; font-weight: 600; }
+.tasks-stat-value { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.tasks-stat progressbar trough { min-height: 5px; border-radius: 99px; background-color: alpha(currentColor, 0.12); }
+.tasks-stat progressbar progress { min-height: 5px; border-radius: 99px; background-color: @accent_bg_color; }
+
+.tasks-tab, .tasks-sort {
+    min-height: 34px;
+    padding: 0 12px;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 600;
+}
+.tasks-tab:checked, .tasks-sort:checked {
+    background-color: @accent_bg_color;
+    color: @accent_fg_color;
+}
+
+.tasks-list-frame {
+    border-radius: 12px;
+    background-color: alpha(currentColor, 0.04);
+    border: 1px solid alpha(currentColor, 0.10);
+}
+
+.tasks-col-header {
+    padding: 6px 12px;
+    border-bottom: 1px solid alpha(currentColor, 0.08);
+    font-size: 12px;
+    opacity: 0.70;
+    font-weight: 600;
+}
+
+.tasks-row {
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: transparent;
+    border: 1px solid transparent;
+    box-shadow: none;
+}
+.tasks-row:hover {
+    background-color: alpha(currentColor, 0.06);
+}
+.tasks-row.selected {
+    background-color: alpha(@accent_bg_color, 0.22);
+    border-color: alpha(@accent_bg_color, 0.55);
+}
+.tasks-row-name { font-size: 14px; font-weight: 600; }
+.tasks-row-detail { font-size: 12px; opacity: 0.68; }
+.tasks-row-badge {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 99px;
+    background-color: alpha(#e05c5c, 0.22);
+    color: #ff9c9c;
+}
+.tasks-metric {
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    min-width: 64px;
+}
+
+.tasks-empty {
+    font-size: 14px;
+    opacity: 0.68;
+    padding: 28px 16px;
+}
+
+.tasks-action-bar {
+    padding: 10px 12px;
+    border-radius: 12px;
+    background-color: alpha(currentColor, 0.06);
+    border: 1px solid alpha(currentColor, 0.10);
+}
+.tasks-status { font-size: 13px; opacity: 0.85; }
+.tasks-btn-end {
+    min-height: 38px;
+    padding: 0 16px;
+    border-radius: 10px;
+    font-weight: 600;
+}
+.tasks-btn-force {
+    min-height: 38px;
+    padding: 0 16px;
+    border-radius: 10px;
+    font-weight: 700;
+    background-color: #c93b3b;
+    color: #ffffff;
+}
+.tasks-btn-force:hover {
+    background-color: #dc4646;
+}
+.tasks-btn-force:disabled {
+    opacity: 0.4;
+}

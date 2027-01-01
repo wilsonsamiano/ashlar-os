@@ -263,6 +263,230 @@ pub fn sharper(full: f64, shown: f64, had: f64) -> Option<i32> {
     (shown > had * 1.1 && had < best - 1.0).then_some(best.ceil() as i32)
 }
 
+// ---- Cropping ----------------------------------------------------------------
+
+/// A part of an upright picture, with values from 0 to 1
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Crop {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+impl Default for Crop {
+    fn default() -> Self {
+        Self::FULL
+    }
+}
+
+impl Crop {
+    pub const FULL: Crop = Crop { x: 0.0, y: 0.0, w: 1.0, h: 1.0 };
+
+    /// The crop box in screen points for the given view
+    pub fn on_screen(self, view: View) -> (f64, f64, f64, f64) {
+        let (pw, ph) = view.size();
+        (view.x + self.x * pw, view.y + self.y * ph, self.w * pw, self.h * ph)
+    }
+
+    /// Integer pixel rectangle `(x, y, width, height)` inside an upright picture of `full` size
+    pub fn to_pixels(self, full: (i32, i32)) -> (i32, i32, i32, i32) {
+        let (fw, fh) = (full.0.max(1), full.1.max(1));
+        let x = (self.x * f64::from(fw)).round().clamp(0.0, f64::from(fw - 1)) as i32;
+        let y = (self.y * f64::from(fh)).round().clamp(0.0, f64::from(fh - 1)) as i32;
+        let w = (self.w * f64::from(fw)).round().clamp(1.0, f64::from(fw - x)) as i32;
+        let h = (self.h * f64::from(fh)).round().clamp(1.0, f64::from(fh - y)) as i32;
+        (x, y, w, h)
+    }
+
+    /// Whether this covers nearly the entire picture
+    pub fn is_full(self) -> bool {
+        self.x < 0.001 && self.y < 0.001 && self.w > 0.999 && self.h > 0.999
+    }
+
+    /// Fits the largest centered crop with pixel width/height ratio `ratio` inside the picture
+    pub fn fitted(self, full: Point, ratio: f64) -> Crop {
+        let (fw, fh) = (full.0.max(1.0), full.1.max(1.0));
+        let norm = ratio * fh / fw;
+        let (cx, cy) = (self.x + self.w / 2.0, self.y + self.h / 2.0);
+        let (mut w, mut h) = if self.w / self.h > norm { (self.h * norm, self.h) } else { (self.w, self.w / norm) };
+        if w > 1.0 {
+            w = 1.0;
+            h = (1.0 / norm).min(1.0);
+        }
+        if h > 1.0 {
+            h = 1.0;
+            w = norm.min(1.0);
+        }
+        let x = (cx - w / 2.0).clamp(0.0, 1.0 - w);
+        let y = (cy - h / 2.0).clamp(0.0, 1.0 - h);
+        Crop { x, y, w, h }
+    }
+}
+
+/// Optional width-to-height ratio lock while cropping
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Aspect {
+    Free,
+    Square,
+    R4_3,
+    R16_9,
+    R3_2,
+}
+
+impl Aspect {
+    pub const ALL: [Aspect; 5] = [Aspect::Free, Aspect::Square, Aspect::R4_3, Aspect::R16_9, Aspect::R3_2];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Aspect::Free => "Free",
+            Aspect::Square => "1:1",
+            Aspect::R4_3 => "4:3",
+            Aspect::R16_9 => "16:9",
+            Aspect::R3_2 => "3:2",
+        }
+    }
+
+    /// Pixel ratio (width / height), or `None` when free
+    pub fn ratio(self) -> Option<f64> {
+        match self {
+            Aspect::Free => None,
+            Aspect::Square => Some(1.0),
+            Aspect::R4_3 => Some(4.0 / 3.0),
+            Aspect::R16_9 => Some(16.0 / 9.0),
+            Aspect::R3_2 => Some(3.0 / 2.0),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Handle {
+    Move,
+    TopLeft,
+    Top,
+    TopRight,
+    Right,
+    BottomRight,
+    Bottom,
+    BottomLeft,
+    Left,
+}
+
+/// Which part of the crop box is at screen point `at`
+pub fn hit_crop(crop: Crop, view: View, at: Point, touch: bool) -> Option<Handle> {
+    let (x, y, w, h) = crop.on_screen(view);
+    let (l, t, r, b) = (x, y, x + w, y + h);
+    let (mx, my) = (x + w / 2.0, y + h / 2.0);
+    let reach = if touch { 28.0 } else { 18.0 };
+    let near = |px: f64, py: f64| (at.0 - px).hypot(at.1 - py) <= reach;
+    if near(l, t) { return Some(Handle::TopLeft); }
+    if near(r, t) { return Some(Handle::TopRight); }
+    if near(r, b) { return Some(Handle::BottomRight); }
+    if near(l, b) { return Some(Handle::BottomLeft); }
+    let edge = if touch { 22.0 } else { 12.0 };
+    let in_x = at.0 >= l - edge && at.0 <= r + edge;
+    let in_y = at.1 >= t - edge && at.1 <= b + edge;
+    if (at.1 - t).abs() <= edge && in_x && (at.0 - mx).abs() <= (w / 2.0).max(edge) { return Some(Handle::Top); }
+    if (at.1 - b).abs() <= edge && in_x && (at.0 - mx).abs() <= (w / 2.0).max(edge) { return Some(Handle::Bottom); }
+    if (at.0 - l).abs() <= edge && in_y && (at.1 - my).abs() <= (h / 2.0).max(edge) { return Some(Handle::Left); }
+    if (at.0 - r).abs() <= edge && in_y && (at.1 - my).abs() <= (h / 2.0).max(edge) { return Some(Handle::Right); }
+    if at.0 >= l && at.0 <= r && at.1 >= t && at.1 <= b { return Some(Handle::Move); }
+    None
+}
+
+/// Applies a normalized drag `(dx, dy)` from `start` on `handle`, keeping inside `[0, 1]` and above `min`
+pub fn drag_crop(start: Crop, handle: Handle, dx: f64, dy: f64, full: Point, ratio: Option<f64>) -> Crop {
+    let min_w = (16.0 / full.0.max(1.0)).min(1.0);
+    let min_h = (16.0 / full.1.max(1.0)).min(1.0);
+    let (mut l, mut t, mut r, mut b) = (start.x, start.y, start.x + start.w, start.y + start.h);
+    if handle == Handle::Move {
+        let nx = (start.x + dx).clamp(0.0, 1.0 - start.w);
+        let ny = (start.y + dy).clamp(0.0, 1.0 - start.h);
+        return Crop { x: nx, y: ny, w: start.w, h: start.h };
+    }
+    if matches!(handle, Handle::TopLeft | Handle::Left | Handle::BottomLeft) {
+        l = (l + dx).clamp(0.0, r - min_w);
+    }
+    if matches!(handle, Handle::TopRight | Handle::Right | Handle::BottomRight) {
+        r = (r + dx).clamp(l + min_w, 1.0);
+    }
+    if matches!(handle, Handle::TopLeft | Handle::Top | Handle::TopRight) {
+        t = (t + dy).clamp(0.0, b - min_h);
+    }
+    if matches!(handle, Handle::BottomLeft | Handle::Bottom | Handle::BottomRight) {
+        b = (b + dy).clamp(t + min_h, 1.0);
+    }
+    let Some(pixel_ratio) = ratio else {
+        return Crop { x: l, y: t, w: (r - l).max(min_w), h: (b - t).max(min_h) };
+    };
+    let norm = pixel_ratio * full.1.max(1.0) / full.0.max(1.0);
+    let (mut w, mut h) = ((r - l).max(min_w), (b - t).max(min_h));
+    match handle {
+        Handle::Left | Handle::Right => {
+            h = (w / norm).max(min_h);
+            let cy = start.y + start.h / 2.0;
+            let max_h = 1.0_f64.min((r - l) / norm);
+            if h > max_h {
+                h = max_h;
+                w = h * norm;
+            }
+            let nt = (cy - h / 2.0).clamp(0.0, 1.0 - h);
+            let (nl, nr) = if handle == Handle::Left { ((r - w).clamp(0.0, r - min_w), r) } else { (l, (l + w).clamp(l + min_w, 1.0)) };
+            Crop { x: nl, y: nt, w: nr - nl, h }
+        }
+        Handle::Top | Handle::Bottom => {
+            w = (h * norm).max(min_w);
+            let cx = start.x + start.w / 2.0;
+            let max_w = 1.0_f64.min((b - t) * norm);
+            if w > max_w {
+                w = max_w;
+                h = w / norm;
+            }
+            let nl = (cx - w / 2.0).clamp(0.0, 1.0 - w);
+            let (nt, nb) = if handle == Handle::Top { ((b - h).clamp(0.0, b - min_h), b) } else { (t, (t + h).clamp(t + min_h, 1.0)) };
+            Crop { x: nl, y: nt, w, h: nb - nt }
+        }
+        Handle::TopLeft | Handle::TopRight | Handle::BottomLeft | Handle::BottomRight => {
+            let (anchor_x, anchor_y) = match handle {
+                Handle::TopLeft => (start.x + start.w, start.y + start.h),
+                Handle::TopRight => (start.x, start.y + start.h),
+                Handle::BottomLeft => (start.x + start.w, start.y),
+                Handle::BottomRight => (start.x, start.y),
+                _ => unreachable!(),
+            };
+            let max_w = if matches!(handle, Handle::TopLeft | Handle::BottomLeft) { anchor_x } else { 1.0 - anchor_x };
+            let max_h = if matches!(handle, Handle::TopLeft | Handle::TopRight) { anchor_y } else { 1.0 - anchor_y };
+            // Follow whichever axis changed more relative to the ratio
+            if w / norm <= h {
+                h = w / norm;
+            } else {
+                w = h * norm;
+            }
+            if w > max_w {
+                w = max_w;
+                h = w / norm;
+            }
+            if h > max_h {
+                h = max_h;
+                w = h * norm;
+            }
+            w = w.max(min_w);
+            h = h.max(min_h);
+            let nx = if matches!(handle, Handle::TopLeft | Handle::BottomLeft) { anchor_x - w } else { anchor_x };
+            let ny = if matches!(handle, Handle::TopLeft | Handle::TopRight) { anchor_y - h } else { anchor_y };
+            Crop { x: nx.clamp(0.0, 1.0 - w), y: ny.clamp(0.0, 1.0 - h), w, h }
+        }
+        Handle::Move => unreachable!(),
+    }
+}
+
+/// Suggested filename when saving a cropped copy beside `original`
+pub fn cropped_name(original: &Path) -> String {
+    let stem = original.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "picture".into());
+    let ext = original.extension().map(|e| e.to_string_lossy().to_lowercase()).filter(|e| matches!(e.as_str(), "png" | "jpg" | "jpeg" | "bmp" | "tif" | "tiff")).unwrap_or_else(|| "png".into());
+    format!("{stem}-cropped.{ext}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -271,6 +495,31 @@ mod tests {
 
     fn near(a: f64, b: f64) -> bool {
         (a - b).abs() < 0.001
+    }
+
+    #[test]
+    fn crop_handles_and_clamping_work() {
+        let view = View::new(AREA, (1000.0, 600.0));
+        let crop = Crop { x: 0.2, y: 0.2, w: 0.5, h: 0.5 };
+        assert_eq!(hit_crop(crop, view, (200.0, 120.0), false), Some(Handle::TopLeft));
+        assert_eq!(hit_crop(crop, view, (700.0, 420.0), false), Some(Handle::BottomRight));
+        assert_eq!(hit_crop(crop, view, (450.0, 120.0), false), Some(Handle::Top));
+        assert_eq!(hit_crop(crop, view, (450.0, 270.0), false), Some(Handle::Move));
+        assert_eq!(hit_crop(crop, view, (50.0, 50.0), false), None);
+
+        let moved = drag_crop(crop, Handle::Move, 0.9, 0.9, (1000.0, 600.0), None);
+        assert!(near(moved.x, 0.5) && near(moved.y, 0.5));
+        assert!(near(moved.w, 0.5) && near(moved.h, 0.5));
+
+        let sq = Crop::FULL.fitted((1600.0, 800.0), 1.0);
+        assert!(near(sq.w, 0.5) && near(sq.h, 1.0) && near(sq.x, 0.25));
+        assert_eq!(sq.to_pixels((1600, 800)), (400, 0, 800, 800));
+
+        let locked = drag_crop(sq, Handle::BottomRight, 0.1, 0.1, (1600.0, 800.0), Some(1.0));
+        let (_, _, pw, ph) = locked.to_pixels((1600, 800));
+        assert!((pw - ph).abs() <= 1, "expected square, got {pw}x{ph}");
+        assert_eq!(cropped_name(Path::new("/tmp/photo.jpg")), "photo-cropped.jpg");
+        assert_eq!(cropped_name(Path::new("/tmp/icon.webp")), "icon-cropped.png");
     }
 
     #[test]

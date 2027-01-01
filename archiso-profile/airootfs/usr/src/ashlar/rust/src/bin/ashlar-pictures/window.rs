@@ -5,7 +5,7 @@ use crate::gtk::app::{self as window, clipboard, pick_picture};
 use crate::gtk::{self, Align, Fit, Object, Screen, Touch};
 use crate::reader::{Done, Film, Reader, SCREEN};
 use ashlar_native::files::{self, Undo};
-use ashlar_native::pictures::{self, Act, Fingers, Point, View};
+use ashlar_native::pictures::{self, Act, Aspect, Crop, Fingers, Handle, Point, View};
 use ashlar_native::png;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -57,6 +57,10 @@ struct Window {
     empty_text: Object,
     bar: Object,
     floating: Object,
+    crop_area: Object,
+    crop_bar: Object,
+    crop_size: Object,
+    ratio_buttons: RefCell<Vec<(Aspect, Object)>>,
     toasts: Object,
     all: RefCell<Vec<PathBuf>>,
     at: Cell<usize>,
@@ -79,6 +83,11 @@ struct Window {
     reader: Reader,
     film: RefCell<Option<Film>>,
     busy: Cell<bool>,
+    cropping: Cell<bool>,
+    crop: Cell<Crop>,
+    aspect: Cell<Aspect>,
+    crop_drag: Cell<Option<(usize, Handle, Point, Crop)>>,
+    undo_count: Cell<u32>,
 }
 
 impl Screen for Window {
@@ -93,6 +102,12 @@ impl Window {
         let layers = gtk::overlay(&room).class("pictures-stage").clipped();
         Rc::new_cyclic(|me: &Weak<Window>| {
             let done = me.clone();
+            let draw = me.clone();
+            let crop_area = window::drawing(move |pen, width, height| {
+                if let Some(window) = draw.upgrade() {
+                    window.draw_crop(pen, width, height);
+                }
+            });
             Window {
                 me: me.clone(),
                 window: RefCell::default(),
@@ -105,6 +120,10 @@ impl Window {
                 empty_text: gtk::label("").class("pictures-empty").wrapped().lines_centered(),
                 bar: window::wrapping_row(6).class("pictures-bar"),
                 floating: window::wrapping_row(6).class("pictures-bar").class("floating"),
+                crop_area,
+                crop_bar: window::wrapping_row(6).class("pictures-crop-bar"),
+                crop_size: gtk::label("").class("crop-size"),
+                ratio_buttons: RefCell::default(),
                 toasts: window::toasts(&layers),
                 layers,
                 stage: gtk::fixed().clipped(),
@@ -130,6 +149,11 @@ impl Window {
                 }),
                 film: RefCell::default(),
                 busy: Cell::new(false),
+                cropping: Cell::new(false),
+                crop: Cell::new(Crop::FULL),
+                aspect: Cell::new(Aspect::Free),
+                crop_drag: Cell::new(None),
+                undo_count: Cell::new(0),
             }
         })
     }
@@ -141,6 +165,8 @@ impl Window {
         }
         // On top, or the window would have to be as large as the picture.
         self.layers.add_overlay(&self.stage);
+        self.crop_area.show(false);
+        self.layers.add_overlay(&self.crop_area);
         let open = gtk::button("Open a Picture…").class("suggested-action");
         self.on_click(&open, Window::open);
         let _ = self.empty.clone().with(&self.empty_text).with(&open);
@@ -151,11 +177,14 @@ impl Window {
         self.layers.add_overlay(&self.floating.clone().valign(Align::End));
         self.fill(&self.bar, false);
         self.fill(&self.floating, true);
+        self.fill_crop_bar();
+        self.crop_bar.show(false);
         self.room.on("resize", self.handler(|window, values| {
             window.resized((f64::from(values[1].int()).max(1.0), f64::from(values[2].int()).max(1.0)));
         }));
         self.listen();
-        gtk::column(0).with(&self.toasts).with(&self.bar)
+        self.listen_crop();
+        gtk::column(0).with(&self.toasts).with(&self.bar).with(&self.crop_bar)
     }
 
     fn fill(&self, bar: &Object, floats: bool) {
@@ -173,6 +202,7 @@ impl Window {
             window.toggle_zoom((area.0 / 2.0, area.1 / 2.0));
         });
         button("object-rotate-right-symbolic", "Turn", "To the right (R)", Window::turn);
+        button("edit-select-symbolic", "Crop", "Crop the picture (C)", Window::start_crop);
         if floats {
             button("view-restore-symbolic", "Window", "Back to the window (Esc)", |window| window.fill_screen(false));
         } else {
@@ -361,6 +391,14 @@ impl Window {
         if held & ALT != 0 {
             return false;
         }
+        if self.cropping.get() {
+            match key {
+                0xff1b => self.cancel_crop(),
+                0xff0d | 0xff8d => self.save_crop(true),
+                _ => return false,
+            }
+            return true;
+        }
         match key {
             0xff51 | 0xff55 => self.go(-1),                       // Left, Page Up
             0xff53 | 0xff56 | 0x20 => self.go(1),                 // Right, Page Down, the space bar
@@ -370,6 +408,7 @@ impl Window {
             0x2d | 0xffad => self.zoom(middle, 0.8),
             0x30 | 0xffb0 => self.zoom(middle, 0.0001),
             0x66 | 0x46 | 0xffc8 => self.fill_screen(!self.is_full()), // F, F11
+            0x63 | 0x43 => self.start_crop(),                     // C
             0x72 | 0x52 => self.turn(),
             0xffff => self.delete(),
             0xff1b if self.is_full() => self.fill_screen(false),
@@ -481,6 +520,19 @@ impl Window {
         if let Some(Move::Slide { then, .. }) = self.moving.take() {
             self.slide.set(0.0);
             self.step(then);
+        }
+        if self.cropping.get() {
+            let view = if let Some(path) = self.current()
+                && let Some(Some(picture)) = self.shown.borrow().get(&path)
+            {
+                View::new(area, self.upright(&path, picture))
+            } else {
+                self.view.get().resized(area)
+            };
+            self.view.set(view);
+            self.draw();
+            self.crop_area.redraw();
+            return;
         }
         self.view.set(self.view.get().resized(area));
         self.draw();
@@ -647,10 +699,353 @@ impl Window {
         if let Some(frame) = &*self.frame.borrow() {
             frame.show_bar(!full);
         }
+        if self.cropping.get() {
+            self.bar.show(false);
+            self.floating.show(false);
+            return;
+        }
         self.bar.show(!full);
         self.floating.show(full);
         // They leave by themselves, so that only the picture is there.
         self.tapped();
+    }
+
+    // ---- Cropping
+
+    fn fill_crop_bar(&self) {
+        let mut buttons = Vec::new();
+        for aspect in Aspect::ALL {
+            let button = gtk::button(aspect.label()).class("ratio").never_focused();
+            button.set_class("chosen", aspect == Aspect::Free);
+            let me = self.me.clone();
+            button.on("clicked", move |_| {
+                if let Some(window) = me.upgrade() {
+                    window.set_aspect(aspect);
+                }
+                true
+            });
+            let _ = self.crop_bar.clone().wrap(&button);
+            buttons.push((aspect, button));
+        }
+        self.ratio_buttons.replace(buttons);
+        let _ = self.crop_bar.clone().wrap(&self.crop_size);
+        let _ = self.crop_bar.clone().wrap(&gtk::column(0).class("crop-sep"));
+        let action = |icon: &str, text: &str, about: &str, primary: bool, call: fn(&Window)| {
+            let child = gtk::row(6).centered().with(&gtk::icon_or(icon, 16, "•")).with(&gtk::label(text));
+            let button = gtk::button_with(&child).never_focused().tooltip(about);
+            if primary {
+                button.set_class("suggested-action", true);
+            }
+            self.on_click(&button, call);
+            let _ = self.crop_bar.clone().wrap(&button);
+            button
+        };
+        action("view-refresh-symbolic", "Reset", "Reset to the whole picture", false, Window::reset_crop);
+        action("window-close-symbolic", "Cancel", "Cancel cropping (Esc)", false, Window::cancel_crop);
+        action("document-save-as-symbolic", "Save as…", "Save the cropped picture as a new file", false, |window| window.save_crop(false));
+        action("object-select-symbolic", "Save", "Save the cropped picture (Enter)", true, |window| window.save_crop(true));
+    }
+
+    fn listen_crop(&self) {
+        let me = self.me.clone();
+        gtk::on_touch(&self.crop_area, move |touch, finger, at| {
+            let Some(window) = me.upgrade() else { return };
+            let Some(whole) = window.window.borrow().clone() else { return };
+            window.crop_touched(touch, finger, window.crop_area.from_window(&whole, at), true);
+        });
+        let mouse = gtk::drag_gesture();
+        mouse.on("drag-begin", self.handler(|window, values| {
+            if !values[0].object().is_finger() {
+                let at = (values[1].double(), values[2].double());
+                window.mouse_from.set(at);
+                window.crop_touched(Touch::Down, MOUSE, at, false);
+            }
+        }));
+        let moved = |touch: Touch| {
+            self.handler(move |window: &Window, values| {
+                if !values[0].object().is_finger() {
+                    let from = window.mouse_from.get();
+                    window.crop_touched(touch, MOUSE, (from.0 + values[1].double(), from.1 + values[2].double()), false);
+                }
+            })
+        };
+        mouse.on("drag-update", moved(Touch::Move));
+        mouse.on("drag-end", moved(Touch::Up));
+        self.crop_area.add_controller(mouse);
+    }
+
+    fn crop_touched(&self, touch: Touch, finger: usize, at: Point, is_touch: bool) {
+        if !self.cropping.get() {
+            return;
+        }
+        match touch {
+            Touch::Down => {
+                if self.crop_drag.get().is_some() {
+                    return;
+                }
+                if let Some(handle) = pictures::hit_crop(self.crop.get(), self.view.get(), at, is_touch) {
+                    self.crop_drag.set(Some((finger, handle, at, self.crop.get())));
+                }
+            }
+            Touch::Move => {
+                let Some((active, handle, start_at, start_crop)) = self.crop_drag.get() else { return };
+                if active != finger {
+                    return;
+                }
+                let view = self.view.get();
+                let (pw, ph) = view.size();
+                if pw <= 1.0 || ph <= 1.0 {
+                    return;
+                }
+                let Some(full) = self.current_upright() else { return };
+                let (dx, dy) = ((at.0 - start_at.0) / pw, (at.1 - start_at.1) / ph);
+                self.crop.set(pictures::drag_crop(start_crop, handle, dx, dy, full, self.aspect.get().ratio()));
+                self.update_crop_size();
+                self.crop_area.redraw();
+            }
+            Touch::Up => {
+                if self.crop_drag.get().is_some_and(|(active, ..)| active == finger) {
+                    self.crop_drag.set(None);
+                }
+            }
+        }
+    }
+
+    fn current_upright(&self) -> Option<Point> {
+        let path = self.current()?;
+        let shown = self.shown.borrow();
+        let picture = shown.get(&path)?.as_ref()?;
+        Some(self.upright(&path, picture))
+    }
+
+    fn start_crop(&self) {
+        if self.busy.get() || self.cropping.get() {
+            return;
+        }
+        let Some(full) = self.current_upright() else { return };
+        if self.film.borrow().is_some() {
+            return self.toasts.add_toast("Animated pictures cannot be cropped.");
+        }
+        self.catch();
+        self.moving.set(None);
+        self.slide.set(0.0);
+        self.view.set(View::new(self.view.get().area, full));
+        self.draw();
+        self.crop.set(Crop::FULL);
+        self.aspect.set(Aspect::Free);
+        self.crop_drag.set(None);
+        self.mark_aspect();
+        self.update_crop_size();
+        self.cropping.set(true);
+        self.bar.show(false);
+        self.floating.show(false);
+        self.crop_bar.show(true);
+        self.crop_area.show(true);
+        self.crop_area.redraw();
+    }
+
+    fn cancel_crop(&self) {
+        if !self.cropping.replace(false) {
+            return;
+        }
+        self.crop_drag.set(None);
+        self.crop_area.show(false);
+        self.crop_bar.show(false);
+        let full = self.is_full();
+        self.bar.show(!full);
+        self.floating.show(full);
+    }
+
+    fn reset_crop(&self) {
+        self.crop.set(Crop::FULL);
+        self.aspect.set(Aspect::Free);
+        self.mark_aspect();
+        self.update_crop_size();
+        self.crop_area.redraw();
+    }
+
+    fn set_aspect(&self, aspect: Aspect) {
+        self.aspect.set(aspect);
+        self.mark_aspect();
+        if let Some(ratio) = aspect.ratio()
+            && let Some(full) = self.current_upright()
+        {
+            self.crop.set(self.crop.get().fitted(full, ratio));
+            self.update_crop_size();
+        }
+        self.crop_area.redraw();
+    }
+
+    fn mark_aspect(&self) {
+        let now = self.aspect.get();
+        for (aspect, button) in self.ratio_buttons.borrow().iter() {
+            button.set_class("chosen", *aspect == now);
+        }
+    }
+
+    fn update_crop_size(&self) {
+        let Some(full) = self.current_upright() else { return self.crop_size.set_text("") };
+        let (_, _, w, h) = self.crop.get().to_pixels((full.0 as i32, full.1 as i32));
+        self.crop_size.set_text(&format!("{w} × {h}"));
+    }
+
+    fn draw_crop(&self, pen: &window::Pen, _width: f64, _height: f64) {
+        if !self.cropping.get() {
+            return;
+        }
+        let view = self.view.get();
+        let (pw, ph) = view.size();
+        let (px, py) = (view.x, view.y);
+        let (cx, cy, cw, ch) = self.crop.get().on_screen(view);
+
+        // Dim outside the crop box
+        pen.color([0.0, 0.0, 0.0, 0.56]);
+        if cy > py { pen.rectangle(px, py, pw, cy - py); }
+        if py + ph > cy + ch { pen.rectangle(px, cy + ch, pw, (py + ph) - (cy + ch)); }
+        if cx > px { pen.rectangle(px, cy, cx - px, ch); }
+        if px + pw > cx + cw { pen.rectangle(cx + cw, cy, (px + pw) - (cx + cw), ch); }
+
+        // Subtle rule-of-thirds grid
+        if cw > 48.0 && ch > 48.0 {
+            pen.color([1.0, 1.0, 1.0, 0.34]);
+            for part in [1.0 / 3.0, 2.0 / 3.0] {
+                pen.line(&[(cx + cw * part, cy), (cx + cw * part, cy + ch)], 1.0);
+                pen.line(&[(cx, cy + ch * part), (cx + cw, cy + ch * part)], 1.0);
+            }
+        }
+
+        // Crisp border
+        pen.color([1.0, 1.0, 1.0, 0.88]);
+        pen.frame(cx, cy, cw, ch, 1.2);
+
+        // Rounded corner L-brackets with subtle shadow so they read on any photo
+        let arm = 22.0_f64.min(cw / 3.0).min(ch / 3.0).max(8.0);
+        let corners = [
+            [(cx, cy + arm), (cx, cy), (cx + arm, cy)],
+            [(cx + cw - arm, cy), (cx + cw, cy), (cx + cw, cy + arm)],
+            [(cx + cw, cy + ch - arm), (cx + cw, cy + ch), (cx + cw - arm, cy + ch)],
+            [(cx + arm, cy + ch), (cx, cy + ch), (cx, cy + ch - arm)],
+        ];
+        for (color, width) in [([0.0, 0.0, 0.0, 0.45], 5.6), ([1.0, 1.0, 1.0, 0.98], 3.2)] {
+            pen.color(color);
+            for corner in &corners {
+                pen.line(corner, width);
+            }
+            // Centered edge grab bars when there is room
+            let bar = 12.0;
+            if cw > 76.0 {
+                pen.line(&[(cx + cw / 2.0 - bar, cy), (cx + cw / 2.0 + bar, cy)], width);
+                pen.line(&[(cx + cw / 2.0 - bar, cy + ch), (cx + cw / 2.0 + bar, cy + ch)], width);
+            }
+            if ch > 76.0 {
+                pen.line(&[(cx, cy + ch / 2.0 - bar), (cx, cy + ch / 2.0 + bar)], width);
+                pen.line(&[(cx + cw, cy + ch / 2.0 - bar), (cx + cw, cy + ch / 2.0 + bar)], width);
+            }
+        }
+
+        // Live dimension badge
+        if let Some(full) = self.current_upright() {
+            let (_, _, w, h) = self.crop.get().to_pixels((full.0 as i32, full.1 as i32));
+            let text = format!("{w} × {h}");
+            pen.letters(12.0);
+            let tw = pen.width_of(&text);
+            let (bw, bh) = (tw + 16.0, 24.0);
+            let bx = (cx + (cw - bw) / 2.0).clamp(px + 4.0, (px + pw - bw - 4.0).max(px + 4.0));
+            let by = if ch > 56.0 { cy + ch - bh - 10.0 } else { cy + ch + 8.0 };
+            pen.color([0.05, 0.07, 0.10, 0.72]);
+            pen.pill(bx, by, bw, bh, 12.0);
+            pen.color([1.0, 1.0, 1.0, 0.96]);
+            pen.text(&text, bx + bw / 2.0, by + 16.0, 0.5);
+        }
+    }
+
+    fn save_crop(&self, overwrite: bool) {
+        let Some(path) = self.current().filter(|_| !self.busy.get()) else { return };
+        let (turns, crop) = (self.turned(&path), self.crop.get());
+        if overwrite {
+            if crop.is_full() && turns == 0 {
+                self.cancel_crop();
+                return self.toasts.add_toast("Nothing to crop.");
+            }
+            self.write_crop(path.clone(), path, turns, crop, true);
+        } else if let Some(window) = &*self.window.borrow() {
+            let me = self.me.clone();
+            let suggested = pictures::cropped_name(&path);
+            window::pick_place(window, "Save Cropped Picture", &suggested, move |dest| {
+                if let Some(window) = me.upgrade() {
+                    window.write_crop(path, dest, turns, crop, false);
+                }
+            });
+        }
+    }
+
+    fn write_crop(&self, from: PathBuf, to: PathBuf, turns: u8, crop: Crop, overwrite: bool) {
+        self.busy.set(true);
+        let id = self.undo_count.get() + 1;
+        self.undo_count.set(id);
+        let backup = overwrite.then(|| ashlar_native::runtime_dir().join(format!("ashlar-crop-undo-{}-{id}", std::process::id())));
+        let (from_bg, to_bg, backup_bg) = (from.clone(), to.clone(), backup.clone());
+        let me = self.me.clone();
+        gtk::in_background(
+            move || {
+                if let Some(bak) = &backup_bg {
+                    let _ = std::fs::copy(&from_bg, bak);
+                }
+                let result = window::crop_picture(&from_bg, &to_bg, turns, crop);
+                if result.is_err()
+                    && let Some(bak) = &backup_bg
+                {
+                    let _ = std::fs::remove_file(bak);
+                }
+                result
+            },
+            move |outcome| {
+                let Some(window) = me.upgrade() else { return };
+                window.busy.set(false);
+                let (w, h) = match outcome {
+                    Ok(size) => size,
+                    Err(err) => return window.toasts.add_toast(&err),
+                };
+                window.cancel_crop();
+                if overwrite {
+                    window.turns.borrow_mut().remove(&to);
+                    window.shown.borrow_mut().remove(&to);
+                    window.viewed.replace(None);
+                    window.show();
+                    if let Some(bak) = backup {
+                        let me = me.clone();
+                        let target = to.clone();
+                        window.toasts.add_toast_with(&format!("Cropped to {w} × {h}"), "Undo", move || {
+                            let Some(window) = me.upgrade() else { return };
+                            let (bak, target, target_bg, me) = (bak.clone(), target.clone(), target.clone(), window.me.clone());
+                            gtk::in_background(
+                                move || {
+                                    let res = std::fs::copy(&bak, &target_bg);
+                                    let _ = std::fs::remove_file(&bak);
+                                    res
+                                },
+                                move |res| {
+                                    let Some(window) = me.upgrade() else { return };
+                                    if res.is_ok() {
+                                        window.shown.borrow_mut().remove(&target);
+                                        window.viewed.replace(None);
+                                        window.show();
+                                        window.toasts.add_toast("Restored original");
+                                    } else {
+                                        window.toasts.add_toast("Could not restore the original picture.");
+                                    }
+                                },
+                            );
+                        });
+                    } else {
+                        window.toasts.add_toast(&format!("Cropped to {w} × {h}"));
+                    }
+                } else {
+                    window.look_at(&to);
+                    window.toasts.add_toast(&format!("Saved {w} × {h}"));
+                }
+            },
+        );
     }
 
     fn turn(&self) {

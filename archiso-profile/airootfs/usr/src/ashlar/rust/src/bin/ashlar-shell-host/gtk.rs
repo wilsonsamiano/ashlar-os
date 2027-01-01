@@ -1590,6 +1590,9 @@ pub mod web;
 #[allow(dead_code)] // Only `ashlar-terminal` uses it.
 #[path = "terminal.rs"]
 pub mod terminal;
+#[allow(dead_code)] // Only `ashlar-player` uses it.
+#[path = "mpv.rs"]
+pub mod mpv;
 
 /// Only for Settings, the App Store and the web apps
 #[allow(dead_code)]
@@ -1670,6 +1673,7 @@ pub mod app {
         fn gtk_grid_view_set_factory(view: Ptr, factory: Ptr);
         fn gtk_grid_view_set_max_columns(view: Ptr, most: c_uint);
         fn gtk_grid_view_set_enable_rubberband(view: Ptr, on: c_int);
+        fn gtk_grid_view_set_single_click_activate(view: Ptr, on: c_int);
         fn gtk_grid_view_scroll_to(view: Ptr, at: c_uint, how: c_int, info: Ptr);
         fn gtk_list_item_set_child(item: Ptr, child: Ptr);
         fn gtk_list_item_get_position(item: Ptr) -> c_uint;
@@ -1820,7 +1824,13 @@ pub mod app {
     #[link(name = "gdk_pixbuf-2.0")]
     unsafe extern "C" {
         fn gdk_pixbuf_get_file_info(file: *const c_char, width: *mut c_int, height: *mut c_int) -> Ptr;
+        fn gdk_pixbuf_new_from_file(file: *const c_char, error: *mut Ptr) -> Ptr;
         fn gdk_pixbuf_new_from_file_at_scale(file: *const c_char, width: c_int, height: c_int, keep: c_int, error: *mut Ptr) -> Ptr;
+        fn gdk_pixbuf_new_subpixbuf(src: Ptr, src_x: c_int, src_y: c_int, width: c_int, height: c_int) -> Ptr;
+        fn gdk_pixbuf_rotate_simple(src: Ptr, angle: c_int) -> Ptr;
+        fn gdk_pixbuf_get_has_alpha(picture: Ptr) -> c_int;
+        fn gdk_pixbuf_new_from_data(data: *const u8, colorspace: c_int, has_alpha: c_int, bits: c_int, width: c_int, height: c_int, rowstride: c_int, destroy: Ptr, destroy_data: Ptr) -> Ptr;
+        fn gdk_pixbuf_savev(picture: Ptr, filename: *const c_char, kind: *const c_char, keys: *mut *const c_char, values: *mut *const c_char, error: *mut Ptr) -> c_int;
         fn gdk_pixbuf_apply_embedded_orientation(picture: Ptr) -> Ptr;
         fn gdk_pixbuf_get_width(picture: Ptr) -> c_int;
         fn gdk_pixbuf_get_height(picture: Ptr) -> c_int;
@@ -1843,7 +1853,10 @@ pub mod app {
         fn cairo_arc(pen: Ptr, x: f64, y: f64, radius: f64, from: f64, to: f64);
         fn cairo_set_source_rgba(pen: Ptr, red: f64, green: f64, blue: f64, alpha: f64);
         fn cairo_set_line_width(pen: Ptr, width: f64);
+        fn cairo_set_line_cap(pen: Ptr, how: c_int);
         fn cairo_set_line_join(pen: Ptr, how: c_int);
+        fn cairo_new_path(pen: Ptr);
+        fn cairo_close_path(pen: Ptr);
         fn cairo_stroke(pen: Ptr);
         fn cairo_fill(pen: Ptr);
         fn cairo_select_font_face(pen: Ptr, name: *const c_char, slant: c_int, weight: c_int);
@@ -1864,6 +1877,7 @@ pub mod app {
             let Some(((x, y), rest)) = points.split_first() else { return };
             unsafe {
                 cairo_set_line_width(self.0, width);
+                cairo_set_line_cap(self.0, 1); // round
                 cairo_set_line_join(self.0, 1); // round
                 cairo_move_to(self.0, *x, *y);
                 for (x, y) in rest {
@@ -1875,6 +1889,26 @@ pub mod app {
         pub fn rectangle(&self, x: f64, y: f64, width: f64, height: f64) {
             unsafe {
                 cairo_rectangle(self.0, x, y, width, height);
+                cairo_fill(self.0);
+            }
+        }
+        pub fn frame(&self, x: f64, y: f64, width: f64, height: f64, line: f64) {
+            unsafe {
+                cairo_set_line_width(self.0, line);
+                cairo_rectangle(self.0, x, y, width, height);
+                cairo_stroke(self.0);
+            }
+        }
+        pub fn pill(&self, x: f64, y: f64, width: f64, height: f64, radius: f64) {
+            let r = radius.min(width / 2.0).min(height / 2.0);
+            let q = std::f64::consts::FRAC_PI_2;
+            unsafe {
+                cairo_new_path(self.0);
+                cairo_arc(self.0, x + width - r, y + r, r, -q, 0.0);
+                cairo_arc(self.0, x + width - r, y + height - r, r, 0.0, q);
+                cairo_arc(self.0, x + r, y + height - r, r, q, std::f64::consts::PI);
+                cairo_arc(self.0, x + r, y + r, r, std::f64::consts::PI, 3.0 * q);
+                cairo_close_path(self.0);
                 cairo_fill(self.0);
             }
         }
@@ -2166,6 +2200,87 @@ pub mod app {
         Some(ashlar_native::png::Picture { width, height, pixels })
     }
 
+    /// Crops `from` at full resolution after applying its EXIF orientation and `turns` clockwise quarter-turns,
+    /// saving the result to `to` atomically. Returns the cropped `(width, height)` in pixels.
+    pub fn crop_picture(from: &Path, to: &Path, turns: u8, crop: ashlar_native::pictures::Crop) -> Result<(i32, i32), String> {
+        let from_c = c_path(from);
+        let mut error = null_mut();
+        // SAFETY: all created GdkPixbufs are owned and unref'd when dropped.
+        unsafe {
+            let raw = gdk_pixbuf_new_from_file(from_c.as_ptr(), &mut error);
+            if !error.is_null() {
+                g_error_free(error);
+            }
+            let raw = (!raw.is_null()).then(|| Object::owned(raw)).ok_or("This picture cannot be read.")?;
+            let mut picture = Object::owned(gdk_pixbuf_apply_embedded_orientation(raw.0));
+            let angle = match turns % 4 {
+                1 => 270, // GDK_PIXBUF_ROTATE_CLOCKWISE
+                2 => 180,
+                3 => 90,  // GDK_PIXBUF_ROTATE_COUNTERCLOCKWISE
+                _ => 0,
+            };
+            if angle != 0 {
+                let turned = gdk_pixbuf_rotate_simple(picture.0, angle);
+                if !turned.is_null() {
+                    picture = Object::owned(turned);
+                }
+            }
+            let full = (gdk_pixbuf_get_width(picture.0), gdk_pixbuf_get_height(picture.0));
+            let (x, y, w, h) = crop.to_pixels(full);
+            let sub = gdk_pixbuf_new_subpixbuf(picture.0, x, y, w, h);
+            let sub = (!sub.is_null()).then(|| Object::owned(sub)).ok_or("Could not crop this picture.")?;
+
+            let ext = to.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+            let (kind, mut keys, mut vals): (&str, Vec<*const c_char>, Vec<*const c_char>) = match ext.as_str() {
+                "jpg" | "jpeg" => ("jpeg", vec![c"quality".as_ptr(), std::ptr::null()], vec![c"92".as_ptr(), std::ptr::null()]),
+                "bmp" => ("bmp", vec![std::ptr::null()], vec![std::ptr::null()]),
+                "tif" | "tiff" => ("tiff", vec![std::ptr::null()], vec![std::ptr::null()]),
+                _ => ("png", vec![std::ptr::null()], vec![std::ptr::null()]),
+            };
+
+            // JPEG cannot store transparency: flatten onto white if needed.
+            let mut rgb_keep: Option<Vec<u8>> = None;
+            let to_save = if kind == "jpeg" && gdk_pixbuf_get_has_alpha(sub.0) != 0 {
+                let (width, height) = (w as usize, h as usize);
+                let (parts, row) = (gdk_pixbuf_get_n_channels(sub.0) as usize, gdk_pixbuf_get_rowstride(sub.0) as usize);
+                let start = gdk_pixbuf_read_pixels(sub.0);
+                let bytes = std::slice::from_raw_parts(start, row * (height - 1) + width * parts);
+                let mut rgb = Vec::with_capacity(width * height * 3);
+                for px in bytes.chunks(row).flat_map(|line| line[..width * parts].chunks_exact(parts)) {
+                    let a = u32::from(px[3]);
+                    let blend = |v: u8| ((u32::from(v) * a + 255 * (255 - a)) / 255) as u8;
+                    rgb.extend([blend(px[0]), blend(px[1]), blend(px[2])]);
+                }
+                let ptr = rgb.as_ptr();
+                rgb_keep = Some(rgb);
+                let flat = gdk_pixbuf_new_from_data(ptr, 0, 0, 8, w, h, w * 3, null_mut(), null_mut());
+                (!flat.is_null()).then(|| Object::owned(flat)).ok_or("Could not save as JPEG.")?
+            } else {
+                sub
+            };
+
+            let folder = to.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+            let tmp_name = format!(".ashlar-crop-{}.{}", std::process::id(), if ext.is_empty() { "png" } else { &ext });
+            let tmp = folder.join(tmp_name);
+            let tmp_c = c_path(&tmp);
+            let mut save_error = null_mut();
+            let ok = gdk_pixbuf_savev(to_save.0, tmp_c.as_ptr(), c(kind).as_ptr(), keys.as_mut_ptr(), vals.as_mut_ptr(), &mut save_error);
+            if !save_error.is_null() {
+                g_error_free(save_error);
+            }
+            drop(rgb_keep);
+            if ok == 0 {
+                let _ = std::fs::remove_file(&tmp);
+                return Err("Could not save the cropped picture.".into());
+            }
+            if let Err(err) = std::fs::rename(&tmp, to) {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(format!("Could not save the picture: {err}."));
+            }
+            Ok((w, h))
+        }
+    }
+
     /// Reads a picture that moves, such as a GIF, one frame after another. `show` gets each and how many milliseconds it
     /// stays, waits that long, and says whether to go on. Nothing happens with one that is still.
     #[allow(deprecated)]
@@ -2429,6 +2544,14 @@ pub mod app {
                 let view = Object::new(gtk_grid_view_new(chosen.clone().given(), null_mut()));
                 gtk_grid_view_set_enable_rubberband(view.0, 1);
                 Cells { view, texts, chosen }
+            }
+        }
+
+        /// One tap or click opens something, and nothing is chosen.
+        pub fn open_at_once(&self) {
+            unsafe {
+                gtk_grid_view_set_enable_rubberband(self.view.0, 0);
+                gtk_grid_view_set_single_click_activate(self.view.0, 1);
             }
         }
 

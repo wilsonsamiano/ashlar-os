@@ -289,14 +289,18 @@ void wf_blur_base::render(wf::gles_texture_t src_tex, wf::geometry_t src_box, co
     // prepared_geometry is the projected damage bounding box
 
     glm::mat4 fb_fix   = wf::gles::output_transform(target_fb);
-    const auto scale_x = 1.0 * view_box.width / blurred_box.width;
-    const auto scale_y = 1.0 * view_box.height / blurred_box.height;
+    const double bw    = std::max(1.0, static_cast<double>(blurred_box.width));
+    const double bh    = std::max(1.0, static_cast<double>(blurred_box.height));
+    const double vw    = std::max(1.0, static_cast<double>(view_box.width));
+    const double vh    = std::max(1.0, static_cast<double>(view_box.height));
+    const auto scale_x = view_box.width / bw;
+    const auto scale_y = view_box.height / bh;
     glm::mat4 scale    = glm::scale(glm::mat4(1.0), glm::vec3{scale_x, scale_y, 1.0});
 
     const wf::pointf_t center_view     = get_center(wf::from_integer_box(view_box));
     const wf::pointf_t center_prepared = get_center(blurred_box);
-    const auto translate_x = 1.0 * (center_view.x - center_prepared.x) / view_box.width;
-    const auto translate_y = 1.0 * (center_view.y - center_prepared.y) / view_box.height;
+    const auto translate_x = (center_view.x - center_prepared.x) / vw;
+    const auto translate_y = (center_view.y - center_prepared.y) / vh;
     glm::mat4 fix_center   = glm::translate(glm::mat4(1.0), glm::vec3{translate_x, translate_y, 0.0});
     glm::mat4 composite    = scale * fix_center * fb_fix;
     blend_program.uniformMatrix4f("background_uv_matrix", composite);

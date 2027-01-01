@@ -36,8 +36,8 @@
 
 namespace {
 
-constexpr double SPRING_RESPONSE = 0.36;
-constexpr double SPRING_DAMPING = 0.88;
+constexpr double SPRING_RESPONSE = 0.28;
+constexpr double SPRING_DAMPING = 0.92;
 constexpr double SLIDE_GAP = 28.0;
 constexpr double SLIDE_COMMIT = 0.30;
 constexpr double SLIDE_FLICK = 0.85;

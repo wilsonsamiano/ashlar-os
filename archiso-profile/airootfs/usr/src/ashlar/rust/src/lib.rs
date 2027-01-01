@@ -1,6 +1,7 @@
 //! What the small AshlarOS programs share. The few system calls the standard library has no
 //! function for are declared here, so that nothing has to be downloaded to build them.
 
+pub mod accounts;
 pub mod agents;
 pub mod ai_apps;
 pub mod airborne;
@@ -84,6 +85,7 @@ pub mod wallpapers;
 pub mod wayfire;
 pub mod wayland;
 pub mod web_apps;
+pub mod windows;
 
 use std::ffi::{c_int, c_ulong};
 use std::os::fd::RawFd;

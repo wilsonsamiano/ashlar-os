@@ -6,6 +6,7 @@ use crate::apps::{read_launcher, removed_apps};
 use crate::json::{Json, object};
 use crate::recipes::{self, Result, Workplace, delete, files_in, is_program, write};
 use crate::store::{self, reason};
+use crate::windows;
 use crate::{each_line, home, output, quote_word, split_words, tiles};
 use std::fs::{self, File, Permissions};
 use std::io::{Read, Seek, SeekFrom};
@@ -20,6 +21,8 @@ pub enum Kind {
     Package,
     /// A folder with the app in it, packed
     Archive,
+    /// A program for Windows, or its installer
+    Windows,
     /// For Debian, Ubuntu or Fedora
     Foreign,
     Unknown,
@@ -39,6 +42,7 @@ impl Kind {
     pub fn of(file: &Path) -> Kind {
         let name = file.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
         let ends = |ends: &[&str]| ends.iter().any(|end| name.ends_with(end));
+        let for_windows = || windows::kind_of(file).is_some_and(|kind| kind != windows::Kind::Foreign);
         if ends(&[".appimage"]) || start_of(file)[8..10] == *b"AI" {
             Kind::AppImage // It has this mark in it, whatever its name is.
         } else if ends(&[".flatpakref", ".flatpak"]) {
@@ -49,6 +53,8 @@ impl Kind {
             Kind::Archive
         } else if ends(&[".deb", ".rpm"]) {
             Kind::Foreign
+        } else if ends(&[".exe", ".msi"]) && for_windows() {
+            Kind::Windows
         } else {
             Kind::Unknown
         }
@@ -60,6 +66,7 @@ impl Kind {
             Kind::Flatpak => "Flatpak app",
             Kind::Package => "Arch Linux package",
             Kind::Archive => "Packed folder with an app in it",
+            Kind::Windows => "Program for Windows",
             Kind::Foreign => "Package for Debian, Ubuntu or Fedora",
             Kind::Unknown => "Not an app this device knows",
         }
@@ -79,7 +86,7 @@ fn is_detail(word: &str) -> bool {
 pub fn name_of(file: &Path) -> String {
     let whole: String = file.file_name().unwrap_or_default().to_string_lossy().chars().filter(|c| !c.is_control()).collect();
     let small = whole.to_ascii_lowercase();
-    let ends = PACKAGES.iter().chain(&ARCHIVES).chain(&[".appimage", ".flatpakref", ".flatpak", ".deb", ".rpm"]);
+    let ends = PACKAGES.iter().chain(&ARCHIVES).chain(&[".appimage", ".flatpakref", ".flatpak", ".deb", ".rpm", ".exe", ".msi"]);
     let end = ends.filter(|end| small.ends_with(*end)).map(|end| end.len()).max().unwrap_or(0);
     let mut name = &whole[..whole.len() - end];
     // org.gimp.GIMP
@@ -99,7 +106,7 @@ pub fn name_of(file: &Path) -> String {
 }
 
 /// The same for names of files and tiles: "my-app"
-fn id_of(name: &str) -> String {
+pub fn id_of(name: &str) -> String {
     let small = name.to_lowercase();
     let parts: Vec<&str> = small.split(|c: char| !c.is_ascii_alphanumeric()).filter(|part| !part.is_empty()).collect();
     if parts.is_empty() { "app".into() } else { parts.join("-") }
@@ -336,6 +343,10 @@ pub fn install(file: &Path, pin: bool) -> Result<Installed> {
         Kind::Archive => places.archive(file, &name),
         Kind::Flatpak => flatpak(file, &name),
         Kind::Package => package(file, &name),
+        Kind::Windows => windows::Places::default().install(file, &name, &id_of(&name)).map(|starts| {
+            let first = starts.into_iter().next();
+            Installed { name: first.as_ref().map_or(name.clone(), |start| start.name.clone()), command: first.map(|start| start.command) }
+        }),
         Kind::Foreign | Kind::Unknown => Err("This file can't be installed here.".into()),
     }?;
     if let Some(command) = &installed.command {

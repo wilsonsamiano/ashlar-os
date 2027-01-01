@@ -24,6 +24,7 @@ fn known_icon(name: &str) -> Option<String> {
         "brightguard" | "ashlar-brightguard" => own("brightguard-icon.png"),
         "ember" | "emberos" | "ashlar-emberos" => own("app-ember.svg"),
         "ashlar-pkg-install" | "com.ashlar.pkginstall" => own("app-pkg-install.svg"),
+        "windows-programs" => own("app-windows.svg"),
         "desktop" | "__desktop__" => own("app-desktop.svg"),
         "blackout" | "ashlar-blackout" => own("app-blackout.svg"),
         "cascade" | "ashlar-cascade" | "com.ashlar.cascade" => own("app-cascade.svg"),

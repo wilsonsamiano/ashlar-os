@@ -2,7 +2,7 @@
 
 use crate::json::{Json, object};
 use crate::store::{self, Action, Installed, backend};
-use crate::{apps, downloads, output, recipes, tiles};
+use crate::{apps, downloads, output, recipes, tiles, windows};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -15,6 +15,8 @@ enum Way {
     Store(Json),
     /// An app from Downloads: its launcher and its program
     Files(Vec<PathBuf>),
+    /// A program for Windows
+    Windows(String),
 }
 
 /// An app that can be uninstalled
@@ -92,6 +94,9 @@ pub fn find(id: &str, title: &str, command: &str) -> Option<Found> {
     if let Some(files) = downloads::files_of(command) {
         return Some(Found { name: title.into(), way: Way::Files(files), starts: vec![words] });
     }
+    if let Some((id, starts)) = windows::find(command) {
+        return Some(Found { name: title.into(), way: Way::Windows(id), starts: starts.iter().map(|start| words_of(start)).collect() });
+    }
     let name = arch_package(id)?;
     let known = catalog.iter().find(|item| backend(item) == "pacman" && item.text("pkg").split_whitespace().next() == Some(&*name));
     Some(found(&known.cloned().unwrap_or_else(|| {
@@ -104,7 +109,7 @@ pub fn find(id: &str, title: &str, command: &str) -> Option<Found> {
 impl Found {
     /// Whether it came from a file in Downloads, and not from the App Store or a package manager
     pub fn is_download(&self) -> bool {
-        matches!(self.way, Way::Files(_))
+        matches!(self.way, Way::Files(_) | Way::Windows(_))
     }
 
     /// AshlarOS's own apps keep their tile in the file: it is hidden, and comes back with the app.
@@ -123,6 +128,7 @@ impl Found {
                 store::work(item, Action::Remove, |_| {})?;
                 store::sync_launchers(&store::catalog());
             }
+            Way::Windows(id) => windows::uninstall(id)?,
             Way::Files(files) => files.iter().try_for_each(|file| recipes::delete(file))?,
         }
         let mut tiles = tiles::load(&apps::removed_apps());

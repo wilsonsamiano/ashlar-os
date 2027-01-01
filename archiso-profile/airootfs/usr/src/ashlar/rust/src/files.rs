@@ -122,7 +122,7 @@ impl Entry {
         !self.folder
             && matches!(
                 crate::downloads::Kind::of(&self.path),
-                crate::downloads::Kind::AppImage | crate::downloads::Kind::Flatpak | crate::downloads::Kind::Package
+                crate::downloads::Kind::AppImage | crate::downloads::Kind::Flatpak | crate::downloads::Kind::Package | crate::downloads::Kind::Windows
             )
     }
 

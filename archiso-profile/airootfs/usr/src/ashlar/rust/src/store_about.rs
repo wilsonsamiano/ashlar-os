@@ -804,6 +804,18 @@ const ABOUT: &[About] = &[
         "A simple window for the firewall: switch it on, and choose which programs others on the network may reach.",
         "",
     ),
+    app(
+        "windows-programs",
+        "The Wine project",
+        "https://www.winehq.org/",
+        "Wine runs programs made for Windows without Windows. Once it is installed, tap an .exe or .msi file to install \
+         that program. It then has its own place in Start, and is uninstalled there like any other app.\n\n\
+         • Many smaller and older programs work well. Some don't, and Microsoft 365, programs that need their own drivers \
+         and games with cheat protection usually won't\n\
+         • Each program is kept apart from the others, and sees none of your files but the folder Windows in Documents\n\
+         • The first program takes a little longer, as Windows support is set up then",
+        "About 1.3 GB of free space.",
+    ),
 ];
 
 #[cfg(test)]

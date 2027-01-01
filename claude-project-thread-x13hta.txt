@@ -1,12 +1,12 @@
 AshlarOS update 1
 branch claude/project-thread-x13hta
-commit f6cb6d7406c35042f0f88aae7bd58fcc283d40de
-time 1798776516
+commit e0a0038c59b271c858d5e15258a55f763109d31b
+time 1798778315
 file 2744827ad107e813d02ad6db18a9314d64b5b0f3007539f5de75a9f789636dec .github/workflows/ci.yml
 file bb42be9e36ff011e69146338c6dfb2f619a24d3acbc117152bad48eb4c14133b .github/workflows/release.yml
 file 6e2011e85eccade9c601c5aa3bb4913110e8e50f955a0d7a91ed59b8008754d6 .gitignore
 file 97549d43fa0634817f694776b88a92cabe35f6957152397d91debb473e5230bf LICENSE
-file 3528d6d9a8233d1923cd49cc74f621ccaa8681fd6f54f8a0f1b4c91010f822f4 README.md
+file 7ab210b2174d89dda2ed1fa1fc8c1fa374e45d366c8d69bb7b59d02cb81fbcdd README.md
 file 9382eae12d1827043efdc6a11f42bd9ccedb99eabc6b0447a7daac87d953faee archiso-profile/airootfs/etc/NetworkManager/conf.d/wifi-powersave-off.conf
 file c34b025c168e26744bae4deef409f1bcf619495b9717b0094ba3e5baaae97528 archiso-profile/airootfs/etc/ashlar-update.conf
 file c60ec61adb1d361467ce8da244e848d1bafbbf15a8cb987c4e1543c0689881b9 archiso-profile/airootfs/etc/ashlar-version
@@ -93,20 +93,20 @@ file 716ef9fc21cc0e62d318551afd38a3df6b238bf65779a074636a0edd49c3515b archiso-pr
 file b0151fbc9cfede35d45bec5b4b8a05d04eb8f7cd5127193f5ccb2f074732a8f5 archiso-profile/airootfs/home/ashlar/.claude.json
 file b7d83cd778040ff45c306be4c222a1a376a43ec3932a59c064059fb5fae473d8 archiso-profile/airootfs/home/ashlar/.config/ashlar/settings.json
 file c5062513eae13925cd8ee460909c116bd08c7cfd912ccbf915758e1094a49d35 archiso-profile/airootfs/home/ashlar/.config/ashlar/shell.css
-file bac38efdb1c54398afffd6c72528190e41add6aef539b68be0c1555cd01e97a6 archiso-profile/airootfs/home/ashlar/.config/ashlar/store-catalog.json
+file 135a27cd1c851823215486eccc580a2333c6a5a34378fa64e1582fdc4c702393 archiso-profile/airootfs/home/ashlar/.config/ashlar/store-catalog.json
 file 0dbe4a3749f06185e9b94dddd9996c93f8a7837e4a5cef4f02636f094a4aec6c archiso-profile/airootfs/home/ashlar/.config/ashlar/theme.css
-file 689bf278f80d58cf240ed1f5d0385de2aeeef5418ddb71ef946f8b047b245a1a archiso-profile/airootfs/home/ashlar/.config/ashlar/tiles.json
+file 3470059d5ebf29db7c7f4551b741598d4bb7e0c8154a50fe2d8c3c386458cf5d archiso-profile/airootfs/home/ashlar/.config/ashlar/tiles.json
 file 2c7b82b6dae6229f2f75047a9a7304e0922b50a77869ae28d8f7b0c9bb8b6545 archiso-profile/airootfs/home/ashlar/.config/foot/foot.ini
 file c329426b860be1da26bb6d35c734b546f6d7054751fba983f093065519ea9f8b archiso-profile/airootfs/home/ashlar/.config/gtk-3.0/gtk.css
 file f9b110f2c9e73601e9839541e6c6aaf2fc62f4c9c50726bcd51bdef72e4868db archiso-profile/airootfs/home/ashlar/.config/gtk-3.0/settings.ini
 file 86b1654bd9c76d01148049132448bb5c083ef54f45785c6755b98d324a206d5a archiso-profile/airootfs/home/ashlar/.config/gtk-4.0/gtk.css
 file f9b110f2c9e73601e9839541e6c6aaf2fc62f4c9c50726bcd51bdef72e4868db archiso-profile/airootfs/home/ashlar/.config/gtk-4.0/settings.ini
 file 2bcbb11b5b3a09c62d645d11313e18c1754825c425e8b06dca1819061880f3ce archiso-profile/airootfs/home/ashlar/.config/keyboardpop/keyboardpop.conf
-file 01c3d3dabc0025d5e3d012f7088da2021a93df95068a1c40762b20231c0454d1 archiso-profile/airootfs/home/ashlar/.config/wayfire.ini
+file 057227cb8691fe4ee0c0044e20cba2c111fb45ebeabd0ea7748471c7b84088fc archiso-profile/airootfs/home/ashlar/.config/wayfire.ini
 file 7b50d15feae7b63b94d845b2fa6e19e3220527c5b0cac69303b7fc19bd7484a8 archiso-profile/airootfs/home/ashlar/.gemini/GEMINI.md
 file b0151fbc9cfede35d45bec5b4b8a05d04eb8f7cd5127193f5ccb2f074732a8f5 archiso-profile/airootfs/home/ashlar/.gemini/antigravity/mcp_config.json
 file b0151fbc9cfede35d45bec5b4b8a05d04eb8f7cd5127193f5ccb2f074732a8f5 archiso-profile/airootfs/home/ashlar/.gemini/settings.json
-file e495472766f5a87c18fe5d2f268f10c3cdd4f15576456465f5dc68341a39e465 archiso-profile/airootfs/home/ashlar/AGENTS.md
+file c1cf660daebf9858055733860dde53bcac60d6cf0e2a12600581fad8ccee5019 archiso-profile/airootfs/home/ashlar/AGENTS.md
 file 336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49 archiso-profile/airootfs/home/ashlar/CLAUDE.md
 program 87ef1868e1314209dc2aad13eecafdb633d7aa77c91ba717054cbb150895c1da archiso-profile/airootfs/usr/local/bin/agy-admin
 program f71a5d27ff160d4b1863df30d0dc565196a8b1eff95471af3b258cb99ad4f70f archiso-profile/airootfs/usr/local/bin/ashlar-autostart
@@ -115,12 +115,14 @@ program 0723ec604c07b8a7dbd9c438a895b428d99e7b1f4cc2b6d4930733d1faba049e archiso
 program 316bd6fc644b685a738efbc885c74ab14ed7c188b05fc31c962ef022a6a763da archiso-profile/airootfs/usr/local/bin/ashlar-lock
 program 56b913ff8b77cf0bc57b103738566ba33adb9cc7cf6572baf32321550e1eba53 archiso-profile/airootfs/usr/local/bin/ashlar-session
 program d88520a2d7b6dcdc8376bcf021e89bb38c20715df379f1c7816121f64cc1308b archiso-profile/airootfs/usr/local/bin/ashlar-shell-run
+program 050d1cfc1b6f3077e79a9e143794bd9c07ea3f8f38b80dbcd51ccf68b4f4597b archiso-profile/airootfs/usr/local/bin/exo-open
 program bf165c38314358f711f51b57362d7952ff3a07bb03450399800469d611e0bc95 archiso-profile/airootfs/usr/local/bin/foot
 program 16140b98a59abda176ee643e3954805fe3a7f0432e79b5704ebd463719c1a610 archiso-profile/airootfs/usr/local/bin/gparted
-program 8f920b7f693d7a7931355d61cdbad27b82b01732734d9cad551c115d625a93b9 archiso-profile/airootfs/usr/local/bin/keyboardpop
+program 5d428c93199399cf18224c7efd68ffd8fba6558871803cc24edfa14b26a7e8ed archiso-profile/airootfs/usr/local/bin/keyboardpop
 program 78964fdfd1bb4aeb515012e70bad66e76c3aea671c9573778ea5cfedf644f2b9 archiso-profile/airootfs/usr/local/bin/localsend
 program af2bf3a9a0192cc41788b7787e385e7f915cc89bef6a7effeaad99eca3e6441a archiso-profile/airootfs/usr/local/bin/tailscale
 program ef7ac9bb6326558d03b163893e18ef6577dd5ebf044b5cbf876612fa3c54d2b7 archiso-profile/airootfs/usr/local/bin/thunar
+program 22bc6a87a073dd591597d6e8020574a98aeb340b4ee3673c2cb373d351b6be34 archiso-profile/airootfs/usr/local/bin/xdg-terminal-exec
 program de889822cc3fa9e3b459481608c5d0ffa427f871ec04ad14026817ad156cb024 archiso-profile/airootfs/usr/local/lib/ashlar/ask/pkexec
 file 29eb18f6bba5cfbf41c365defde412c1dbe1089e28f97175205e7e1940aab877 archiso-profile/airootfs/usr/local/lib/ashlar/os_changes.py
 file 01e6779724b40493ad973ac4216d134132f32f132ef67d348a39ea3a7d05efce archiso-profile/airootfs/usr/local/lib/ashlar/shell_ipc.py
@@ -288,12 +290,12 @@ program d5f6819106368139413bc67d97e9a5c2a308d62544e683ec459e0717d1d1c53a archiso
 file e6a4537c0c2c3836dfea65aa92aa8a36353ff60b88ce7adb96cc5902a973c8e1 archiso-profile/airootfs/usr/src/ashlar/rust/Cargo.lock
 file 22b9ba235af41aa2cdcf80381892d1013fc12e211ee1addf3814e009dee07beb archiso-profile/airootfs/usr/src/ashlar/rust/Cargo.toml
 file 03e478d5f2c6450f4dd04b91c574b9d1617514eb2f56d8c1bfbd080830bcc718 archiso-profile/airootfs/usr/src/ashlar/rust/src/agents.rs
-file a44d64a45e141dcf14c2d435bec0c419e7584bb94cfad72d7b30ddedd06b80c8 archiso-profile/airootfs/usr/src/ashlar/rust/src/ai_apps.rs
+file 30a0ef972ed0345f15f7264afd5b13eedc5064a266de939c6d468cdfaaec0d1c archiso-profile/airootfs/usr/src/ashlar/rust/src/ai_apps.rs
 file 0fde574b1ae9cc4290e63419eb8f7c89ad17989293c2284404866a057f3749ae archiso-profile/airootfs/usr/src/ashlar/rust/src/airborne-web.html
-file b6feac98b61e4284a4e82494b88f1c6f2297b74ec59798034e00db3d5b4c9fc0 archiso-profile/airootfs/usr/src/ashlar/rust/src/airborne.rs
-file d34b906b4e3648966e64d783cc2017538ffc1054372aa4c8f10c323915b7d54e archiso-profile/airootfs/usr/src/ashlar/rust/src/app_look.rs
+file 0bd1e4ef40d13db437d89de157f27a116c49d9c3491fad48e338161a5cb117de archiso-profile/airootfs/usr/src/ashlar/rust/src/airborne.rs
+file c24bc83bebedcda3c4f32e908c2058299e3a53b596f13115153bf0f1b3f95b2b archiso-profile/airootfs/usr/src/ashlar/rust/src/app_look.rs
 file 263817ccd5874e7d93972ab28e9b9b2ca4135f35f5cb8288445168e38249a0d1 archiso-profile/airootfs/usr/src/ashlar/rust/src/approve.rs
-file bd48907b40029e0a352ab657251feafefb84fcff40a86b3797976bfa179b11fe archiso-profile/airootfs/usr/src/ashlar/rust/src/apps.rs
+file 1aee6b85f144ea19c5da2c6b233349f53b14ef5b7df65dd1dc53600154eae953 archiso-profile/airootfs/usr/src/ashlar/rust/src/apps.rs
 file 9573f46a1d627cd97d63632d59e05840419b81150dc2da252e98fcc6390d574c archiso-profile/airootfs/usr/src/ashlar/rust/src/backlight.rs
 file c53bb172151746e02733a5e9131c424ad964a253b6488683e2c35793bf868ca9 archiso-profile/airootfs/usr/src/ashlar/rust/src/backup.rs
 file 45e0c63e8b4432b1eeb869d09b461c48b2772809a9b2221d07d5041df791082e archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/airborne-mcp.rs
@@ -315,12 +317,12 @@ file 8fa9b5c120526ea4c5aa7b417d04b79c8c5449177f5e6b7b2e388905c870a9fb archiso-pr
 file 540384cb5e4de7ce23d57e54dcf9fca2041575262873eb838634538904ce87ce archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-files/main.rs
 file 22ec5f7b9ce471bf82e74364503c99dc1a24174fa80c34802304f515915a6946 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-files/menus.rs
 file 551a1d9c21119da5887484c4e5fa35b3d9f0b57f63bc2f83ac7dfc7e4d602b3a archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-files/pictures.rs
-file 33acc8614a91af41adc98a3b41b9a8424ac800a91d85bc4a3b75d2828c887894 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-files/window.rs
+file 364ee70de1556c91666bb333080fde83389215a774df2492a4c0b155beb8dc9d archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-files/window.rs
 file ac10e562427f9505f61d1df1091f0aefee84b06658c61987e44c2c84224e9cce archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-finger.rs
 file 79fbe928894f0441c6a6d983c149a0ed79d0ee739b93db50fb217b647dce85c7 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-games.rs
 file 9c10da7810a473054eedafcccf566a5a34aa5b72d9a6d4198dad4499c923fa0a archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-gestures.rs
 file 2afcc18570fdba664890d1fe10767071a5b2135f10f8a705fe58cc0a726a027b archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-installer/main.rs
-file bafe93f80ccc2721c538886453c60f31f61062addbe4dcc1ea2414f9ee9e9a15 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-link-window/main.rs
+file cee79b21995dcfd7878364328f3879200b6f144545f2060d7556e5defea27bd6 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-link-window/main.rs
 file b5bf237476afcaae4138974d0d2dfaa25429c47f79fb22927a1ab4a06cfbf8e7 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-link-window/pairing.rs
 file dc2432507c219517ef9bb28ac9880472f39a825b7af4d69a235c8c72b755d406 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-link.rs
 file 080f4be7a1cb42e0ca715285ce27708c9a97252a760b32f96f06b02c30aece81 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-lock-first.rs
@@ -351,7 +353,7 @@ file 250f3fa0af63457c3beed66be1f3bd1587214084a1cda2163cf1be0b64a2880e archiso-pr
 file a6bfefb4c1e6d8e3df1c52c1862a0f8b6c0ec04e07af4368105a3a473ad7b340 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-settings/sounds.rs
 file 53f0dfd2ec17baebe68a96243bab0d8379a7d8ab5177408a207a0375474b5ec0 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-settings/updates.rs
 file d83c7a080abe05a356543991beaa4f56e53a2fea854e6411a6c79e3015f17244 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-shell-host/airborne.css
-file caa483e1314e5114318f3053e077cde199b5084d13ce8248621c9c08c7c50798 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-shell-host/airborne.rs
+file a9306e5edf169ed1034bd3de4950b2b24bf0436c17cc541e86e3d0d5bbc0fdbe archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-shell-host/airborne.rs
 file bf2fd02eff22b2b1bd5f076a679c90374810e3b9dff007f6467e115f9d15ae50 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-shell-host/blackout.rs
 file 0803ca77006afdb1fee676ebfb8a31da71cc1f61fb822fb1454e059a135cec4a archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-shell-host/camera.rs
 file c80a20c81d3f82f0c09c3a6407881c4729ab3489a020f4ac499b8d31fb582a82 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-shell-host/cascade.css
@@ -359,11 +361,11 @@ file 047156969653d6209666e95e4265fde1a43ae865f14c57357e2a16b620750500 archiso-pr
 file 378b2d49b36323ccd706d44bda00307b2fdf65dd2ea5ec2308cb72c6a394a4d0 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-shell-host/clipboard.css
 file 2a85a8f1d08d3d854f8fa40bff740144f50cfd55f0e470212d22209dab5f21a2 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-shell-host/clipboard.rs
 file 078fe83474c7b962b46e74d329b52f43d86c6cc34ff56eea04c1a5a02901046a archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-shell-host/cover.rs
-file f147874f91b8ac0c4f8ae444e54bfd4f8751bdc60048a76fd6396a1b42b6eb18 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-shell-host/desk.rs
+file a0eda9a4404cf6863d85f4350da51a4dab1f7454e3a02646c593c3640c8bbd4f archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-shell-host/desk.rs
 file 30996d610af4953bb5e91616cb17bff4ba10e71f593d1cb7c7fc3830de583b86 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-shell-host/gtk.rs
 file a07c1a5b5583b019d44da45707892623c565b79cabd12ff7d3c2cf972e5f8fd4 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-shell-host/home.css
 file 7f32f378b67615e92e42f45f8257834004f8aa5801780439cc4b39e60bcae035 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-shell-host/home.rs
-file 2d36492ba70b270f1c5f30fcd218859aade5b9a48967d428b8e0eab66ff1ec24 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-shell-host/main.rs
+file bebaa5a9b3f794fc491a7e75ce75b3be14aea999b2bef6e36f75d61cd506f454 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-shell-host/main.rs
 file 7c994550baf9815d214f4e1449e48ab84f4e7cf4a8d268d393d6534f6f210df2 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-shell-host/menus.rs
 file 4d90bf08b69f05c6806feb27f56a67536e362f2bf341bebd2174e2606cb1c02f archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-shell-host/panel.rs
 file b443ce169b4feb53cb3e6136284a5c851981f4233b1be6415872080727b388ea archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-shell-host/rail.css
@@ -373,7 +375,7 @@ file 2a14c568e528c08a315eb9f193890bb0b74d76cf3c185c60b9c579205f642996 archiso-pr
 file b1ba889652196006d1553ea4c24a07d0fbdf7dbbbe142781f2d2007fbdec66e2 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-shell-host/search.css
 file 35cac8cc2cce3a25869199a2f638dda7409683f1abfacaefbdb09911a66d4e7c archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-shell-host/search.rs
 file f97aae08e92960636bbac2425df056ca665eebbc19b7e1cad3153ba0adbfa71c archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-shell-host/start.css
-file 35465901763e3975fc522c9b04b103e1adf6a2bd785d416cb4892a83906dd9b3 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-shell-host/start.rs
+file 117f00468fc0165076f617d205559d2c2ded8cd4b14b358df13c5785350f37ef archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-shell-host/start.rs
 file 745ddc68a3d7823ff42824d80d4409669a2b64369fa2d1b4ae4a3922bf61795f archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-shell-host/taskbar.css
 file e463188627aec47c909de9070f61f108bd19b12aecc572f3b5ca29b4327a5f91 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-shell-host/taskbar.rs
 file a30dc2f119e2a418aac04e691cb370a207ce20686205201d0626bba9c3cb73b3 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-shell-host/terminal.rs
@@ -388,7 +390,7 @@ file 9d24ff19de1491b39b9a882e8f1e7b476fd4234e1088b189f92f591c4625bc1b archiso-pr
 file 2d0d106e7303484287cdae80dcefb25b495ab530b9fbfeb415f35c0cc542edd0 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-shell-host/wifi.css
 file 71ec193a48a8af07f49962bd651c33fb06449fe170fd31f52d380fbc6f0b3713 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-shell-host/wifi.rs
 file 9ab3c496a3a29a8a5d404d48fb09580fd3547243eed95c5c372ff325f000cdc5 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-sign.rs
-file d11e670879f101795ce0262320d081e8091235ab38e2551d0faae7aaae96e3c4 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-stand-in.rs
+file c6a4480f0d7654cbc6d3d91a5289a0b04fd739f89bd618b8954e6d3be074bd15 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-stand-in.rs
 file 8a3226bcbe0635c0d4b3304a9871ca12daadb1f5b9f183f56c4095f7c2923b41 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-store/cards.rs
 file d43234cc2cde0feb9aacbaae0e4cae3499550364f1799a54027f64f575726a5a archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-store/details.rs
 file 857bee2e20180aef9b0a88e5c484bb9a08465902c133b04b94fda346973c0b46 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-store/main.rs
@@ -396,9 +398,9 @@ file a23012f23863dd7a4913af2ddab587816fd411f64c6db330129481ed66cb5648 archiso-pr
 file 74c39c86a85fdead12115fe4ad35a13cd329edda063ba74c98da8d5c8fbd7565 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-store/updates.rs
 file a078c10f1b49938f2bcbfe49cb68ef5b2b92f8845100443d34c2deb6ea3276af archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-store/window.rs
 file fc33b864167acec77c1ffec8f3fdfd5cb03cfaea79f4e94f1619858be7e06b6d archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-sync-repo.rs
-file 5300658e6ff316065f584f3f8a2c5a1ae266579a7704f343f911c64f03f05b21 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-terminal/main.rs
+file f26f5f3c550bbd65a77e7450cf837bbc84f6ba0c662dcad2b0211f2ccefaeae9 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-terminal/main.rs
 file 81032bef97eec7a97568614d266c63aef166edf0b8a13a3cd3c01ffe13441734 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-terminal/terminal.css
-file ad83e37e2e093117f9eea96168d78930788c9b6023581114871421bab6fe9c64 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-terminal/window.rs
+file 4dd66f45ce5260fbd4c15e71fdcfd4017a5c1dcf6454c6c9722a5f0b6f68a097 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-terminal/window.rs
 file 7210a3f219458c4854770a44f51595ee86eed854c127f4316457d2a3305b7b77 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-theme.rs
 file 99e3c927fbae226761b50f136147f5e3296ddf85f886ec4755054086b14cebbb archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-timesync.rs
 file ca4ad66fc3b4627647335412bbc242067e9944bc0759e176aa8ec9ef8da9450a archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-tools/calculator.rs
@@ -452,7 +454,7 @@ file a3e9eda170e3e5ac8cdea1fe388c9829918896d7a579a001bfe83fbfd17a8feb archiso-pr
 file d4082644898614b695ffe627aeab97478c9b6972f428ba9a0ec91d2664cd6185 archiso-profile/airootfs/usr/src/ashlar/rust/src/rest.rs
 file 39081168e6e9790d8830d6bee0de5e83ca5542850cfba1d56644abf493882acf archiso-profile/airootfs/usr/src/ashlar/rust/src/rotation.rs
 file 41e8da02b1af81a5a39d68f4b9528ef60a78ed1c91d0439c32f66af5bcaed938 archiso-profile/airootfs/usr/src/ashlar/rust/src/screens.rs
-file 41810387d917716ac04589f68db44776f6c8ddd47c5d4a7dbb22ea38ee1af176 archiso-profile/airootfs/usr/src/ashlar/rust/src/search.rs
+file aa375ed5f0d99dab1912a8ca393f3ac4438ad2567930a99c3d908257bee741d9 archiso-profile/airootfs/usr/src/ashlar/rust/src/search.rs
 file b07b6c7af1f28de91bda98a0b5df947ce419591dd7fee86b01106c91dded476c archiso-profile/airootfs/usr/src/ashlar/rust/src/settings.rs
 file 2b17b015fd4981016143ea4b71c15f8145c1ba59755918bd5880dcbbf583a555 archiso-profile/airootfs/usr/src/ashlar/rust/src/settings_text.rs
 file f678ea6b0d4fda511de95ab79c9d8c85266249f144ee1c5394c47aabfdbaabc7 archiso-profile/airootfs/usr/src/ashlar/rust/src/share.rs
@@ -462,13 +464,13 @@ file d9ff598254ba45007b1f24a89fa20a570ce674fdd4a36ef8f111c0a5865ea4ba archiso-pr
 file c4122e27983d24269d68f3627c0c33984964bffd8142fd0172aa1213eb52d5ae archiso-profile/airootfs/usr/src/ashlar/rust/src/solitaire.rs
 file ea64eea51dcc84a311b2ed25a862c797b9ea084917b2005ec2eb26c4a71d6191 archiso-profile/airootfs/usr/src/ashlar/rust/src/sound.rs
 file b8c680c91c84b714e63266e0add834c5613dced39ab20bb6b35ba88bc1cfa091 archiso-profile/airootfs/usr/src/ashlar/rust/src/stand_in.rs
-file a87c49edacbe36f65bdf7c264acf5bde815113a7944c2b1869e7eebb071c00cd archiso-profile/airootfs/usr/src/ashlar/rust/src/store.rs
+file 62aad6c7eccb5c5429a63c5d80e74f03286bd87b7c4178a69595d516adcdc11d archiso-profile/airootfs/usr/src/ashlar/rust/src/store.rs
 file 48006043ae7c1e5711a3ab0837237dbfe545ade4c1779b287187d221871a5f54 archiso-profile/airootfs/usr/src/ashlar/rust/src/store_about.rs
 file 8bf70db602ac7bc1a4c91bee66d6e22a7325b6f998794306f090edacab1815a5 archiso-profile/airootfs/usr/src/ashlar/rust/src/store_details.rs
 file 8a3b364b9649cbc7d9852e10fbb27c9fa7997c92f0336beba65d0cb382bb2c0a archiso-profile/airootfs/usr/src/ashlar/rust/src/sync_repo.rs
 file e8709ac2fc8f136917905afb65bcdc147bdeaa223f52eabc09b1c9515c09eb16 archiso-profile/airootfs/usr/src/ashlar/rust/src/tablet.rs
-file 80f6f6f90c85262be8e09009152b89ed67b5d9e1b12dbe2f594ac16c83af0a97 archiso-profile/airootfs/usr/src/ashlar/rust/src/taskbar.rs
-file fb8d1465defec9b2bfe019243fd63d29a7c020204fe7a5d20498c5ab93fd8dd4 archiso-profile/airootfs/usr/src/ashlar/rust/src/terminal.rs
+file 6f989dec024d9810359889fcccc373dcba0a8ab2930b47b2dd87f3a6806c8e2a archiso-profile/airootfs/usr/src/ashlar/rust/src/taskbar.rs
+file f98bd744b1f2117aceac233e67f40a6ab1e8c047cc7eac3ad0f9a2e7539af248 archiso-profile/airootfs/usr/src/ashlar/rust/src/terminal.rs
 file b66c0405557a36015059b7f45dbabac475fd762cca0701d684309f321721a7c1 archiso-profile/airootfs/usr/src/ashlar/rust/src/theme.rs
 file d0d2a409c7ddb9533d7aa7b0a90391f2ec33536effe588ce9e3bfa5a9121b45a archiso-profile/airootfs/usr/src/ashlar/rust/src/theme/buttons.css
 file 1bed7de99deb3ab18322881d481cf05f4b21de8f1975861ea2e1a16c79cbd881 archiso-profile/airootfs/usr/src/ashlar/rust/src/theme/controls.css
@@ -477,10 +479,10 @@ file 4392f2cd9249e83bba39bb27a10052f0fc8ea9dd8aca7eb11c5d782ce98237f0 archiso-pr
 file cb759c06f16b5350bccfb769bbb2b504565f3cede014c30c99ebf3d79703eaa4 archiso-profile/airootfs/usr/src/ashlar/rust/src/theme/menus.css
 file ba991f1bff329edefd10704598963081f2db010f7fa2e8bce8821c7e4ec297b2 archiso-profile/airootfs/usr/src/ashlar/rust/src/theme/shell.css
 file 817f9635523ec3360655f59476a4e68316680a2acadbdabd50fa6bc8b8231f10 archiso-profile/airootfs/usr/src/ashlar/rust/src/tictactoe.rs
-file 2b037d84d72b2bef1f64486bf8057543f05c954c7aa81033b70593874f557f15 archiso-profile/airootfs/usr/src/ashlar/rust/src/tiles.rs
+file 2fc92351522df3d952ed0fa41cc4018bf98da8ee9f117677e4d7b79b3fa62d09 archiso-profile/airootfs/usr/src/ashlar/rust/src/tiles.rs
 file 4c4ad06f98f274fd5aebb5837ae7ff5eb7f4299bb72e6e947832786cf7560333 archiso-profile/airootfs/usr/src/ashlar/rust/src/timesync.rs
 file 8113592c49d428d32e0767d050336ec7b9f4493111fae9abbc62fa9f8af427e6 archiso-profile/airootfs/usr/src/ashlar/rust/src/touchpad.rs
-file 1a38558cd7fdabbd421c50f3a312733ec6b967da13678fd8d1f550aa144310c3 archiso-profile/airootfs/usr/src/ashlar/rust/src/uninstall.rs
+file 021f084d994187f8b1bdd14f4deca5405fa34b616c1259a5001aa992be302141 archiso-profile/airootfs/usr/src/ashlar/rust/src/uninstall.rs
 file dfa31b0a76f9a892c7a849a208dc0e3f18c82cdec0cb7639cbd5fad98e765401 archiso-profile/airootfs/usr/src/ashlar/rust/src/wallpapers.rs
 file 19f5b127ceee34d0330c184cc1f5a3379720138a03ea5f87ed022e5fef000e9a archiso-profile/airootfs/usr/src/ashlar/rust/src/wayfire.rs
 file f99e380db6bef1f5c0b8e428901c792509a803d8ad1bfc8e3485f98cb96a6ffb archiso-profile/airootfs/usr/src/ashlar/rust/src/wayland.rs
@@ -499,14 +501,14 @@ file 89c777b62f77395b639698706fc63c3226d5e7de539a934f74ccd95f12fb2808 archiso-pr
 file 7ba3539ed3dae532628958bd05b11d902d7c6759d49e6d7e370f9b39776dfb36 archiso-profile/efiboot/loader/loader.conf
 file 5ef5a5f626757d02d9e0cfcce9125762bf63047f6bb1560e6c2f4e44547374fb archiso-profile/packages.x86_64
 file 75b9c786bc747b58b2be85dacc5481811fee1bb7f73de96d760afdbb2ee23b58 archiso-profile/pacman.conf
-file 10c41f9943bbd71c40f6913995167a7f38cd5ae16d087ee0d5ac146cd0f0e139 archiso-profile/profiledef.sh
+file 8dcabb222427abfe99af0e32670a058717aff9c95587ce0bf59a3bcf6ccded49 archiso-profile/profiledef.sh
 program 45abb6e0c4bfd1986e976049e9e801a1238f4c3a229c5393ac555659ecedeb1e build-keyboardpop.sh
 program a23f8db83226e470ca38568468a5fdfec83070bd2405ac063f9ca2bd542fb89d build.sh
 program 53f2c0c353501ef19d67e33ac91097b6e9dd9a2518ca1f3925ba4b05c43dd4c2 fetch-assets.sh
 program 767dec391f5253d37aca773c5a73107b8d9de54194e858a81db06550acefd106 scripts/generate-boot-splash.sh
 program 5ac204aeb20ad09895fa9ea60268ea7ff423f350c7e3fb3ec6825c0cf2f9b9fa test-vm.sh
 file 9cd018a92f784820d3c922b760c70a9132a8590f02c07063ac5354a757c37078 tests/test_boot_splash.py
-file 5d7633779f62d01eed92010e93bf6b7e1766e5c1c74c2951628edb620dd850b8 tests/test_core_regressions.py
+file c9705c66ef423e5dc67c33c3f1f4e80b7ea28c67c6768a57de320a5faad584de tests/test_core_regressions.py
 file c7d4389b47463cb5e3e46e3c911562936c9045a5eacbb17619985926b63b1510 tests/test_devices.py
 program 4e03fa69c79876383acf61dc459073f4b044fc79c9f6f5b08d4893538b52a288 tests/test_install_boot.py
 file 03b5d69b016a8188cc2df2597e6952ce4965f162ebb15b30472d1ffe23e4870b tests/test_tablet_changes.py
@@ -514,6 +516,6 @@ program 9f2fb52068613778639e3e6bf05d56d2aad04663f0658f4883b1d85cd6ced9fb update.
 -----BEGIN SSH SIGNATURE-----
 U1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgIuURVwaM/I35MMNH4MBugEuZ+v
 qT+I94s9HH05DJRfcAAAANYXNobGFyLXVwZGF0ZQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtz
-c2gtZWQyNTUxOQAAAECFz4AqtUMnBbm8nyx7+QFdxIviMFJsNlB8dx+4O7udoDcs8U6i86
-VDMAbvk3xdjPxty0ZWuo6doy6anBRXeTgP
+c2gtZWQyNTUxOQAAAEDnvPFrkG9ABY/fgellvolPRtkBJtHWqkokKjlJ7Whukl6p4nVYu2
+U4pgGnE3i/ngKjRx7ryR7TPhtfnzGxDIkE
 -----END SSH SIGNATURE-----

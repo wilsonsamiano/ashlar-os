@@ -29,10 +29,14 @@
 #include <wayfire/view.hpp>
 #include <wayfire/window-manager.hpp>
 
+#include <linux/input-event-codes.h>
+
 extern "C" {
+#include <wlr/backend/libinput.h>
 #include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_seat.h>
+#include <wlr/types/wlr_virtual_keyboard_v1.h>
 }
 
 #include <algorithm>
@@ -40,13 +44,36 @@ extern "C" {
 
 namespace {
 
-static constexpr double EDGE_FRAC = 0.085;
-static constexpr double EDGE_MIN_PX = 72.0;
-static constexpr int64_t RECENT_EDGE_MS = 300;
+static constexpr double EDGE_FRAC = 0.055;
+static constexpr double EDGE_MIN_PX = 48.0;
+static constexpr int64_t RECENT_EDGE_MS = 220;
+static constexpr int64_t KB_HIDE_COOLDOWN_MS = 350;
+
+static bool is_ignored_kb_hide_key(uint32_t keycode) {
+    switch (keycode) {
+        /* Bare modifiers and locks */
+        case KEY_LEFTSHIFT: case KEY_RIGHTSHIFT:
+        case KEY_LEFTCTRL:  case KEY_RIGHTCTRL:
+        case KEY_LEFTALT:   case KEY_RIGHTALT:
+        case KEY_LEFTMETA:  case KEY_RIGHTMETA:
+        case KEY_CAPSLOCK:  case KEY_NUMLOCK: case KEY_SCROLLLOCK:
+        case KEY_FN:
+        /* Media, volume, brightness, power, hardware buttons */
+        case KEY_VOLUMEUP: case KEY_VOLUMEDOWN: case KEY_MUTE: case KEY_MICMUTE:
+        case KEY_BRIGHTNESSUP: case KEY_BRIGHTNESSDOWN:
+        case KEY_PLAYPAUSE: case KEY_NEXTSONG: case KEY_PREVIOUSSONG: case KEY_STOPCD:
+        case KEY_POWER: case KEY_SLEEP: case KEY_WAKEUP:
+        case KEY_SYSRQ: case KEY_SWITCHVIDEOMODE: case KEY_RFKILL:
+            return true;
+        default:
+            return false;
+    }
+}
 
 class ashlar_touch_guard_plugin_t : public wf::plugin_interface_t {
     std::unordered_map<int32_t, bool> edge_fingers;
     int64_t last_edge_touch_ms = 0;
+    int64_t last_kb_hide_ms = 0;
     /** The fingers on the touchpad on the screen, and what leads from the screen to its own coordinates */
     std::unordered_map<int32_t, wf::pointf_t> pad_fingers;
 
@@ -147,6 +174,33 @@ class ashlar_touch_guard_plugin_t : public wf::plugin_interface_t {
         }
     };
 
+    /* Auto-hide KeyboardPOP when the user starts typing on a real physical keyboard.
+     * Strictly ignores virtual keyboards (KeyboardPOP itself) and non-typing keys. */
+    wf::signal::connection_t<wf::input_event_signal<wlr_keyboard_key_event>> on_keyboard_key =
+        [this] (wf::input_event_signal<wlr_keyboard_key_event> *ev) {
+        if (!ev || !ev->event || !ev->device) return;
+        if (ev->event->state != WL_KEYBOARD_KEY_STATE_PRESSED) return;
+        if (is_ignored_kb_hide_key(ev->event->keycode)) return;
+
+        auto *dev = ev->device;
+        if (!wlr_input_device_is_libinput(dev) || wlr_input_device_get_virtual_keyboard(dev)) return;
+
+        int64_t now = wf::get_current_time();
+        if (last_kb_hide_ms > 0 && (now - last_kb_hide_ms) < KB_HIDE_COOLDOWN_MS) return;
+
+        bool kb_visible = false;
+        for (auto& view : wf::get_core().get_all_views()) {
+            if (view && view->is_mapped() && view->get_app_id() == "keyboardpop") {
+                kb_visible = true;
+                break;
+            }
+        }
+        if (!kb_visible) return;
+
+        last_kb_hide_ms = now;
+        wf::get_core().run("/usr/local/bin/keyboardpop hide");
+    };
+
     wf::signal::connection_t<wf::view_resize_request_signal> on_resize_request =
         [this] (wf::view_resize_request_signal *ev) {
         if (!ev || !ev->view) return;
@@ -214,6 +268,7 @@ class ashlar_touch_guard_plugin_t : public wf::plugin_interface_t {
         core.connect(&on_touch_up);
         core.connect(&on_touch_motion);
         core.connect(&on_pointer_btn);
+        core.connect(&on_keyboard_key);
         core.connect(&on_device_removed);
         core.output_layout->connect(&on_output_added);
         for (auto *wo : core.output_layout->get_outputs()) {
@@ -227,6 +282,7 @@ class ashlar_touch_guard_plugin_t : public wf::plugin_interface_t {
         on_touch_up.disconnect();
         on_touch_motion.disconnect();
         on_pointer_btn.disconnect();
+        on_keyboard_key.disconnect();
         on_device_removed.disconnect();
         after_removal.disconnect();
         on_output_added.disconnect();

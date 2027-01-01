@@ -144,13 +144,10 @@ class blur_render_instance_t : public transformer_render_instance_t<blur_node_t>
         // were never damaged.
         auto padded_region = damage & bbox;
 
-        if (is_fully_opaque(padded_region & target.geometry) && target.is_integer_scale())
+        if (is_fully_opaque(padded_region & target.geometry))
         {
-            // If there are no regions to blur, we can directly render them.
-            // However, on non-integer scale, rendering with a transformer vs rendering without one may
-            // align subsurfaces in a different way due to rounding.
-            //
-            // As a result, we can apply this optimization only when the target is integer scaled.
+            // Skip allocating saved_pixels, expanding damage, and running Kawase blur
+            // when the entire damaged region is covered by opaque pixels.
             for (auto& ch : this->children)
             {
                 ch->schedule_instructions(instructions, target, damage);
@@ -218,7 +215,10 @@ class blur_render_instance_t : public transformer_render_instance_t<blur_node_t>
             if (!data.damage.empty())
             {
                 auto translucent_damage = calculate_translucent_damage(data.target, data.damage);
-                self->provider()->prepare_blur(data.target, translucent_damage);
+                if (!translucent_damage.empty())
+                {
+                    self->provider()->prepare_blur(data.target, translucent_damage);
+                }
 
                 wf::geometry_t render_geometry = wf::construct_box(wf::origin(bounding_box), render_size);
                 render_geometry = data.target.aligned_geometry_from_geometry_box(render_geometry);

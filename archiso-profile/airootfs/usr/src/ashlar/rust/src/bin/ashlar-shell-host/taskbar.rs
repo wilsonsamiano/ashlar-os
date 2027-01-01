@@ -5,11 +5,11 @@ use crate::volume;
 use ashlar_native::sound::Microphone;
 use crate::gtk::{self, Align, Object, Screen, Style};
 use ashlar_native::apps::{self, App, Icons, launchable};
-use ashlar_native::json::Json;
+use ashlar_native::json::{Json, object};
 use ashlar_native::network::{self, Network};
 use ashlar_native::power::{self, Battery};
 use ashlar_native::taskbar::Config;
-use ashlar_native::wayfire::{Window, windows};
+use ashlar_native::wayfire::{Wayfire, Window, open_windows, windows};
 use ashlar_native::share::{self, Together};
 use ashlar_native::{clock, link, runtime_dir, spawn_shell};
 use std::any::Any;
@@ -251,6 +251,8 @@ impl Taskbar {
             let status = fs::read_to_string("/var/lib/ashlar/update-status.json").ok();
             let status = status.and_then(|text| Json::parse(&text)).unwrap_or(Json::Null);
             self.update.show(status.flag("updates_available", false));
+        }
+        if tick.is_multiple_of(10) {
             if apps::last_change() != self.installed.borrow().changed {
                 self.installed.replace(Installed::read());
                 self.show_pins();
@@ -357,15 +359,57 @@ impl Taskbar {
                 self.windows_box.clone().with(&pill.button);
                 self.pills.borrow_mut().push(pill);
             }
+            self.later(80, Taskbar::report_targets);
             return;
         }
+        let mut changed = false;
         for (pill, window) in self.pills.borrow_mut().iter_mut().zip(windows) {
             if pill.window != window {
                 pill.text.set_text(&short_title(&window));
                 pill.button.set_class("prism-task-active", in_front(&window));
                 pill.window = window;
+                changed = true;
             }
         }
+        if changed {
+            self.later(80, Taskbar::report_targets);
+        }
+    }
+
+    /// Sends each window pill's center x and width to Wayfire (`ashlar/taskbar-targets`) so
+    /// minimize and restore glide directly to/from the actual button on the taskbar.
+    /// Matches compositor view IDs via `open_windows` because `ashlar-toplevel` IDs shift on close.
+    fn report_targets(&self) {
+        let bar_h = self.height().max(32) as f64;
+        let pills: Vec<(String, String, f64, f64)> = self
+            .pills
+            .borrow()
+            .iter()
+            .map(|pill| {
+                let w = pill.button.width().max(1) as f64;
+                let x = pill.button.middle_in(&self.window) as f64;
+                (pill.window.app_id.clone(), pill.window.title.clone(), x, w)
+            })
+            .filter(|(_, _, x, w)| *x > 0.0 && *w > 1.0)
+            .collect();
+        self.work(
+            move || {
+                let mut wf = Wayfire::default();
+                let Some(wf_views) = open_windows(&mut wf) else {
+                    return;
+                };
+                let matched = match_taskbar_targets(&pills, &wf_views);
+                let items: Vec<Json> = matched
+                    .into_iter()
+                    .map(|(id, x, w)| object([("id", (id as f64).into()), ("x", x.into()), ("w", w.into())]))
+                    .collect();
+                let _ = wf.call(
+                    "ashlar/taskbar-targets",
+                    object([("bar_height", bar_h.into()), ("targets", Json::List(items))]),
+                );
+            },
+            |_, ()| {},
+        );
     }
 
     fn pill(&self, window: Window) -> Pill {
@@ -469,4 +513,61 @@ fn home_is_open() -> bool {
 
 fn in_front(window: &Window) -> bool {
     window.activated && !window.minimized
+}
+
+/// Matches taskbar pills `(app_id, title, center_x, width)` to compositor `Window` IDs.
+/// Prefers exact `(app_id, title)` matches, then falls back to unused `app_id` matches.
+fn match_taskbar_targets(pills: &[(String, String, f64, f64)], wf_views: &[Window]) -> Vec<(u64, f64, f64)> {
+    let mut used = vec![false; wf_views.len()];
+    let mut out = Vec::with_capacity(pills.len());
+    for (app_id, title, x, w) in pills {
+        let exact = wf_views
+            .iter()
+            .enumerate()
+            .position(|(i, v)| !used[i] && v.app_id == *app_id && v.title == *title);
+        let fallback = exact.or_else(|| {
+            wf_views
+                .iter()
+                .enumerate()
+                .position(|(i, v)| !used[i] && v.app_id == *app_id)
+        });
+        if let Some(i) = fallback {
+            used[i] = true;
+            out.push((wf_views[i].id, *x, *w));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn win(id: u64, app_id: &str, title: &str) -> Window {
+        Window {
+            id,
+            app_id: app_id.into(),
+            title: title.into(),
+            activated: false,
+            minimized: false,
+        }
+    }
+
+    #[test]
+    fn matches_exact_then_app_id_without_reusing_views() {
+        let pills = vec![
+            ("foot".into(), "second".into(), 300.0, 120.0),
+            ("foot".into(), "first".into(), 150.0, 120.0),
+            ("brave".into(), "Web - updated".into(), 450.0, 120.0),
+        ];
+        let wf = vec![
+            win(10, "foot", "first"),
+            win(11, "foot", "second"),
+            win(12, "brave", "Web"),
+        ];
+        assert_eq!(
+            match_taskbar_targets(&pills, &wf),
+            vec![(11, 300.0, 120.0), (10, 150.0, 120.0), (12, 450.0, 120.0)]
+        );
+    }
 }

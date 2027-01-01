@@ -1,0 +1,4 @@
+# "Show in Folder" of other programs. Thunar has a file with this name, too, in /usr/share; this one comes first.
+[D-BUS Service]
+Name=org.freedesktop.FileManager1
+Exec=/usr/local/bin/ashlar-stand-in folders

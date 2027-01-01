@@ -15,5 +15,5 @@ case " $* " in
     ;;
 esac
 [ -n "$terminal" ] || exec /usr/bin/exo-open "$@"
-[ $# -eq 0 ] || exec /usr/local/bin/ashlar-terminal -D "$folder" -e "$@"
-exec /usr/local/bin/ashlar-terminal -D "$folder"
+[ $# -eq 0 ] || exec /usr/local/bin/ashlar-terminal --default -D "$folder" -e "$@"
+exec /usr/local/bin/ashlar-terminal --default -D "$folder"

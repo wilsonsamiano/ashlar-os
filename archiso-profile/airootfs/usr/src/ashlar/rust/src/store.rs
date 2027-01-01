@@ -30,7 +30,7 @@ pub const CATEGORIES: [&str; 11] = [
 const OWN_APPS: &str = r##"[
 {"id":"localsend","name":"LocalSend","category":"Essentials","backend":"builtin","pkg":"localsend","desc":"Share files over Wi-Fi with iPhone, Android and PC","cmd":"/usr/local/bin/localsend","glyph":"📡","color":"#00697a","icon_name":"localsend"},
 {"id":"brave","name":"Brave","category":"Essentials","backend":"builtin","pkg":"brave","desc":"Web browser with ad blocking and a password manager","cmd":"/usr/local/bin/ashlar-browser","glyph":"🌐","color":"#1f2937","icon_name":"brave"},
-{"id":"files","name":"Files","category":"Essentials","backend":"pacman","pkg":"thunar","desc":"File manager (Thunar)","cmd":"thunar","glyph":"📁","color":"#1e6091","icon_name":"org.xfce.thunar"},
+{"id":"files","name":"Thunar","category":"Essentials","backend":"pacman","pkg":"thunar","desc":"The file manager of Xfce","cmd":"thunar","glyph":"📁","color":"#1e6091","icon_name":"org.xfce.thunar"},
 {"id":"terminal","name":"Foot","category":"Essentials","backend":"pacman","pkg":"foot","desc":"A very light terminal, without tabs","cmd":"foot","glyph":"❯_","color":"#1d1d1d","icon_name":"foot"},
 {"id":"calculator","name":"Calculator","category":"Essentials","backend":"builtin","pkg":"calculator","desc":"Sums, functions and graphs","cmd":"ashlar-tools calculator","glyph":"🧮","color":"#1c3f66","icon_name":"/usr/share/ashlar/icons/app-calculator.svg"},
 {"id":"notepad","name":"Notepad","category":"Essentials","backend":"builtin","pkg":"notepad","desc":"Write and change plain text","cmd":"ashlar-tools notepad","glyph":"📝","color":"#8a5a20","icon_name":"/usr/share/ashlar/icons/app-notepad.svg"},

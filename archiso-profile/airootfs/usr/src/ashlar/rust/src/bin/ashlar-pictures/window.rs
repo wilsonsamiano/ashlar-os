@@ -745,7 +745,7 @@ impl Window {
 
     fn show_folder(&self) {
         let Some(path) = self.current() else { return };
-        if let Err(error) = Command::new("/usr/local/bin/ashlar-files").arg("--show").arg(&path).spawn() {
+        if let Err(error) = Command::new("/usr/local/bin/ashlar-stand-in").arg("show").arg(&path).spawn() {
             self.toasts.add_toast(&format!("The folder cannot be shown: {error}."));
         }
         self.fill_screen(false);

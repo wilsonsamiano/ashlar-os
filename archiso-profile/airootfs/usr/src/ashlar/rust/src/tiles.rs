@@ -17,7 +17,7 @@ const DEFAULT_TILES: &str = r##"[
 {"id":"airborne","title":"Airborne","glyph":"🎙","icon":"/usr/share/ashlar/icons/app-airborne.svg","color":"#603cba","cmd":"/usr/local/bin/airborne-voice open"},
 {"id":"brightguard","title":"Brightguard","glyph":"⚔","icon":"/usr/share/ashlar/icons/brightguard-icon.png","color":"#008299","cmd":"/usr/local/bin/ashlar-games launch brightguard"},
 {"id":"emberos","title":"Ember OS","glyph":"🎮","icon":"/usr/share/ashlar/icons/app-ember.svg","color":"#d24726","cmd":"/usr/local/bin/ashlar-games launch ember"},
-{"id":"files","title":"Files","glyph":"📁","icon_name":"org.xfce.thunar","color":"#2d89ef","cmd":"/usr/local/bin/ashlar-desktop enter thunar"},
+{"id":"files","title":"Files","glyph":"📁","icon":"/usr/share/ashlar/icons/app-files.svg","color":"#2d89ef","cmd":"/usr/local/bin/ashlar-desktop enter ashlar-files"},
 {"id":"terminal","title":"Terminal","glyph":"❯_","icon":"/usr/share/ashlar/icons/app-terminal.svg","color":"#24303c","cmd":"/usr/local/bin/ashlar-desktop enter ashlar-terminal"},
 {"id":"settings","title":"Settings","glyph":"⚙","icon":"/usr/share/ashlar/icons/app-settings.svg","color":"#5133ab","cmd":"/usr/local/bin/ashlar-settings"},
 {"id":"blackout","title":"Screen Off","glyph":"🌙","icon":"/usr/share/ashlar/icons/app-blackout.svg","color":"#094ab2","cmd":"/usr/local/bin/ashlar-blackout"}
@@ -134,8 +134,8 @@ fn group(tile: &Json, apps: &[App]) -> usize {
         "airborne", "claude", "chatgpt", "gemini", "grok", "codex", "antigravity", "cursor", "ashlar-ai", "opencode", "artcraft",
     ];
     const GAMES: [&str; 5] = ["ashlar-games", "ashlar-play", "steam", "hex-isle", "aetherwake"];
-    const TABLET: [&str; 10] =
-        ["ashlar-store", "ashlar-settings", "ashlar-blackout", "ashlar-link", "ashlar-terminal", "foot", "thunar", "gparted", "alacritty", "localsend"];
+    const TABLET: [&str; 11] =
+        ["ashlar-store", "ashlar-settings", "ashlar-blackout", "ashlar-link", "ashlar-terminal", "foot", "ashlar-files", "thunar", "gparted", "alacritty", "localsend"];
     let (id, command) = (tile.text("id").to_lowercase(), tile.text("cmd").to_lowercase());
     let has = |names: &[&str]| names.iter().any(|name| id.contains(name) || command.contains(name));
     if id == "desktop" {

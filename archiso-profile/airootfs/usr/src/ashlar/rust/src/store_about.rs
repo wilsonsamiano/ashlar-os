@@ -89,7 +89,7 @@ const ABOUT: &[About] = &[
          • Never overwrites a file by itself: it asks, and what is replaced goes to the trash\n\
          • A trash that puts everything back where it was\n\
          • USB drives and memory cards, search, and small pictures of your photos\n\n\
-         Thunar is still here, too, and opens folders for other apps.",
+         Which app opens folders is chosen in Settings › Apps & AI.",
         "",
     ),
     app(
@@ -226,7 +226,7 @@ const ABOUT: &[About] = &[
         "files",
         "The Xfce team",
         "https://docs.xfce.org/xfce/thunar/start",
-        "The file manager of AshlarOS (Thunar). Copy, move, rename and delete files, and open USB drives and memory cards. It \
+        "Another file manager, next to Ashlar Files. Copy, move, rename and delete files, and open USB drives and memory cards. It \
          is light, and opens quickly.",
         "",
     ),

@@ -35,7 +35,7 @@ impl Asked {
             let (name, value) = word.split_once('=').map_or((word.as_str(), None), |(name, value)| (name, Some(value.to_string())));
             match name {
                 "-e" | "--" => asked.program.extend(words.by_ref().cloned()),
-                "-D" | "--working-directory" => asked.folder = value.or_else(|| words.next().cloned()).unwrap_or_default(),
+                "-D" | "--working-directory" | "--dir" => asked.folder = value.or_else(|| words.next().cloned()).unwrap_or_default(),
                 "-T" | "-t" | "--title" => asked.title = value.or_else(|| words.next().cloned()).unwrap_or_default(),
                 // What only foot has, with a word of its own after it
                 "-o" | "--override" | "-a" | "--app-id" | "-f" | "--font" | "-c" | "--config" | "-w" | "-W" => {
@@ -58,18 +58,44 @@ impl Asked {
     }
 }
 
+impl Asked {
+    /// The same for the terminal that somebody chose in place of ours. `before_program` is what its launcher says has to
+    /// come before the program; the folder is the one it is started in.
+    pub fn for_another(&self, command: &str, before_program: Option<&str>) -> Vec<String> {
+        let mut words = crate::split_words(command).unwrap_or_default();
+        if !self.program.is_empty() {
+            let usual = || {
+                let is = |name: &str| command.to_lowercase().contains(name);
+                match () {
+                    _ if ["gnome-terminal", "ptyxis", "kgx", "org.gnome.console"].iter().any(|name| is(name)) => "--",
+                    _ if ["xfce4-terminal", "terminator"].iter().any(|name| is(name)) => "-x",
+                    _ => "-e",
+                }
+            };
+            words.extend(Some(before_program.unwrap_or_else(usual)).filter(|word| !word.is_empty()).map(String::from));
+            words.extend(self.program.iter().cloned());
+        }
+        words
+    }
+}
+
 // ---- From foot to our own
 
 /// A command that starts foot, by its name or after the switch to the desktop, starts ours instead. Others stay as they are.
 pub fn in_ours(command: &str) -> String {
+    replaced(command, "foot", "ashlar-terminal")
+}
+
+/// This command with one program in place of another
+fn replaced(command: &str, old: &str, new: &str) -> String {
     const DESKTOP: [&str; 3] = ["/usr/local/bin/ashlar-desktop enter ", "/usr/local/bin/ashlar-desktop tile ", "ashlar-desktop enter "];
     let start = DESKTOP.iter().find(|start| command.starts_with(**start)).map_or(0, |start| start.len());
     let (before, rest) = command.split_at(start);
     let (program, words) = rest.split_once(' ').map_or((rest, None), |(program, words)| (program, Some(words)));
-    if !["foot", "/usr/local/bin/foot"].contains(&program) {
+    if program.strip_prefix("/usr/local/bin/").unwrap_or(program) != old {
         return command.into();
     }
-    format!("{before}ashlar-terminal{}", words.map(|words| format!(" {words}")).unwrap_or_default())
+    format!("{before}{new}{}", words.map(|words| format!(" {words}")).unwrap_or_default())
 }
 
 /// Whether this starts an AI in the terminal, such as Grok CLI
@@ -77,34 +103,52 @@ pub fn runs_ai(command: &str) -> bool {
     in_ours(command).starts_with("ashlar-terminal -e ashlar-ai run ")
 }
 
-/// A tile of Home or a button of the taskbar. None if it has nothing to do with foot.
-fn moved(entry: &Json) -> Option<Json> {
-    let command = in_ours(entry.text("cmd"));
+/// Another program that one of ours took the place of
+struct Change {
+    old: &'static str,
+    new: &'static str,
+    old_icon: &'static str,
+    icon: &'static str,
+    /// The setting that says it was done
+    done: &'static str,
+}
+
+/// Wilson, 2026-12-31: our terminal and our file manager are the default everywhere.
+const CHANGES: [Change; 2] = [
+    Change { old: "foot", new: "ashlar-terminal", old_icon: "foot", icon: ICON, done: "terminal_is_ours" },
+    Change { old: "thunar", new: "ashlar-files", old_icon: "org.xfce.thunar", icon: "/usr/share/ashlar/icons/app-files.svg", done: "files_are_ours" },
+];
+
+/// A tile of Home or a button of the taskbar. None if it does not start the old program.
+fn moved(entry: &Json, change: &Change) -> Option<Json> {
+    let command = replaced(entry.text("cmd"), change.old, change.new);
     if command == entry.text("cmd") {
         return None;
     }
     let mut entry = entry.clone();
     entry.set("cmd", command.as_str().into());
     for key in ["icon", "icon_name"] {
-        if entry.text(key) == "foot" {
-            entry.set(key, ICON.into());
+        if entry.text(key) == change.old_icon {
+            entry.set(key, change.icon.into());
         }
     }
-    if entry.text("id") == "foot" {
-        entry.set("id", "ashlar-terminal".into());
+    if entry.text("id") == change.old {
+        entry.set("id", change.new.into());
     }
     Some(entry)
 }
 
-/// The same file with everything that started foot, and None when nothing did
-fn moved_file(text: &str) -> Option<String> {
+/// The same file with everything that started the old program, and None when nothing did
+fn moved_file(text: &str, change: &Change) -> Option<String> {
     let mut all = Json::parse(text)?;
     let pins = all.get("pinned").is_some();
     let list = if pins { all.get("pinned")?.list().to_vec() } else { all.list().to_vec() };
-    if !list.iter().any(|entry| moved(entry).is_some()) {
+    // Whoever has ours there already keeps both.
+    let list_has_ours = pins && list.iter().any(|entry| entry.text("id") == change.new);
+    if list_has_ours || !list.iter().any(|entry| moved(entry, change).is_some()) {
         return None;
     }
-    let list = Json::List(list.iter().map(|entry| moved(entry).unwrap_or_else(|| entry.clone())).collect());
+    let list = Json::List(list.iter().map(|entry| moved(entry, change).unwrap_or_else(|| entry.clone())).collect());
     if pins {
         all.set("pinned", list);
     } else {
@@ -113,23 +157,23 @@ fn moved_file(text: &str) -> Option<String> {
     Some(all.pretty())
 }
 
-/// Once, when our terminal became the default (Wilson, 2026-12-31): the tiles and buttons the user already has. Whoever
-/// wants foot after that can pin it again.
+/// Once for each of them: the tiles and buttons the user already has. Whoever wants the old one after that can pin it again.
 pub fn move_over() {
-    const DONE: &str = "terminal_is_ours";
-    if settings::load().flag(DONE, false) {
-        return;
-    }
+    let settings = settings::load();
+    CHANGES.iter().filter(|change| !settings.flag(change.done, false)).for_each(move_over_to);
+}
+
+fn move_over_to(change: &Change) {
     for file in ["tiles.json", "taskbar.json"] {
         let file = home(".config/ashlar").join(file);
-        let Some(text) = fs::read_to_string(&file).ok().and_then(|text| moved_file(&text)) else { continue };
+        let Some(text) = fs::read_to_string(&file).ok().and_then(|text| moved_file(&text, change)) else { continue };
         let new = file.with_extension("json.new");
         if let Err(error) = fs::write(&new, text).and_then(|()| fs::rename(&new, &file)) {
             eprintln!("{}: {error}", file.display());
             return; // again at the next start
         }
     }
-    settings::save(DONE, true);
+    settings::save(change.done, true);
 }
 
 /// Tells the on-screen keyboard which shell is in sight: all tabs are one program, and it corrects typos only for an AI chat.
@@ -258,17 +302,36 @@ mod tests {
     #[test]
     fn what_was_pinned_moves_and_nothing_else_changes() {
         let tiles = r#"[{"id":"terminal","icon_name":"foot","size":"small","cmd":"/usr/local/bin/ashlar-desktop enter foot"},{"id":"x","icon_name":"foot","cmd":"steam"}]"#;
-        let moved = Json::parse(&moved_file(tiles).unwrap()).unwrap();
+        let moved = Json::parse(&moved_file(tiles, &CHANGES[0]).unwrap()).unwrap();
         let [terminal, other] = moved.list() else { panic!() };
         assert_eq!((terminal.text("id"), terminal.text("icon_name"), terminal.text("size")), ("terminal", ICON, "small"));
         assert_eq!(terminal.text("cmd"), "/usr/local/bin/ashlar-desktop enter ashlar-terminal");
         assert_eq!((other.text("icon_name"), other.text("cmd")), ("foot", "steam"));
         let bar = r#"{"pinned":[{"id":"foot","icon":"foot","cmd":"foot"}],"show_desktop":false}"#;
-        let moved = Json::parse(&moved_file(bar).unwrap()).unwrap();
+        let moved = Json::parse(&moved_file(bar, &CHANGES[0]).unwrap()).unwrap();
         assert!(!moved.flag("show_desktop", true));
         let pin = &moved.get("pinned").unwrap().list()[0];
         assert_eq!((pin.text("id"), pin.text("icon"), pin.text("cmd")), ("ashlar-terminal", ICON, "ashlar-terminal"));
-        assert!(moved_file(r#"[{"cmd":"steam"}]"#).is_none() && moved_file("half a fi").is_none());
+        assert!(moved_file(r#"[{"cmd":"steam"}]"#, &CHANGES[0]).is_none() && moved_file("half a fi", &CHANGES[0]).is_none());
+
+        let tiles = r#"[{"id":"files","icon_name":"org.xfce.thunar","cmd":"/usr/local/bin/ashlar-desktop enter thunar"},{"id":"t","icon_name":"foot","cmd":"foot"}]"#;
+        let moved = Json::parse(&moved_file(tiles, &CHANGES[1]).unwrap()).unwrap();
+        assert_eq!(moved.list()[0].text("cmd"), "/usr/local/bin/ashlar-desktop enter ashlar-files");
+        assert_eq!((moved.list()[0].text("icon_name"), moved.list()[1].text("cmd")), (CHANGES[1].icon, "foot"));
+        let both = r#"{"pinned":[{"id":"thunar","cmd":"thunar"},{"id":"ashlar-files","cmd":"ashlar-files"}]}"#;
+        assert!(moved_file(both, &CHANGES[1]).is_none());
+    }
+
+    #[test]
+    fn another_terminal_gets_words_it_knows() {
+        let asked = |words: &[&str]| Asked::read(&words.iter().map(|word| word.to_string()).collect::<Vec<_>>(), "/");
+        let htop = asked(&["-D", "/usr", "-e", "htop", "-d", "1 2"]);
+        assert_eq!(htop.for_another("kitty", None), ["kitty", "-e", "htop", "-d", "1 2"]);
+        assert_eq!(htop.for_another("flatpak run org.gnome.Ptyxis", None), ["flatpak", "run", "org.gnome.Ptyxis", "--", "htop", "-d", "1 2"]);
+        assert_eq!(htop.for_another("x", Some("--run")), ["x", "--run", "htop", "-d", "1 2"]);
+        assert_eq!(htop.for_another("x", Some("")), ["x", "htop", "-d", "1 2"]);
+        assert_eq!(asked(&["-D", "/usr"]).for_another("kitty", None), ["kitty"]);
+        assert_eq!((asked(&["--dir=/usr"]).folder, asked(&["--dir", "/usr", "top"]).program), ("/usr".into(), vec!["top".to_string()]));
     }
 
     #[test]

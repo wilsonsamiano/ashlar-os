@@ -1,9 +1,14 @@
 //! ashlar-stand-in — opens another terminal, file manager or browser when the one AshlarOS came with was removed
 //!
 //!   ashlar-stand-in <foot|thunar|browser> [its words]
+//!   ashlar-stand-in show <file>   chooses it in the file manager from Settings
+//!   ashlar-stand-in folders       the service other programs ask for "Show in Folder" (folders.rs)
 //!
 //! The scripts foot, thunar and ashlar-browser in /usr/local/bin start it. When there is none, the App Store opens.
 //! Brave is not in the ISO: unless it was removed, it is downloaded here when it is first opened.
+
+#[path = "ashlar-stand-in/folders.rs"]
+mod folders;
 
 use ashlar_native::apps::removed_apps;
 use ashlar_native::brave;
@@ -16,6 +21,12 @@ fn main() -> ExitCode {
     let words: Vec<String> = std::env::args().skip(1).collect();
     let (kind, words) = words.split_first().map_or(("", &[][..]), |(kind, words)| (kind.as_str(), words));
     let title = match kind {
+        "show" => {
+            let all: Vec<String> = words.iter().map(|word| ashlar_native::files::address(&ashlar_native::files::from_address(word))).collect();
+            folders::show(&all);
+            return ExitCode::SUCCESS;
+        }
+        "folders" => return folders::serve(),
         "foot" => {
             // Ours starts foot where it cannot run itself, and must not come back here then.
             if std::env::var_os(SENT_BY_OURS).is_none() {
@@ -46,7 +57,7 @@ fn main() -> ExitCode {
             kind.title
         }
         _ => {
-            eprintln!("Usage: ashlar-stand-in <foot|thunar|browser> [its words]");
+            eprintln!("Usage: ashlar-stand-in <foot|thunar|browser|show|folders> [its words]");
             return ExitCode::FAILURE;
         }
     };

@@ -944,14 +944,21 @@ class TerminalDayMode(unittest.TestCase):
         home = AIROOTFS / "home/ashlar/.config"
         for file in ("wayfire.ini", "ashlar/tiles.json", "ashlar/store-catalog.json"):
             self.assertNotRegex((home / file).read_text(), r"(enter |cmd\": ?\"|= )foot\b")
-        self.assertIn("ashlar-desktop enter ashlar-terminal", (home / "wayfire.ini").read_text())
+        self.assertIn("ashlar-desktop enter xdg-terminal-exec", (home / "wayfire.ini").read_text())
+
+    def test_folders_open_in_the_chosen_file_manager(self):
+        for file in ("wayfire.ini", "ashlar/tiles.json"):
+            self.assertNotRegex((AIROOTFS / "home/ashlar/.config" / file).read_text(), r"enter thunar")
+        self.assertIn("inode/directory=ashlar-files.desktop;thunar.desktop", (AIROOTFS / "usr/share/applications/mimeapps.list").read_text())
+        service = (AIROOTFS / "usr/local/share/dbus-1/services/org.freedesktop.FileManager1.service").read_text()
+        self.assertIn("Exec=/usr/local/bin/ashlar-stand-in folders", service)
 
     def test_other_programs_find_it(self):
         with tempfile.TemporaryDirectory() as tmp:
             for name, words, wanted in (
-                ("exo-open", ["--working-directory", "/a b", "--launch", "TerminalEmulator"], "-D|/a b|"),
-                ("exo-open", ["--working-directory=/x", "--launch", "TerminalEmulator", "top", "-d 1"], "-D|/x|-e|top|-d 1|"),
-                ("xdg-terminal-exec", ["htop", "a b"], "-e|htop|a b|"), ("xdg-terminal-exec", ["-e", "htop"], "-e|htop|"),
+                ("exo-open", ["--working-directory", "/a b", "--launch", "TerminalEmulator"], "--default|-D|/a b|"),
+                ("exo-open", ["--working-directory=/x", "--launch", "TerminalEmulator", "top", "-d 1"], "--default|-D|/x|-e|top|-d 1|"),
+                ("xdg-terminal-exec", ["htop", "a b"], "--default|htop|a b|"), ("xdg-terminal-exec", ["-e", "htop"], "--default|-e|htop|"),
             ):
                 script = (AIROOTFS / "usr/local/bin" / name).read_text().replace("/usr/local/bin/ashlar-terminal", f"{tmp}/t")
                 Path(tmp, "t").write_text("#!/bin/sh\nprintf '%s|' \"$@\"\n")

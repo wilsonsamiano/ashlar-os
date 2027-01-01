@@ -1,5 +1,4 @@
 #!/bin/sh
-# Other programs look for this name when they need a terminal: a launcher with Terminal=true, for example.
-[ "$1" != -e ] || shift
-[ $# -gt 0 ] || exec /usr/local/bin/ashlar-terminal
-exec /usr/local/bin/ashlar-terminal -e "$@"
+# Opens the terminal that was chosen in Settings. Other programs look for this name when they need a terminal: a launcher
+# with Terminal=true, for example.
+exec /usr/local/bin/ashlar-terminal --default "$@"

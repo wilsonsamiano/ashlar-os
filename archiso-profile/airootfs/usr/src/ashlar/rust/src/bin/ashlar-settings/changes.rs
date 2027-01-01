@@ -163,7 +163,7 @@ pub fn part() -> Object {
             rows: gtk::column(6),
             shown: RefCell::default(),
             save: main_button("Save to Downloads", on(Changes::save)),
-            folder: button("Open Downloads", || spawn(&["thunar", &home("Downloads").to_string_lossy()])),
+            folder: button("Open Downloads", || spawn(&["gio", "open", &home("Downloads").to_string_lossy()])),
             state: text(""),
             ticks: RefCell::default(),
         }

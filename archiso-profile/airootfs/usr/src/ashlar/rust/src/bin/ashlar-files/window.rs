@@ -2885,7 +2885,7 @@ impl Window {
     }
 
     pub(crate) fn open_terminal_at(&self, folder: &Path) {
-        let cmd = format!("cd {} && exec /usr/local/bin/ashlar-terminal", quote_word(&folder.to_string_lossy()));
+        let cmd = format!("cd {} && exec /usr/local/bin/xdg-terminal-exec", quote_word(&folder.to_string_lossy()));
         ashlar_native::spawn_shell(&cmd);
     }
 

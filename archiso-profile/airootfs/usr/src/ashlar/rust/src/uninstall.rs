@@ -172,6 +172,7 @@ mod tests {
             ("/usr/local/bin/ashlar-desktop enter /usr/local/bin/ashlar-browser", "brave"),
             ("/usr/local/bin/ashlar-games launch ember", "emberos"),
             ("thunar", "files"),
+            ("/usr/local/bin/ashlar-desktop enter ashlar-files", "ashlar-files"),
             ("foot", "terminal"),
             ("/usr/local/bin/ashlar-desktop enter ashlar-terminal", "ashlar-terminal"),
             ("ashlar-terminal -e ashlar-ai run claude-code", "claude-code"),

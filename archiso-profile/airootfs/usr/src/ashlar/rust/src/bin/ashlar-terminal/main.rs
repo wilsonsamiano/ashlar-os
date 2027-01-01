@@ -1,5 +1,7 @@
 //! ashlar-terminal [-D folder] [--title text] [-e program …] — the terminal of AshlarOS, one pane of frosted glass
 //!
+//! Settings has a choice of terminals. With `--default`, or with a program to run in it, this opens the chosen one.
+//!
 //! It is started with the same words as foot. All its windows are one program, so that each costs little. What a terminal
 //! has to understand is done by VTE (../ashlar-shell-host/terminal.rs); what this program knows by itself is in
 //! ../../terminal.rs. Without VTE (package vte4) it starts foot.
@@ -12,8 +14,8 @@ mod app;
 mod gtk;
 mod window;
 
-use ashlar_native::home;
 use ashlar_native::apps::removed_apps;
+use ashlar_native::{defaults, home};
 use ashlar_native::terminal::{Asked, SENT_BY_OURS};
 use std::os::unix::process::CommandExt;
 use std::process::{Command, ExitCode};
@@ -21,14 +23,29 @@ use std::process::{Command, ExitCode};
 const ID: &str = "com.ashlar.Terminal";
 
 fn main() -> ExitCode {
-    let words: Vec<String> = std::env::args().skip(1).collect();
+    let mut words: Vec<String> = std::env::args().skip(1).collect();
+    let any = words.first().is_some_and(|word| word == "--default");
+    if any {
+        words.remove(0);
+    }
+    let folder = std::env::current_dir().map_or_else(|_| home(""), |folder| folder).to_string_lossy().into_owned();
+    let asked = Asked::read(&words, &folder);
+    if (any || !asked.program.is_empty()) && std::env::var_os(SENT_BY_OURS).is_none() {
+        if let Some((command, before_program)) = defaults::other_terminal() {
+            let other = asked.for_another(&command, before_program.as_deref());
+            if let Some((program, words)) = other.split_first() {
+                // Comes back only when it is not there. foot's script leads here when foot is gone.
+                let error = Command::new(program).args(words).current_dir(&asked.folder).env(SENT_BY_OURS, "1").exec();
+                eprintln!("{program}: {error}");
+            }
+        }
+    }
     // Shortcuts and other programs start it by its name, also when it was removed in the App Store.
     if !gtk::terminal::is_there() || removed_apps().iter().any(|app| app == "ashlar-terminal") {
         let error = Command::new("/usr/local/bin/foot").env(SENT_BY_OURS, "1").args(&words).exec();
         eprintln!("ashlar-terminal: neither VTE nor foot is installed ({error})");
         return ExitCode::FAILURE;
     }
-    let folder = std::env::current_dir().map_or_else(|_| home(""), |folder| folder).to_string_lossy().into_owned();
     // The first line is the folder, as the program that runs already is in another one.
     let mut line = vec![folder];
     line.extend(words.iter().map(|word| word.replace('\\', "\\\\").replace('\n', "\\n")));

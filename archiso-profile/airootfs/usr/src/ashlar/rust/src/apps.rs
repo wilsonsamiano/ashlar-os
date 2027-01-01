@@ -14,7 +14,7 @@ fn known_icon(name: &str) -> Option<String> {
     let theme = |icon: &str| Some(icon.to_string());
     match name {
         "brave" | "ashlar-brave" | "brave-browser" => theme("brave"),
-        "files" | "thunar" | "org.xfce.thunar" => theme("org.xfce.thunar"),
+        "thunar" | "org.xfce.thunar" => theme("org.xfce.thunar"),
         "foot" | "footclient" | "foot-server" => theme("foot"),
         "localsend" | "localsend_app" | "org.localsend.localsend_app" => theme("localsend"),
         "youtube" => theme("youtube"),
@@ -31,7 +31,7 @@ fn known_icon(name: &str) -> Option<String> {
         "calculator" | "ashlar-calculator" | "com.ashlar.calculator" => own("app-calculator.svg"),
         "notepad" | "ashlar-notepad" | "com.ashlar.notepad" => own("app-notepad.svg"),
         "ashlar-pictures" | "com.ashlar.pictures" => own("app-pictures.svg"),
-        "ashlar-files" | "com.ashlar.files" => own("app-files.svg"),
+        "files" | "ashlar-files" | "com.ashlar.files" => own("app-files.svg"),
         "terminal" | "ashlar-terminal" | "com.ashlar.terminal" => own("app-terminal.svg"),
         "keyboard" | "keyboardpop" => own("app-keyboard.svg"),
         "home" | "ashlar-home" | "ashlar" => own("ashlar-logo.svg"),

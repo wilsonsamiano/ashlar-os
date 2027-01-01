@@ -13,7 +13,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::rc::{Rc, Weak};
 
-const ALWAYS: [&str; 6] = ["ashlar-brave", "thunar", "ashlar-store", "ashlar-settings", "ashlar-airborne", "ashlar-terminal"];
+const ALWAYS: [&str; 6] = ["ashlar-brave", "ashlar-files", "ashlar-store", "ashlar-settings", "ashlar-airborne", "ashlar-terminal"];
 /// The programs that were opened last, newest first
 const RECENT_FILE: &str = ".local/state/ashlar/start-recent.json";
 const MOST_RECENT: usize = 5;
@@ -25,13 +25,13 @@ const ESCAPE: u32 = 0xff1b;
 
 /// None is a line between them.
 const PLACES: [Option<(&str, &str)>; 10] = [
-    Some(("ashlar", "thunar ~")),
-    Some(("Documents", "mkdir -p ~/Documents; thunar ~/Documents")),
-    Some(("Pictures", "mkdir -p ~/Pictures; thunar ~/Pictures")),
-    Some(("Music", "mkdir -p ~/Music; thunar ~/Music")),
-    Some(("Downloads", "mkdir -p ~/Downloads; thunar ~/Downloads")),
+    Some(("ashlar", "gio open ~")),
+    Some(("Documents", "mkdir -p ~/Documents; gio open ~/Documents")),
+    Some(("Pictures", "mkdir -p ~/Pictures; gio open ~/Pictures")),
+    Some(("Music", "mkdir -p ~/Music; gio open ~/Music")),
+    Some(("Downloads", "mkdir -p ~/Downloads; gio open ~/Downloads")),
     None,
-    Some(("Computer", "thunar /")),
+    Some(("Computer", "gio open /")),
     Some(("Network", "/usr/local/bin/ashlar-settings --wifi")),
     Some(("Control Panel", "/usr/local/bin/ashlar-settings")),
     Some(("Home", "/usr/local/bin/ashlar-desktop exit")),

@@ -33,11 +33,13 @@ const MOST_IN_STORE: usize = 4;
 /// Of all files in the home folder. Those near its top come first.
 const MOST_KNOWN_FILES: usize = 30_000;
 const FILES: &str = "/usr/local/bin/ashlar-files";
+/// In the file manager that was chosen
+const SHOW: &str = "/usr/local/bin/ashlar-stand-in show";
 const STORE_ICON: &str = "/usr/share/ashlar/icons/app-store.svg";
 
 const SETTINGS_ICON: &str = "/usr/share/ashlar/icons/app-settings.svg";
 const AIRBORNE_ICON: &str = "/usr/share/ashlar/icons/app-airborne.svg";
-const FAVORITES: [&str; 6] = ["ashlar-brave", "thunar", "ashlar-terminal", "ashlar-store", "ashlar-settings", "localsend"];
+const FAVORITES: [&str; 6] = ["ashlar-brave", "ashlar-files", "ashlar-terminal", "ashlar-store", "ashlar-settings", "localsend"];
 const WEB_ENDINGS: [&str; 10] = ["com", "org", "net", "io", "dev", "ai", "gg", "tv", "edu", "gov"];
 
 /// Title, what is there, the page's option, and other words for it
@@ -174,8 +176,8 @@ impl Search {
                 about: short.unwrap_or_else(|_| file.display().to_string()),
                 icon: if folder { "folder" } else { "text-x-generic" }.into(),
                 kind: if folder { "Folder" } else { "File" },
-                command: if folder { format!("{FILES} {path}") } else { format!("xdg-open {path}") },
-                place: Some(format!("{FILES} --show {path}")),
+                command: if folder { format!("gio open {path}") } else { format!("xdg-open {path}") },
+                place: Some(format!("{SHOW} {path}")),
             }
         };
         let mut hits: Vec<Hit> = found.into_iter().map(hit).collect();

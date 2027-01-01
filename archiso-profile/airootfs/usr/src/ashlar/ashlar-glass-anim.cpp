@@ -57,27 +57,90 @@ extern "C" {
 #include <cstdio>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace {
 
 static constexpr const char *GLASS_TR_NAME = "ashlar-glass-anim-2d";
 
+/* Taskbar button positions reported by ashlar-shell-host (ashlar/taskbar-targets).
+ * Coordinates are output-local logical pixels: center x and width of each window pill. */
+struct taskbar_target_t {
+    double x = 0.0;
+    double w = 0.0;
+};
+
+struct taskbar_targets_t {
+    double bar_height = 38.0;
+    std::unordered_map<uint32_t, taskbar_target_t> entries;
+
+    void replace(const wf::json_t& data) {
+        if (auto bh = wf::ipc::json_get_optional_double(data, "bar_height"); bh && *bh >= 16.0 && *bh <= 128.0) {
+            bar_height = *bh;
+        }
+        std::unordered_map<uint32_t, taskbar_target_t> next;
+        if (data.has_member("targets") && data["targets"].is_array()) {
+            const auto& arr = data["targets"];
+            for (size_t i = 0; i < arr.size(); i++) {
+                const auto& item = arr[i];
+                if (!item.is_object()) continue;
+                auto id = wf::ipc::json_get_optional_uint64(item, "id");
+                auto x = wf::ipc::json_get_optional_double(item, "x");
+                auto w = wf::ipc::json_get_optional_double(item, "w");
+                if (id && x && w && *x > 0.0 && *w > 0.0) {
+                    next[static_cast<uint32_t>(*id)] = taskbar_target_t{*x, *w};
+                }
+            }
+        }
+        entries = std::move(next);
+    }
+
+    std::optional<taskbar_target_t> find(uint32_t view_id) const {
+        auto it = entries.find(view_id);
+        if (it == entries.end()) return std::nullopt;
+        return it->second;
+    }
+
+    void remove(uint32_t view_id) {
+        entries.erase(view_id);
+    }
+
+    void clear() {
+        entries.clear();
+    }
+};
+
+static taskbar_targets_t g_taskbar_targets;
+
 double ease_out_cubic(double t) {
     double u = 1.0 - std::clamp(t, 0.0, 1.0);
     return 1.0 - u * u * u;
 }
 
-double ease_out_quart(double t) {
-    double u = 1.0 - std::clamp(t, 0.0, 1.0);
-    double u2 = u * u;
-    return 1.0 - u2 * u2;
-}
-
 double ease_in_cubic(double t) {
     double u = std::clamp(t, 0.0, 1.0);
     return u * u * u;
+}
+
+double ease_in_out_cubic(double t) {
+    double u = std::clamp(t, 0.0, 1.0);
+    return u < 0.5 ? 4.0 * u * u * u : 1.0 - std::pow(-2.0 * u + 2.0, 3.0) / 2.0;
+}
+
+/* Closed-form slightly underdamped spring curve normalized so f(0)=0 and f(1)=1. */
+double spring_ease(double t, double omega = 6.2, double zeta = 0.86) {
+    double u = std::clamp(t, 0.0, 1.0);
+    if (u <= 0.0) return 0.0;
+    if (u >= 1.0) return 1.0;
+    double wd = omega * std::sqrt(std::max(0.01, 1.0 - zeta * zeta));
+    auto raw_val = [&] (double x) {
+        double decay = std::exp(-zeta * omega * x);
+        return 1.0 - decay * (std::cos(wd * x) + (zeta / std::sqrt(1.0 - zeta * zeta)) * std::sin(wd * x));
+    };
+    return raw_val(u) / raw_val(1.0);
 }
 
 class glass_pop_animation_t : public wf::animate::animation_base_t {
@@ -92,8 +155,8 @@ class glass_pop_animation_t : public wf::animate::animation_base_t {
         view = v;
         is_menu = !wf::toplevel_cast(view);
         hiding = (type & WF_ANIMATE_HIDING_ANIMATION) != 0;
-        if (dur.length_ms <= 0) dur.length_ms = hiding ? 160 : 200;
-        if (is_menu) dur.length_ms = hiding ? 120 : 180;
+        if (dur.length_ms <= 0) dur.length_ms = hiding ? 175 : 220;
+        if (is_menu) dur.length_ms = hiding ? 130 : 185;
         prog = wf::animation::duration_t(
             std::make_shared<wf::config::option_t<wf::animation_description_t>>("glass_pop_dur", dur)
         );
@@ -111,17 +174,17 @@ class glass_pop_animation_t : public wf::animate::animation_base_t {
         if (!tr) return false;
 
         double raw = std::clamp(prog.progress(), 0.0, 1.0);
-        double e = hiding ? ease_in_cubic(raw) : ease_out_quart(raw);
+        double e = hiding ? ease_in_cubic(raw) : spring_ease(raw, 6.8, 0.86);
 
         double s, ty, a;
         if (!hiding) {
-            /* Open: crisp macOS/iPadOS scale 0.94 -> 1.00, soft lift +10px -> 0, quick fade-in */
-            s  = 0.94 + 0.06 * e;
-            ty = 10.0 * (1.0 - e);
-            a  = ease_out_cubic(std::clamp(raw * 1.45, 0.0, 1.0));
+            /* Open: crisp physical spring 0.93 -> 1.00 (uniform scale, zero stretch), soft lift +12px -> 0 */
+            s  = 0.93 + 0.07 * e;
+            ty = 12.0 * (1.0 - e);
+            a  = ease_out_cubic(std::clamp(raw * 1.65, 0.0, 1.0));
         } else {
-            /* Close: nimble dissolve & subtle recede 1.00 -> 0.95, y 0 -> +8px, alpha 1 -> 0 */
-            s  = 1.00 - 0.05 * e;
+            /* Close: clean physical recede 1.00 -> 0.94, gentle drop 0 -> +8px, smooth fade-out */
+            s  = 1.00 - 0.06 * e;
             ty = 8.0 * e;
             a  = std::clamp(1.0 - e, 0.0, 1.0);
         }
@@ -155,21 +218,34 @@ class glass_dock_animation_t : public wf::animate::animation_base_t {
     wf::animation::duration_t prog;
     bool hiding = false;
     bool initialized = false;
-    double drop_y = 320.0;
+    double target_dx = 0.0;
+    double target_dy = 320.0;
+    double min_scale = 0.18;
 
   public:
     void init(wayfire_view v, wf::animation_description_t dur, wf::animate::animation_type type) override {
         view = v;
         hiding = (type & WF_ANIMATE_HIDING_ANIMATION) != 0;
-        if (dur.length_ms <= 0) dur.length_ms = 240;
+        if (dur.length_ms <= 0) dur.length_ms = hiding ? 270 : 300;
 
-        /* Compute smooth downward glide distance toward the bottom Prism Bar */
+        /* Glide strictly to/from this window's actual button on the taskbar (fallback: bottom center). */
         if (auto out = view->get_output()) {
             auto og = out->get_layout_geometry();
             auto vg = view->get_bounding_box();
+            double view_cx = vg.x + vg.width * 0.5;
             double view_cy = vg.y + vg.height * 0.5;
-            double target_y = og.height - 24.0;
-            drop_y = std::clamp(target_y - view_cy, 160.0, static_cast<double>(og.height) * 0.75);
+            double dst_x = og.width * 0.5;
+            double dst_y = og.height - g_taskbar_targets.bar_height * 0.5;
+            double pill_w = 140.0;
+
+            if (auto target = g_taskbar_targets.find(view->get_id())) {
+                dst_x = std::clamp(target->x, 24.0, std::max(24.0, static_cast<double>(og.width) - 24.0));
+                pill_w = target->w;
+            }
+            target_dx = dst_x - view_cx;
+            target_dy = dst_y - view_cy;
+            double w_ratio = pill_w / std::max(1.0, static_cast<double>(vg.width));
+            min_scale = std::clamp(std::min(w_ratio, 0.24), 0.12, 0.26);
         }
 
         prog = wf::animation::duration_t(
@@ -189,25 +265,33 @@ class glass_dock_animation_t : public wf::animate::animation_base_t {
         if (!tr) return false;
 
         double raw = std::clamp(prog.progress(), 0.0, 1.0);
-        double e = hiding ? ease_in_cubic(raw) : ease_out_quart(raw);
-
-        double s, ty, a;
+        double s, tx, ty, a;
         if (hiding) {
-            /* Minimize: smoothly glide & shrink down into bottom Prism Bar */
-            s  = 1.00 - 0.66 * e;
-            ty = drop_y * e;
-            a  = std::clamp(1.0 - raw, 0.0, 1.0);
+            /* Minimize: natural physical glide down into its taskbar button.
+             * Horizontal motion leads slightly before vertical settle so the path arcs cleanly.
+             * Strict uniform scaling (scale_x == scale_y) keeps the window free of stretching. */
+            double e = ease_in_out_cubic(raw);
+            double ex = ease_out_cubic(std::clamp(raw * 1.15, 0.0, 1.0));
+            double ey = ease_in_cubic(raw);
+            s  = 1.0 - (1.0 - min_scale) * e;
+            tx = target_dx * (0.45 * ex + 0.55 * e);
+            ty = target_dy * (0.35 * e + 0.65 * ey);
+            /* Stay legible through the first half so the eye tracks where the window goes. */
+            a  = raw < 0.55 ? 1.0 : std::clamp(1.0 - (raw - 0.55) / 0.45, 0.0, 1.0);
         } else {
-            /* Restore: crisply rise & expand back up from bottom Prism Bar */
-            s  = 0.34 + 0.66 * e;
-            ty = drop_y * (1.0 - e);
-            a  = ease_out_cubic(std::clamp(raw * 1.35, 0.0, 1.0));
+            /* Restore: spring up straight out of its taskbar button to its real place and size. */
+            double e = spring_ease(raw, 6.2, 0.86);
+            double inv = 1.0 - e;
+            s  = min_scale + (1.0 - min_scale) * e;
+            tx = target_dx * inv;
+            ty = target_dy * inv;
+            a  = ease_out_cubic(std::clamp(raw * 2.6, 0.0, 1.0));
         }
 
         view->get_transformed_node()->begin_transform_update();
         tr->scale_x = static_cast<float>(s);
         tr->scale_y = static_cast<float>(s);
-        tr->translation_x = 0.0f;
+        tr->translation_x = static_cast<float>(tx);
         tr->translation_y = static_cast<float>(ty);
         tr->alpha = static_cast<float>(a);
         view->get_transformed_node()->end_transform_update();
@@ -599,9 +683,14 @@ class room_for_keyboard_t {
         }
     }
 
-    /* How high the app itself made this window, or 0. Before the window is on the screen, get_wlr_surface() is
-     * still empty, so look through the surfaces of all apps. Wayfire writes the window in their `data`. */
+    /* How high the app itself made this window, or 0. Check the view's live surface first
+     * before scanning all Wayland client resources (which is only needed before map). */
     static double height_from_app(wf::view_interface_t *view) {
+        if (auto *live = view->get_wlr_surface()) {
+            if (auto *xdg = wlr_xdg_surface_try_from_wlr_surface(live)) {
+                return xdg->geometry.height;
+            }
+        }
         struct search_t {
             void *view;
             double height;
@@ -804,9 +893,15 @@ class ashlar_glass_anim_plugin_t : public wf::plugin_interface_t {
         ev->event->y = std::clamp(ev->event->y, 0.0, 0.9995);
     };
 
+    wf::signal::connection_t<wf::view_unmapped_signal> on_view_unmapped =
+        [] (wf::view_unmapped_signal *ev) {
+        if (ev && ev->view) g_taskbar_targets.remove(ev->view->get_id());
+    };
+
   public:
     void init() override {
         wf::get_core().connect(&on_touch_motion);
+        wf::get_core().connect(&on_view_unmapped);
         fit_after_turn.start();
         room_for_keyboard.start();
         fit_new_windows.start();
@@ -815,7 +910,7 @@ class ashlar_glass_anim_plugin_t : public wf::plugin_interface_t {
             .generator = []() { return std::make_unique<glass_pop_animation_t>(); },
             .default_duration = []() {
                 return wf::animation_description_t{
-                    .length_ms = 230,
+                    .length_ms = 220,
                     .easing = wf::animation::smoothing::linear,
                     .easing_name = "linear",
                 };
@@ -825,13 +920,17 @@ class ashlar_glass_anim_plugin_t : public wf::plugin_interface_t {
             .generator = []() { return std::make_unique<glass_dock_animation_t>(); },
             .default_duration = []() {
                 return wf::animation_description_t{
-                    .length_ms = 260,
+                    .length_ms = 280,
                     .easing = wf::animation::smoothing::linear,
                     .easing_name = "linear",
                 };
             },
         });
         ipc->register_method("ashlar/window-picture", save_window_picture);
+        ipc->register_method("ashlar/taskbar-targets", [] (wf::json_t data) {
+            g_taskbar_targets.replace(data);
+            return wf::ipc::json_ok();
+        });
         ipc->register_method("ashlar/pull-window", [this] (wf::json_t data) {
             auto phase = wf::ipc::json_get_string(data, "phase");
             double x = wf::ipc::json_get_double(data, "x");
@@ -847,16 +946,19 @@ class ashlar_glass_anim_plugin_t : public wf::plugin_interface_t {
             }
             return wf::ipc::json_ok();
         });
-        LOGI("ashlar-glass-anim: registered glass-pop and glass-dock effects");
+        LOGI("ashlar-glass-anim: registered glass-pop, glass-dock and taskbar-targets");
     }
 
     void fini() override {
+        on_view_unmapped.disconnect();
+        g_taskbar_targets.clear();
         pulled.drop();
         fit_after_turn.stop();
         fit_new_windows.stop();
         room_for_keyboard.stop();
         text_focus.stop();
         ipc->unregister_method("ashlar/window-picture");
+        ipc->unregister_method("ashlar/taskbar-targets");
         ipc->unregister_method("ashlar/pull-window");
         registry->unregister_effect("glass-pop");
         registry->unregister_effect("glass-dock");

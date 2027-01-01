@@ -89,9 +89,9 @@ jobs:
               PRERELEASE_FLAG="--prerelease"
             fi
             gh release create "$TAG" \
-              --title "Ashlar OS $TAG" \
+              --title "$(sed -n '1s/^# //p' RELEASE.md)" \
               $PRERELEASE_FLAG \
-              --notes "Automated build of Ashlar OS $TAG for Microsoft Surface Go 2 (8GB RAM / 128GB SSD). Flash the ISO to USB, disable Secure Boot, and boot the Surface Go 2."
+              --notes-file RELEASE.md
           fi
           gh release upload "$TAG" out/ashlar-os-*.iso out/SHA256SUMS.txt --clobber
 

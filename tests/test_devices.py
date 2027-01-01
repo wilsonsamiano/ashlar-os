@@ -1,6 +1,7 @@
 """The versions for other devices: what is added to the one for the Surface Go 2 (build.sh --device)."""
 import os
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -29,6 +30,59 @@ class Devices(unittest.TestCase):
         surface = '/sys/class/dmi/id/product_name 2>/dev/null)" == "Surface Go 2"'
         for file in ("usr/local/bin/ashlar-autostart", "usr/local/sbin/ashlar-irled-setup"):
             self.assertIn(surface, (AIROOTFS / file).read_text())
+
+
+class AnyComputer(unittest.TestCase):
+    """The ISO is for any PC with UEFI, not only for the Surface."""
+
+    def backend(self, command):
+        script = AIROOTFS / "usr/local/sbin/ashlar-install-backend"
+        return subprocess.run(["bash", "-c", f'source "{script}"; {command}'], capture_output=True, text=True, check=True).stdout
+
+    def test_drivers_of_every_maker(self):
+        packages = (PROFILE / "packages.x86_64").read_text().split("\n")
+        for name in ("linux-firmware", "amd-ucode", "intel-ucode", "vulkan-radeon"):
+            self.assertIn(name, packages)
+        for file in ("usr/local/bin/ashlar-session", "etc/profile.d/ashlar-agents.sh"):
+            self.assertNotIn("LIBVA_DRIVER_NAME", (AIROOTFS / file).read_text())
+
+    def test_every_installation_has_a_name_of_its_own(self):
+        self.assertEqual(self.backend('computer_name "Surface Go 2"').strip(), "ashlar-go2")
+        self.assertEqual(self.backend('computer_name "HP EliteBook x360 1030 G2"').strip(), "ashlar-elitebook")
+        names = {self.backend('computer_name "XPS 15 9560"').strip() for _ in range(4)}
+        self.assertGreater(len(names), 1)
+        for name in names:
+            self.assertRegex(name, r"^ashlar-[0-9a-f]{4}$")
+        with tempfile.TemporaryDirectory() as root:
+            os.mkdir(f"{root}/etc")
+            self.backend(f'name_computer "{root}"')
+            name = Path(root, "etc/hostname").read_text().strip()
+            self.assertIn(f"127.0.1.1\t{name}.localdomain\t{name}\n", Path(root, "etc/hosts").read_text())
+
+    def test_a_desktop_computer_is_plugged_in(self):
+        source = (AIROOTFS / "usr/local/sbin/ashlar-power").read_text()
+        functions = source[source.index("has_battery() {"):source.index("battery_percent() {")]
+
+        def plugged_in(**supplies):
+            with tempfile.TemporaryDirectory() as folder:
+                for name, files in supplies.items():
+                    os.mkdir(f"{folder}/{name}")
+                    for file, text in files.items():
+                        Path(folder, name, file).write_text(text + "\n")
+                env = {**os.environ, "ASHLAR_POWER_SUPPLY": folder}
+                return subprocess.run(["bash", "-c", functions + "\non_ac"], env=env).returncode == 0
+
+        battery = {"type": "Battery"}
+        self.assertTrue(plugged_in())
+        self.assertTrue(plugged_in(mouse={"type": "Battery", "scope": "Device"}))
+        self.assertFalse(plugged_in(BAT0=battery))
+        self.assertFalse(plugged_in(BAT0=battery, AC={"type": "Mains", "online": "0"}))
+        self.assertTrue(plugged_in(BAT0=battery, AC={"type": "Mains", "online": "1"}))
+
+    def test_the_usb_drive_has_safe_graphics(self):
+        entry = (PROFILE / "efiboot/loader/entries/03-ashlar-safe.conf").read_text()
+        self.assertIn("nomodeset", entry)
+        self.assertIn("WLR_RENDERER_ALLOW_SOFTWARE=1", (AIROOTFS / "usr/local/bin/ashlar-session").read_text())
 
 
 if __name__ == "__main__":

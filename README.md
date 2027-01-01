@@ -2,7 +2,7 @@
 
 **Website: https://wilsonsamiano.github.io/ashlar-os/**
 
-A multipurpose, **touch-first** Arch Linux OS, made on and for the **Surface Go 2** (8 GB RAM, 128 GB SSD), with one luminous **glass look** for Home, the desktop and every window, a graphical **App Store + Download Installer**, studio-tuned speakers, and **full AI agent live hackability**. After a start it uses **about 1 GB of memory** on a real Surface Go 2, everything included. A version for the **HP EliteBook x360 1030 G2** is built from the same source and is new: it has not run on that laptop yet.
+A multipurpose, **touch-first** Arch Linux OS, made on and for the **Surface Go 2** (8 GB RAM, 128 GB SSD), with one luminous **glass look** for Home, the desktop and every window, a graphical **App Store + Download Installer**, studio-tuned speakers, and **full AI agent live hackability**. After a start it uses **about 1 GB of memory** on a real Surface Go 2, everything included. It also runs on the **HP EliteBook x360 1030 G2**, and since the **2026 Beta Edition** the same ISO is for most 64-bit Intel and AMD PCs with UEFI ([what was tried](RELEASE.md)).
 
 ---
 
@@ -24,8 +24,8 @@ A multipurpose, **touch-first** Arch Linux OS, made on and for the **Surface Go 
   - **See-Through Frosted Top Bezels + Luminous Window Trim**: live Kawase GPU blur shining behind translucent top bezels, glowing glass outer borders, and **1:1 square glossy candy Minimize, Maximize & Ruby-Red Close buttons** (`ashlar-theme`).
   - **Prism Bar (`ashlar-prism-bar`)**: glossy bottom bar with the **3D glowing Ashlar Jewel**, **Cascade 3D** Quick Launch button, live window pills, 2-line clock, and Show Desktop sliver over the **Aurora** wallpaper.
   - **Cascade 3D (`ashlar-cascade`)**: cascading diagonal 3D glass window stack over the clean Aurora backdrop (zero ghost windows behind cards).
-- **Graphical App Store (376 Apps, Agent-Editable), Download Installer & Baked-In LocalSend**
-  - **Ashlar App Store (`ashlar-store`)**: ships pre-populated with **376 apps** in 10 categories, including 71 AI apps (official desktop apps, `agy`, Claude Code and other terminal agents), in `~/.config/ashlar/store-catalog.json` (AI agents can add/edit/remove apps anytime via `ashlar-store --add '<json>'`), live Arch + `[multilib]` (Steam) + Flathub search, and a dedicated touch-friendly **Updates tab** with graphical check + one-tap Update All (zero terminal commands).
+- **Graphical App Store (375 Apps, Agent-Editable), Download Installer & Baked-In LocalSend**
+  - **Ashlar App Store (`ashlar-store`)**: ships pre-populated with **375 apps** in 10 categories, including 70 AI apps (official desktop apps, `agy`, Claude Code and other terminal agents), in `~/.config/ashlar/store-catalog.json` (AI agents can add/edit/remove apps anytime via `ashlar-store --add '<json>'`), live Arch + `[multilib]` (Steam) + Flathub search, and a dedicated touch-friendly **Updates tab** with graphical check + one-tap Update All (zero terminal commands).
   - **Calculator and Notepad (`ashlar-tools`)**: sums, functions, up to four graphs and a table of values; and a plain text editor that never loses a file.
   - **Ashlar Files (`ashlar-files`)**: a file manager of our own: copy, move, rename and search, a trash that gives everything back, Undo, USB drives, and pictures of your photos.
   - **Ashlar Terminal (`ashlar-terminal`)**: a terminal of our own in frosted glass: tabs, hold a finger on a word to choose and copy it, two fingers for larger letters, links, and Day and Night Mode.
@@ -52,7 +52,7 @@ A multipurpose, **touch-first** Arch Linux OS, made on and for the **Surface Go 
 ## Memory
 
 Measured on 2026-12-31 on a real Surface Go 2, four minutes after a start, with a terminal open: **988 MB** in use
-(`free -m`, the same as `MemTotal - MemAvailable`). The goal is less than 512 MB, and that is still far away.
+(`free -m`, the same as `MemTotal - MemAvailable`).
 
 | Part | About |
 |---|---|
@@ -60,8 +60,6 @@ Measured on 2026-12-31 on a real Surface Go 2, four minutes after a start, with 
 | Pictures of the screen and the windows | 195 MB |
 | Blocks that drivers keep, which the kernel does not itemize. 64 MB of them were Wi-Fi buffers, now smaller | 350 MB |
 | Everything else in the kernel, and what it keeps free | the rest |
-
-An earlier number here, 445 MB, came from a virtual machine, which does not have the Surface's drivers.
 
 `tailscaled` adds about 15 MB, and only runs once somebody has signed in to it.
 
@@ -80,15 +78,15 @@ AshlarOS files you edited on the tablet keep your edits: the update combines the
 **Settings → System & Updates → Show my changes** lists the AshlarOS files that were edited on the tablet and saves the ones you pick in Downloads as one patch file. Passwords, Wi-Fi details, sign-ins and personal files are left out. To apply it here: `git apply --directory=archiso-profile/airootfs <file>`.
 
 ### Option A: Automated Build via GitHub Actions
-Run **Actions → Build & Release Ashlar OS ISO → Run workflow** to download a one-off ISO artifact, or push a `v*` tag (for example `v0.1.0-alpha.1`) to publish a GitHub Release with the installable ISO and `SHA256SUMS.txt`. Alpha/beta/rc tags are marked as GitHub prereleases.
+Run **Actions → Build & Release Ashlar OS ISO → Run workflow** to download a one-off ISO artifact, or push a `v*` tag (for example `v2026-beta.1`) to publish a GitHub Release with the installable ISO and `SHA256SUMS.txt`. Alpha/beta/rc tags are marked as GitHub prereleases.
 
 ### Option B: Local Build on Arch Linux
 ```bash
 sudo ./build.sh
 # Leave out the Airborne voice engine (~120 MB); the tablet can download it later:
 sudo ./build.sh --without-voice
-# For the HP EliteBook x360 1030 G2 (archiso-profile/devices/elitebook):
+# With the smart card reader of the HP EliteBook x360 1030 G2 (archiso-profile/devices/elitebook):
 sudo ./build.sh --device elitebook
 ```
 
-Flash `out/ashlar-os-*.iso` to USB (`dd`), disable Secure Boot in Surface Go 2 UEFI (**Volume Up + Power**), boot USB, connect Wi-Fi, tap **Brave** (it is downloaded on the first tap, as are Brightguard and Ember OS, to keep the ISO small) and sign into **Brave Sync** for your passwords, and tap **Install Ashlar** on Home (or Side Rail → Controls) to install it. On the EliteBook, F9 while it starts chooses the USB drive.
+Flash `out/ashlar-os-*.iso` to USB (`dd`), disable Secure Boot in the firmware settings (Surface: **Volume Up + Power**), boot USB, connect Wi-Fi, tap **Brave** (it is downloaded on the first tap, as are Brightguard and Ember OS, to keep the ISO small) and sign into **Brave Sync** for your passwords, and tap **Install Ashlar** on Home (or Side Rail → Controls) to install it. On the EliteBook, F9 while it starts chooses the USB drive.

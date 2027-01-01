@@ -15,7 +15,6 @@ export ELECTRON_OZONE_PLATFORM_HINT=auto
 export NIXOS_OZONE_WL=1
 export GDK_BACKEND="wayland,x11"
 export SDL_VIDEODRIVER="wayland,x11"
-export LIBVA_DRIVER_NAME=iHD
 export NPM_CONFIG_PREFIX="$HOME/.npm-global"
 export PATH="$HOME/.local/bin:$HOME/.antigravity/bin:$HOME/.grok/bin:$HOME/.opencode/bin:$HOME/.npm-global/bin:$PATH"
 export YDOTOOL_SOCKET="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/.ydotool_socket"
@@ -36,6 +35,24 @@ if [[ -f /etc/keyboardpop/face/ashlar.npy || -e /var/lib/ashlar/pin || -s "$HOME
     rm -f "$XDG_RUNTIME_DIR"/wayland-* # of a desktop that crashed
     env -u WAYLAND_DISPLAY /usr/local/bin/ashlar-lock-first >/dev/null 2>&1 &
 fi
+
+# The graphics of some computers (NVIDIA from the USB drive) start a moment later than this. Without waiting, Wayfire
+# would take the plain picture of the firmware, and lose it as soon as they are there.
+has_graphics() { compgen -G "/dev/dri/renderD*" >/dev/null; }
+graphics_are_coming() {
+    local device
+    grep -qw nomodeset /proc/cmdline && return 1
+    for device in /sys/bus/pci/devices/*; do
+        [[ "$(cat "$device/class" 2>/dev/null)" == 0x03* && ! -e "$device/driver" ]] && return 0
+    done
+    return 1
+}
+for _ in {1..50}; do
+    has_graphics || ! graphics_are_coming && break
+    sleep 0.1
+done
+# Without a graphics chip that works ("safe graphics" on the USB drive), the processor draws: slow, but it can be used.
+has_graphics || export WLR_RENDERER_ALLOW_SOFTWARE=1
 
 # How large things are on this screen, if it is not that of the Surface
 /usr/local/bin/ashlar-autorotate fit-screen 2>/dev/null || true

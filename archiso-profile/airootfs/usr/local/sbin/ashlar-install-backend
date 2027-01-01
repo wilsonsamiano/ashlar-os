@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# ashlar-install-backend — Installs or upgrades Ashlar OS onto Surface Go 2 internal storage
-# (auto-supports 128GB NVMe /dev/nvme0n1 and 64GB eMMC /dev/mmcblk0).
+# ashlar-install-backend — Installs or upgrades AshlarOS onto the drive of a computer with UEFI (NVMe, SATA, eMMC).
 #
 # This file is safe to source: helpers run only when the script is executed.
 set -euo pipefail
@@ -237,6 +236,22 @@ install_bootloader() {
     install_systemd_boot_files "$sd_boot" "$ESP_MNT"
 }
 
+# Every computer gets a name of its own: backups and Ashlar Link tell them apart by it.
+computer_name() {
+    case "$1" in
+        "Surface Go 2") echo ashlar-go2 ;;
+        *"EliteBook x360 1030 G2"*) echo ashlar-elitebook ;;
+        *) echo "ashlar-$(od -An -tx1 -N2 /dev/urandom | tr -d ' \n')" ;;
+    esac
+}
+
+name_computer() {
+    local root="$1" name
+    name="$(computer_name "$(cat /sys/class/dmi/id/product_name 2>/dev/null)")"
+    echo "$name" > "$root/etc/hostname"
+    printf '127.0.0.1\tlocalhost\n::1\t\tlocalhost\n127.0.1.1\t%s.localdomain\t%s\n' "$name" "$name" > "$root/etc/hosts"
+}
+
 COMMON_EXCLUDES=(
     "--exclude=/dev/*"
     "--exclude=/proc/*"
@@ -318,6 +333,7 @@ upgrade_copy() {
         "--exclude=/etc/machine-id" \
         "--exclude=/etc/localtime" \
         "--exclude=/etc/hostname" \
+        "--exclude=/etc/hosts" \
         "--exclude=/etc/ashlar-update.conf" \
         "--exclude=/etc/keyboardpop/face/*" \
         "--exclude=/etc/NetworkManager/system-connections/*" \
@@ -627,6 +643,7 @@ ashlar_install_main() {
     mkdir -p /mnt/dev /mnt/proc /mnt/sys /mnt/run /mnt/tmp /mnt/mnt
     chmod 1777 /mnt/tmp
     rm -f /mnt/var/lib/pacman/db.lck /mnt/etc/machine-id
+    name_computer /mnt
 
     EFI_UUID="$(lookup_blkid_value UUID "$EFI_PART")" \
         || die "Could not read UUID for EFI partition $EFI_PART."

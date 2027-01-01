@@ -18,11 +18,14 @@ class BootSplashTests(unittest.TestCase):
         packages = (PROFILE / "packages.x86_64").read_text(encoding="utf-8").splitlines()
         self.assertIn("plymouth", packages)
 
-    def test_live_initramfs_loads_kms_then_plymouth(self):
+    def test_live_initramfs_loads_the_graphics_then_plymouth(self):
         conf = (AIROOTFS / "etc/mkinitcpio.conf.d/archiso.conf").read_text(encoding="utf-8")
         self.assertIn("i915", conf)
         hooks = next(line for line in conf.splitlines() if line.startswith("HOOKS="))
-        self.assertRegex(hooks, r"\bkms\b.*\bplymouth\b.*\barchiso\b")
+        self.assertRegex(hooks, r"\bplymouth\b.*\barchiso\b")
+        # By name, as the hook kms would pack the firmware of every NVIDIA chip
+        self.assertNotRegex(hooks, r"\bkms\b")
+        self.assertRegex(conf, r"MODULES=\(i915 .*amdgpu")
 
     def test_live_kernel_cmdline_enables_quiet_splash(self):
         entry = (PROFILE / "efiboot/loader/entries/01-ashlar.conf").read_text(encoding="utf-8")

@@ -24,8 +24,19 @@ SAVER_AT=30
 RELEASE_AT=35
 mkdir -p "$STATE_DIR" 2>/dev/null || true
 
+# A battery that runs this computer, not that of a mouse or keyboard (their scope is "Device")
+has_battery() {
+    local ps
+    for ps in "${ASHLAR_POWER_SUPPLY:-/sys/class/power_supply}"/*; do
+        [[ "$(cat "$ps/type" 2>/dev/null)" == "Battery" && "$(cat "$ps/scope" 2>/dev/null)" != "Device" ]] && return 0
+    done
+    return 1
+}
+
 on_ac() {
-    for ps in /sys/class/power_supply/*/online; do
+    # A desktop computer has no battery, and nothing that says it is plugged in.
+    has_battery || return 0
+    for ps in "${ASHLAR_POWER_SUPPLY:-/sys/class/power_supply}"/*/online; do
         [[ -r "$ps" ]] || continue
         if [[ "$(cat "$ps" 2>/dev/null)" == "1" ]]; then
             return 0
@@ -104,7 +115,11 @@ apply_epp() {
 }
 
 apply_battery_savings() {
-    write_sys /sys/module/pcie_aspm/parameters/policy "powersupersave"
+    # The deepest one makes some drives and Wi-Fi cards disappear, so it is only for devices it was tried on.
+    case "$(cat /sys/class/dmi/id/product_name 2>/dev/null)" in
+        "Surface Go 2" | *"EliteBook x360 1030 G2"*) write_sys /sys/module/pcie_aspm/parameters/policy "powersupersave" ;;
+        *) write_sys /sys/module/pcie_aspm/parameters/policy "powersave" ;;
+    esac
     write_sys /sys/module/snd_hda_intel/parameters/power_save "1"
     write_sys /sys/module/snd_hda_intel/parameters/power_save_controller "Y"
     write_sys /proc/sys/kernel/nmi_watchdog "0"

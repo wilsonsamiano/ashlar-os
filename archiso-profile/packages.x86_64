@@ -12,10 +12,11 @@ mkinitcpio
 mkinitcpio-archiso
 plymouth
 intel-ucode
-linux-firmware-intel
-linux-firmware-atheros
-linux-firmware-realtek
-linux-firmware-whence
+amd-ucode
+# All of it, as the ISO is for any PC: graphics of AMD and NVIDIA, Wi-Fi of every maker, sound chips
+linux-firmware
+# Wi-Fi of the older Surface Pro, Book and Laptop
+linux-firmware-marvell
 sof-firmware
 alsa-ucm-conf
 dosfstools
@@ -40,6 +41,10 @@ bluez-utils
 mesa
 intel-media-driver
 vulkan-intel
+vulkan-radeon
+vulkan-nouveau
+# Video on Intel graphics from before 2014
+libva-intel-driver
 libva-utils
 pipewire
 pipewire-pulse

@@ -69,14 +69,15 @@ double ease_out_cubic(double t) {
     return 1.0 - u * u * u;
 }
 
+double ease_out_quart(double t) {
+    double u = 1.0 - std::clamp(t, 0.0, 1.0);
+    double u2 = u * u;
+    return 1.0 - u2 * u2;
+}
+
 double ease_in_cubic(double t) {
     double u = std::clamp(t, 0.0, 1.0);
     return u * u * u;
-}
-
-double ease_in_out_cubic(double t) {
-    double u = std::clamp(t, 0.0, 1.0);
-    return (u < 0.5) ? (4.0 * u * u * u) : (1.0 - std::pow(-2.0 * u + 2.0, 3.0) / 2.0);
 }
 
 class glass_pop_animation_t : public wf::animate::animation_base_t {
@@ -91,8 +92,8 @@ class glass_pop_animation_t : public wf::animate::animation_base_t {
         view = v;
         is_menu = !wf::toplevel_cast(view);
         hiding = (type & WF_ANIMATE_HIDING_ANIMATION) != 0;
-        if (dur.length_ms <= 0) dur.length_ms = hiding ? 210 : 240;
-        if (is_menu) dur.length_ms = hiding ? 130 : 200;
+        if (dur.length_ms <= 0) dur.length_ms = hiding ? 160 : 200;
+        if (is_menu) dur.length_ms = hiding ? 120 : 180;
         prog = wf::animation::duration_t(
             std::make_shared<wf::config::option_t<wf::animation_description_t>>("glass_pop_dur", dur)
         );
@@ -110,18 +111,18 @@ class glass_pop_animation_t : public wf::animate::animation_base_t {
         if (!tr) return false;
 
         double raw = std::clamp(prog.progress(), 0.0, 1.0);
-        double e = hiding ? ease_in_cubic(raw) : ease_out_cubic(raw);
+        double e = hiding ? ease_in_cubic(raw) : ease_out_quart(raw);
 
         double s, ty, a;
         if (!hiding) {
-            /* Open: gentle scale 0.90 -> 1.00, soft lift +14px -> 0, alpha 0 -> 1 */
-            s  = 0.90 + 0.10 * e;
-            ty = 14.0 * (1.0 - e);
-            a  = std::clamp(e * 1.15, 0.0, 1.0);
+            /* Open: crisp macOS/iPadOS scale 0.94 -> 1.00, soft lift +10px -> 0, quick fade-in */
+            s  = 0.94 + 0.06 * e;
+            ty = 10.0 * (1.0 - e);
+            a  = ease_out_cubic(std::clamp(raw * 1.45, 0.0, 1.0));
         } else {
-            /* Close: gentle dissolve & subtle recede 1.00 -> 0.91, y 0 -> +10px, alpha 1 -> 0 */
-            s  = 1.00 - 0.09 * e;
-            ty = 10.0 * e;
+            /* Close: nimble dissolve & subtle recede 1.00 -> 0.95, y 0 -> +8px, alpha 1 -> 0 */
+            s  = 1.00 - 0.05 * e;
+            ty = 8.0 * e;
             a  = std::clamp(1.0 - e, 0.0, 1.0);
         }
         if (is_menu) s = 1.0;
@@ -160,7 +161,7 @@ class glass_dock_animation_t : public wf::animate::animation_base_t {
     void init(wayfire_view v, wf::animation_description_t dur, wf::animate::animation_type type) override {
         view = v;
         hiding = (type & WF_ANIMATE_HIDING_ANIMATION) != 0;
-        if (dur.length_ms <= 0) dur.length_ms = 260;
+        if (dur.length_ms <= 0) dur.length_ms = 240;
 
         /* Compute smooth downward glide distance toward the bottom Prism Bar */
         if (auto out = view->get_output()) {
@@ -188,19 +189,19 @@ class glass_dock_animation_t : public wf::animate::animation_base_t {
         if (!tr) return false;
 
         double raw = std::clamp(prog.progress(), 0.0, 1.0);
-        double e = ease_in_out_cubic(raw);
+        double e = hiding ? ease_in_cubic(raw) : ease_out_quart(raw);
 
         double s, ty, a;
         if (hiding) {
             /* Minimize: smoothly glide & shrink down into bottom Prism Bar */
-            s  = 1.00 - 0.72 * e;
+            s  = 1.00 - 0.66 * e;
             ty = drop_y * e;
-            a  = std::clamp(1.0 - e * 1.15, 0.0, 1.0);
+            a  = std::clamp(1.0 - raw, 0.0, 1.0);
         } else {
-            /* Restore: smoothly rise & expand back up from bottom Prism Bar */
-            s  = 0.28 + 0.72 * e;
+            /* Restore: crisply rise & expand back up from bottom Prism Bar */
+            s  = 0.34 + 0.66 * e;
             ty = drop_y * (1.0 - e);
-            a  = std::clamp(e * 1.20, 0.0, 1.0);
+            a  = ease_out_cubic(std::clamp(raw * 1.35, 0.0, 1.0));
         }
 
         view->get_transformed_node()->begin_transform_update();

@@ -77,10 +77,12 @@ constexpr int64_t LATE_MOVE_MS = 1500;  /* a slow app's move request still belon
 constexpr double GRAB_ZONE = 64;        /* how far below a window's top the finger may take hold of it */
 constexpr double KEEP_VISIBLE = 140;   /* how much of a title bar has to stay on the screen */
 
-/* A slightly underdamped spring, close to the one iPadOS uses for windows */
-constexpr double SPRING_RESPONSE = 0.36;
-constexpr double SPRING_DAMPING = 0.88;
-constexpr double FADE_MS = 170.0;
+/* A crisp, slightly underdamped spring, tuned for iPadOS/macOS fluidity */
+constexpr double SPRING_RESPONSE = 0.28;
+constexpr double SPRING_DAMPING = 0.90;
+constexpr double FADE_MS = 130.0;
+constexpr double DEFER_COMMIT_MS = 160.0;
+constexpr const char *DIVIDER_TR_NAME = "ashlar-divider-preview";
 
 constexpr double SPLIT_MIN = 0.28;
 
@@ -146,47 +148,114 @@ struct finger_path_t {
     }
 };
 
-/* Moves and resizes a window on the screen with a spring, starting at any place and speed. It begins at once and
- * shows the old picture of the window until the app has drawn itself in the new size. */
+/* Moves and resizes a window on the screen with a spring, starting at any place and speed.
+ * Like macOS/iPadOS, it animates purely on the GPU first and defers the Wayland resize configure until
+ * the spring has mostly arrived, so client apps never reflow or stutter during the animation. */
 class spring_move_t : public wf::custom_data_t {
   public:
     static inline std::function<void()> on_settled;
 
   private:
+    static constexpr const char *MOVE_TR_NAME = "ashlar-spring-move";
+
     wayfire_toplevel_view view;
     wf::output_t *output;
     std::shared_ptr<crossfade_node_t> node;
-    std::array<double, 4> pos{}, vel{}, target{};
+    std::shared_ptr<wf::scene::view_2d_transformer_t> move_tr;
+    std::array<double, 4> pos{}, vel{}, start_pos{}, target{};
+    wf::geometry_t target_box{};
+    int target_edges = -1;
+    bool size_changed = false;
+    bool tx_sent = false;
+    int64_t started_ms = 0;
     int64_t last_ms = 0;
     int64_t applied_ms = 0;
     uint64_t serial = 0;
 
     wf::effect_hook_t on_frame = [this] () { step(); };
     wf::signal::connection_t<wf::view_disappeared_signal> on_gone = [this] (wf::view_disappeared_signal *ev) {
-        if (ev->view == view) finish();
+        if (ev->view == view) {
+            tx_sent = true; /* gone, nothing to commit */
+            finish();
+        }
     };
 
     static std::array<double, 4> to_array(const wf::geometry_t& g) {
         return {(double)g.x, (double)g.y, (double)g.width, (double)g.height};
     }
 
+    static bool same_size(const std::array<double, 4>& a, const std::array<double, 4>& b) {
+        return std::abs(a[2] - b[2]) < 1.5 && std::abs(a[3] - b[3]) < 1.5;
+    }
+
+    void send_tx() {
+        if (tx_sent) return;
+        tx_sent = true;
+        auto& pending = view->toplevel()->pending();
+        if (target_edges >= 0) {
+            wf::get_core().default_wm->update_last_windowed_geometry(view);
+            pending.fullscreen = false;
+            pending.tiled_edges = target_edges;
+        }
+        pending.geometry = target_box;
+
+        auto tx = wf::txn::transaction_t::create();
+        tx->add_object(view->toplevel());
+        auto weak = view->weak_from_this();
+        auto mine = ++serial;
+        tx->add_object(std::make_shared<animation_start_transaction_object_t>([weak, mine] () {
+            auto v = weak.lock();
+            auto self = v ? v->get_data<spring_move_t>() : nullptr;
+            if (self && self->serial == mine) self->applied_ms = wf::get_current_time();
+        }));
+        wf::get_core().tx_manager->schedule_transaction(std::move(tx));
+    }
+
     void finish() {
+        if (!tx_sent) send_tx();
         view->erase_data<spring_move_t>(); /* deletes this */
+    }
+
+    void clear_transformers() {
+        if (node) {
+            view->get_transformed_node()->rem_transformer<crossfade_node_t>();
+            node.reset();
+        }
+        if (move_tr) {
+            view->get_transformed_node()->rem_transformer(MOVE_TR_NAME);
+            move_tr.reset();
+        }
     }
 
     void show() {
         view->get_transformed_node()->begin_transform_update();
-        node->displayed_geometry = shown();
-        node->overlay_alpha = applied_ms ?
-            std::clamp((wf::get_current_time() - applied_ms) / FADE_MS, 0.0, 1.0) : 0.0;
+        if (node) {
+            node->displayed_geometry = shown();
+            node->overlay_alpha = applied_ms ?
+                std::clamp((wf::get_current_time() - applied_ms) / FADE_MS, 0.0, 1.0) : 0.0;
+        } else if (move_tr) {
+            auto cur = view->get_geometry();
+            move_tr->scale_x = 1.0f;
+            move_tr->scale_y = 1.0f;
+            move_tr->translation_x = static_cast<float>((pos[0] + pos[2] * 0.5) - (cur.x + cur.width * 0.5));
+            move_tr->translation_y = static_cast<float>((pos[1] + pos[3] * 0.5) - (cur.y + cur.height * 0.5));
+            move_tr->alpha = 1.0f;
+        }
         view->get_transformed_node()->end_transform_update();
     }
 
     void step() {
         int64_t now = wf::get_current_time();
-        double left = std::clamp((now - last_ms) / 1000.0, 0.0, 0.05);
+        double left = std::clamp((now - last_ms) / 1000.0, 0.0, 0.033);
         last_ms = now;
-        if (applied_ms) target = to_array(view->get_geometry()); /* some apps pick their own size */
+
+        if (applied_ms) {
+            /* Only follow the app's geometry if it genuinely changed size (e.g. min-size constraint). */
+            auto actual = to_array(view->get_geometry());
+            for (int i = 0; i < 4; i++) {
+                if (std::abs(actual[i] - target[i]) > 2.0) target[i] = actual[i];
+            }
+        }
 
         const double w = 2.0 * M_PI / SPRING_RESPONSE;
         while (left > 0.0) {
@@ -201,7 +270,23 @@ class spring_move_t : public wf::custom_data_t {
         pos[2] = std::max(pos[2], 1.0);
         pos[3] = std::max(pos[3], 1.0);
 
-        bool still = applied_ms && (now - applied_ms) >= FADE_MS;
+        /* For resizes, defer the client configure until the spring is mostly settled (or timeout),
+         * keeping the GPU transform at locked 60fps with zero mid-flight reflow stutter. */
+        if (!tx_sent) {
+            double elapsed = static_cast<double>(now - started_ms);
+            double dist = 0.0, total = 0.0;
+            for (int i = 0; i < 4; i++) {
+                dist = std::max(dist, std::abs(target[i] - pos[i]));
+                total = std::max(total, std::abs(target[i] - start_pos[i]));
+            }
+            bool nearly_there = total < 1.0 || dist <= total * 0.12;
+            if (nearly_there || elapsed >= DEFER_COMMIT_MS) {
+                send_tx();
+            }
+        }
+
+        bool fade_done = !size_changed || (applied_ms && (now - applied_ms) >= FADE_MS);
+        bool still = tx_sent && fade_done;
         for (int i = 0; i < 4; i++) {
             still = still && std::abs(target[i] - pos[i]) < 0.4 && std::abs(vel[i]) < 12.0;
         }
@@ -216,14 +301,13 @@ class spring_move_t : public wf::custom_data_t {
   public:
     spring_move_t(wayfire_toplevel_view v) : view(v), output(v->get_output()) {
         pos = to_array(view->get_geometry());
-        node = std::make_shared<crossfade_node_t>(view);
-        view->get_transformed_node()->add_transformer(node, wf::TRANSFORMER_2D);
+        start_pos = pos;
         output->render->add_effect(&on_frame, wf::OUTPUT_EFFECT_PRE);
         output->connect(&on_gone);
     }
 
     ~spring_move_t() {
-        view->get_transformed_node()->rem_transformer<crossfade_node_t>();
+        clear_transformers();
         output->render->rem_effect(&on_frame);
         if (on_settled) on_settled();
     }
@@ -237,33 +321,45 @@ class spring_move_t : public wf::custom_data_t {
 
     /* edges: the tiled edges the window gets, or -1 to leave them alone. */
     void go(wf::geometry_t to, int edges, std::optional<wf::geometry_t> from, wf::pointf_t speed) {
-        bool restarted = last_ms != 0;
-        if (restarted) node->capture_current_contents();
+        bool restarted = started_ms != 0;
         if (from) pos = to_array(*from);
+        start_pos = pos;
         if (speed.x != 0.0 || speed.y != 0.0) vel = {speed.x, speed.y, 0.0, 0.0};
+        target_box = to;
+        target_edges = edges;
         target = to_array(to);
-        last_ms = wf::get_current_time();
+        size_changed = !same_size(pos, target) || !same_size(to_array(view->get_geometry()), target);
+        started_ms = wf::get_current_time();
+        last_ms = started_ms;
         applied_ms = 0;
-        show();
+        tx_sent = false;
+        ++serial; /* invalidate any previous tx callback */
 
-        auto& pending = view->toplevel()->pending();
-        if (edges >= 0) {
-            wf::get_core().default_wm->update_last_windowed_geometry(view);
-            pending.fullscreen = false;
-            pending.tiled_edges = edges;
+        if (size_changed) {
+            if (move_tr) {
+                view->get_transformed_node()->rem_transformer(MOVE_TR_NAME);
+                move_tr.reset();
+            }
+            if (!node) {
+                node = std::make_shared<crossfade_node_t>(view);
+                view->get_transformed_node()->add_transformer(node, wf::TRANSFORMER_2D);
+            } else if (restarted) {
+                node->capture_current_contents();
+            }
+            show();
+        } else {
+            if (node) {
+                view->get_transformed_node()->rem_transformer<crossfade_node_t>();
+                node.reset();
+            }
+            if (!move_tr) {
+                move_tr = std::make_shared<wf::scene::view_2d_transformer_t>(view);
+                view->get_transformed_node()->add_transformer(move_tr, wf::TRANSFORMER_2D, MOVE_TR_NAME);
+            }
+            /* Pure moves don't reflow content — send geometry immediately. */
+            send_tx();
+            show();
         }
-        pending.geometry = to;
-
-        auto tx = wf::txn::transaction_t::create();
-        tx->add_object(view->toplevel());
-        auto weak = view->weak_from_this();
-        auto mine = ++serial;
-        tx->add_object(std::make_shared<animation_start_transaction_object_t>([weak, mine] () {
-            auto v = weak.lock();
-            auto self = v ? v->get_data<spring_move_t>() : nullptr;
-            if (self && self->serial == mine) self->applied_ms = wf::get_current_time();
-        }));
-        wf::get_core().tx_manager->schedule_transaction(std::move(tx));
         output->render->schedule_redraw();
     }
 };
@@ -831,6 +927,36 @@ class ashlar_snap_t : public wf::plugin_interface_t, public wf::per_output_track
         if (s.shown) wf::scene::damage_node(s.divider, s.divider->get_bounding_box());
     }
 
+    void apply_divider_preview(wayfire_toplevel_view v, const wf::geometry_t& box) {
+        v->erase_data<spring_move_t>();
+        auto tr = v->get_transformed_node()->get_transformer<wf::scene::view_2d_transformer_t>(DIVIDER_TR_NAME);
+        if (!tr) {
+            tr = std::make_shared<wf::scene::view_2d_transformer_t>(v);
+            v->get_transformed_node()->add_transformer(tr, wf::TRANSFORMER_2D, DIVIDER_TR_NAME);
+        }
+        auto cur = v->get_geometry();
+        v->get_transformed_node()->begin_transform_update();
+        tr->scale_x = static_cast<float>(box.width / std::max(1.0, static_cast<double>(cur.width)));
+        tr->scale_y = static_cast<float>(box.height / std::max(1.0, static_cast<double>(cur.height)));
+        tr->translation_x = static_cast<float>((box.x + box.width * 0.5) - (cur.x + cur.width * 0.5));
+        tr->translation_y = static_cast<float>((box.y + box.height * 0.5) - (cur.y + cur.height * 0.5));
+        tr->alpha = 1.0f;
+        v->get_transformed_node()->end_transform_update();
+    }
+
+    std::optional<wf::geometry_t> clear_divider_preview(wayfire_toplevel_view v) {
+        auto tr = v->get_transformed_node()->get_transformer<wf::scene::view_2d_transformer_t>(DIVIDER_TR_NAME);
+        if (!tr) return {};
+        auto cur = v->get_geometry();
+        double w = cur.width * tr->scale_x;
+        double h = cur.height * tr->scale_y;
+        double cx = cur.x + cur.width * 0.5 + tr->translation_x;
+        double cy = cur.y + cur.height * 0.5 + tr->translation_y;
+        wf::geometry_t shown{cx - w * 0.5, cy - h * 0.5, w, h};
+        v->get_transformed_node()->rem_transformer(DIVIDER_TR_NAME);
+        return shown;
+    }
+
     void drag_divider(wf::output_t *output, double x, bool done) {
         auto& s = outputs[output];
         auto left = wf::toplevel_cast(wayfire_view{s.left.lock().get()});
@@ -841,25 +967,24 @@ class ashlar_snap_t : public wf::plugin_interface_t, public wf::per_output_track
         auto area = output->workarea->get_workarea();
         s.split = std::clamp((x - area.x) / area.width, SPLIT_MIN, 1.0 - SPLIT_MIN);
         if (done && std::abs(s.split - 0.5) < 0.04) s.split = 0.5;
+        auto left_box = slot_box(output, SLOT_LEFT);
+        auto right_box = slot_box(output, SLOT_RIGHT);
         if (done) {
-            put_at(left, SLOT_LEFT);
-            put_at(right, SLOT_RIGHT);
-        } else {
-            /* Both in one transaction, so that no gap opens between them */
-            auto tx = wf::txn::transaction_t::create();
-            for (auto& [v, slot] : {std::pair{left, SLOT_LEFT}, std::pair{right, SLOT_RIGHT}}) {
-                v->erase_data<spring_move_t>();
-                v->toplevel()->pending().geometry = slot_box(output, slot);
-                tx->add_object(v->toplevel());
+            /* Configure both windows once on release, springing seamlessly from the GPU preview box. */
+            auto from_l = clear_divider_preview(left);
+            auto from_r = clear_divider_preview(right);
+            if (left_box != left->get_pending_geometry() || from_l) {
+                spring(left)->go(left_box, get_tiled_edges_for_slot(SLOT_LEFT), from_l, {0, 0});
             }
-            wf::get_core().tx_manager->schedule_transaction(std::move(tx));
+            if (right_box != right->get_pending_geometry() || from_r) {
+                spring(right)->go(right_box, get_tiled_edges_for_slot(SLOT_RIGHT), from_r, {0, 0});
+            }
+        } else {
+            /* Pure GPU transform preview during drag — zero client reflow, locked 60 FPS. */
+            apply_divider_preview(left, left_box);
+            apply_divider_preview(right, right_box);
         }
         place_divider(output, s);
-    }
-
-    void put_at(wayfire_toplevel_view view, int slot) {
-        auto box = slot_box(view->get_output(), slot);
-        if (box != view->get_pending_geometry()) spring(view)->go(box, get_tiled_edges_for_slot(slot), {}, {0, 0});
     }
 
     wf::signal::connection_t<wf::view_mapped_signal> on_mapped = [this] (wf::view_mapped_signal *ev) {
@@ -947,6 +1072,7 @@ class ashlar_snap_t : public wf::plugin_interface_t, public wf::per_output_track
         hide_dividers();
         preview.view = nullptr;
         for (auto& view : wf::get_core().get_all_views()) {
+            view->get_transformed_node()->rem_transformer(DIVIDER_TR_NAME);
             view->erase_data<move_listener_t>();
             view->erase_data<spring_move_t>();
             view->erase_data<slot_data_t>();

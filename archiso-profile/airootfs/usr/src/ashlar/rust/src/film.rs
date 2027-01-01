@@ -29,32 +29,32 @@ const STREAM_UNIT: usize = 32;
 
 /// AVDRMFrameDescriptor, from libavutil/hwcontext_drm.h
 #[repr(C)]
-struct Description {
-    object_count: c_int,
-    objects: [Memory; 4],
-    layer_count: c_int,
-    layers: [Layer; 4],
+pub(crate) struct Description {
+    pub(crate) object_count: c_int,
+    pub(crate) objects: [Memory; 4],
+    pub(crate) layer_count: c_int,
+    pub(crate) layers: [Layer; 4],
 }
 
 #[repr(C)]
-struct Memory {
-    file: c_int,
+pub(crate) struct Memory {
+    pub(crate) file: c_int,
     size: usize,
-    modifier: u64,
+    pub(crate) modifier: u64,
 }
 
 #[repr(C)]
-struct Layer {
-    format: u32,
-    plane_count: c_int,
-    planes: [Place; 4],
+pub(crate) struct Layer {
+    pub(crate) format: u32,
+    pub(crate) plane_count: c_int,
+    pub(crate) planes: [Place; 4],
 }
 
 #[repr(C)]
-struct Place {
-    object: c_int,
-    offset: isize,
-    pitch: isize,
+pub(crate) struct Place {
+    pub(crate) object: c_int,
+    pub(crate) offset: isize,
+    pub(crate) pitch: isize,
 }
 
 /// A part of a picture: how bright it is, or its colors

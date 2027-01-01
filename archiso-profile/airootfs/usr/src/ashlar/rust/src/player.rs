@@ -782,7 +782,7 @@ pub fn chapter_at(chapters: &[Chapter], at: f64) -> Option<usize> {
     chapters.iter().rposition(|chapter| chapter.at <= at + 0.5)
 }
 
-/// Those in the file next to the video. Without one, mpv knows those inside of the video.
+/// Those in the file next to the video. Without one, `engine.rs` knows those inside of the video.
 pub fn chapters_beside(video: &Path) -> Vec<Chapter> {
     fs::read_to_string(video.with_extension("chapters.txt")).map(|text| chapters_in(&text)).unwrap_or_default()
 }
@@ -856,7 +856,7 @@ fn take_picture(path: &Path, to: &Path) -> bool {
 
 // ---- What plays, in words
 
-/// "FLAC, 24 bit, 96 kHz" from what mpv tells
+/// "FLAC, 24 bit, 96 kHz" from what `engine.rs` tells
 pub fn quality(codec: &str, format: &str, rate: f64) -> String {
     let name = codec.to_uppercase();
     let lossless = ["FLAC", "ALAC", "WAVPACK", "APE"].contains(&name.as_str()) || name.starts_with("PCM");

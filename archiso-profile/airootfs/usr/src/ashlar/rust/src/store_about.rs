@@ -89,8 +89,7 @@ const ABOUT: &[About] = &[
          • Goes on with a video where you stopped, with chapters and subtitles\n\
          • Tap twice at the side of a video for 10 seconds back or on\n\
          • Sleep timer, stars, and lists of what you hear most\n\n\
-         Songs belong into the folder Music and videos into Videos, also on a memory card. It plays with mpv, which has to stay \
-         installed.",
+         Songs belong into the folder Music and videos into Videos, also on a memory card.",
         "",
     ),
     app(

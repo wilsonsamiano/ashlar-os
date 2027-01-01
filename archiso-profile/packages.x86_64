@@ -87,7 +87,8 @@ xdg-desktop-portal
 xdg-desktop-portal-gtk
 thunar
 gvfs
-mpv
+ffmpeg
+libass
 sdl2_ttf
 qrencode
 ttf-dejavu

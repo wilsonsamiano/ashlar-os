@@ -1,7 +1,7 @@
 //! ashlar-player [song, video, playlist, station or folder] — plays music, videos and internet radio
 //!
 //! It is the Music and Videos of Ember OS, made anew for AshlarOS. What is in the folders and what comes next is in
-//! ../../player.rs, the window in window.rs, and what plays is libmpv (../ashlar-shell-host/mpv.rs).
+//! ../../player.rs, the window in window.rs, what plays is ../../engine.rs, and the room for films is ../ashlar-shell-host/film_view.rs.
 
 #[path = "../ashlar-settings/app.rs"]
 #[allow(dead_code)] // Settings uses the rest of it.

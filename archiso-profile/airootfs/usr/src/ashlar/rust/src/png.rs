@@ -103,7 +103,7 @@ fn function(name: &CStr) -> Option<*mut c_void> {
 }
 
 /// A function of a library that is loaded only now
-pub(crate) fn from_library(library: &CStr, name: &CStr) -> Option<*mut c_void> {
+pub fn from_library(library: &CStr, name: &CStr) -> Option<*mut c_void> {
     // SAFETY: both get text that ends with a zero. dlopen gives the same library when it is loaded already.
     let found = unsafe {
         let library = dlopen(library.as_ptr(), 2);

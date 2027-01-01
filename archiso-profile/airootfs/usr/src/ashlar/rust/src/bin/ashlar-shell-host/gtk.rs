@@ -1591,8 +1591,8 @@ pub mod web;
 #[path = "terminal.rs"]
 pub mod terminal;
 #[allow(dead_code)] // Only `ashlar-player` uses it.
-#[path = "mpv.rs"]
-pub mod mpv;
+#[path = "film_view.rs"]
+pub mod film_view;
 
 /// Only for Settings, the App Store and the web apps
 #[allow(dead_code)]

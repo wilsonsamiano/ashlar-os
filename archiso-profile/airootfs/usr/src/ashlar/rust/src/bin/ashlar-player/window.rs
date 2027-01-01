@@ -2,10 +2,11 @@
 
 use crate::covers::{Covers, LARGE, Read, SMALL};
 use crate::gtk::app::{self as window, Cells, Spot, Use};
-use crate::gtk::mpv::{News, Player, set_marks, show_pointer};
+use crate::gtk::film_view::{Player, set_marks, show_pointer};
 use crate::gtk::{self, Align, Fit, Object, Screen};
 use crate::mpris::{self, Press};
 use crate::{ID, app};
+use ashlar_native::engine::{News, Track};
 use ashlar_native::json::{Json, object};
 use ashlar_native::wayland::Awake;
 use ashlar_native::player::{self, By, Chapter, Kind, Library, Liked, Places, Queue, Repeat, Shuffle, Smart, Song, Station};
@@ -198,7 +199,7 @@ struct Window {
 
     queue: RefCell<Queue>,
     playing: RefCell<Option<Playing>>,
-    /// mpv knows this one already, and goes on with it without a gap.
+    /// The engine knows this one already, and goes on with it without a gap.
     next: RefCell<Option<PathBuf>>,
     over: Cell<bool>,
     failures: Cell<usize>,
@@ -210,8 +211,6 @@ struct Window {
     sleep: Cell<Sleep>,
     /// The program itself moves the slider.
     quiet: Cell<bool>,
-    ready: Cell<bool>,
-    waits_for_screen: Cell<bool>,
     saved: Cell<Instant>,
     taps: Cell<u32>,
     touched: Cell<u32>,
@@ -355,8 +354,6 @@ impl Window {
                 }),
                 sleep: Cell::new(Sleep::Off),
                 quiet: Cell::new(false),
-                ready: Cell::new(false),
-                waits_for_screen: Cell::new(false),
                 saved: Cell::new(Instant::now()),
                 taps: Cell::new(0),
                 touched: Cell::new(0),
@@ -365,41 +362,16 @@ impl Window {
         })
     }
 
-    /// Without mpv nothing can be played. It can be removed in the App Store.
+    /// Without ffmpeg nothing can be played.
     fn begin_player(&self) -> bool {
-        // Hardware that reads films, sound of the same loudness, no gap between the songs of an album, and a radio that comes
-        // back by itself
-        const OPTIONS: [(&str, &str); 16] = [
-            ("config", "no"), ("terminal", "no"), ("vo", "libmpv"), ("hwdec", "auto-safe"), ("idle", "yes"), ("keep-open", "no"),
-            ("osc", "no"), ("osd-level", "0"), ("ytdl", "no"), ("audio-display", "no"), ("gapless-audio", "weak"), ("replaygain", "album"),
-            ("sub-auto", "fuzzy"), ("audio-client-name", "Player"), ("network-timeout", "15"),
-            ("stream-lavf-o", "reconnect=1,reconnect_streamed=1,reconnect_delay_max=8"),
-        ];
         let me = self.me.clone();
-        // For tests: "null" makes no sound.
-        let sound = std::env::var("ASHLAR_PLAYER_SOUND").unwrap_or_default();
-        let options: Vec<(&str, &str)> = OPTIONS.into_iter().chain((!sound.is_empty()).then_some(("ao", sound.as_str()))).collect();
-        let player = Player::new(&options, move |news| {
+        let player = Player::new(move |news| {
             if let Some(window) = me.upgrade() {
                 window.heard(news);
             }
         });
         let Some(player) = player else { return false };
-        for name in ["pause", "duration", "media-title", "audio-params/samplerate", "paused-for-cache"] {
-            player.follow(name);
-        }
-        let me = self.me.clone();
-        let film = player.screen(move |works| {
-            let Some(window) = me.upgrade() else { return };
-            window.ready.set(works);
-            if !works {
-                window.toasts.add_toast("Videos have only their sound: the graphics driver does not work with the player.");
-            }
-            if window.waits_for_screen.replace(false) {
-                window.load();
-            }
-        });
-        let _ = film.clone().hexpand().vexpand();
+        let film = player.screen().hexpand().vexpand();
         self.stage.add_page(&film);
         self.film.replace(Some(film));
         self.player.replace(Some(player));
@@ -1085,15 +1057,6 @@ impl Window {
     fn load(&self) {
         let Some(path) = self.queue.borrow().now().map(Path::to_path_buf) else { return self.stop() };
         let kind = kind_of(&path);
-        if kind == Kind::Video && !self.ready.get() && self.film.borrow().is_some() && !self.waits_for_screen.get() {
-            // The room for it is made when it is shown for the first time.
-            self.waits_for_screen.set(true);
-            self.show_now(true);
-            if let Some(film) = &*self.film.borrow() {
-                self.stage.show_page(film);
-            }
-            return;
-        }
         self.next.replace(None);
         self.over.set(false);
         self.begins(path.clone());
@@ -1102,14 +1065,10 @@ impl Window {
             let station = playing.as_ref().and_then(|playing| playing.station.as_ref()).and_then(|station| station.addresses.first());
             (station.map_or_else(|| path.clone(), PathBuf::from), if kind == Kind::Video { self.places.borrow().of(&path) } else { None })
         };
-        let options = start.map(|at| format!("start={at:.1}")).unwrap_or_default();
-        self.with_player(|player| {
-            player.set("speed", "1");
-            player.set("replaygain", if self.queue.borrow().shuffle() == Shuffle::Songs { "track" } else { "album" });
-            player.set("vid", if kind == Kind::Video { "auto" } else { "no" });
-            player.load(&address, "replace", &options);
-            player.set("pause", "no");
-        });
+        let album = self.queue.borrow().shuffle() != Shuffle::Songs;
+        self.paused.set(false);
+        self.with_player(|player| player.load(&address, start.unwrap_or(0.0), kind == Kind::Video, album));
+        self.tell();
         if let Some(at) = start {
             let me = self.me.clone();
             self.toasts.add_toast_with(&format!("It goes on at {}.", player::time_text(at)), "From the Start", move || {
@@ -1210,7 +1169,7 @@ impl Window {
         mpris::tell(state.unwrap_or_default());
     }
 
-    /// Gives mpv the next song already, so that there is no gap.
+    /// Gives the engine the next song already, so that there is no gap.
     fn prepare(&self) {
         let next = {
             let queue = self.queue.borrow();
@@ -1218,31 +1177,29 @@ impl Window {
             let ends = self.sleep.get() == Sleep::AtTheEnd;
             queue.now().filter(song).and(queue.next(true)).filter(song).filter(|_| !ends).map(Path::to_path_buf)
         };
-        self.with_player(|player| {
-            player.command(&["playlist-clear"]);
-            if let Some(next) = &next {
-                player.load(next, "append", "");
-            }
-        });
+        self.with_player(|player| player.engine.then(next.as_deref()));
         self.next.replace(next);
     }
 
     fn heard(&self, news: News) {
         match news {
-            News::Begins => {}
+            News::Picture => {}
             News::Loaded => {
-                let path = self.with_player(|player| player.get("path")).flatten().unwrap_or_default();
-                let by_itself = self.over.replace(false) && self.next.borrow().as_ref().is_some_and(|next| next.to_string_lossy() == path);
+                let about = self.with_player(|player| player.engine.about()).unwrap_or_default();
+                let by_itself = self.over.replace(false) && self.next.borrow().as_ref().is_some_and(|next| *next == about.path);
                 if by_itself && self.queue.borrow_mut().go_on(true) {
                     let now = self.queue.borrow().now().map(Path::to_path_buf);
                     now.into_iter().for_each(|now| self.begins(now));
                 }
                 self.failures.set(0);
+                self.length.set(about.length);
                 self.prepare();
-                self.mark_chapters();
+                self.mark_chapters(&about.chapters);
+                self.show_quality();
                 self.tick();
+                self.tell();
             }
-            News::Ended(None) => {
+            News::Ended => {
                 self.over.set(true);
                 let film = self.playing.borrow().as_ref().filter(|playing| playing.kind == Kind::Video).map(|playing| playing.path.clone());
                 if let Some(film) = film {
@@ -1255,40 +1212,18 @@ impl Window {
                     self.skip(true);
                 }
             }
-            News::Ended(Some(error)) => self.failed(&error),
-            News::Is(name, value) => match name.as_str() {
-                "pause" => {
-                    self.paused.set(value.as_deref() == Some("yes"));
-                    self.tell();
-                    self.show_controls();
-                }
-                "duration" => {
-                    self.length.set(value.and_then(|value| value.parse().ok()).unwrap_or(0.0));
-                    self.tick();
-                    self.tell();
-                }
-                "media-title" => self.station_says(value),
-                "audio-params/samplerate" => self.show_quality(),
-                "paused-for-cache" => {
-                    if value.as_deref() == Some("yes") && self.playing.borrow().is_some() {
-                        self.song_quality.set_text("Waiting for the network…");
-                    } else {
-                        self.show_quality();
-                    }
-                }
-                _ => {}
-            },
+            News::Failed(error) => self.failed(&error),
+            News::Says(title) => self.station_says(&title),
         }
     }
 
     /// Shows where the chapters begin. Those next to the film come before those inside of it.
-    fn mark_chapters(&self) {
-        let inside = self.with_player(Self::chapters_inside).unwrap_or_default();
-        let length = self.with_player(|player| player.number("duration")).flatten().unwrap_or(0.0);
+    fn mark_chapters(&self, inside: &[(f64, String)]) {
+        let length = self.length.get();
         let mut playing = self.playing.borrow_mut();
         let Some(playing) = playing.as_mut().filter(|playing| playing.kind == Kind::Video && length > 0.0) else { return };
         if playing.chapters.is_empty() && inside.len() > 1 {
-            playing.chapters = inside;
+            playing.chapters = inside.iter().map(|(at, name)| Chapter { at: *at, name: name.clone() }).collect();
         }
         playing.chapters.retain(|chapter| chapter.at < length - 2.0);
         let places: Vec<f64> = playing.chapters.iter().filter(|chapter| chapter.at > 1.0).map(|chapter| chapter.at / length).collect();
@@ -1309,13 +1244,12 @@ impl Window {
     }
 
     /// Stations tell which song they play.
-    fn station_says(&self, title: Option<String>) {
+    fn station_says(&self, title: &str) {
         {
             let mut playing = self.playing.borrow_mut();
             let Some(playing) = playing.as_mut() else { return };
             let Some(station) = &playing.station else { return };
-            // Before it says something, mpv gives the end of the address.
-            let says = title.map(|title| title.trim().to_string()).filter(|title| !title.is_empty() && !station.addresses.iter().any(|address| address.contains(title.as_str())));
+            let says = Some(title.trim().to_string()).filter(|title| !title.is_empty());
             (playing.song.title, playing.song.artist, playing.song.album) = match says.filter(|title| *title != station.name) {
                 Some(title) => match title.split_once(" - ") {
                     Some((artist, title)) => (title.trim().into(), artist.trim().into(), station.name.clone()),
@@ -1329,14 +1263,14 @@ impl Window {
 
     fn show_quality(&self) {
         let text = self.with_player(|player| {
-            let get = |name| player.get(name).unwrap_or_default();
-            player::quality(&get("audio-codec-name"), &get("audio-params/format"), player.number("audio-params/samplerate").unwrap_or(0.0))
+            let (codec, format, rate) = player.engine.about().quality;
+            if player.engine.is_waiting() { "Waiting for the network…".into() } else { player::quality(&codec, &format, rate.into()) }
         });
         self.song_quality.set_text(&text.unwrap_or_default());
     }
 
     fn failed(&self, error: &str) {
-        // The one before was over, and this is the one that mpv went on with.
+        // The one before was over, and this is the one that it went on with.
         if self.over.replace(false) && self.next.borrow_mut().take().is_some() && self.queue.borrow_mut().go_on(true) {
             let now = self.queue.borrow().now().map(Path::to_path_buf);
             now.into_iter().for_each(|now| self.begins(now));
@@ -1346,7 +1280,7 @@ impl Window {
             playing.station.as_ref()?.addresses.get(playing.address).cloned()
         });
         if let Some(address) = other {
-            self.with_player(|player| player.load(Path::new(&address), "replace", ""));
+            self.with_player(|player| player.load(Path::new(&address), 0.0, false, true));
             return;
         }
         let Some((name, station)) = self.playing.borrow().as_ref().map(|playing| (playing.song.title.clone(), playing.station.is_some())) else { return };
@@ -1363,7 +1297,7 @@ impl Window {
 
     fn stop(&self) {
         self.keep_place();
-        self.with_player(|player| player.command(&["stop"]));
+        self.with_player(|player| player.stop());
         self.playing.replace(None);
         self.next.replace(None);
         self.queue.replace(Queue::default());
@@ -1383,7 +1317,11 @@ impl Window {
     }
 
     fn pause(&self, pause: bool) {
-        self.with_player(|player| player.set("pause", if pause { "yes" } else { "no" }));
+        self.with_player(|player| player.pause(pause));
+        self.paused.set(pause);
+        self.tell();
+        self.tick();
+        self.show_controls();
         if pause {
             self.keep_place();
         }
@@ -1409,17 +1347,17 @@ impl Window {
     }
 
     fn position(&self) -> f64 {
-        self.with_player(|player| player.number("time-pos")).flatten().unwrap_or(0.0).max(0.0)
+        self.with_player(|player| player.engine.position()).unwrap_or(0.0).max(0.0)
     }
 
     fn seek(&self, to: f64) {
-        self.with_player(|player| player.command(&["seek", &format!("{:.2}", to.max(0.0)), "absolute"]));
+        self.with_player(|player| player.engine.seek(to));
         self.tick();
     }
 
     fn seek_by(&self, by: f64) {
         if self.length.get() > 0.0 {
-            self.with_player(|player| player.command(&["seek", &format!("{by:.2}"), "relative+exact"]));
+            self.with_player(|player| player.engine.seek(player.engine.position() + by));
             self.show_controls();
         }
     }
@@ -1460,6 +1398,9 @@ impl Window {
         self.quiet.set(false);
         self.small_time.show(kind != Kind::Station);
         self.small_time.set_meter(part);
+        if kind == Kind::Station {
+            self.show_quality(); // It may wait for the network, or not anymore.
+        }
         if kind == Kind::Song && !heard && length > 0.0 && at >= COUNTS.min(length * 0.8) {
             if let Some(playing) = self.playing.borrow_mut().as_mut() {
                 playing.heard = true;
@@ -1644,15 +1585,20 @@ impl Window {
         };
         self.choices(&menu, &left, times);
         if kind != Kind::Station {
-            let speed = player.number("speed").unwrap_or(1.0);
+            let speed = player.engine.speed();
             let speeds = [0.75, 1.0, 1.25, 1.5, 2.0].map(|one| -> (String, bool, Box<dyn Fn(&Window)>) {
-                (format!("{one}×"), (speed - one).abs() < 0.01, Box::new(move |window| _ = window.with_player(|player| player.set("speed", &one.to_string()))))
+                (format!("{one}×"), (speed - one).abs() < 0.01, Box::new(move |window| _ = window.with_player(|player| player.engine.set_speed(one))))
             });
             self.choices(&menu, "Speed", speeds.into());
         }
         if kind == Kind::Video {
-            self.tracks(&menu, &player, "sub", "sid", "Subtitles");
-            self.tracks(&menu, &player, "audio", "aid", "Sound");
+            let about = player.engine.about();
+            if !about.words.is_empty() {
+                self.tracks(&menu, about.words, true, "Subtitles");
+            }
+            if about.sounds.len() > 1 {
+                self.tracks(&menu, about.sounds, false, "Sound");
+            }
             if chapters.len() > 1 {
                 let list = gtk::column(2);
                 let now = player::chapter_at(&chapters, self.position());
@@ -1681,32 +1627,21 @@ impl Window {
         self.prepare();
     }
 
-    /// The languages to choose from, if there is a choice
-    fn tracks(&self, menu: &Object, player: &Player, kind: &str, property: &'static str, name: &str) {
-        let count = player.number("track-list/count").unwrap_or(0.0) as usize;
-        let get = |at: usize, what: &str| player.get(&format!("track-list/{at}/{what}")).unwrap_or_default();
-        let own: Vec<usize> = (0..count).filter(|at| get(*at, "type") == kind).collect();
-        let subtitles = property == "sid";
-        if own.len() < if subtitles { 1 } else { 2 } {
-            return;
-        }
-        let any = own.iter().any(|at| get(*at, "selected") == "yes");
-        let choose = move |id: String| -> Box<dyn Fn(&Window)> { Box::new(move |window| _ = window.with_player(|player| player.set(property, &id))) };
-        let mut all = Vec::new();
-        if subtitles {
-            all.push(("Off".into(), !any, choose("no".into())));
-        }
-        for at in own {
-            let words = [get(at, "title"), get(at, "lang")].into_iter().find(|text| !text.is_empty()).unwrap_or_else(|| format!("{name} {}", get(at, "id")));
-            all.push((words.chars().take(28).collect(), get(at, "selected") == "yes", choose(get(at, "id"))));
-        }
-        self.choices(menu, name, all);
-    }
-
-    fn chapters_inside(player: &Player) -> Vec<Chapter> {
-        let count = player.number("chapter-list/count").unwrap_or(0.0) as usize;
-        let one = |at| Some(Chapter { at: player.number(&format!("chapter-list/{at}/time"))?, name: player.get(&format!("chapter-list/{at}/title")).unwrap_or_default() });
-        (0..count.min(200)).filter_map(one).collect()
+    /// The languages to choose from
+    fn tracks(&self, menu: &Object, tracks: Vec<Track>, words: bool, name: &str) {
+        let choose = move |number: Option<usize>| -> Box<dyn Fn(&Window)> {
+            Box::new(move |window| {
+                window.with_player(|player| match number {
+                    Some(number) if !words => player.engine.choose_sound(number),
+                    _ => player.engine.choose_words(number),
+                });
+            })
+        };
+        let off = words.then(|| ("Off".into(), !tracks.iter().any(|track| track.chosen), choose(None)));
+        // One without a name has only its number.
+        let called = |track: &Track| if track.name.parse::<u32>().is_ok() { format!("{name} {}", track.name) } else { track.name.chars().take(28).collect() };
+        let all = off.into_iter().chain(tracks.iter().enumerate().map(|(number, track)| (called(track), track.chosen, choose(Some(number)))));
+        self.choices(menu, name, all.collect());
     }
 
     /// One tap shows the buttons, or stops the film for a moment; two at the sides go on or back.
@@ -1812,7 +1747,7 @@ impl Window {
         }
         if film {
             // Nobody sees it on the other page, but it can still be heard.
-            self.with_player(|player| player.set("vid", if now { "auto" } else { "no" }));
+            self.with_player(|player| player.engine.watch(now));
         }
         self.name_window();
         self.tell();
@@ -2036,11 +1971,11 @@ pub fn run(line: UnixListener, asked: Vec<String>) {
         player.open(asked);
     } else {
         let me = player.me.clone();
-        player.toasts.add_toast_with("The player needs the package mpv, which was removed.", "App Store", move || {
+        player.toasts.add_toast_with("The player needs the package ffmpeg, in a version that it knows.", "Updates", move || {
             if let Some(player) = me.upgrade()
-                && let Err(error) = Command::new("/usr/local/bin/ashlar-store").args(["--category", "Media"]).spawn()
+                && let Err(error) = Command::new("/usr/local/bin/ashlar-settings").arg("--updates").spawn()
             {
-                player.toasts.add_toast(&format!("The App Store does not open: {error}."));
+                player.toasts.add_toast(&format!("Settings does not open: {error}."));
             }
         });
     }

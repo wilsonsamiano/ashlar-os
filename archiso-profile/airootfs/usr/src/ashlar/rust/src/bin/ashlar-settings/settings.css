@@ -1,10 +1,10 @@
 /* Everything that is pressed is as high as the others. What is at the right of a line (.ctl) is also as wide, so that the
    buttons and lists of a page are one column. 180 + 2 x 11 + 2 x 1 = 204 */
 .settings-content button { min-height: 34px; padding: 0 11px; }
-button.ctl, dropdown.ctl > button, colorbutton.ctl > button { min-width: 180px; }
+button.ctl, dropdown.ctl > button { min-width: 180px; }
 box.ctl { min-width: 204px; }
 box.ctl > button { padding: 0 4px; }
-.narrow button.ctl, .narrow dropdown.ctl > button, .narrow colorbutton.ctl > button { min-width: 116px; }
+.narrow button.ctl, .narrow dropdown.ctl > button { min-width: 116px; }
 .narrow box.ctl { min-width: 140px; }
 .navigation-sidebar > row { min-height: 34px; padding: 3px 0; margin: 1px 4px; font-weight: 500; }
 .page-row { margin: 0 10px; }
@@ -21,6 +21,8 @@ scale.vertical { padding: 6px 0; }
 .settings-content .title-2 { font-size: 17px; margin-top: 8px; }
 button.theme-dot { min-width: 40px; min-height: 40px; padding: 0; border-radius: 99px; border: 2px solid transparent; outline: 2px solid transparent; outline-offset: 1px; }
 button.theme-dot.chosen { outline-color: currentColor; }
+colorbutton.ctl > button { min-width: 40px; min-height: 40px; padding: 0; border-radius: 99px; border: 2px solid transparent; background: none; box-shadow: none; }
+colorbutton.ctl > button > colorswatch, colorbutton.ctl > button > colorswatch:only-child, colorbutton.ctl > button > colorswatch > overlay, colorbutton.ctl > button > colorswatch:only-child > overlay { min-width: 40px; min-height: 40px; border-radius: 99px; }
 .dot-auto { background: conic-gradient(#5b8a47, #349080, #3f7fbd, #8066bd, #bb5469, #a16b2f, #5b8a47); background-origin: border-box; }
 button.wall { padding: 0; min-height: 76px; border-radius: 10px; outline: 2px solid transparent; outline-offset: 1px; }
 button.wall.chosen { outline-color: currentColor; }

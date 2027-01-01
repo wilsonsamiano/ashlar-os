@@ -51,6 +51,28 @@
 .files .more { font-size: 12px; opacity: 0.68; }
 .files .col-cell { font-size: 12.5px; opacity: 0.76; }
 .files .cut { opacity: 0.45; }
+.files .dragging { opacity: 0.42; }
+
+.drag-ghost {
+    padding: 8px 12px;
+    border-radius: 12px;
+    background-color: alpha(@window_bg_color, 0.92);
+    color: @window_fg_color;
+    border: 1px solid alpha(@accent_bg_color, 0.55);
+    box-shadow: 0 8px 24px alpha(#000000, 0.30);
+}
+.drag-ghost .drag-name {
+    font-size: 13px;
+    font-weight: 600;
+}
+.drag-ghost .drag-count {
+    font-size: 12px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 99px;
+    background-color: @accent_bg_color;
+    color: @accent_fg_color;
+}
 
 .drop-hover {
     background-color: alpha(@accent_bg_color, 0.28);

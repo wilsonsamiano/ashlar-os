@@ -1777,6 +1777,9 @@ pub mod app {
         fn gtk_gesture_single_get_current_button(gesture: Ptr) -> c_uint;
         fn gtk_drag_source_new() -> Ptr;
         fn gtk_drag_source_set_actions(source: Ptr, actions: c_uint);
+        fn gtk_drag_icon_get_for_drag(drag: Ptr) -> Ptr;
+        fn gtk_drag_icon_set_child(icon: Ptr, child: Ptr);
+        fn gdk_drag_set_hotspot(drag: Ptr, hot_x: c_int, hot_y: c_int);
         fn gtk_drop_controller_motion_new() -> Ptr;
         fn gtk_drop_target_new(kind: usize, actions: c_uint) -> Ptr;
         fn gtk_drop_target_get_current_drop(target: Ptr) -> Ptr;
@@ -2561,6 +2564,11 @@ pub mod app {
             }
         }
 
+        /// Turns marquee (rubberband) selection on or off.
+        pub fn set_rubberband(&self, on: bool) {
+            unsafe { gtk_grid_view_set_enable_rubberband(self.view.0, c_int::from(on)) };
+        }
+
         /// Makes the cells anew, at most this many side by side.
         pub fn make(&self, columns: u32, call: impl Fn(Use, &Spot) + 'static) {
             let factory = Object::owned(unsafe { gtk_signal_list_item_factory_new() });
@@ -3022,18 +3030,35 @@ pub mod app {
     type PrepareFiles = Box<dyn Fn(f64, f64) -> Vec<std::path::PathBuf>>;
 
     /// Lets the mouse or touchpad drag files from `widget` to folders, tabs, breadcrumbs, sidebar places or other apps.
+    #[allow(dead_code)]
     pub fn drag_files(widget: &Object, files: impl Fn(f64, f64) -> Vec<std::path::PathBuf> + 'static) {
+        drag_files_with(widget, files, |_| None, |_| {});
+    }
+
+    /// Like `drag_files`, with an optional floating preview widget and callbacks when the drag begins/ends.
+    pub fn drag_files_with(
+        widget: &Object,
+        files: impl Fn(f64, f64) -> Vec<std::path::PathBuf> + 'static,
+        preview: impl Fn(&[std::path::PathBuf]) -> Option<Object> + 'static,
+        on_state: impl Fn(bool) + 'static,
+    ) {
+        struct DragState {
+            files: PrepareFiles,
+            chosen: Rc<RefCell<Vec<std::path::PathBuf>>>,
+        }
         unsafe extern "C" fn prepare(source: Ptr, x: f64, y: f64, data: Ptr) -> Ptr {
             // Finger swipes belong to kinetic scrolling and touch gestures.
             let device = unsafe { gtk_event_controller_get_current_event_device(source) };
             if !device.is_null() && unsafe { gdk_device_get_source(device) } == 3 {
                 return null_mut();
             }
-            let call = unsafe { &*data.cast::<PrepareFiles>() };
-            let paths = guarded(Vec::new(), || call(x, y));
+            let state = unsafe { &*data.cast::<DragState>() };
+            let paths = guarded(Vec::new(), || (state.files)(x, y));
             if paths.is_empty() {
+                state.chosen.borrow_mut().clear();
                 return null_mut();
             }
+            *state.chosen.borrow_mut() = paths.clone();
             unsafe {
                 let gfiles: Vec<Ptr> = paths.iter().map(|path| g_file_new_for_path(c_path(path).as_ptr())).collect();
                 let kind = gdk_file_list_get_type();
@@ -3047,15 +3072,48 @@ pub mod app {
             }
         }
         unsafe extern "C" fn destroy(data: Ptr, _: *mut Closure) {
-            drop(unsafe { Box::from_raw(data.cast::<PrepareFiles>()) });
+            drop(unsafe { Box::from_raw(data.cast::<DragState>()) });
         }
+        let chosen: Rc<RefCell<Vec<std::path::PathBuf>>> = Rc::default();
+        let on_state = Rc::new(on_state);
         let source = Object::owned(unsafe { gtk_drag_source_new() });
-        let call: PrepareFiles = Box::new(files);
+        let state = DragState { files: Box::new(files), chosen: chosen.clone() };
         unsafe {
             gtk_drag_source_set_actions(source.0, 1 | 2); // Copy | Move
             let handler: unsafe extern "C" fn() = std::mem::transmute(prepare as unsafe extern "C" fn(Ptr, f64, f64, Ptr) -> Ptr);
-            g_signal_connect_data(source.0, c"prepare".as_ptr(), handler, Box::into_raw(Box::new(call)).cast(), destroy, 0);
+            g_signal_connect_data(source.0, c"prepare".as_ptr(), handler, Box::into_raw(Box::new(state)).cast(), destroy, 0);
         }
+        let chosen_begin = chosen.clone();
+        let on_begin = on_state.clone();
+        source.on("drag-begin", move |values| {
+            let paths = chosen_begin.borrow();
+            if let Some(child) = preview(&paths) {
+                let drag = values[1].object();
+                unsafe {
+                    let icon = gtk_drag_icon_get_for_drag(drag.0);
+                    if !icon.is_null() {
+                        gtk_drag_icon_set_child(icon, child.0);
+                        gdk_drag_set_hotspot(drag.0, 20, 20);
+                    }
+                }
+            }
+            on_begin(true);
+            false
+        });
+        let chosen_end = chosen.clone();
+        let on_end = on_state.clone();
+        source.on("drag-end", move |_| {
+            chosen_end.borrow_mut().clear();
+            on_end(false);
+            false
+        });
+        let chosen_cancel = chosen;
+        let on_cancel = on_state;
+        source.on("drag-cancel", move |_| {
+            chosen_cancel.borrow_mut().clear();
+            on_cancel(false);
+            false
+        });
         widget.add_controller(source);
     }
 

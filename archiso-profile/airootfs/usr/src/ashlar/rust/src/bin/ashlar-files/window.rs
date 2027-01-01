@@ -184,6 +184,8 @@ pub(crate) struct Window {
     pictures: RefCell<HashMap<PathBuf, (Option<SystemTime>, Object)>>,
     reader: Reader,
     pale: RefCell<HashSet<PathBuf>>,
+    dragging: RefCell<HashSet<PathBuf>>,
+    is_dragging: Cell<bool>,
     watched: RefCell<Option<Object>>,
     listing: Cell<u32>,
     listing_soon: Cell<bool>,
@@ -373,6 +375,8 @@ impl Window {
                     }
                 }),
                 pale: RefCell::default(),
+                dragging: RefCell::default(),
+                is_dragging: Cell::new(false),
                 watched: RefCell::default(),
                 listing: Cell::new(0),
                 listing_soon: Cell::new(false),
@@ -756,7 +760,11 @@ impl Window {
         let (me_held, area) = (self.me.clone(), scroller.faint());
         gtk_app::while_dragged(scroller, move |at| {
             let (Some(window), Some(area)) = (me_held.upgrade(), area.get()) else { return };
-            let below = at.and_then(|at| window.folder_below(&area, at)).map(|(cell, _)| cell);
+            let dragging = window.dragging.borrow();
+            let below = at
+                .and_then(|at| window.folder_below(&area, at))
+                .filter(|(_, folder)| !dragging.contains(folder))
+                .map(|(cell, _)| cell);
             for (cell, look) in window.looks.borrow().iter() {
                 look.whole.set_class("drop-hover", Some(*cell) == below);
             }
@@ -2143,20 +2151,76 @@ impl Window {
         );
         whole.add_controller(right);
 
+        // Keep GridView rubberband marquee strictly for empty space: pressing an item disables it
+        // for that press/drag so dragging a file or folder feels like Windows/macOS instead of box-selecting.
+        let press_guard = gtk::first(gtk_app::any_click_gesture());
+        press_guard.on(
+            "pressed",
+            self.handler(|window, values| {
+                let g = values[0].object();
+                if !g.is_finger() && g.button_used() == 1 {
+                    window.cells.set_rubberband(false);
+                }
+            }),
+        );
+        press_guard.on(
+            "released",
+            self.handler(|window, _| {
+                if !window.is_dragging.get() {
+                    window.cells.set_rubberband(true);
+                }
+            }),
+        );
+        press_guard.on(
+            "stopped",
+            self.handler(|window, _| {
+                if !window.is_dragging.get() {
+                    window.cells.set_rubberband(true);
+                }
+            }),
+        );
+        whole.add_controller(press_guard);
+
         // Mouse / Touchpad Drag Source: drags the selected items (or this item if unselected)
+        // with a floating preview card and dims the source items while dragging.
         let at_drag = cell.finder();
         let me_drag = self.me.clone();
-        gtk_app::drag_files(&whole, move |_, _| {
-            let Some(window) = me_drag.upgrade() else { return Vec::new() };
-            let Some(at) = at_drag() else { return Vec::new() };
-            if window.place() == Place::Trash {
-                return Vec::new();
-            }
-            if !window.cells.is_chosen(at) {
-                window.cells.choose(at, true);
-            }
-            window.chosen_paths()
-        });
+        let me_preview = self.me.clone();
+        let me_state = self.me.clone();
+        gtk_app::drag_files_with(
+            &whole,
+            move |_, _| {
+                let Some(window) = me_drag.upgrade() else { return Vec::new() };
+                let Some(at) = at_drag() else { return Vec::new() };
+                if window.place() == Place::Trash {
+                    return Vec::new();
+                }
+                if !window.cells.is_chosen(at) {
+                    window.cells.choose(at, true);
+                }
+                let paths = window.chosen_paths();
+                *window.dragging.borrow_mut() = paths.iter().cloned().collect();
+                paths
+            },
+            move |paths| me_preview.upgrade().and_then(|window| window.drag_preview(paths)),
+            move |active| {
+                let Some(window) = me_state.upgrade() else { return };
+                window.is_dragging.set(active);
+                window.cells.set_rubberband(!active);
+                if !active {
+                    window.dragging.borrow_mut().clear();
+                    for look in window.looks.borrow().values() {
+                        look.whole.set_class("dragging", false);
+                        look.whole.set_class("drop-hover", false);
+                    }
+                } else {
+                    let dragging = window.dragging.borrow();
+                    for look in window.looks.borrow().values() {
+                        look.whole.set_class("dragging", dragging.contains(&look.path));
+                    }
+                }
+            },
+        );
 
         cell.set_child(&whole);
         self.looks.borrow_mut().insert(
@@ -2188,6 +2252,7 @@ impl Window {
         look.at = Some(at);
         look.name.set_text(&entry.name);
         look.whole.set_class("cut", self.pale.borrow().contains(&entry.path));
+        look.whole.set_class("dragging", self.dragging.borrow().contains(&entry.path));
         look.whole.set_tooltip(&entry.name);
 
         let tag_symbol = self.tags.borrow().get(&entry.path).copied().map_or("", TagColor::symbol);
@@ -2261,6 +2326,29 @@ impl Window {
             pictures.clear();
         }
         pictures.insert(small.path.clone(), (small.changed, texture));
+    }
+
+    fn drag_preview(&self, paths: &[PathBuf]) -> Option<Object> {
+        let first = paths.first()?;
+        let entry = self.entries.borrow().iter().find(|e| e.path == *first).cloned();
+        let name = entry.as_ref().map_or_else(|| files::name_of(first), |e| e.name.clone());
+        let is_folder = entry.as_ref().map_or_else(|| first.is_dir(), |e| e.folder);
+
+        let icon = gtk_app::image(28);
+        match entry.as_ref().and_then(|e| self.cached_picture(&e.path, e.changed)) {
+            Some(pic) => icon.set_small_picture(&pic),
+            None => icon.set_file_icon(&name, is_folder),
+        }
+
+        let card = gtk::row(8)
+            .class("drag-ghost")
+            .with(&icon.valign(Align::Center))
+            .with(&gtk::label(&name).class("drag-name").cut_off().at_most(28).valign(Align::Center));
+        if paths.len() > 1 {
+            let count = gtk::label(&paths.len().to_string()).class("drag-count").valign(Align::Center);
+            let _ = card.clone().with(&count);
+        }
+        Some(card)
     }
 
     // ---- Choosing and opening

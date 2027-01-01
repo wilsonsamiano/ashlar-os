@@ -7,6 +7,8 @@ After=pipewire.service wireplumber.service
 ExecStart=/usr/local/bin/ashlar-ctl microphone run
 Restart=on-failure
 RestartSec=2
+# Goes first when the processor is busy, or the sound crackles.
+LimitRTPRIO=88
 
 [Install]
 WantedBy=pipewire.service

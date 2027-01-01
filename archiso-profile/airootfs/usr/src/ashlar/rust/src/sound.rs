@@ -536,6 +536,10 @@ fn run(name: &str, config: &str) -> io::Error {
 
 // ---- A clear voice
 
+/// How much the clear voice takes at once (30 ms). It hears the speakers, so it also runs while they only play, and then
+/// they go in its steps, too: with its own 10 ms they had 5 ms left for each, and crackled whenever the processor was busy.
+const STEP: &str = "1440/48000";
+
 /// What is done to the microphone before an app hears it
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Voice {
@@ -578,6 +582,7 @@ context.modules = [
 {{ name = libpipewire-module-echo-cancel args = {{
 library.name = aec/libspa-aec-webrtc
 monitor.mode = true
+node.latency = {STEP}
 audio.channels = 1 audio.position = [ MONO ]
 aec.args = {{ webrtc.noise_suppression = {clear} webrtc.high_pass_filter = {clear} webrtc.gain_control = {even} }}
 capture.props = {{ node.name = "{VOICE}_in" node.passive = true }}
@@ -723,6 +728,7 @@ mod tests {
         assert_eq!((loudest(&[0, 0, 0, 64]), loudest(&[0, 128]), loudest(&[])), (0.5, 1.0, 0.0));
         let config = Voice { clear: true, even: false }.config();
         assert!(config.contains("noise_suppression = true") && config.contains("gain_control = false"));
+        assert!(config.contains("\nnode.latency = 1440/48000\n"));
         assert_eq!(config.matches('{').count(), config.matches('}').count());
     }
 

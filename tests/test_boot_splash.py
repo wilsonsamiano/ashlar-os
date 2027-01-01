@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 import unittest
 from pathlib import Path
 
@@ -76,6 +77,23 @@ class BootSplashTests(unittest.TestCase):
             AIROOTFS / "etc/systemd/system/plymouth-start.service.d/ashlar.conf"
         ).read_text(encoding="utf-8")
         self.assertIn("ExecStart=-/usr/bin/plymouthd", drop_in)
+
+
+class NoFailuresAtTheStart(unittest.TestCase):
+    UNITS = ("systemd-tpm2-setup-early", "systemd-pcrproduct", "systemd-pcrlogin@")
+
+    def test_measurements_that_nothing_uses_stay_off(self):
+        for unit in self.UNITS:
+            file = AIROOTFS / f"etc/systemd/system/{unit}.service.d/ashlar.conf"
+            self.assertFalse(file.is_symlink())
+            self.assertIn("\n[Unit]\nConditionKernelCommandLine=ashlar.nvpcr\n", file.read_text(encoding="utf-8"))
+
+    def test_an_update_puts_them_into_the_start_up_image(self):
+        script = (AIROOTFS / "usr/local/sbin/ashlar-self-update").read_text(encoding="utf-8")
+        pattern = re.search(r"grep -qE '(.*?)' \"\$STATE/last-update.log\"; then\n.*start-up image", script)[1]
+        for unit in self.UNITS:
+            self.assertRegex(f">f+++++++++ etc/systemd/system/{unit}.service.d/ashlar.conf", pattern)
+        self.assertNotRegex(">f+++++++++ etc/systemd/system/tailscaled.service.d/ashlar.conf", pattern)
 
 
 if __name__ == "__main__":

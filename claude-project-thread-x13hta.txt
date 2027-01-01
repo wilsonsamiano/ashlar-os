@@ -1,7 +1,7 @@
 AshlarOS update 1
 branch claude/project-thread-x13hta
-commit 6e46d6c7b3890ebdbcbd0aa3a848573c5b18156d
-time 1798766198
+commit ddbb7e347e2d57ffb6fb2ade5e97eb3f8694954e
+time 1798766260
 file 2744827ad107e813d02ad6db18a9314d64b5b0f3007539f5de75a9f789636dec .github/workflows/ci.yml
 file bb42be9e36ff011e69146338c6dfb2f619a24d3acbc117152bad48eb4c14133b .github/workflows/release.yml
 file 1bd80d0467dbe8f46b8af6985b96b3a40a81b40dcf3a1176b4cb784b4fc0b5ca .gitignore
@@ -35,7 +35,7 @@ file b4f3db877b76a345fb0cb7ee456d9efd71496f8253af37e82666e057f6d24fbd archiso-pr
 file 6a69a1aee980db3e5df9701a0e15732814187df87e96efb99fe2e612ee0ac8c6 archiso-profile/airootfs/etc/polkit-1/rules.d/40-ashlar-admin.rules
 file bcd10e77523f627e5bb7544cdfa84ee42d42e6344c749ef639509d451ebe5e89 archiso-profile/airootfs/etc/polkit-1/rules.d/50-ashlar-nm.rules
 file 9bc31ac369dcaa3a73ce0e5601ff4750dddb6093077ba6e33a2dc16656cef1e4 archiso-profile/airootfs/etc/profile.d/ashlar-agents.sh
-file 06f23c340f96682cb79de91d622b79a7b46838febf5627c3fe62c57c88e24d63 archiso-profile/airootfs/etc/sudoers.d/ashlar
+file 66ccab6c2d6481e33e6fd8d26ad682857c552365ab0832ba972a8319f1e5f38c archiso-profile/airootfs/etc/sudoers.d/ashlar
 file c1d2ecae72d993915e611b1491b34eefd0e6029b95fc49a9126b6fe8c1bd2fc4 archiso-profile/airootfs/etc/sysctl.d/90-ashlar-security.conf
 file 66462c55692ef9a0269d48ed11f17cd78df4f7f2ea869602ac75ef1e0f9dc6ab archiso-profile/airootfs/etc/sysctl.d/99-ashlar.conf
 file ecaed581096b69a57766d3ebf43f974e73e93bd396048fd8caeca6eccfb0748c archiso-profile/airootfs/etc/systemd/coredump.conf.d/ashlar.conf
@@ -500,6 +500,6 @@ program 9f2fb52068613778639e3e6bf05d56d2aad04663f0658f4883b1d85cd6ced9fb update.
 -----BEGIN SSH SIGNATURE-----
 U1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgIuURVwaM/I35MMNH4MBugEuZ+v
 qT+I94s9HH05DJRfcAAAANYXNobGFyLXVwZGF0ZQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtz
-c2gtZWQyNTUxOQAAAEBnIuGE7ex9WK+/p0pdxzsQIHcClzi1W8KChmU6Y6i5RwvHAvNK4x
-88lHyoLiuLLDA2UlhgYQR+woM+zwpGiwAB
+c2gtZWQyNTUxOQAAAEDfoYUV7y94gQod8yB+rSrHGP1vMqJANiSEPa266yEjqmgipLKCLc
+zTeY0+ONEBWtM1WxhFtwX1bzEhRAbu1O4N
 -----END SSH SIGNATURE-----

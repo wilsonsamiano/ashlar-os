@@ -19,10 +19,16 @@ box.ctl > button { padding: 0 4px; }
 .eq-text { font-size: 11px; }
 scale.vertical { padding: 6px 0; }
 .settings-content .title-2 { font-size: 17px; margin-top: 8px; }
-button.theme-dot { min-width: 40px; min-height: 40px; padding: 0; border-radius: 99px; border: 2px solid transparent; outline: 2px solid transparent; outline-offset: 1px; }
-button.theme-dot.chosen { outline-color: currentColor; }
-colorbutton.ctl > button { min-width: 40px; min-height: 40px; padding: 0; border-radius: 99px; border: 2px solid transparent; background: none; box-shadow: none; }
-colorbutton.ctl > button > colorswatch, colorbutton.ctl > button > colorswatch:only-child, colorbutton.ctl > button > colorswatch > overlay, colorbutton.ctl > button > colorswatch:only-child > overlay { min-width: 40px; min-height: 40px; border-radius: 99px; }
+button.theme-dot { min-width: 40px; min-height: 40px; padding: 0; border-radius: 99px; border: 2px solid transparent; outline: 2px solid transparent; outline-offset: 1px; transition: outline-color 200ms cubic-bezier(0.25, 0.46, 0.45, 0.94), opacity 150ms ease, filter 150ms ease; }
+button.theme-dot:hover { outline-color: alpha(currentColor, 0.35); filter: brightness(1.06); }
+button.theme-dot:active { outline-color: alpha(currentColor, 0.65); filter: brightness(0.92); }
+button.theme-dot.chosen, button.theme-dot.chosen:hover { outline-color: currentColor; }
+colorbutton.ctl > button { min-width: 40px; min-height: 40px; padding: 0; border-radius: 99px; border: 2px solid transparent; outline: 2px solid transparent; outline-offset: 1px; background: none; box-shadow: none; transition: outline-color 200ms cubic-bezier(0.25, 0.46, 0.45, 0.94), opacity 150ms ease, filter 150ms ease; }
+colorbutton.ctl > button:hover { outline-color: alpha(currentColor, 0.35); }
+colorbutton.ctl > button:active { outline-color: alpha(currentColor, 0.65); }
+colorbutton.ctl > button > colorswatch, colorbutton.ctl > button > colorswatch:only-child, colorbutton.ctl > button > colorswatch > overlay, colorbutton.ctl > button > colorswatch:only-child > overlay { min-width: 40px; min-height: 40px; border-radius: 99px; transition: filter 150ms ease; }
+colorbutton.ctl > button:hover > colorswatch > overlay { filter: brightness(1.06); }
+colorbutton.ctl > button:active > colorswatch > overlay { filter: brightness(0.92); }
 .dot-auto { background: conic-gradient(#5b8a47, #349080, #3f7fbd, #8066bd, #bb5469, #a16b2f, #5b8a47); background-origin: border-box; }
 button.wall { padding: 0; min-height: 76px; border-radius: 10px; outline: 2px solid transparent; outline-offset: 1px; }
 button.wall.chosen { outline-color: currentColor; }

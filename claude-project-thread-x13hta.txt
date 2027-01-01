@@ -1,7 +1,7 @@
 AshlarOS update 1
 branch claude/project-thread-x13hta
-commit d514811c7f03d993c8ca3fadc79dc8f8a0bce57b
-time 1798798505
+commit 3aaf43c6351a75226371d94603aecfd0cf941ba5
+time 1798798561
 file 4d48cb6f30a4f65defddead3be9bf596d8da8e90da33869c5f8abb472bfae384 .github/workflows/ci.yml
 file 7b2620834dd0837df16d6c7463c0cc966c0de24ed4cce8c0359c4c7be8b6cbc5 .github/workflows/release.yml
 file f72d36804648d6038cc08ee61b98a352ee604166ccef5b79c21ccf362b770e54 .gitignore
@@ -392,7 +392,6 @@ file a07c1a5b5583b019d44da45707892623c565b79cabd12ff7d3c2cf972e5f8fd4 archiso-pr
 file 7f32f378b67615e92e42f45f8257834004f8aa5801780439cc4b39e60bcae035 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-shell-host/home.rs
 file bebaa5a9b3f794fc491a7e75ce75b3be14aea999b2bef6e36f75d61cd506f454 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-shell-host/main.rs
 file 7c994550baf9815d214f4e1449e48ab84f4e7cf4a8d268d393d6534f6f210df2 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-shell-host/menus.rs
-file 78526003ab9b3033100ed8f42a514e1a419bc572b3d0a0aafa9d7da32fab7993 archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-shell-host/mpv.rs
 file 4d90bf08b69f05c6806feb27f56a67536e362f2bf341bebd2174e2606cb1c02f archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-shell-host/panel.rs
 file b443ce169b4feb53cb3e6136284a5c851981f4233b1be6415872080727b388ea archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-shell-host/rail.css
 file 44e9ece38c616c747f66b4c15fbdc843b32daad21a1a5280238a81e478f90d4c archiso-profile/airootfs/usr/src/ashlar/rust/src/bin/ashlar-shell-host/rail.rs
@@ -553,6 +552,6 @@ program 9f2fb52068613778639e3e6bf05d56d2aad04663f0658f4883b1d85cd6ced9fb update.
 -----BEGIN SSH SIGNATURE-----
 U1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgIuURVwaM/I35MMNH4MBugEuZ+v
 qT+I94s9HH05DJRfcAAAANYXNobGFyLXVwZGF0ZQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtz
-c2gtZWQyNTUxOQAAAECh8Mz2A752LAANUdrz5dyFvSHjs/Pxke1+Zbv4uMKHM/oqwNRi4Z
-qwFS28JqoNik2WDsaEnYVGW5b30syJwL4N
+c2gtZWQyNTUxOQAAAEA/UyJp01z6UgFe13GMfs9ceoFMu5jGzuPZkNWtJGX8SXWDPttq6s
+A0baFyZhk78Z36LsU6L6r9H51SX2xkxBsJ
 -----END SSH SIGNATURE-----

@@ -4,7 +4,7 @@
   {"id": "brave", "title": "Brave", "size": "wide", "glyph": "🌐", "icon_name": "brave", "color": "#1f2937", "cmd": "/usr/local/bin/ashlar-desktop enter /usr/local/bin/ashlar-browser"},
   {"id": "store", "title": "App Store", "size": "medium", "glyph": "🛒", "icon": "/usr/share/ashlar/icons/app-store.svg", "color": "#008a3e", "cmd": "/usr/local/bin/ashlar-desktop enter /usr/local/bin/ashlar-store"},
   {"id": "files", "title": "Files", "size": "small", "glyph": "📁", "icon_name": "org.xfce.thunar", "color": "#1e6091", "cmd": "/usr/local/bin/ashlar-desktop enter thunar"},
-  {"id": "terminal", "title": "Terminal", "size": "small", "glyph": "❯_", "icon_name": "foot", "color": "#1d1d1d", "cmd": "/usr/local/bin/ashlar-desktop enter foot"},
+  {"id": "terminal", "title": "Terminal", "size": "small", "glyph": "❯_", "icon": "/usr/share/ashlar/icons/app-terminal.svg", "color": "#24303c", "cmd": "/usr/local/bin/ashlar-desktop enter ashlar-terminal"},
   {"id": "airborne", "title": "Airborne", "size": "wide", "glyph": "🎙", "icon": "/usr/share/ashlar/icons/app-airborne.svg", "color": "#603cba", "cmd": "/usr/local/bin/airborne-voice open"},
   {"id": "localsend", "title": "LocalSend", "size": "medium", "glyph": "📡", "icon_name": "localsend", "color": "#00697a", "cmd": "/usr/local/bin/ashlar-desktop enter /usr/local/bin/localsend"},
   {"id": "youtube", "title": "YouTube", "size": "medium", "glyph": "▶", "icon_name": "youtube", "color": "#212128", "cmd": "/usr/local/bin/ashlar-desktop enter /usr/local/bin/ashlar-browser --app=https://www.youtube.com"},

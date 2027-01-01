@@ -473,7 +473,7 @@ fn this_computer() -> Object {
     // From outside the home network it needs Tailscale.
     let (away, sign_in) = (note("…"), button("Set Up", || {
         let set_up = "sudo systemctl enable --now tailscaled && sudo tailscale up; echo; read -rp 'Press Enter to close.'";
-        ashlar_native::spawn(&["foot", "-e", "bash", "-c", set_up]);
+        ashlar_native::spawn(&["ashlar-terminal", "-e", "bash", "-c", set_up]);
     }));
     sign_in.show(false);
     let look = {

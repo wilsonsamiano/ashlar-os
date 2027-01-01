@@ -28,7 +28,9 @@ pub struct Found {
 
 /// What a tile or a launcher starts, in a form that can be compared
 fn words_of(command: &str) -> Vec<String> {
-    let words = apps::program_words(command).unwrap_or_default();
+    // A tile made before we had our own terminal starts the same program in it. foot alone is foot.
+    let in_ours = crate::terminal::in_ours(command);
+    let words = apps::program_words(if in_ours.contains(" -e ") { &in_ours } else { command }).unwrap_or_default();
     match words.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         // Launchers have more options than the App Store's command. What comes after the app is for the app: a game in
         // Steam is not Steam.
@@ -163,7 +165,7 @@ mod tests {
             object([("id", id.into()), ("backend", kind.into()), ("pkg", package.into()), ("cmd", command.into())])
         };
         let mut catalog = store::own_apps();
-        catalog.push(entry("claude-code", "ai", "claude-code", "foot -e ashlar-ai run claude-code"));
+        catalog.push(entry("claude-code", "ai", "claude-code", "ashlar-terminal -e ashlar-ai run claude-code"));
         catalog.push(entry("antigravity", "ai", "antigravity", "antigravity"));
         catalog.push(entry("vlc", "flatpak", "org.videolan.VLC", "flatpak run org.videolan.VLC"));
         for (command, wanted) in [
@@ -171,6 +173,9 @@ mod tests {
             ("/usr/local/bin/ashlar-games launch ember", "emberos"),
             ("thunar", "files"),
             ("foot", "terminal"),
+            ("/usr/local/bin/ashlar-desktop enter ashlar-terminal", "ashlar-terminal"),
+            ("ashlar-terminal -e ashlar-ai run claude-code", "claude-code"),
+            ("ashlar-terminal -e htop", ""),
             ("foot -e ashlar-ai run claude-code", "claude-code"),
             ("/home/ashlar/.local/bin/antigravity", "antigravity"),
             ("/usr/bin/flatpak run --arch=x86_64 org.videolan.VLC", "vlc"),

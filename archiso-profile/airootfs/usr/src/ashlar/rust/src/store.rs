@@ -31,7 +31,7 @@ const OWN_APPS: &str = r##"[
 {"id":"localsend","name":"LocalSend","category":"Essentials","backend":"builtin","pkg":"localsend","desc":"Share files over Wi-Fi with iPhone, Android and PC","cmd":"/usr/local/bin/localsend","glyph":"📡","color":"#00697a","icon_name":"localsend"},
 {"id":"brave","name":"Brave","category":"Essentials","backend":"builtin","pkg":"brave","desc":"Web browser with ad blocking and a password manager","cmd":"/usr/local/bin/ashlar-browser","glyph":"🌐","color":"#1f2937","icon_name":"brave"},
 {"id":"files","name":"Files","category":"Essentials","backend":"pacman","pkg":"thunar","desc":"File manager (Thunar)","cmd":"thunar","glyph":"📁","color":"#1e6091","icon_name":"org.xfce.thunar"},
-{"id":"terminal","name":"Terminal","category":"Essentials","backend":"pacman","pkg":"foot","desc":"Light terminal (Foot)","cmd":"foot","glyph":"❯_","color":"#1d1d1d","icon_name":"foot"},
+{"id":"terminal","name":"Foot","category":"Essentials","backend":"pacman","pkg":"foot","desc":"A very light terminal, without tabs","cmd":"foot","glyph":"❯_","color":"#1d1d1d","icon_name":"foot"},
 {"id":"calculator","name":"Calculator","category":"Essentials","backend":"builtin","pkg":"calculator","desc":"Sums, functions and graphs","cmd":"ashlar-tools calculator","glyph":"🧮","color":"#1c3f66","icon_name":"/usr/share/ashlar/icons/app-calculator.svg"},
 {"id":"notepad","name":"Notepad","category":"Essentials","backend":"builtin","pkg":"notepad","desc":"Write and change plain text","cmd":"ashlar-tools notepad","glyph":"📝","color":"#8a5a20","icon_name":"/usr/share/ashlar/icons/app-notepad.svg"},
 {"id":"ashlar-files","name":"Ashlar Files","category":"Essentials","backend":"builtin","pkg":"ashlar-files","desc":"Our own file manager, with undo and a trash","cmd":"ashlar-files","glyph":"🗂","color":"#1f4f4a","icon_name":"/usr/share/ashlar/icons/app-files.svg"},
@@ -106,6 +106,11 @@ pub fn catalog() -> Vec<Json> {
 fn corrected(mut item: Json) -> Option<Json> {
     let package = item.text("pkg").to_string();
     // Bluebubbles was a second Ferdium.
+    // The list on a tablet may still be older than our own terminal.
+    let in_ours = crate::terminal::in_ours(item.text("cmd"));
+    if matches!(item, Json::Object(_)) && in_ours != item.text("cmd") {
+        item.set("cmd", in_ours.as_str().into());
+    }
     if !matches!(item, Json::Object(_)) || GONE.contains(&package.as_str()) || item.text("id") == "bluebubbles" {
         return None;
     }
@@ -631,7 +636,7 @@ mod tests {
             let app = item.text("pkg");
             let command = ai_apps::command_of(app);
             let in_terminal = !ai_apps::has_window(app);
-            assert_eq!(item.text("cmd"), if in_terminal { format!("foot -e ashlar-ai run {app}") } else { command });
+            assert_eq!(item.text("cmd"), if in_terminal { format!("ashlar-terminal -e ashlar-ai run {app}") } else { command });
         }
         assert_eq!(packages("web"), web_apps::APPS.iter().map(|app| app.id).collect());
         for (item, app) in of("web").filter_map(|item| Some((item, web_apps::app(item.text("pkg")).ok()?))) {

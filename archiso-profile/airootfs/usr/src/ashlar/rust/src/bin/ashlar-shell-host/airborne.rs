@@ -329,7 +329,7 @@ impl Airborne {
         if air::find_program(agent).is_none() {
             self.rest(&format!("Opening a terminal to install or sign in to {name}…"));
             self.field.type_in(request);
-            return spawn_shell(&format!("foot -e bash -lc {}", quote_word(&format!("ashlar-agents signin {} || exec bash", quote_word(agent)))));
+            return spawn_shell(&format!("ashlar-terminal -e bash -lc {}", quote_word(&format!("ashlar-agents signin {} || exec bash", quote_word(agent)))));
         }
         let before = self.said.borrow().clone();
         self.keep(Line { text: request.into(), agent: None });

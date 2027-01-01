@@ -91,7 +91,7 @@ impl DeskMenu {
         gtk::column(2)
             .size(WIDTH, -1)
             .with(&row("/usr/share/ashlar/icons/app-files.svg", "Open Files", "/usr/local/bin/ashlar-files".into()))
-            .with(&row("utilities-terminal", "Open Terminal", "/usr/local/bin/foot".into()))
+            .with(&row("utilities-terminal", "Open Terminal", "/usr/local/bin/ashlar-terminal".into()))
             .with(&gtk::separator().margins(4, 6, 4))
             .with(&row("view-app-grid-symbolic", "Show Open Windows", "/usr/local/bin/ashlar-cascade open".into()))
             // Not before the menu is gone, or it would be in the picture.

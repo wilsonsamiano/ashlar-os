@@ -1,6 +1,6 @@
 //! The installed apps and their icons
 
-use crate::{home, quote_word, split_words};
+use crate::{home, quote_word, split_words, terminal};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -15,7 +15,7 @@ fn known_icon(name: &str) -> Option<String> {
     match name {
         "brave" | "ashlar-brave" | "brave-browser" => theme("brave"),
         "files" | "thunar" | "org.xfce.thunar" => theme("org.xfce.thunar"),
-        "terminal" | "foot" | "footclient" | "foot-server" => theme("foot"),
+        "foot" | "footclient" | "foot-server" => theme("foot"),
         "localsend" | "localsend_app" | "org.localsend.localsend_app" => theme("localsend"),
         "youtube" => theme("youtube"),
         "airborne" | "ashlar-airborne" | "airborne-voice" | "com.ashlar.airborne" => own("app-airborne.svg"),
@@ -32,7 +32,7 @@ fn known_icon(name: &str) -> Option<String> {
         "notepad" | "ashlar-notepad" | "com.ashlar.notepad" => own("app-notepad.svg"),
         "ashlar-pictures" | "com.ashlar.pictures" => own("app-pictures.svg"),
         "ashlar-files" | "com.ashlar.files" => own("app-files.svg"),
-        "ashlar-terminal" | "com.ashlar.terminal" => own("app-terminal.svg"),
+        "terminal" | "ashlar-terminal" | "com.ashlar.terminal" => own("app-terminal.svg"),
         "keyboard" | "keyboardpop" => own("app-keyboard.svg"),
         "home" | "ashlar-home" | "ashlar" => own("ashlar-logo.svg"),
         _ => None,
@@ -56,7 +56,7 @@ pub struct App {
 impl App {
     /// An AI in the terminal, such as Grok CLI
     pub fn is_ai_tool(&self) -> bool {
-        self.command.starts_with("foot -e ashlar-ai run ")
+        terminal::runs_ai(&self.command)
     }
 
     pub fn matches(&self, wanted: &str) -> bool {
@@ -106,6 +106,10 @@ pub(crate) fn program_words(command: &str) -> Option<Vec<String>> {
 pub(crate) fn own_app(words: &[String]) -> Option<&'static str> {
     // A website with its own tile, like YouTube, still opens in another browser.
     let website = words.iter().any(|word| word.starts_with("--app="));
+    // The terminal with a program in it is that program: an AI, for example.
+    if words.len() > 1 && words[0] == "ashlar-terminal" {
+        return None;
+    }
     let is_start = |start: &[&str]| words.len() >= start.len() && words.iter().zip(start).all(|(word, wanted)| word == wanted);
     REMOVABLE.iter().find(|(_, _, start)| !website && is_start(start)).map(|(id, ..)| *id)
 }

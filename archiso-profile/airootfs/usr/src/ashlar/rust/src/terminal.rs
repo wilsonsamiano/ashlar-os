@@ -1,7 +1,14 @@
 //! What Ashlar Terminal knows by itself: what it is asked for, its colors, and what runs in it. The window is in
 //! bin/ashlar-terminal, and VTE in gtk's terminal.rs.
 
+use crate::json::Json;
+use crate::{home, runtime_dir, settings};
 use std::fs;
+
+/// How it looks everywhere
+pub const ICON: &str = "/usr/share/ashlar/icons/app-terminal.svg";
+/// Set for foot when Ashlar Terminal could not run itself
+pub const SENT_BY_OURS: &str = "ASHLAR_TERMINAL_SENT";
 
 /// What a word has to look like to be opened by a tap
 pub const ADDRESS: &str = r#"(?:https?|ftp|file)://[^\s<>"'`{}|\\^]*[^\s<>"'`{}|\\^.,;:!?()\[\]]"#;
@@ -45,11 +52,92 @@ impl Asked {
             }
         }
         if !std::path::Path::new(&asked.folder).is_dir() {
-            asked.folder = crate::home("").to_string_lossy().into_owned();
+            asked.folder = home("").to_string_lossy().into_owned();
         }
         asked
     }
 }
+
+// ---- From foot to our own
+
+/// A command that starts foot, by its name or after the switch to the desktop, starts ours instead. Others stay as they are.
+pub fn in_ours(command: &str) -> String {
+    const DESKTOP: [&str; 3] = ["/usr/local/bin/ashlar-desktop enter ", "/usr/local/bin/ashlar-desktop tile ", "ashlar-desktop enter "];
+    let start = DESKTOP.iter().find(|start| command.starts_with(**start)).map_or(0, |start| start.len());
+    let (before, rest) = command.split_at(start);
+    let (program, words) = rest.split_once(' ').map_or((rest, None), |(program, words)| (program, Some(words)));
+    if !["foot", "/usr/local/bin/foot"].contains(&program) {
+        return command.into();
+    }
+    format!("{before}ashlar-terminal{}", words.map(|words| format!(" {words}")).unwrap_or_default())
+}
+
+/// Whether this starts an AI in the terminal, such as Grok CLI
+pub fn runs_ai(command: &str) -> bool {
+    in_ours(command).starts_with("ashlar-terminal -e ashlar-ai run ")
+}
+
+/// A tile of Home or a button of the taskbar. None if it has nothing to do with foot.
+fn moved(entry: &Json) -> Option<Json> {
+    let command = in_ours(entry.text("cmd"));
+    if command == entry.text("cmd") {
+        return None;
+    }
+    let mut entry = entry.clone();
+    entry.set("cmd", command.as_str().into());
+    for key in ["icon", "icon_name"] {
+        if entry.text(key) == "foot" {
+            entry.set(key, ICON.into());
+        }
+    }
+    if entry.text("id") == "foot" {
+        entry.set("id", "ashlar-terminal".into());
+    }
+    Some(entry)
+}
+
+/// The same file with everything that started foot, and None when nothing did
+fn moved_file(text: &str) -> Option<String> {
+    let mut all = Json::parse(text)?;
+    let pins = all.get("pinned").is_some();
+    let list = if pins { all.get("pinned")?.list().to_vec() } else { all.list().to_vec() };
+    if !list.iter().any(|entry| moved(entry).is_some()) {
+        return None;
+    }
+    let list = Json::List(list.iter().map(|entry| moved(entry).unwrap_or_else(|| entry.clone())).collect());
+    if pins {
+        all.set("pinned", list);
+    } else {
+        all = list;
+    }
+    Some(all.pretty())
+}
+
+/// Once, when our terminal became the default (Wilson, 2026-12-31): the tiles and buttons the user already has. Whoever
+/// wants foot after that can pin it again.
+pub fn move_over() {
+    const DONE: &str = "terminal_is_ours";
+    if settings::load().flag(DONE, false) {
+        return;
+    }
+    for file in ["tiles.json", "taskbar.json"] {
+        let file = home(".config/ashlar").join(file);
+        let Some(text) = fs::read_to_string(&file).ok().and_then(|text| moved_file(&text)) else { continue };
+        let new = file.with_extension("json.new");
+        if let Err(error) = fs::write(&new, text).and_then(|()| fs::rename(&new, &file)) {
+            eprintln!("{}: {error}", file.display());
+            return; // again at the next start
+        }
+    }
+    settings::save(DONE, true);
+}
+
+/// Tells the on-screen keyboard which shell is in sight: all tabs are one program, and it corrects typos only for an AI chat.
+pub fn show_front(shell: u32) {
+    let _ = fs::write(runtime_dir().join("ashlar-terminal.front"), format!("{} {shell}\n", std::process::id()));
+}
+
+// ---- What it looks like
 
 /// Text, background, what is selected, and the sixteen colors of programs
 pub struct Colors {
@@ -149,6 +237,38 @@ mod tests {
         assert_eq!((asked("-D /usr").folder, asked("--working-directory=/usr").folder), ("/usr".into(), "/usr".into()));
         assert_eq!(asked("-e vim -e").program, words(&["vim", "-e"]));
         assert_ne!(asked("-D /does/not/exist").folder, "/does/not/exist");
+    }
+
+    #[test]
+    fn foot_becomes_ours() {
+        for (old, new) in [
+            ("foot", "ashlar-terminal"),
+            ("/usr/local/bin/ashlar-desktop enter foot", "/usr/local/bin/ashlar-desktop enter ashlar-terminal"),
+            ("foot -e bash -lc 'foot; read'", "ashlar-terminal -e bash -lc 'foot; read'"),
+            ("/usr/bin/foot", "/usr/bin/foot"),
+            ("football", "football"),
+            ("steam foot", "steam foot"),
+            ("", ""),
+        ] {
+            assert_eq!(in_ours(old), new);
+        }
+        assert!(runs_ai("foot -e ashlar-ai run grok") && runs_ai("ashlar-terminal -e ashlar-ai run agy") && !runs_ai("foot -e htop"));
+    }
+
+    #[test]
+    fn what_was_pinned_moves_and_nothing_else_changes() {
+        let tiles = r#"[{"id":"terminal","icon_name":"foot","size":"small","cmd":"/usr/local/bin/ashlar-desktop enter foot"},{"id":"x","icon_name":"foot","cmd":"steam"}]"#;
+        let moved = Json::parse(&moved_file(tiles).unwrap()).unwrap();
+        let [terminal, other] = moved.list() else { panic!() };
+        assert_eq!((terminal.text("id"), terminal.text("icon_name"), terminal.text("size")), ("terminal", ICON, "small"));
+        assert_eq!(terminal.text("cmd"), "/usr/local/bin/ashlar-desktop enter ashlar-terminal");
+        assert_eq!((other.text("icon_name"), other.text("cmd")), ("foot", "steam"));
+        let bar = r#"{"pinned":[{"id":"foot","icon":"foot","cmd":"foot"}],"show_desktop":false}"#;
+        let moved = Json::parse(&moved_file(bar).unwrap()).unwrap();
+        assert!(!moved.flag("show_desktop", true));
+        let pin = &moved.get("pinned").unwrap().list()[0];
+        assert_eq!((pin.text("id"), pin.text("icon"), pin.text("cmd")), ("ashlar-terminal", ICON, "ashlar-terminal"));
+        assert!(moved_file(r#"[{"cmd":"steam"}]"#).is_none() && moved_file("half a fi").is_none());
     }
 
     #[test]

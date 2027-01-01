@@ -3,7 +3,7 @@
 use crate::gtk::terminal::{Color, Terminal};
 use crate::gtk::{self, Object, Screen, Style, app as window};
 use ashlar_native::terminal::{self, ADDRESS, Asked, LETTERS, SOLID, USUAL_LETTERS, USUAL_SOLID, in_order, word_at};
-use ashlar_native::{settings, theme};
+use ashlar_native::{app_look, settings, theme};
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
@@ -47,7 +47,7 @@ pub fn get_ready() {
             let planned = planned.clone();
             gtk::once_after(120, move || {
                 planned.set(false);
-                each_tab(Tab::color);
+                follow_mode();
             });
         }
     });
@@ -66,6 +66,31 @@ fn look() -> Rc<Look> {
 fn each_tab(call: impl Fn(&Tab)) {
     let windows = WINDOWS.with_borrow(Clone::clone);
     windows.iter().flat_map(|window| window.tabs.borrow().clone()).for_each(|tab| call(&tab));
+}
+
+/// Shells follow Night Mode at once. What an AI chat or another program has written keeps its colors, as it would be
+/// unreadable on the other background: such a tab waits until the program has ended.
+fn follow_mode() {
+    thread_local!(static WAITS: Cell<bool> = const { Cell::new(false) });
+    let day = !settings::is_night();
+    let behind = Cell::new(false);
+    each_tab(|tab| {
+        if tab.day.get() == day {
+            return;
+        }
+        if app_look::only_shells(tab.shell.get()) {
+            tab.day.set(day);
+            tab.color();
+        } else {
+            behind.set(true);
+        }
+    });
+    if behind.get() && !WAITS.replace(true) {
+        gtk::once_after(3000, || {
+            WAITS.set(false);
+            follow_mode();
+        });
+    }
 }
 
 fn set_letters(letters: f64) {
@@ -101,6 +126,8 @@ struct Tab {
     /// Its name from the beginning, which a program may not change
     title: String,
     shell: Cell<u32>,
+    /// Whether it has the colors of Day Mode
+    day: Cell<bool>,
 }
 
 impl Tab {
@@ -109,7 +136,7 @@ impl Tab {
     }
 
     fn color(&self) {
-        let colors = if settings::is_night() { terminal::NIGHT } else { terminal::DAY };
+        let colors = if self.day.get() { terminal::DAY } else { terminal::NIGHT };
         let color = |text: &str, solid: f64| {
             let [red, green, blue] = terminal::parts(text);
             Color([red, green, blue, solid as f32])
@@ -274,6 +301,7 @@ impl Window {
         pinch.on("end", self.handler(|_, _| keep_letters()));
         self.stack.add_controller(gtk::first(pinch));
 
+        self.window.on("notify::is-active", self.handler(|window, _| window.tell_keyboard()));
         let me = self.me.clone();
         self.window.on("close-request", move |_| me.upgrade().is_some_and(|window| !window.may_close()));
 
@@ -320,9 +348,11 @@ impl Window {
         let name = gtk::label("Terminal").cut_off().at_most(22);
         let (show, close) = (gtk::button_with(&name).never_focused(), gtk::icon_button("window-close-symbolic").class("term-close").class("ends").never_focused());
         let button = gtk::row(0).class("term-tab").with(&show).with(&close.clone().tooltip("Close tab (Ctrl+Shift+W)"));
-        let tab = Rc::new(Tab { page, scroller, terminal, marks, chosen, first: Cell::new(0), button, name, title: asked.title.clone(), shell: Cell::new(0) });
+        let tab = Rc::new(Tab { page, scroller, terminal, marks, chosen, first: Cell::new(0), button, name, title: asked.title.clone(), shell: Cell::new(0), day: Cell::new(!settings::is_night()) });
         tab.size();
         tab.color();
+        // One of them may have saved its settings since the last change, and would be unreadable.
+        app_look::set_up_ais(tab.day.get());
         let this = Rc::downgrade(&tab);
         self.on_click(&show, move |window| window.with(&this, |window, at| window.show_tab(at)));
         let this = Rc::downgrade(&tab);
@@ -348,11 +378,16 @@ impl Window {
         self.show_tab(self.tabs.borrow().len() - 1);
 
         let words = if asked.program.is_empty() { vec![std::env::var("SHELL").unwrap_or_else(|_| "/bin/bash".into())] } else { asked.program };
-        let (this, program) = (Rc::downgrade(&tab), words[0].clone());
+        let (this, program, me) = (Rc::downgrade(&tab), words[0].clone(), self.me.clone());
         tab.terminal.start(&asked.folder, &words, move |started| {
             let Some(tab) = this.upgrade() else { return };
             match started {
-                Ok(shell) => tab.shell.set(shell),
+                Ok(shell) => {
+                    tab.shell.set(shell);
+                    if let Some(window) = me.upgrade() {
+                        window.tell_keyboard();
+                    }
+                }
                 Err(why) => tab.terminal.say(&format!("\r\n  {program} did not start: {why}\r\n")),
             }
         });
@@ -375,7 +410,14 @@ impl Window {
         self.tabs_bar.show(tabs.len() > 1);
         tab.button.scroll_into_view();
         self.show_title();
+        self.tell_keyboard();
         tab.terminal.0.focus();
+    }
+
+    fn tell_keyboard(&self) {
+        if let Some(tab) = self.tab().filter(|_| self.window.is_active()) {
+            terminal::show_front(tab.shell.get());
+        }
     }
 
     fn show_title(&self) {

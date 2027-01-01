@@ -1,0 +1,19 @@
+#!/bin/sh
+# Thunar's "Open Terminal Here" asks for a terminal with this. Xfce's own answer to that is in a package that AshlarOS
+# does not have. Everything else goes to the real one.
+folder=$PWD terminal=
+case " $* " in
+*" --launch TerminalEmulator "*)
+    while [ $# -gt 0 ]; do
+        case "$1" in
+        --working-directory) folder=$2; shift ;;
+        --working-directory=*) folder=${1#*=} ;;
+        --launch) terminal=1; shift 2; break ;;
+        esac
+        shift
+    done
+    ;;
+esac
+[ -n "$terminal" ] || exec /usr/bin/exo-open "$@"
+[ $# -eq 0 ] || exec /usr/local/bin/ashlar-terminal -D "$folder" -e "$@"
+exec /usr/local/bin/ashlar-terminal -D "$folder"

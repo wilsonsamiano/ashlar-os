@@ -1098,7 +1098,7 @@
     "desc": "Modern extensible terminal text editor",
     "backend": "pacman",
     "pkg": "neovim",
-    "cmd": "foot -e nvim",
+    "cmd": "ashlar-terminal -e nvim",
     "glyph": "\ud83d\udfe2",
     "color": "#00a300",
     "icon_name": "nvim"
@@ -1110,7 +1110,7 @@
     "desc": "Download and run small AI models on this tablet \u00b7 runs in the terminal",
     "backend": "pacman",
     "pkg": "ollama",
-    "cmd": "foot -e ashlar-ai run ollama",
+    "cmd": "ashlar-terminal -e ashlar-ai run ollama",
     "glyph": "\ud83e\udd99",
     "color": "#1d1d1d",
     "icon_name": "utilities-terminal"
@@ -3126,7 +3126,7 @@
     "desc": "Post-modern modal terminal editor with tree-sitter",
     "backend": "pacman",
     "pkg": "helix",
-    "cmd": "foot -e hx",
+    "cmd": "ashlar-terminal -e hx",
     "glyph": "\ud83e\uddec",
     "color": "#7c3aed",
     "icon_name": "helix"
@@ -3138,7 +3138,7 @@
     "desc": "Intuitive Ctrl+C/Ctrl+V terminal text editor",
     "backend": "pacman",
     "pkg": "micro",
-    "cmd": "foot -e micro",
+    "cmd": "ashlar-terminal -e micro",
     "glyph": "\ud83d\udcdd",
     "color": "#2563eb",
     "icon_name": "foot"
@@ -3246,7 +3246,7 @@
     "desc": "Fast interactive terminal UI for Git workflows",
     "backend": "pacman",
     "pkg": "lazygit",
-    "cmd": "foot -e lazygit",
+    "cmd": "ashlar-terminal -e lazygit",
     "glyph": "\ud83c\udf3f",
     "color": "#16a34a",
     "icon_name": "git"
@@ -3318,7 +3318,7 @@
     "desc": "Terminal multiplexer for persistent split sessions",
     "backend": "pacman",
     "pkg": "tmux",
-    "cmd": "foot -e tmux",
+    "cmd": "ashlar-terminal -e tmux",
     "glyph": "\u25a6",
     "color": "#16a34a",
     "icon_name": "utilities-terminal"
@@ -3330,7 +3330,7 @@
     "desc": "Modern terminal workspace with floating panes",
     "backend": "pacman",
     "pkg": "zellij",
-    "cmd": "foot -e zellij",
+    "cmd": "ashlar-terminal -e zellij",
     "glyph": "\u25a6",
     "color": "#0284c7",
     "icon_name": "utilities-terminal"
@@ -3390,7 +3390,7 @@
     "desc": "Beautiful real-time CPU, RAM, disk & network monitor",
     "backend": "pacman",
     "pkg": "btop",
-    "cmd": "foot -e btop",
+    "cmd": "ashlar-terminal -e btop",
     "glyph": "\ud83d\udcca",
     "color": "#0d9488",
     "icon_name": "btop"
@@ -3402,7 +3402,7 @@
     "desc": "Classic interactive terminal process viewer",
     "backend": "pacman",
     "pkg": "htop",
-    "cmd": "foot -e htop",
+    "cmd": "ashlar-terminal -e htop",
     "glyph": "\ud83d\udcca",
     "color": "#16a34a",
     "icon_name": "htop"
@@ -3414,7 +3414,7 @@
     "desc": "Fast system hardware & OS info reporter",
     "backend": "pacman",
     "pkg": "fastfetch",
-    "cmd": "foot -e bash -lc 'fastfetch; read -n1'",
+    "cmd": "ashlar-terminal -e bash -lc 'fastfetch; read -n1'",
     "glyph": "\u2139",
     "color": "#0284c7",
     "icon_name": "utilities-system-monitor"
@@ -3810,7 +3810,7 @@
     "desc": "Google Gemini agent \u00b7 runs in the terminal",
     "backend": "ai",
     "pkg": "agy",
-    "cmd": "foot -e ashlar-ai run agy",
+    "cmd": "ashlar-terminal -e ashlar-ai run agy",
     "glyph": "\ud83d\ude80",
     "color": "#4285f4",
     "icon_name": "utilities-terminal"
@@ -3822,7 +3822,7 @@
     "desc": "Anthropic coding agent \u00b7 runs in the terminal",
     "backend": "ai",
     "pkg": "claude-code",
-    "cmd": "foot -e ashlar-ai run claude-code",
+    "cmd": "ashlar-terminal -e ashlar-ai run claude-code",
     "glyph": "\u2734\ufe0f",
     "color": "#d97757",
     "icon_name": "utilities-terminal"
@@ -3834,7 +3834,7 @@
     "desc": "OpenAI coding agent \u00b7 runs in the terminal",
     "backend": "pacman",
     "pkg": "openai-codex",
-    "cmd": "foot -e ashlar-ai run codex",
+    "cmd": "ashlar-terminal -e ashlar-ai run codex",
     "glyph": "\ud83c\udf10",
     "color": "#10a37f",
     "icon_name": "utilities-terminal"
@@ -3846,7 +3846,7 @@
     "desc": "xAI coding agent \u00b7 runs in the terminal",
     "backend": "ai",
     "pkg": "grok",
-    "cmd": "foot -e ashlar-ai run grok",
+    "cmd": "ashlar-terminal -e ashlar-ai run grok",
     "glyph": "\u26ab",
     "color": "#1d1d1d",
     "icon_name": "utilities-terminal"
@@ -3858,7 +3858,7 @@
     "desc": "GitHub coding agent \u00b7 runs in the terminal",
     "backend": "ai",
     "pkg": "copilot-cli",
-    "cmd": "foot -e ashlar-ai run copilot-cli",
+    "cmd": "ashlar-terminal -e ashlar-ai run copilot-cli",
     "glyph": "\ud83d\udc19",
     "color": "#6e40c9",
     "icon_name": "utilities-terminal"
@@ -3870,7 +3870,7 @@
     "desc": "Cursor agent without the editor \u00b7 runs in the terminal",
     "backend": "ai",
     "pkg": "cursor-agent",
-    "cmd": "foot -e ashlar-ai run cursor-agent",
+    "cmd": "ashlar-terminal -e ashlar-ai run cursor-agent",
     "glyph": "\ud83d\uddb1\ufe0f",
     "color": "#333333",
     "icon_name": "utilities-terminal"
@@ -3882,7 +3882,7 @@
     "desc": "Open source coding agent, any AI provider \u00b7 runs in the terminal",
     "backend": "pacman",
     "pkg": "opencode",
-    "cmd": "foot -e ashlar-ai run opencode",
+    "cmd": "ashlar-terminal -e ashlar-ai run opencode",
     "glyph": "\u2328\ufe0f",
     "color": "#475569",
     "icon_name": "utilities-terminal"
@@ -3906,7 +3906,7 @@
     "desc": "Alibaba Qwen coding agent \u00b7 runs in the terminal",
     "backend": "pacman",
     "pkg": "qwen-code",
-    "cmd": "foot -e ashlar-ai run qwen",
+    "cmd": "ashlar-terminal -e ashlar-ai run qwen",
     "glyph": "\ud83d\udc3c",
     "color": "#615ced",
     "icon_name": "utilities-terminal"
@@ -3918,7 +3918,7 @@
     "desc": "Moonshot AI coding agent \u00b7 runs in the terminal",
     "backend": "ai",
     "pkg": "kimi-code",
-    "cmd": "foot -e ashlar-ai run kimi-code",
+    "cmd": "ashlar-terminal -e ashlar-ai run kimi-code",
     "glyph": "\ud83c\udf19",
     "color": "#16213e",
     "icon_name": "utilities-terminal"
@@ -3930,7 +3930,7 @@
     "desc": "Mistral coding agent \u00b7 runs in the terminal",
     "backend": "ai",
     "pkg": "mistral-vibe",
-    "cmd": "foot -e ashlar-ai run mistral-vibe",
+    "cmd": "ashlar-terminal -e ashlar-ai run mistral-vibe",
     "glyph": "\ud83c\udf2c\ufe0f",
     "color": "#fa520f",
     "icon_name": "utilities-terminal"
@@ -3942,7 +3942,7 @@
     "desc": "Amazon coding agent \u00b7 runs in the terminal",
     "backend": "ai",
     "pkg": "kiro-cli",
-    "cmd": "foot -e ashlar-ai run kiro-cli",
+    "cmd": "ashlar-terminal -e ashlar-ai run kiro-cli",
     "glyph": "\ud83d\udc7b",
     "color": "#7138cc",
     "icon_name": "utilities-terminal"
@@ -3954,7 +3954,7 @@
     "desc": "Coding agent for large projects \u00b7 runs in the terminal",
     "backend": "ai",
     "pkg": "amp",
-    "cmd": "foot -e ashlar-ai run amp",
+    "cmd": "ashlar-terminal -e ashlar-ai run amp",
     "glyph": "\u26a1",
     "color": "#c2410c",
     "icon_name": "utilities-terminal"
@@ -3966,7 +3966,7 @@
     "desc": "Factory coding agent \u00b7 runs in the terminal",
     "backend": "ai",
     "pkg": "droid",
-    "cmd": "foot -e ashlar-ai run droid",
+    "cmd": "ashlar-terminal -e ashlar-ai run droid",
     "glyph": "\ud83e\udd16",
     "color": "#b45309",
     "icon_name": "utilities-terminal"
@@ -3978,7 +3978,7 @@
     "desc": "JetBrains coding agent \u00b7 runs in the terminal",
     "backend": "ai",
     "pkg": "junie",
-    "cmd": "foot -e ashlar-ai run junie",
+    "cmd": "ashlar-terminal -e ashlar-ai run junie",
     "glyph": "\ud83e\udde9",
     "color": "#087f5b",
     "icon_name": "utilities-terminal"
@@ -3990,7 +3990,7 @@
     "desc": "Hand coding jobs to Google Jules in the cloud \u00b7 runs in the terminal",
     "backend": "ai",
     "pkg": "jules",
-    "cmd": "foot -e ashlar-ai run jules",
+    "cmd": "ashlar-terminal -e ashlar-ai run jules",
     "glyph": "\ud83d\udc19",
     "color": "#715cd7",
     "icon_name": "utilities-terminal"
@@ -4002,7 +4002,7 @@
     "desc": "Open source agent, any AI provider \u00b7 runs in the terminal",
     "backend": "ai",
     "pkg": "goose",
-    "cmd": "foot -e ashlar-ai run goose",
+    "cmd": "ashlar-terminal -e ashlar-ai run goose",
     "glyph": "\ud83e\udebf",
     "color": "#334155",
     "icon_name": "utilities-terminal"
@@ -4014,7 +4014,7 @@
     "desc": "Colourful agent from Charm, any AI provider \u00b7 runs in the terminal",
     "backend": "ai",
     "pkg": "crush",
-    "cmd": "foot -e ashlar-ai run crush",
+    "cmd": "ashlar-terminal -e ashlar-ai run crush",
     "glyph": "\ud83d\udc98",
     "color": "#c026d3",
     "icon_name": "utilities-terminal"
@@ -4026,7 +4026,7 @@
     "desc": "AI pair programmer that works with Git \u00b7 runs in the terminal",
     "backend": "ai",
     "pkg": "aider",
-    "cmd": "foot -e ashlar-ai run aider",
+    "cmd": "ashlar-terminal -e ashlar-ai run aider",
     "glyph": "\ud83d\udee0\ufe0f",
     "color": "#15803d",
     "icon_name": "utilities-terminal"
@@ -4038,7 +4038,7 @@
     "desc": "Open source coding agent \u00b7 runs in the terminal",
     "backend": "ai",
     "pkg": "cline",
-    "cmd": "foot -e ashlar-ai run cline",
+    "cmd": "ashlar-terminal -e ashlar-ai run cline",
     "glyph": "\ud83e\udde0",
     "color": "#0f766e",
     "icon_name": "utilities-terminal"
@@ -4050,7 +4050,7 @@
     "desc": "Open source coding agent with many models \u00b7 runs in the terminal",
     "backend": "ai",
     "pkg": "kilo",
-    "cmd": "foot -e ashlar-ai run kilo",
+    "cmd": "ashlar-terminal -e ashlar-ai run kilo",
     "glyph": "\u2696\ufe0f",
     "color": "#a16207",
     "icon_name": "utilities-terminal"
@@ -4062,7 +4062,7 @@
     "desc": "Open source coding agent \u00b7 runs in the terminal",
     "backend": "ai",
     "pkg": "continue-cli",
-    "cmd": "foot -e ashlar-ai run continue-cli",
+    "cmd": "ashlar-terminal -e ashlar-ai run continue-cli",
     "glyph": "\u25b6\ufe0f",
     "color": "#1d4ed8",
     "icon_name": "utilities-terminal"
@@ -4074,7 +4074,7 @@
     "desc": "Augment Code agent \u00b7 runs in the terminal",
     "backend": "ai",
     "pkg": "auggie",
-    "cmd": "foot -e ashlar-ai run auggie",
+    "cmd": "ashlar-terminal -e ashlar-ai run auggie",
     "glyph": "\ud83d\udd0e",
     "color": "#166534",
     "icon_name": "utilities-terminal"
@@ -4086,7 +4086,7 @@
     "desc": "Small, extendable coding agent \u00b7 runs in the terminal",
     "backend": "ai",
     "pkg": "pi-agent",
-    "cmd": "foot -e ashlar-ai run pi-agent",
+    "cmd": "ashlar-terminal -e ashlar-ai run pi-agent",
     "glyph": "\ud83e\udd67",
     "color": "#9f1239",
     "icon_name": "utilities-terminal"
@@ -4098,7 +4098,7 @@
     "desc": "Coding agent that remembers between chats \u00b7 runs in the terminal",
     "backend": "ai",
     "pkg": "letta-code",
-    "cmd": "foot -e ashlar-ai run letta-code",
+    "cmd": "ashlar-terminal -e ashlar-ai run letta-code",
     "glyph": "\ud83e\uddec",
     "color": "#4338ca",
     "icon_name": "utilities-terminal"
@@ -4110,7 +4110,7 @@
     "desc": "Coding agent, any AI provider \u00b7 runs in the terminal",
     "backend": "ai",
     "pkg": "forgecode",
-    "cmd": "foot -e ashlar-ai run forgecode",
+    "cmd": "ashlar-terminal -e ashlar-ai run forgecode",
     "glyph": "\ud83d\udd25",
     "color": "#b91c1c",
     "icon_name": "utilities-terminal"
@@ -4122,7 +4122,7 @@
     "desc": "Community coding agent for local or online AI \u00b7 runs in the terminal",
     "backend": "ai",
     "pkg": "nanocoder",
-    "cmd": "foot -e ashlar-ai run nanocoder",
+    "cmd": "ashlar-terminal -e ashlar-ai run nanocoder",
     "glyph": "\ud83d\udd2c",
     "color": "#0369a1",
     "icon_name": "utilities-terminal"
@@ -4134,7 +4134,7 @@
     "desc": "Qoder coding agent \u00b7 runs in the terminal",
     "backend": "ai",
     "pkg": "qoder-cli",
-    "cmd": "foot -e ashlar-ai run qoder-cli",
+    "cmd": "ashlar-terminal -e ashlar-ai run qoder-cli",
     "glyph": "\ud83d\udc9a",
     "color": "#15803d",
     "icon_name": "utilities-terminal"
@@ -4146,7 +4146,7 @@
     "desc": "Tencent coding agent \u00b7 runs in the terminal",
     "backend": "ai",
     "pkg": "codebuddy",
-    "cmd": "foot -e ashlar-ai run codebuddy",
+    "cmd": "ashlar-terminal -e ashlar-ai run codebuddy",
     "glyph": "\ud83d\udc7e",
     "color": "#4f46e5",
     "icon_name": "utilities-terminal"
@@ -4158,7 +4158,7 @@
     "desc": "Agent with Chinese AI models \u00b7 runs in the terminal",
     "backend": "ai",
     "pkg": "iflow",
-    "cmd": "foot -e ashlar-ai run iflow",
+    "cmd": "ashlar-terminal -e ashlar-ai run iflow",
     "glyph": "\ud83c\udf0a",
     "color": "#0284c7",
     "icon_name": "utilities-terminal"
@@ -4170,7 +4170,7 @@
     "desc": "Coding agent with many models on one plan \u00b7 runs in the terminal",
     "backend": "ai",
     "pkg": "abacus-cli",
-    "cmd": "foot -e ashlar-ai run abacus-cli",
+    "cmd": "ashlar-terminal -e ashlar-ai run abacus-cli",
     "glyph": "\ud83e\uddee",
     "color": "#7c3aed",
     "icon_name": "utilities-terminal"
@@ -4182,7 +4182,7 @@
     "desc": "Reviews your code changes \u00b7 runs in the terminal",
     "backend": "ai",
     "pkg": "coderabbit",
-    "cmd": "foot -e ashlar-ai run coderabbit",
+    "cmd": "ashlar-terminal -e ashlar-ai run coderabbit",
     "glyph": "\ud83d\udc30",
     "color": "#ea580c",
     "icon_name": "utilities-terminal"
@@ -4194,7 +4194,7 @@
     "desc": "Personal assistant you reach from chat apps \u00b7 runs in the terminal",
     "backend": "ai",
     "pkg": "openclaw",
-    "cmd": "foot -e ashlar-ai run openclaw",
+    "cmd": "ashlar-terminal -e ashlar-ai run openclaw",
     "glyph": "\ud83e\udd9e",
     "color": "#dc2626",
     "icon_name": "utilities-terminal"
@@ -4206,7 +4206,7 @@
     "desc": "Shows how much your coding agents have used \u00b7 runs in the terminal",
     "backend": "ai",
     "pkg": "ccusage",
-    "cmd": "foot -e ashlar-ai run ccusage",
+    "cmd": "ashlar-terminal -e ashlar-ai run ccusage",
     "glyph": "\ud83d\udcca",
     "color": "#0891b2",
     "icon_name": "utilities-terminal"
@@ -4218,7 +4218,7 @@
     "desc": "Light chat for any AI provider \u00b7 runs in the terminal",
     "backend": "pacman",
     "pkg": "aichat",
-    "cmd": "foot -e ashlar-ai run aichat",
+    "cmd": "ashlar-terminal -e ashlar-ai run aichat",
     "glyph": "\ud83d\udcac",
     "color": "#0369a1",
     "icon_name": "utilities-terminal"
@@ -4230,7 +4230,7 @@
     "desc": "Chat with AI, no account needed \u00b7 runs in the terminal",
     "backend": "pacman",
     "pkg": "tgpt",
-    "cmd": "foot -e ashlar-ai run tgpt",
+    "cmd": "ashlar-terminal -e ashlar-ai run tgpt",
     "glyph": "\ud83d\uddef\ufe0f",
     "color": "#4d7c0f",
     "icon_name": "utilities-terminal"
@@ -4242,7 +4242,7 @@
     "desc": "Shows which AI models fit this tablet \u00b7 runs in the terminal",
     "backend": "pacman",
     "pkg": "llmfit",
-    "cmd": "foot -e ashlar-ai run llmfit",
+    "cmd": "ashlar-terminal -e ashlar-ai run llmfit",
     "glyph": "\ud83d\udccf",
     "color": "#0e7490",
     "icon_name": "utilities-terminal"
@@ -4254,7 +4254,7 @@
     "desc": "Run small AI models offline \u00b7 terminal commands",
     "backend": "pacman",
     "pkg": "llama-cpp",
-    "cmd": "foot -e bash -c 'llama-cli --help | less; exec bash'",
+    "cmd": "ashlar-terminal -e bash -c 'llama-cli --help | less; exec bash'",
     "glyph": "\ud83e\udd99",
     "color": "#7c2d12",
     "icon_name": "utilities-terminal"
@@ -4266,7 +4266,7 @@
     "desc": "Turn recordings into text offline \u00b7 terminal commands",
     "backend": "pacman",
     "pkg": "whisper-cpp",
-    "cmd": "foot -e bash -c 'whisper-cli --help 2>&1 | less; exec bash'",
+    "cmd": "ashlar-terminal -e bash -c 'whisper-cli --help 2>&1 | less; exec bash'",
     "glyph": "\ud83c\udf99\ufe0f",
     "color": "#be185d",
     "icon_name": "utilities-terminal"

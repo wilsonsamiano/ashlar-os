@@ -545,8 +545,8 @@ pub fn tools() -> Vec<App> {
     let app = |id: &str| App {
         id: id.into(),
         title: name(id),
-        icon: "foot".into(),
-        command: format!("foot -e ashlar-ai run {id}"),
+        icon: crate::terminal::ICON.into(),
+        command: format!("ashlar-terminal -e ashlar-ai run {id}"),
         window_class: String::new(),
         categories: String::new(),
     };

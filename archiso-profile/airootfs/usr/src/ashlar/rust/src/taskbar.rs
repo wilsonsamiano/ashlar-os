@@ -12,7 +12,7 @@ const DEFAULT_PINS: &str = r#"[
 {"id":"cascade","title":"Cascade 3D","icon":"/usr/share/ashlar/icons/app-cascade.svg","cmd":"/usr/local/bin/ashlar-cascade toggle"},
 {"id":"thunar","title":"Files","icon":"org.xfce.thunar","cmd":"thunar"},
 {"id":"ashlar-brave","title":"Brave","icon":"brave","cmd":"/usr/local/bin/ashlar-browser"},
-{"id":"foot","title":"Terminal","icon":"foot","cmd":"foot"},
+{"id":"ashlar-terminal","title":"Terminal","icon":"/usr/share/ashlar/icons/app-terminal.svg","cmd":"ashlar-terminal"},
 {"id":"ashlar-airborne","title":"Airborne Voice AI","icon":"/usr/share/ashlar/icons/app-airborne.svg","cmd":"/usr/local/bin/airborne-voice toggle"}
 ]"#;
 

@@ -13,7 +13,8 @@ mod gtk;
 mod window;
 
 use ashlar_native::home;
-use ashlar_native::terminal::Asked;
+use ashlar_native::apps::removed_apps;
+use ashlar_native::terminal::{Asked, SENT_BY_OURS};
 use std::os::unix::process::CommandExt;
 use std::process::{Command, ExitCode};
 
@@ -21,8 +22,9 @@ const ID: &str = "com.ashlar.Terminal";
 
 fn main() -> ExitCode {
     let words: Vec<String> = std::env::args().skip(1).collect();
-    if !gtk::terminal::is_there() {
-        let error = Command::new("/usr/local/bin/foot").args(&words).exec();
+    // Shortcuts and other programs start it by its name, also when it was removed in the App Store.
+    if !gtk::terminal::is_there() || removed_apps().iter().any(|app| app == "ashlar-terminal") {
+        let error = Command::new("/usr/local/bin/foot").env(SENT_BY_OURS, "1").args(&words).exec();
         eprintln!("ashlar-terminal: neither VTE nor foot is installed ({error})");
         return ExitCode::FAILURE;
     }

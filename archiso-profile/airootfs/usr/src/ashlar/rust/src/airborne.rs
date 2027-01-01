@@ -228,7 +228,7 @@ const APPS: [(&str, &str, &str); 23] = [
     ("files", "Files", "thunar"),
     ("file manager", "Files", "thunar"),
     ("thunar", "Files", "thunar"),
-    ("terminal", "Terminal", "foot"),
+    ("terminal", "Terminal", "ashlar-terminal"),
     ("foot", "Terminal", "foot"),
     ("settings", "Settings", "/usr/local/bin/ashlar-settings"),
     ("wifi settings", "Wi-Fi Settings", "/usr/local/bin/ashlar-settings --wifi"),

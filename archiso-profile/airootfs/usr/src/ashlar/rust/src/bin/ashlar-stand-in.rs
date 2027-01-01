@@ -8,6 +8,7 @@
 use ashlar_native::apps::removed_apps;
 use ashlar_native::brave;
 use ashlar_native::stand_in::{BROWSER, FILES, TERMINALS, places};
+use ashlar_native::terminal::SENT_BY_OURS;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, ExitCode};
 
@@ -16,6 +17,10 @@ fn main() -> ExitCode {
     let (kind, words) = words.split_first().map_or(("", &[][..]), |(kind, words)| (kind.as_str(), words));
     let title = match kind {
         "foot" => {
+            // Ours starts foot where it cannot run itself, and must not come back here then.
+            if std::env::var_os(SENT_BY_OURS).is_none() {
+                let _ = Command::new("/usr/local/bin/ashlar-terminal").args(words).exec();
+            }
             for name in TERMINALS {
                 let _ = Command::new(name).args(words).exec(); // comes back only when it is not there
             }

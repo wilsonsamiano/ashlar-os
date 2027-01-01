@@ -13,7 +13,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::rc::{Rc, Weak};
 
-const ALWAYS: [&str; 6] = ["ashlar-brave", "thunar", "ashlar-store", "ashlar-settings", "ashlar-airborne", "foot"];
+const ALWAYS: [&str; 6] = ["ashlar-brave", "thunar", "ashlar-store", "ashlar-settings", "ashlar-airborne", "ashlar-terminal"];
 /// The programs that were opened last, newest first
 const RECENT_FILE: &str = ".local/state/ashlar/start-recent.json";
 const MOST_RECENT: usize = 5;

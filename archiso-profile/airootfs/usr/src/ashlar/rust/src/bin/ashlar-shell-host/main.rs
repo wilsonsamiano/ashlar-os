@@ -662,6 +662,8 @@ fn main() -> std::io::Result<()> {
         }
     }
 
+    ashlar_native::terminal::move_over();
+
     let own_socket = |name: &str| {
         let path = runtime.join(name);
         let _ = fs::remove_file(&path);

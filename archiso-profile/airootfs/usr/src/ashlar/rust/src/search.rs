@@ -6,6 +6,7 @@ use crate::apps::{self, App, Icons};
 use crate::calculator::calculate;
 use crate::json::Json;
 use crate::store::{self, Installed};
+use crate::terminal;
 use crate::{files, home, quote_word};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -36,7 +37,7 @@ const STORE_ICON: &str = "/usr/share/ashlar/icons/app-store.svg";
 
 const SETTINGS_ICON: &str = "/usr/share/ashlar/icons/app-settings.svg";
 const AIRBORNE_ICON: &str = "/usr/share/ashlar/icons/app-airborne.svg";
-const FAVORITES: [&str; 6] = ["ashlar-brave", "thunar", "foot", "ashlar-store", "ashlar-settings", "localsend"];
+const FAVORITES: [&str; 6] = ["ashlar-brave", "thunar", "ashlar-terminal", "ashlar-store", "ashlar-settings", "localsend"];
 const WEB_ENDINGS: [&str; 10] = ["com", "org", "net", "io", "dev", "ai", "gg", "tv", "edu", "gov"];
 
 /// Title, what is there, the page's option, and other words for it
@@ -133,7 +134,7 @@ fn address(typed: &str) -> Option<String> {
 }
 
 fn in_terminal(command: &str) -> String {
-    format!("foot -e bash -lc {}", quote_word(command))
+    format!("ashlar-terminal -e bash -lc {}", quote_word(command))
 }
 
 impl Search {
@@ -232,7 +233,7 @@ impl Search {
         Hit {
             title: title.to_string(),
             about: if *installed { about.to_string() } else { format!("Install & sign in to {title}") },
-            icon: if voice { AIRBORNE_ICON } else { "foot" }.into(),
+            icon: if voice { AIRBORNE_ICON } else { terminal::ICON }.into(),
             kind,
             command: match installed {
                 _ if voice => "/usr/local/bin/airborne-voice open".into(),
@@ -262,8 +263,8 @@ impl Search {
             let then_wait = "; echo; read -n 1 -s -r -p \"Press any key to close…\"";
             hits.push(Hit {
                 title: format!("Run: {command}"),
-                about: "Execute command in Foot Terminal".into(),
-                icon: "foot".into(),
+                about: "Run this command in the terminal".into(),
+                icon: terminal::ICON.into(),
                 kind: "Terminal",
                 command: in_terminal(&format!("{command}{then_wait}")),
                 place: None,

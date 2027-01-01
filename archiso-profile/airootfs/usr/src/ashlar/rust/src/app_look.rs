@@ -244,6 +244,17 @@ fn processes() -> Processes {
     found
 }
 
+const SHELLS: [&str; 5] = ["bash", "sh", "zsh", "fish", "dash"];
+
+/// Whether this process and all below it are shells, whose text follows when the colors of the terminal change
+pub fn only_shells(pid: u32) -> bool {
+    fn all(pid: u32, processes: &Processes) -> bool {
+        let is_shell = processes.get(&pid).is_none_or(|(name, _)| SHELLS.contains(&name.as_str()));
+        is_shell && processes.iter().filter(|(_, (_, parent))| *parent == pid).all(|(child, _)| all(*child, processes))
+    }
+    all(pid, &processes())
+}
+
 /// Terminals whose content can switch. Other apps keep the colors they started with, unreadable on the other background.
 fn switchable(processes: &Processes) -> Vec<u32> {
     const FOLLOW: [&str; 7] = ["bash", "sh", "zsh", "fish", "dash", "grok", "grok-linux-x86_"];

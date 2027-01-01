@@ -940,6 +940,25 @@ class StoreAiApps(unittest.TestCase):
 
 
 class TerminalDayMode(unittest.TestCase):
+    def test_everything_starts_our_own_terminal(self):
+        home = AIROOTFS / "home/ashlar/.config"
+        for file in ("wayfire.ini", "ashlar/tiles.json", "ashlar/store-catalog.json"):
+            self.assertNotRegex((home / file).read_text(), r"(enter |cmd\": ?\"|= )foot\b")
+        self.assertIn("ashlar-desktop enter ashlar-terminal", (home / "wayfire.ini").read_text())
+
+    def test_other_programs_find_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, words, wanted in (
+                ("exo-open", ["--working-directory", "/a b", "--launch", "TerminalEmulator"], "-D|/a b|"),
+                ("exo-open", ["--working-directory=/x", "--launch", "TerminalEmulator", "top", "-d 1"], "-D|/x|-e|top|-d 1|"),
+                ("xdg-terminal-exec", ["htop", "a b"], "-e|htop|a b|"), ("xdg-terminal-exec", ["-e", "htop"], "-e|htop|"),
+            ):
+                script = (AIROOTFS / "usr/local/bin" / name).read_text().replace("/usr/local/bin/ashlar-terminal", f"{tmp}/t")
+                Path(tmp, "t").write_text("#!/bin/sh\nprintf '%s|' \"$@\"\n")
+                Path(tmp, "t").chmod(0o755)
+                printed = subprocess.run(["sh", "-c", script, name, *words], capture_output=True, text=True, check=True).stdout
+                self.assertEqual(printed, wanted)
+
     def test_foot_has_light_colors_and_starts_in_the_current_mode(self):
         ini = (AIROOTFS / "home/ashlar/.config/foot/foot.ini").read_text()
         self.assertIn("[colors-light]", ini)

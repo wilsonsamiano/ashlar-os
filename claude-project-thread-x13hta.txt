@@ -1,7 +1,7 @@
 AshlarOS update 1
 branch claude/project-thread-x13hta
-commit cf01d364f01943d3fe1162cbde3a395e60c8f083
-time 1798843345
+commit eda6703b9279c7f0e43e78aea974a742ab949cc4
+time 1798846779
 file 4d48cb6f30a4f65defddead3be9bf596d8da8e90da33869c5f8abb472bfae384 .github/workflows/ci.yml
 file 7b2620834dd0837df16d6c7463c0cc966c0de24ed4cce8c0359c4c7be8b6cbc5 .github/workflows/release.yml
 file f72d36804648d6038cc08ee61b98a352ee604166ccef5b79c21ccf362b770e54 .gitignore
@@ -108,7 +108,7 @@ file f9b110f2c9e73601e9839541e6c6aaf2fc62f4c9c50726bcd51bdef72e4868db archiso-pr
 file 86b1654bd9c76d01148049132448bb5c083ef54f45785c6755b98d324a206d5a archiso-profile/airootfs/home/ashlar/.config/gtk-4.0/gtk.css
 file f9b110f2c9e73601e9839541e6c6aaf2fc62f4c9c50726bcd51bdef72e4868db archiso-profile/airootfs/home/ashlar/.config/gtk-4.0/settings.ini
 file 2bcbb11b5b3a09c62d645d11313e18c1754825c425e8b06dca1819061880f3ce archiso-profile/airootfs/home/ashlar/.config/keyboardpop/keyboardpop.conf
-file 4573daf7671e5bf9527a4ddb00c898a7f05ea6001cf5d9b2b89966948ceee860 archiso-profile/airootfs/home/ashlar/.config/wayfire.ini
+file f5683578c01492b5ba40720c2706a1faeb1d8ab8ef024b0b6eed1f58047d1e22 archiso-profile/airootfs/home/ashlar/.config/wayfire.ini
 file 7b50d15feae7b63b94d845b2fa6e19e3220527c5b0cac69303b7fc19bd7484a8 archiso-profile/airootfs/home/ashlar/.gemini/GEMINI.md
 file b0151fbc9cfede35d45bec5b4b8a05d04eb8f7cd5127193f5ccb2f074732a8f5 archiso-profile/airootfs/home/ashlar/.gemini/antigravity/mcp_config.json
 file b0151fbc9cfede35d45bec5b4b8a05d04eb8f7cd5127193f5ccb2f074732a8f5 archiso-profile/airootfs/home/ashlar/.gemini/settings.json
@@ -289,8 +289,8 @@ file 4b9f967d748e9094174b102e03021328395a62fce83e73900a2966dca94bb0ce archiso-pr
 file 365406bc93fc5afe69a6c62e3a68b49ecddabf54eba41b5125bb62b316cc9590 archiso-profile/airootfs/usr/share/wayfire/metadata/ashlar-touch-guard.xml
 file 833efb8728c9ee6aacfbe9477ea7d62852a0845c45a5e6d2500b3184ed69ac8b archiso-profile/airootfs/usr/src/ashlar/ashlar-blur/LICENSE
 file 086ef5165352807552896c73beb89aa5da95902860d4cedc50d10906405f0ac5 archiso-profile/airootfs/usr/src/ashlar/ashlar-blur/README.md
-file e5e4c10e0a613c29838d33b14ea422de795b286fc3315f97e44455b96a602d27 archiso-profile/airootfs/usr/src/ashlar/ashlar-blur/blur-base.cpp
-file 69698ae4f9260f7b6657cab167cd8dc1203dce40e4d6b6d325500fff730a9351 archiso-profile/airootfs/usr/src/ashlar/ashlar-blur/blur.cpp
+file f05126b4a3f50789360bc97dbfc74dc8ad56880c5aa3ab38632e2366931b54ba archiso-profile/airootfs/usr/src/ashlar/ashlar-blur/blur-base.cpp
+file b9ba3deb1e46dd1cacc072fbe2604f6ea72cdb1296e66ae3812569a9ce879a78 archiso-profile/airootfs/usr/src/ashlar/ashlar-blur/blur.cpp
 file a94fc22eef817aee6a7639c9a689a5ac772a6bf8238673a77c3823d4ec27a543 archiso-profile/airootfs/usr/src/ashlar/ashlar-blur/blur.hpp
 file e03f3a25a8196a60af68f135ae0ff4a1b93f300d20c2349d8a3789598305aa5f archiso-profile/airootfs/usr/src/ashlar/ashlar-blur/kawase.cpp
 file 833efb8728c9ee6aacfbe9477ea7d62852a0845c45a5e6d2500b3184ed69ac8b archiso-profile/airootfs/usr/src/ashlar/ashlar-decoration/LICENSE
@@ -305,10 +305,10 @@ file 9dfa4734cd8a8cb3df374994607a6b544ec18885c44cf88a8642a5984e172b75 archiso-pr
 file ebd1b6d4eb891a44cf0fd76aba1aca4a68332ae027966ba219552316c54253f8 archiso-profile/airootfs/usr/src/ashlar/ashlar-decoration/deco-theme.hpp
 file c72958bd0b60acb5ba001e92efc5be19d30a7d3e67b28e0c1c6608bc92cfe73b archiso-profile/airootfs/usr/src/ashlar/ashlar-decoration/decoration.cpp
 file b04c8ee0ac0f061f07474bbd1fed45216122548e264340cfbe3793dbbe8cd242 archiso-profile/airootfs/usr/src/ashlar/ashlar-glass-anim.cpp
-file cea7832ac1c1d6ee6bc5d19448a68bed3e81e3764f6d56a94802abbd10732ade archiso-profile/airootfs/usr/src/ashlar/ashlar-slide.cpp
+file 2236d16ae8eb5cf17793e5aedd3f0616b9ba4fcfbcf31622d72e2690ca6503e6 archiso-profile/airootfs/usr/src/ashlar/ashlar-slide.cpp
 file 833efb8728c9ee6aacfbe9477ea7d62852a0845c45a5e6d2500b3184ed69ac8b archiso-profile/airootfs/usr/src/ashlar/ashlar-snap/LICENSE
 file b7a85d288b6305e8e4015ecf30186b7ea590d067d61034945870ae72b0607cc2 archiso-profile/airootfs/usr/src/ashlar/ashlar-snap/README.md
-file 1e9fa6607d9d5b29c49c21c06f5c6b5c57ecd6ef36d0faa8b7486031a7ca449d archiso-profile/airootfs/usr/src/ashlar/ashlar-snap/ashlar-snap.cpp
+file 90aa9632d180d9700d69ca5a3aaac782068da9e3a61b1d389a375bcdef908a4a archiso-profile/airootfs/usr/src/ashlar/ashlar-snap/ashlar-snap.cpp
 file e33825d34d67b4f591831b298b25a8ce3aee99d0a55634d71cbe337df0024b21 archiso-profile/airootfs/usr/src/ashlar/ashlar-snap/move-drag-interface.cpp
 file 8ce8aab325147fce171be63875d3c560740952477a45efb990353af674d92a89 archiso-profile/airootfs/usr/src/ashlar/ashlar-touch-guard.cpp
 program 44e2067d64eda0cb5b9754f4ce91bc2916607404a398c15f0c465d8bfffd1775 archiso-profile/airootfs/usr/src/ashlar/build-native.sh
@@ -562,6 +562,6 @@ program 9f2fb52068613778639e3e6bf05d56d2aad04663f0658f4883b1d85cd6ced9fb update.
 -----BEGIN SSH SIGNATURE-----
 U1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgIuURVwaM/I35MMNH4MBugEuZ+v
 qT+I94s9HH05DJRfcAAAANYXNobGFyLXVwZGF0ZQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtz
-c2gtZWQyNTUxOQAAAEAM0DLH4HNq7HprVFcgyc1xTJFjqlZPWSMtqCsOWskiW4Sp0hwaqh
-einnuxVrtmst7YAZzFs/Uk2xALnvx3QVsC
+c2gtZWQyNTUxOQAAAEA/RWuSWypid2MdBHiDanGO/9G4th4LsJ2D3tLXtJOeIgXlCd/qIQ
+N982OQw5pyBJDIxYyMqSlrTys56wr9epUH
 -----END SSH SIGNATURE-----

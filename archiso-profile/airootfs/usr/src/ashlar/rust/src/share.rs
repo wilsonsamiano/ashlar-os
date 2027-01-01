@@ -24,6 +24,8 @@ pub const ALLOWED: &str = "link_input";
 pub const EDGE: &str = "link_edge";
 pub const EDGE_TO: &str = "link_edge_to";
 const LAST: &str = "link_input_last";
+/// The button in the taskbar: while this is set, no keyboard or pointer goes to another computer or comes from one.
+const APART: &str = "link_apart";
 
 /// Of the program that has this computer's keys and pointer right now
 const USING: &str = "ashlar-link-using.pid";
@@ -49,6 +51,37 @@ const MOST_KEYMAP: usize = 1 << 20;
 
 pub fn is_using() -> bool {
     running_program(USING, NAME).is_some()
+}
+
+pub fn is_apart() -> bool {
+    settings::load().flag(APART, false)
+}
+
+/// What the button in the taskbar shows
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Together {
+    Apart,
+    Ready,
+    /// A keyboard and pointer are at another computer than their own right now.
+    InUse,
+}
+
+pub fn together() -> Together {
+    match () {
+        () if is_apart() => Together::Apart,
+        () if is_using() || running_program(USED, NAME).is_some() => Together::InUse,
+        () => Together::Ready,
+    }
+}
+
+/// Apart, the pointer stays on this computer, and comes back at once if it is on another one. Files and chats are still kept
+/// the same.
+pub fn set_apart(apart: bool) {
+    settings::save(APART, apart);
+    if apart {
+        stop(); // `receive` sees it by itself.
+    }
+    apply();
 }
 
 // ---- What goes over the line
@@ -516,6 +549,9 @@ pub fn receive(from: &str, edge: Option<Edge>) -> Result<(), String> {
     if !settings::load().flag(ALLOWED, false) {
         return Err("Its keyboard and pointer cannot be used from here. Allow it there first, in Ashlar Link under This Computer.".into());
     }
+    if is_apart() {
+        return Err("It is disconnected from your other computers. The button in its taskbar connects it again.".into());
+    }
     if is_using() || running_program(USED, NAME).is_some() {
         return Err("It is connected with another keyboard already.".into());
     }
@@ -538,7 +574,7 @@ pub fn receive(from: &str, edge: Option<Edge>) -> Result<(), String> {
     spawn(&["notify-send", "-a", "Ashlar Link", "-t", "2000", from, "uses its keyboard and pointer here"]);
 
     let (mut letters, mut held, mut heard) = (Letters::default(), Held::default(), now_s());
-    let mut piece = vec![0; 1 << 16];
+    let (mut piece, mut looked) = (vec![0; 1 << 16], now_s());
     'all: loop {
         let mut files = vec![PollFd::readable(0)];
         files.extend(desk.as_ref().map(|desk| PollFd::readable(desk.as_raw_fd())));
@@ -550,6 +586,12 @@ pub fn receive(from: &str, edge: Option<Edge>) -> Result<(), String> {
         }
         if now_s() - heard > GONE {
             break;
+        }
+        if now_s() - looked > 0.3 {
+            looked = now_s();
+            if is_apart() {
+                break;
+            }
         }
         if files[0].revents != 0 {
             let size = read_piece(0, &mut piece);
@@ -609,6 +651,9 @@ pub fn receive(from: &str, edge: Option<Edge>) -> Result<(), String> {
 
 fn chosen_edge() -> Option<(Edge, Device)> {
     let settings = settings::load();
+    if settings.flag(APART, false) {
+        return None;
+    }
     let edge = Edge::read(settings.text(EDGE))?;
     let to = settings.text(EDGE_TO);
     Some((edge, link::devices().into_iter().find(|device| device.id() == to)?))

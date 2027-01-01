@@ -324,7 +324,7 @@ pub fn page() -> Object {
     let all = page.clone();
     let again = button("Look Again", move || all.seek());
     page.signing_in.set_folded(&gtk::column(12).with(&page.whose).with(&page.password).with(&main_button("Connect", connect).halign(Align::Start)));
-    page.before.clone().with(&again.halign(Align::Start));
+    page.before.clone().with(&group(&[&line("Not in the list?", "It has to be on, and in the same network", &again)]));
 
     let all = page.clone();
     let copy = main_button("Back Up Now", move || all.start(Task::Copy, "Backing up… You can close this window.", &["now"], String::new()));

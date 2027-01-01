@@ -37,6 +37,7 @@ archiso-profile/airootfs/usr/local/bin/ashlar-play
 archiso-profile/airootfs/usr/local/bin/ashlar-tools
 archiso-profile/airootfs/usr/local/bin/ashlar-files
 archiso-profile/airootfs/usr/local/bin/ashlar-pictures
+archiso-profile/airootfs/usr/local/bin/ashlar-terminal
 archiso-profile/airootfs/usr/local/bin/ashlar-backup
 archiso-profile/airootfs/usr/local/bin/ashlar-rest
 archiso-profile/airootfs/usr/local/bin/ashlar-link

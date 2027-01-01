@@ -273,7 +273,7 @@ pub fn name_of(program: &str) -> Option<String> {
         "sudo" | "bash" | "sh" | "dash" | "zsh" | "fish" | "env" | "timeout" | "setsid" | "nohup" | "xargs" | "nice" | "ionice" => return None,
         "claude" => "Claude Code".into(),
         "agy" | "antigravity" => "Antigravity".into(),
-        "foot" => "the terminal".into(),
+        "foot" | "ashlar-terminal" => "the terminal".into(),
         "ashlar-settings" => "Settings".into(),
         "ashlar-store" => "the App Store".into(),
         "airborne-mcp" | "airborne-web" => "Airborne".into(),

@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Ashlar Terminal
+Comment=Type commands, with tabs
+Exec=ashlar-terminal
+Icon=/usr/share/ashlar/icons/app-terminal.svg
+Categories=System;TerminalEmulator;
+Keywords=shell;command;prompt;console;bash;
+StartupWMClass=com.ashlar.Terminal
+Actions=window;
+
+[Desktop Action window]
+Name=New Window
+Exec=ashlar-terminal

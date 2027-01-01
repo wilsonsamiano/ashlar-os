@@ -91,6 +91,7 @@ file_permissions=(
   ["/usr/local/bin/ashlar-tools"]="0:0:0755"
   ["/usr/local/bin/ashlar-files"]="0:0:0755"
   ["/usr/local/bin/ashlar-pictures"]="0:0:0755"
+  ["/usr/local/bin/ashlar-terminal"]="0:0:0755"
   ["/usr/local/bin/ashlar-backup"]="0:0:0755"
   ["/usr/local/bin/ashlar-rest"]="0:0:0755"
   ["/usr/local/bin/ashlar-link"]="0:0:0755"

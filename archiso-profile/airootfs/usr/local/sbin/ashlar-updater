@@ -29,7 +29,7 @@ remove_app() {
         ember) rm -rf /opt/emberos ;;
         airborne) rm -rf /usr/share/ashlar/voice ;;
         felt-solitaire | tic-tac-toe) ;; # Both are one small program, which stays.
-        calculator | notepad | ashlar-files | ashlar-pictures) ;; # These are small as well.
+        calculator | notepad | ashlar-files | ashlar-pictures | ashlar-terminal) ;; # These are small as well.
         *) echo "Unknown app: $1" >&2; return 1 ;;
     esac
     is_removed "$1" || echo "$1" >> "$REMOVED"
@@ -146,8 +146,9 @@ case "$cmd" in
         wayfire_before="$(pacman -Q wayfire 2>/dev/null || true)"
         echo "==> Updating Arch & linux-surface packages..."
         rust_before="$(command -v cargo || true)"
-        # Apps made for the older X11 need xorg-xwayland to open. AshlarOS's own programs are built with rust.
-        pacman -Syu --needed --noconfirm xorg-xwayland rust
+        # Apps made for the older X11 need xorg-xwayland to open. AshlarOS's own programs are built with rust, and
+        # Ashlar Terminal shows its text with vte4.
+        pacman -Syu --needed --noconfirm xorg-xwayland rust vte4
         if [[ "$(pacman -Q wayfire 2>/dev/null || true)" != "$wayfire_before" || -z "$rust_before" ]]; then
             echo "==> Rebuilding AshlarOS's own programs and window effects to match..."
             /usr/src/ashlar/build-native.sh || echo "WARNING: could not rebuild them." >&2

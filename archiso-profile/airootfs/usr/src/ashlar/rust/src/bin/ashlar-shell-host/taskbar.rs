@@ -10,7 +10,8 @@ use ashlar_native::network::{self, Network};
 use ashlar_native::power::{self, Battery};
 use ashlar_native::taskbar::Config;
 use ashlar_native::wayfire::{Window, windows};
-use ashlar_native::{clock, runtime_dir, spawn_shell};
+use ashlar_native::share::{self, Together};
+use ashlar_native::{clock, link, runtime_dir, spawn_shell};
 use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::fs;
@@ -65,6 +66,8 @@ pub struct Taskbar {
     pins_box: Object,
     windows_box: Object,
     update: Object,
+    /// Connects this computer with the user's others, or keeps the pointer here
+    link: Object,
     network: Object,
     sound: Object,
     microphone: Object,
@@ -79,6 +82,7 @@ pub struct Taskbar {
     pins: RefCell<Vec<Object>>,
     pills: RefCell<Vec<Pill>>,
     pub menu: RefCell<Option<Menu>>,
+    linked: Cell<Option<Together>>,
     ticks: Cell<u32>,
     links: RefCell<String>,
     last_battery: RefCell<Option<Battery>>,
@@ -113,6 +117,7 @@ impl Taskbar {
             pins_box: gtk::row(2).valign(Align::Center).left_margin(2),
             windows_box: gtk::row(6).valign(Align::Center).margins(0, 8, 0),
             update: gtk::button("⬆ Update").class("prism-pill-green").valign(Align::Center),
+            link: gtk::button("").class("prism-ql").valign(Align::Center),
             network: gtk::icon_button(Network::Offline.icon()).class("prism-ql").valign(Align::Center).tooltip("Wi-Fi"),
             sound: gtk::icon_button("audio-volume-medium-symbolic").class("prism-ql").valign(Align::Center).tooltip("Sound"),
             microphone: gtk::icon_button("microphone-sensitivity-high-symbolic").class("prism-ql").valign(Align::Center),
@@ -127,6 +132,7 @@ impl Taskbar {
             pins: RefCell::default(),
             pills: RefCell::default(),
             menu: RefCell::default(),
+            linked: Cell::new(None),
             ticks: Cell::new(0),
             links: RefCell::default(),
             last_battery: RefCell::default(),
@@ -170,7 +176,12 @@ impl Taskbar {
         self.on_button_hold(&self.keyboard, Taskbar::customize_menu);
         let dark = gtk::button_with(&icon("app-blackout.svg", 18, "🌙")).class("prism-ql").valign(Align::Center);
         self.starts(&dark, "/usr/local/bin/ashlar-blackout");
-        tray = tray.with(&self.keyboard).with(&dark.tooltip("Screen Off"));
+        tray = tray.with(&self.keyboard).with(&dark.tooltip("Screen Off")).with(&self.link);
+        self.on_click(&self.link, |taskbar| {
+            taskbar.close_menu();
+            taskbar.work(|| share::set_apart(!share::is_apart()), |taskbar, ()| taskbar.show_link());
+        });
+        self.on_button_hold(&self.link, |_| spawn_shell("/usr/local/bin/ashlar-link-window"));
         self.on_click(&self.network, Taskbar::wifi_menu);
         self.on_click(&self.sound, Taskbar::sound_menu);
         let me = self.me.clone();
@@ -184,6 +195,10 @@ impl Taskbar {
         let clock = gtk::button_with(&self.clock).class("prism-ql").valign(Align::Center);
         self.on_click(&clock, Taskbar::calendar_menu);
         let tray = tray.with(&self.network).with(&self.microphone).with(&self.sound).with(&self.battery).with(&clock);
+        // For a mouse, which cannot swipe in from the edge
+        let rail = gtk::button_with(&icon("bar-rail.svg", 18, "▐")).class("prism-ql").valign(Align::Center);
+        self.starts(&rail, "/usr/local/bin/ashlar-rail toggle");
+        let tray = tray.with(&rail.tooltip("Side Rail (❖ C)"));
 
         self.show_desktop.set_tooltip("Show desktop (click again to restore windows)");
         self.show_desktop.show(self.config.borrow().show_desktop);
@@ -221,6 +236,7 @@ impl Taskbar {
         self.clock.set_text(&clock::text("%-I:%M %p\n%-m/%-d/%Y"));
         if tick.is_multiple_of(2) {
             self.show_battery();
+            self.show_link();
         }
         // A new connection has its name only some seconds after the device is up.
         let links = network::links();
@@ -258,6 +274,25 @@ impl Taskbar {
             (_, []) => "Microphone on. No app is listening.".to_string(),
             (_, apps) => format!("Listening: {}", apps.join(", ")),
         });
+    }
+
+    fn show_link(&self) {
+        let is_there = !link::devices().is_empty();
+        self.link.show(is_there);
+        let now = share::together();
+        if !is_there || self.linked.replace(Some(now)) == Some(now) {
+            return;
+        }
+        let (file, text) = match now {
+            Together::Apart => ("bar-apart.svg", "Your computers are disconnected: the pointer stays here. Click to connect."),
+            Together::Ready => ("bar-linked.svg", "Your computers are connected. Click to keep the pointer here."),
+            Together::InUse => ("bar-linked.svg", "A pointer is on another computer. Click to send it home."),
+        };
+        let icon = gtk::icon_or(&format!("/usr/share/ashlar/icons/{file}"), 18, "⇄");
+        self.link.set_button_child(&icon);
+        self.link.set_tooltip(text);
+        self.link.set_class("apart", now == Together::Apart);
+        self.link.set_class("in-use", now == Together::InUse);
     }
 
     fn show_battery(&self) {

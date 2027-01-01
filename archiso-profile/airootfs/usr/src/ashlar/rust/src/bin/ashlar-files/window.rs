@@ -1848,7 +1848,7 @@ impl Window {
 
             // 4. Color Tags (compact 1-row Finder tag bar)
             let _ = window.side.clone().with(&gtk::label("Tags").class("part").left());
-            let tag_bar = gtk_app::wrapping_row(3).margins(2, 6, 4);
+            let tag_bar = gtk::row(2).even().margins(2, 6, 4);
             for color in TagColor::ALL {
                 let tag_place = Place::Tagged(color);
                 let dot = gtk::button(color.symbol()).class("flat").class("tag-dot").tooltip(color.name()).never_focused();
@@ -1859,7 +1859,7 @@ impl Window {
                     }
                     w.go(Place::Tagged(color));
                 });
-                let _ = tag_bar.clone().wrap(&dot);
+                let _ = tag_bar.clone().with(&dot.hexpand());
             }
             let _ = window.side.clone().with(&tag_bar);
         });

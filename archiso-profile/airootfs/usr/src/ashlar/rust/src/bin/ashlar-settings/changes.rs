@@ -51,6 +51,8 @@ impl Changes {
         self.save.show(false);
         self.folder.show(false);
         self.show.enable(false);
+        self.rows.show(true);
+        self.state.show(true);
         self.state.set_class("update-done", false);
         self.state.set_text("Comparing with the original AshlarOS files…");
         let all = self.clone();
@@ -168,6 +170,9 @@ pub fn part() -> Object {
     });
     changes.save.show(false);
     changes.folder.show(false);
+    // Empty ones would leave gaps.
+    changes.rows.show(false);
+    changes.state.show(false);
     let part = gtk::column(10)
         .with(&group(&[&line(
             "Your changes to AshlarOS",

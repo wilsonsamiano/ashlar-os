@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <!-- Two computers, each by itself -->
+  <rect x="2.5" y="8" width="10.5" height="15" rx="2.6" fill="none" stroke="#FFFFFF" stroke-width="2"/>
+  <rect x="19" y="8" width="10.5" height="15" rx="2.6" fill="none" stroke="#FFFFFF" stroke-width="2"/>
+  <path d="M19.5 4 12.5 27.5" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round"/>
+</svg>

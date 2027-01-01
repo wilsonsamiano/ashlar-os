@@ -8,12 +8,13 @@
 //!   restore           what was saved, when the desktop starts
 //!   status            as JSON
 //!
+//! Night Mode comes and goes with the warm colors (`night_mode_with_light` in settings.json).
 //! These save what is wanted. One program in the background (`run`) holds the colors, moves them there together with the
 //! backlight, and ends once there is nothing to hold. It is told about changes on ashlar-nightlight.sock.
 
 use ashlar_native::nightlight::{self, BED_LEVEL, Look, MODE_S, SLIDER_S, Wanted, before_bed, bed_file, ease, from_eye, to_eye};
 use ashlar_native::wayland::{Connection, DISPLAY, REGISTRY, numbers, reader};
-use ashlar_native::{PollFd, clock, detached, now_s, output, runtime_dir, settings, stop_on_signals, stopping, wait_for};
+use ashlar_native::{PollFd, clock, detached, now_s, output, runtime_dir, settings, spawn, stop_on_signals, stopping, wait_for};
 use std::fs::{self, File};
 use std::os::fd::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -168,9 +169,30 @@ struct Night {
     wanted: Wanted,
     goal: Look,
     movement: Option<Movement>,
+    /// Whether the colors were warm when it was last looked at
+    warm: Option<bool>,
 }
 
 impl Night {
+    /// Night Mode comes and goes with the warm colors.
+    fn follow_mode(&mut self) {
+        let warm = self.wanted.is_warm(clock::second_of_day());
+        if self.warm == Some(warm) {
+            return;
+        }
+        let before = self.warm.or_else(|| fs::read_to_string(nightlight::warm_file()).ok().map(|text| text.trim() == "warm"));
+        self.warm = Some(warm);
+        let file = nightlight::warm_file();
+        let _ = file.parent().map(fs::create_dir_all);
+        let _ = fs::write(file, if warm { "warm\n" } else { "clear\n" });
+        if settings::load().flag(nightlight::WITH_NIGHT_MODE, true)
+            && let Some(mode) = nightlight::new_mode(before, warm, settings::is_night())
+        {
+            // It takes a moment, and the colors must not wait for it.
+            spawn(&["/usr/local/bin/ashlar-theme", "mode", mode]);
+        }
+    }
+
     /// Moves to what the settings say now. `first` when this program has just started
     fn follow(&mut self, first: bool) {
         let wanted = Wanted::load();
@@ -255,7 +277,7 @@ impl Night {
 fn hold(listener: &UnixListener) -> bool {
     let Some(screens) = Screens::open() else { return false };
     let wanted = Wanted::load();
-    let mut night = Night { screens, backlight: Backlight::find(), wanted, goal: Look::NONE, movement: None };
+    let mut night = Night { screens, backlight: Backlight::find(), wanted, goal: Look::NONE, movement: None, warm: None };
     let mut ready = false;
     let patience = now_s() + 3.0;
     while !stopping() {
@@ -268,6 +290,7 @@ fn hold(listener: &UnixListener) -> bool {
             return false;
         }
         if ready {
+            night.follow_mode();
             if night.frame().is_none() {
                 return false;
             }

@@ -489,7 +489,7 @@ impl Tuning {
             &tones[1],
             &tones[2],
             &bands,
-            &line("Everything back to the middle", "", &flat),
+            &line("Start over", "Every tone back to the middle", &flat),
         ]));
         std::mem::forget(tuning); // for as long as Settings is open
         page

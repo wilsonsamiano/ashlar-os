@@ -40,7 +40,7 @@ pub fn parts() -> (Object, Object) {
     // Once the page is gone nobody wants to save a finger anymore.
     let wanted = Rc::new(Arc::new(()));
     let (shown, is_busy, other) = (text.clone(), busy.clone(), remove.clone());
-    let add = button("Add Finger", move || {
+    let add = button("Add", move || {
         if is_busy.replace(true) {
             return;
         }
@@ -89,7 +89,7 @@ pub fn parts() -> (Object, Object) {
         }
         true
     });
-    (text, gtk::row(8).with(&remove).with(&add))
+    (text, gtk::row(8).even().with(&remove).with(&add))
 }
 
 #[cfg(test)]

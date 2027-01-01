@@ -9,6 +9,10 @@ const BAR: i32 = 30;
 pub const MESSAGES_MARK: &str = "# Written by ashlar-theme for the short messages";
 const SHELL: &str = include_str!("theme/shell.css");
 const CONTROLS: &str = include_str!("theme/controls.css");
+/// The menus of GTK 4. Only what is in them gets a color: around it is the room for its shadow, which looked like a thick border.
+const MENUS4: &str = include_str!("theme/menus.css");
+/// GTK 3 draws the menu itself, without a shadow of its own. Nothing blurs what is behind it, so it is solid.
+const MENUS3: &str = "popover > contents, menu, .menu { background-color: @view@; background-image: none; color: @fg@; border: 1px solid @edge@; border-radius: 8px; }\n";
 const GTK4: &str = include_str!("theme/gtk4.css");
 const GTK3: &str = include_str!("theme/gtk3.css");
 const BUTTONS: &str = include_str!("theme/buttons.css");
@@ -392,9 +396,9 @@ impl Theme {
                 ("dim", "#5a6672".into()),
                 ("side", "linear-gradient(180deg, #fcfdfe 0%, #dfe9f5 100%)".into()),
                 ("bar_glass", face(["#ffffff", "#e8eff8", "#d5e1f0", "#e4edf8"])),
-                ("btn", face(["#f6f6f6", "#ebebeb", "#dddddd", "#cfcfcf"])),
-                ("btn_hot", face(["#eaf6fd", "#d9f0fc", "#bee6fd", "#a7d9f5"])),
-                ("btn_down", face(["#c2e4f6", "#a9d9f2", "#90cbeb", "#72b3da"])),
+                ("btn", "linear-gradient(180deg, #fbfcfd 0%, #e9edf2 100%)".into()),
+                ("btn_hot", "linear-gradient(180deg, #f2f9fe 0%, #d3e9f8 100%)".into()),
+                ("btn_down", "linear-gradient(180deg, #bfe0f3 0%, #a3d0ea 100%)".into()),
                 ("line", "#8e98a3".into()),
                 ("soft", "#c9d3de".into()),
                 ("hot_line", "#3c7fb1".into()),
@@ -410,8 +414,8 @@ impl Theme {
                 ("dim", "#a5b4c5".into()),
                 ("side", "linear-gradient(180deg, #26313f 0%, #1a222d 100%)".into()),
                 ("bar_glass", face(["#3a4859", "#2b3745", "#1d2733", "#283442"])),
-                ("btn", face(["#4a596b", "#38465a", "#263242", "#314053"])),
-                ("btn_hot", face(["#5c6d82", "#48586d", "#344356", "#425368"])),
+                ("btn", "linear-gradient(180deg, #43526a 0%, #364459 100%)".into()),
+                ("btn_hot", "linear-gradient(180deg, #536580 0%, #43536b 100%)".into()),
                 ("btn_down", format!("linear-gradient(180deg, {} 0%, {} 100%)", shade(0.24), shade(0.30))),
                 ("line", "#0c1219".into()),
                 ("soft", "#3a4859".into()),
@@ -429,6 +433,16 @@ impl Theme {
             ("card_bd", pick("rgba(16, 28, 42, 0.12)", "rgba(180, 220, 255, 0.14)")),
             ("log_bg", pick("#ffffff", "#0d1219")),
             ("log_fg", pick("#101c2a", "#d6e8ff")),
+            ("edge", pick("rgba(40, 58, 78, 0.26)", "rgba(190, 212, 236, 0.20)")),
+            // Frosted glass for the menus of windows. There is writing below them, so they are never as clear as the slider
+            // allows for the shell.
+            ("menu", if day {
+                format!("linear-gradient(180deg, rgba(252,253,255,{a}) 0%, rgba(236,242,249,{b}) 100%)", a = self.solid(0.72, 0.94), b = self.solid(0.80, 0.96))
+            } else {
+                format!("linear-gradient(180deg, alpha({}, {}) 0%, alpha({}, {}) 100%)", mixed("#33435a", &shade(0.30), 0.35), self.solid(0.66, 0.92), mixed("#18212d", &shade(0.14), 0.35), self.solid(0.76, 0.95))
+            }),
+            ("menu_edge", pick("rgba(60, 84, 110, 0.30)", "rgba(214, 230, 246, 0.34)")),
+            ("menu_light", pick("rgba(255,255,255,0.90)", "rgba(255,255,255,0.22)")),
             ("accent_text", shade(if day { 0.38 } else { 0.70 })),
             ("heading", shade(if day { 0.27 } else { 0.78 })),
             ("shade_acc_0_24", shade(0.24)),
@@ -473,11 +487,12 @@ impl Theme {
         css
     }
 
-    fn gtk_css(&self, day: bool, template: &str, button: &str, prefix: &str, rows: &str) -> String {
+    fn gtk_css(&self, day: bool, template: &str, button: &str, prefix: &str, rows: &str, menus: &str) -> String {
         let mut words = self.window_words(day);
         let plain = "button:not(.flat):not(.titlebutton):not(.close):not(.minimize):not(.maximize)";
         let [_, _, key_red] = self.button_faces();
         words.extend([("key_red", key_red), ("plain", format!("{prefix}{plain}")), ("rows", rows.into())]);
+        words.insert("menus", fill(menus, &words));
         words.insert("controls", fill(CONTROLS, &words));
         words.insert("buttons", self.window_buttons(button));
         soften(&fill(template, &words))
@@ -485,12 +500,12 @@ impl Theme {
 
     pub fn gtk4_css(&self, day: bool) -> String {
         let rows = "listview > row:selected, gridview > child:selected, row:selected, .navigation-sidebar > row:selected";
-        self.gtk_css(day, GTK4, "headerbar windowcontrols > button", "window.csd ", rows)
+        self.gtk_css(day, GTK4, "headerbar windowcontrols > button", "window.csd ", rows, MENUS4)
     }
 
     pub fn gtk3_css(&self, day: bool) -> String {
         let rows = "treeview.view:selected, iconview:selected, .view:selected, row:selected, menuitem:hover, menu menuitem:hover";
-        self.gtk_css(day, GTK3, "headerbar button.titlebutton", "", rows)
+        self.gtk_css(day, GTK3, "headerbar button.titlebutton", "", rows, MENUS3)
     }
 
     /// wayfire.ini with the title bars in this theme's color, and the blur of this glass

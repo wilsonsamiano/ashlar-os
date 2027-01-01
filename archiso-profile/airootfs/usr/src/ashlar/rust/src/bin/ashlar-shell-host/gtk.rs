@@ -1587,6 +1587,9 @@ pub mod session {
 #[allow(dead_code)]
 #[path = "web.rs"]
 pub mod web;
+#[allow(dead_code)] // Only `ashlar-terminal` uses it.
+#[path = "terminal.rs"]
+pub mod terminal;
 
 /// Only for Settings, the App Store and the web apps
 #[allow(dead_code)]

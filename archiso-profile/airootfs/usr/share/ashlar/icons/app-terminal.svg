@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- Ashlar Terminal: a pane of dark glass with a prompt -->
+  <defs>
+    <linearGradient id="a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4f6a80"/><stop offset="1" stop-color="#1c2a36"/></linearGradient>
+    <linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity=".30"/><stop offset="1" stop-color="#ffffff" stop-opacity=".04"/></linearGradient>
+  </defs>
+  <rect x="5" y="9" width="54" height="46" rx="9" fill="url(#a)" stroke="#cfe0ec" stroke-opacity=".7" stroke-width="2"/>
+  <path d="M7 24V18a7 7 0 0 1 7-7h36a7 7 0 0 1 7 7v6z" fill="url(#b)"/>
+  <path d="M17 28l9 8-9 8" fill="none" stroke="#8fd3c4" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M32 45h14" stroke="#eef4f8" stroke-width="4.2" stroke-linecap="round"/>
+</svg>

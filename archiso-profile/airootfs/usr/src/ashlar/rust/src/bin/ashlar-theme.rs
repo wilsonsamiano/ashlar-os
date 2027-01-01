@@ -314,9 +314,19 @@ fn main() -> ExitCode {
         "wallpapers" => wallpapers::ALL.iter().for_each(|(id, name)| println!("{id}\t{name}")),
         "apps" => app_look::set_up_apps(),
         "flatpak" => app_look::set_up_flatpak(),
+        // Only day or night, for the night light
+        "mode" if matches!(words.get(1), Some(&("day" | "night"))) => {
+            let id = kept("theme", "crystal");
+            let day = words[1] == "day";
+            let theme = match id.as_str() {
+                "auto" => theme::automatic(&color_of_wallpaper(&saved, day)).with_frost(theme::frost(&saved)),
+                id => find(id),
+            };
+            apply(&theme, day, false);
+        }
         "terminal" => app_look::set_up_ais(words.get(1) == Some(&"day")),
         _ => {
-            eprintln!("Usage: ashlar-theme <apply [theme] [day|night] | custom <#RRGGBB> [day|night] | glass <0-100> | wallpaper <name | picture.png | theme> | wallpapers | restore | list | apps | flatpak | terminal <day|night>>");
+            eprintln!("Usage: ashlar-theme <apply [theme] [day|night] | custom <#RRGGBB> [day|night] | mode <day|night> | glass <0-100> | wallpaper <name | picture.png | theme> | wallpapers | restore | list | apps | flatpak | terminal <day|night>>");
             return ExitCode::FAILURE;
         }
     }

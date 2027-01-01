@@ -167,10 +167,11 @@ install_tree() {
             mkinitcpio -P >/dev/null 2>&1 || echo "That did not work. Run this later: sudo mkinitcpio -P"
         fi
         /usr/local/sbin/ashlar-updater check >/dev/null 2>&1 || true
-        # Systems installed before this was part of AshlarOS can't open apps made for the older X11.
-        if [[ ! -x /usr/bin/Xwayland ]]; then
+        # Systems installed before these were part of AshlarOS can't open apps made for the older X11, and Ashlar
+        # Terminal (vte4) opens foot instead.
+        if [[ ! -x /usr/bin/Xwayland || ! -e /usr/lib/libvte-2.91-gtk4.so.0 ]]; then
             echo "==> Adding support for more apps..."
-            /usr/local/sbin/ashlar-updater prepare && pacman -S --needed --noconfirm xorg-xwayland \
+            /usr/local/sbin/ashlar-updater prepare && pacman -S --needed --noconfirm xorg-xwayland vte4 \
                 || echo "That did not work. Update All will try it again."
         fi
     fi

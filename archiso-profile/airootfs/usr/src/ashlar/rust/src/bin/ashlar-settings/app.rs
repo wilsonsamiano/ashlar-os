@@ -192,7 +192,25 @@ pub fn line_with(name: &str, about: Option<&Object>, control: &Object) -> Object
         Some(about) => words.with(about),
         None => words,
     };
-    gtk::row(14).class("line").with(&words).with(&control.clone().valign(Align::Center))
+    gtk::row(14).class("line").with(&words).with(&control.clone().class("ctl").valign(Align::Center))
+}
+
+/// A line whose button shows more below it. The page stays short for everybody who does not need that.
+pub fn line_unfolds(name: &str, about: &str, more: &Object) -> Object {
+    let place = gtk::folded();
+    place.set_folded(&gtk::column(0).class("folded").with(more));
+    let show = gtk::button("Show");
+    let (button, folded) = (show.clone(), place.clone());
+    let show = on_click(show, move || {
+        folded.unfold(!folded.is_unfolded());
+        button.set_button_text(if folded.is_unfolded() { "Hide" } else { "Show" });
+    });
+    gtk::column(0).with(&line(name, about, &show)).with(&place)
+}
+
+/// Something to know, without anything to change
+pub fn fact(name: &str, about: &Object) -> Object {
+    gtk::column(2).class("line").with(&text(name).class("line-name")).with(about)
 }
 
 /// The same with something wide, like a slider, below the words: next to them it leaves them no room in a narrow window

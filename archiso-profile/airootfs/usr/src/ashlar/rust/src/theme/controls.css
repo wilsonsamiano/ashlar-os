@@ -2,8 +2,8 @@
 /* ---- One look for every window: @name@ ---- */
 @plain@ {
     background-image: @btn@; background-color: transparent; color: @fg@;
-    border: 1px solid @line@; border-radius: 3px;
-    box-shadow: inset 0 0 0 1px @gloss@; text-shadow: none; font-weight: 500;
+    border: 1px solid @edge@; border-radius: 8px;
+    box-shadow: inset 0 1px 0 @gloss@; text-shadow: none; font-weight: 500;
 }
 @plain@:hover { background-image: @btn_hot@; border-color: @hot_line@; }
 @plain@:active, @plain@:checked { background-image: @btn_down@; border-color: @hot_line@; }
@@ -14,10 +14,10 @@
 @plain@.ends:hover, @plain@.ends:active, @plain@.destructive-action:hover, @plain@.destructive-action:active { background-image: @key_red@; border-color: alpha(#000000, 0.35); color: #ffffff; }
 entry, .linked > entry {
     background-image: none; background-color: @view@; color: @fg@;
-    border: 1px solid @line@; border-radius: 2px; box-shadow: none;
+    border: 1px solid @edge@; border-radius: 8px; box-shadow: none;
 }
 entry:focus, entry:focus-within { border-color: @hot_line@; outline: none; box-shadow: 0 0 3px alpha(@acc@, 0.6); }
-@rows@ { background-image: @sel@; background-color: transparent; color: @fg@; border-radius: 3px; box-shadow: inset 0 0 0 1px @sel_line@; }
+@rows@ { background-image: @sel@; background-color: transparent; color: @fg@; border-radius: 8px; box-shadow: inset 0 0 0 1px @sel_line@; }
 progressbar trough { background-image: none; background-color: alpha(currentColor, 0.12); border: 1px solid alpha(currentColor, 0.35); border-radius: 6px; min-height: 10px; }
 progressbar progress { background-image: none; background-color: @acc@; border: none; border-radius: 5px; min-height: 10px; }
 /* One sign for everything that is waited for, first made for the App Store: a light that runs along. It is a bar by
@@ -36,10 +36,9 @@ progressbar.running progress { background-image: linear-gradient(90deg, transpar
 @keyframes waitLine { from { background-position: 0px 100%; } to { background-position: 168px 100%; } }
 .wait-text { padding-bottom: 5px; margin-bottom: -5px; background-image: linear-gradient(90deg, transparent 0%, @acc@ 40%, mix(@acc@, #ffffff, 0.6) 50%, @acc@ 60%, transparent 100%);
     background-size: 168px 2px; background-repeat: repeat-x; background-position: 0px 100%; animation: waitLine 1.3s linear infinite; }
-scale trough { background-color: @soft@; border: 1px solid @line@; border-radius: 2px; }
-scale highlight { background-image: @primary@; }
-scale slider { background-image: @btn@; background-color: transparent; border: 1px solid @line@; border-radius: 4px; box-shadow: inset 0 0 0 1px @gloss@; }
+scale trough { background-color: @soft@; border: 1px solid @edge@; border-radius: 99px; }
+scale highlight { background-image: @primary@; border-radius: 99px; }
+scale slider { background-image: @btn@; background-color: transparent; border: 1px solid @edge@; border-radius: 99px; box-shadow: inset 0 1px 0 @gloss@, 0 1px 3px rgba(0,0,0,0.30); }
 scale slider:hover { background-image: @btn_hot@; border-color: @hot_line@; }
-popover > contents, menu, .menu { background-color: @view@; background-image: none; color: @fg@; border: 1px solid @line@; border-radius: 3px; }
-/* Messages at the bottom of a window are dark in Day Mode, too. */
+@menus@/* Messages at the bottom of a window are dark in Day Mode, too. */
 toast label.heading { color: #ecebe6; }

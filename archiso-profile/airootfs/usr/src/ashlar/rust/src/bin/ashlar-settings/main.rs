@@ -95,6 +95,12 @@ fn main() {
     split.ties("collapsed", &sections, "visible", false);
     // Beside another window the list of pages is a drawer.
     window.while_window("max-width: 740sp", &split, "collapsed", true);
+    // There the buttons are narrower, too, or the words beside them have no room.
+    let (is_narrow, pages) = (split.clone(), stack.clone());
+    split.on("notify::collapsed", move |_| {
+        pages.set_class("narrow", is_narrow.is_drawer());
+        true
+    });
 
     let whole = gtk::column(0).with(&header).with(&split);
     // A page is made when it is shown for the first time.

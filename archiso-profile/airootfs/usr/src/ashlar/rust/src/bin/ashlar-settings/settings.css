@@ -1,9 +1,17 @@
-.settings-content button { min-height: 40px; }
-.navigation-sidebar > row { min-height: 36px; padding: 4px 0; font-weight: 500; }
+/* Everything that is pressed is as high as the others. What is at the right of a line (.ctl) is also as wide, so that the
+   buttons and lists of a page are one column. 180 + 2 x 11 + 2 x 1 = 204 */
+.settings-content button { min-height: 34px; padding: 0 11px; }
+button.ctl, dropdown.ctl > button, colorbutton.ctl > button { min-width: 180px; }
+box.ctl { min-width: 204px; }
+box.ctl > button { padding: 0 4px; }
+.narrow button.ctl, .narrow dropdown.ctl > button, .narrow colorbutton.ctl > button { min-width: 116px; }
+.narrow box.ctl { min-width: 140px; }
+.navigation-sidebar > row { min-height: 34px; padding: 3px 0; margin: 1px 4px; font-weight: 500; }
 .page-icon { filter: grayscale(1); }
-.group { border-radius: 10px; background-color: alpha(currentColor, 0.05); }
-.line { padding: 11px 14px; min-height: 40px; }
-.line + .line { border-top: 1px solid alpha(currentColor, 0.09); }
+.group { border-radius: 12px; background-color: alpha(currentColor, 0.05); border: 1px solid alpha(currentColor, 0.07); }
+.line { padding: 9px 14px; min-height: 38px; }
+.folded { padding: 4px 14px 14px; }
+.group > * + .line, .group > * + box:not(.folded) > .line:first-child { border-top: 1px solid alpha(currentColor, 0.09); }
 .line-name { font-weight: 500; }
 .eq-text { font-size: 11px; }
 scale.vertical { padding: 6px 0; }

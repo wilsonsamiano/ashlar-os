@@ -102,6 +102,7 @@ curl
 nodejs
 npm
 foot
+vte4
 flatpak
 fuse2
 xdg-utils

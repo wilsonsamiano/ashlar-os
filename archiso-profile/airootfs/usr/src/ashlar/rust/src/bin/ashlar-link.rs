@@ -7,6 +7,8 @@
 //!   text <computer> <text>        Onto its clipboard. A link is opened.
 //!   send <computer> <file>…       Into its Downloads
 //!   use [computer]                This keyboard, mouse and touchpad work there. The same again brings them back.
+//!   connect | disconnect | toggle The button in the taskbar: disconnected, every keyboard and pointer stays at its own
+//!                                 computer. Files and chats are still kept the same.
 //!   continue [computer]           Brings all files and chats that are kept the same there, now, to carry on there
 //!   sync [computer] [--delete-too | --bring-back]
 //!                                 The same without telling anybody. The last two decide about many deleted files.
@@ -169,6 +171,18 @@ fn switch(on: bool) -> Result<String, String> {
     Ok(if on { "On" } else { "Off" }.into())
 }
 
+/// The button in the taskbar. Nobody sees an answer there, so it is a notification.
+fn together(on: bool) -> Result<String, String> {
+    share::set_apart(!on);
+    let (title, text) = if on {
+        ("Connected", "Your pointer and keyboard can go to your other computers again.")
+    } else {
+        ("Disconnected", "Your pointer and keyboard stay on this computer.")
+    };
+    spawn(&["notify-send", "-a", "Ashlar Link", "-t", "2500", title, text]);
+    Ok(text.into())
+}
+
 fn main() -> ExitCode {
     let words: Vec<String> = std::env::args().skip(1).collect();
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
@@ -183,12 +197,19 @@ fn main() -> ExitCode {
         ["use"] | ["use", _] if share::stop() => Ok(String::new()),
         ["use", ref name @ ..] if name.len() < 2 => {
             stop_on_signals();
+            // Whoever asks for it wants them connected.
+            if share::is_apart() {
+                share::set_apart(false);
+            }
             let device = name.first().map_or_else(share::usual, |name| named(name));
             // It is started by a button or a key, so nobody would see an answer.
             device.and_then(|device| share::take_over(&device, None)).map(|()| String::new()).inspect_err(|why| {
                 spawn(&["notify-send", "-a", "Ashlar Link", "-t", "5000", "Keyboard and pointer stay here", why]);
             })
         }
+        ["connect"] => together(true),
+        ["disconnect"] => together(false),
+        ["toggle"] => together(share::is_apart()),
         ["edge"] => {
             stop_on_signals();
             share::wait_at_edge().map(|()| String::new())
@@ -211,7 +232,7 @@ fn main() -> ExitCode {
             let sent: Result<Vec<String>, String> = files.iter().map(|file| link::send_file(&device, Path::new(file), |_| ())).collect();
             Ok(sent?.join("\n"))
         }),
-        _ => Err("Usage: ashlar-link <on | off | status | list | continue [computer] | sync [computer] | use [computer] | delay <computer> | ask <computer> <request> | text <computer> <text> | send <computer> <file>…>".into()),
+        _ => Err("Usage: ashlar-link <on | off | status | list | connect | disconnect | toggle | continue [computer] | sync [computer] | use [computer] | delay <computer> | ask <computer> <request> | text <computer> <text> | send <computer> <file>…>".into()),
     };
     // For another computer both are the answer, and only the exit code tells them apart.
     let (text, worked) = match answer {

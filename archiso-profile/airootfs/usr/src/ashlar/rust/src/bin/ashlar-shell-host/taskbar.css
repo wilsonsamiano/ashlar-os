@@ -233,3 +233,7 @@ window.prism-bar, window.prism-flyout-win {
 
 /* An app hears what is said here. */
 .prism-ql.listens { color: #ff9d6b; }
+
+/* The button that connects the user's computers */
+.prism-ql.apart { opacity: 0.55; }
+.prism-ql.in-use { background: alpha(#7fd6a0, 0.26); border-color: alpha(#7fd6a0, 0.70); }

@@ -32,6 +32,7 @@ fn known_icon(name: &str) -> Option<String> {
         "notepad" | "ashlar-notepad" | "com.ashlar.notepad" => own("app-notepad.svg"),
         "ashlar-pictures" | "com.ashlar.pictures" => own("app-pictures.svg"),
         "ashlar-files" | "com.ashlar.files" => own("app-files.svg"),
+        "ashlar-terminal" | "com.ashlar.terminal" => own("app-terminal.svg"),
         "keyboard" | "keyboardpop" => own("app-keyboard.svg"),
         "home" | "ashlar-home" | "ashlar" => own("ashlar-logo.svg"),
         _ => None,
@@ -65,7 +66,7 @@ impl App {
 
 /// The apps AshlarOS comes with that are not packages, and can be removed in the App Store: their name there, their
 /// launcher, and how a tile or a taskbar button starts them
-pub const REMOVABLE: [(&str, &str, &[&str]); 11] = [
+pub const REMOVABLE: [(&str, &str, &[&str]); 12] = [
     ("localsend", "localsend", &["localsend"]),
     ("brave", "ashlar-brave", &["ashlar-browser"]),
     ("airborne", "ashlar-airborne", &["airborne-voice"]),
@@ -75,6 +76,7 @@ pub const REMOVABLE: [(&str, &str, &[&str]); 11] = [
     ("notepad", "ashlar-notepad", &["ashlar-tools", "notepad"]),
     ("ashlar-files", "ashlar-files", &["ashlar-files"]),
     ("ashlar-pictures", "ashlar-pictures", &["ashlar-pictures"]),
+    ("ashlar-terminal", "ashlar-terminal", &["ashlar-terminal"]),
     ("felt-solitaire", "io.github.wilsonsamiano.feltsolitaire", &["ashlar-play", "solitaire"]),
     ("tic-tac-toe", "io.github.wilsonsamiano.tictactoe", &["ashlar-play", "tic-tac-toe"]),
 ];

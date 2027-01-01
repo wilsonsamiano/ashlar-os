@@ -134,6 +134,14 @@ impl Wanted {
         self.mode == "bed"
     }
 
+    /// Whether the colors are warm at this second of the day, also on the way there
+    pub fn is_warm(&self, second: i64) -> bool {
+        match self.mode.as_str() {
+            "auto" => night(second) > 0.0,
+            mode => mode != "off",
+        }
+    }
+
     /// How the screen should look at this second of the day
     pub fn look(&self, second: i64) -> Look {
         match self.mode.as_str() {
@@ -158,6 +166,21 @@ fn night(second: i64) -> f64 {
     } else {
         ((second - SUNSET) as f64 / TWILIGHT as f64).clamp(0.0, 1.0)
     }
+}
+
+/// In settings.json: whether Night Mode comes and goes with the warm colors
+pub const WITH_NIGHT_MODE: &str = "night_mode_with_light";
+
+/// Night Mode when the colors become warm, and Day Mode when that ends. In between it stays as the user sets it, so only a
+/// change counts. What it was last is in a file, as the tablet may have been off at 7 in the morning.
+pub fn new_mode(was_warm: Option<bool>, is_warm: bool, now_night: bool) -> Option<&'static str> {
+    // The first time nothing is known yet: warm colors then are the evening, and without them nothing has ended.
+    let changed = was_warm.map_or(is_warm, |was| was != is_warm);
+    (changed && is_warm != now_night).then_some(if is_warm { "night" } else { "day" })
+}
+
+pub fn warm_file() -> PathBuf {
+    home(".local/state/ashlar-night-light")
 }
 
 /// What was there before Bed Mode: "on 648" is the mode and the backlight. The file stays until the backlight is back.
@@ -236,6 +259,17 @@ mod tests {
         assert_eq!([at(12, 0), at(19, 0), at(19, 15), at(19, 30), at(0, 0), at(6, 30), at(6, 45), at(7, 0)], [0.0, 0.0, 0.5, 1.0, 1.0, 1.0, 0.5, 0.0]);
         assert_eq!((wanted("auto").look(12 * 3600), wanted("auto").look(0)), (Look::NONE, wanted("on").look(0)));
         assert_eq!(wanted("nonsense").look(0), Look::NONE);
+    }
+
+    #[test]
+    fn night_mode_comes_with_the_warm_colors() {
+        assert_eq!([wanted("on"), wanted("bed"), wanted("off")].map(|wanted| wanted.is_warm(12 * 3600)), [true, true, false]);
+        assert_eq!([12, 20, 3].map(|hour| wanted("auto").is_warm(hour * 3600)), [false, true, true]);
+        assert_eq!((new_mode(Some(false), true, false), new_mode(Some(true), false, true)), (Some("night"), Some("day")));
+        // What the user chose in the meantime stays, and nothing is done twice.
+        assert_eq!((new_mode(Some(true), true, false), new_mode(Some(false), false, true)), (None, None));
+        assert_eq!((new_mode(Some(false), true, true), new_mode(Some(true), false, false)), (None, None));
+        assert_eq!((new_mode(None, true, false), new_mode(None, false, true)), (Some("night"), None));
     }
 
     #[test]

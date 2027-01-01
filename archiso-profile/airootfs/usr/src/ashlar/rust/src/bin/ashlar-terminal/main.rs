@@ -1,0 +1,80 @@
+//! ashlar-terminal [-D folder] [--title text] [-e program …] — the terminal of AshlarOS, one pane of frosted glass
+//!
+//! It is started with the same words as foot. All its windows are one program, so that each costs little. What a terminal
+//! has to understand is done by VTE (../ashlar-shell-host/terminal.rs); what this program knows by itself is in
+//! ../../terminal.rs. Without VTE (package vte4) it starts foot.
+
+#[path = "../ashlar-settings/app.rs"]
+#[allow(dead_code)] // Settings uses the rest of it.
+mod app;
+#[path = "../ashlar-shell-host/gtk.rs"]
+#[allow(dead_code)] // The shell uses the rest of it.
+mod gtk;
+mod window;
+
+use ashlar_native::home;
+use ashlar_native::terminal::Asked;
+use std::os::unix::process::CommandExt;
+use std::process::{Command, ExitCode};
+
+const ID: &str = "com.ashlar.Terminal";
+
+fn main() -> ExitCode {
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    if !gtk::terminal::is_there() {
+        let error = Command::new("/usr/local/bin/foot").args(&words).exec();
+        eprintln!("ashlar-terminal: neither VTE nor foot is installed ({error})");
+        return ExitCode::FAILURE;
+    }
+    let folder = std::env::current_dir().map_or_else(|_| home(""), |folder| folder).to_string_lossy().into_owned();
+    // The first line is the folder, as the program that runs already is in another one.
+    let mut line = vec![folder];
+    line.extend(words.iter().map(|word| word.replace('\\', "\\\\").replace('\n', "\\n")));
+    let Some(listener) = app::only_one(ID, &line) else { return ExitCode::SUCCESS };
+
+    // Another terminal may have started this one. SAFETY: there is no other thread yet.
+    unsafe {
+        std::env::set_var("TERM", "xterm-256color");
+        std::env::set_var("COLORTERM", "truecolor");
+    }
+    gtk::app::name_program(ID);
+    if !gtk::start() {
+        eprintln!("ashlar-terminal: there is no screen to draw on");
+        return ExitCode::FAILURE;
+    }
+    app::follow_theme();
+    gtk::Style::new(810).load(include_str!("terminal.css"));
+    window::get_ready();
+    let open = |line: Vec<String>| {
+        let Some((folder, words)) = line.split_first() else { return };
+        let words: Vec<String> = words.iter().map(|word| unpacked(word)).collect();
+        window::open(Asked::read(&words, folder));
+    };
+    open(line);
+    app::when_asked(listener, open);
+    gtk::run_main_loop();
+    ExitCode::SUCCESS
+}
+
+/// A word as it was before it went over the line, where a new line ends each
+fn unpacked(word: &str) -> String {
+    let mut letters = word.chars();
+    let mut out = String::new();
+    while let Some(letter) = letters.next() {
+        match letter {
+            '\\' => out.push(if letters.next() == Some('n') { '\n' } else { '\\' }),
+            letter => out.push(letter),
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn words_arrive_as_they_were() {
+        for word in ["a\nb", "a\\nb", "\\", "plain"] {
+            assert_eq!(super::unpacked(&word.replace('\\', "\\\\").replace('\n', "\\n")), word);
+        }
+    }
+}

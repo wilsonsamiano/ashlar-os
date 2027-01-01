@@ -65,6 +65,7 @@ pub mod store_details;
 pub mod sync_repo;
 pub mod tablet;
 pub mod taskbar;
+pub mod terminal;
 pub mod theme;
 pub mod tiles;
 pub mod touchpad;

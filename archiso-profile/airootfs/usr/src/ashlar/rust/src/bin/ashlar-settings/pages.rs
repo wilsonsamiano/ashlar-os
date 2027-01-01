@@ -1,6 +1,6 @@
 //! The pages of Settings, except for the updates and the changes made on this tablet
 
-use crate::app::{self, Pick, button, group, line, line_above, line_with, main_button, note, switch, text, title};
+use crate::app::{self, Pick, button, fact, group, line, line_above, line_unfolds, line_with, main_button, note, switch, text, title};
 use crate::gtk::{self, Align, Fit, Object, Style, app as window};
 use crate::wifi::WifiPanel;
 use crate::{changes, face, finger, updates};
@@ -9,6 +9,7 @@ use ashlar_native::device::Device;
 use ashlar_native::settings::{self, capital};
 use ashlar_native::store::{self, Installed};
 use ashlar_native::approve::{self, Safe};
+use ashlar_native::nightlight::WITH_NIGHT_MODE;
 use ashlar_native::power::ChargeLimit;
 use ashlar_native::rest;
 use ashlar_native::{clipboard, clock, disk, json::Json, output, png, power, screens, spawn, spawn_shell, theme, wallpapers};
@@ -76,6 +77,7 @@ impl Look {
         self.theme.replace(theme.into());
         self.night.set(night);
         self.mark();
+        self.status.show(true);
         self.status.set_text(&format!("Applying {}…", self.name()));
         let number = NEWEST.fetch_add(1, Ordering::SeqCst) + 1;
         let color = color.unwrap_or_else(|| settings::load().text("custom_hex").to_string());
@@ -91,7 +93,8 @@ impl Look {
         let look = self.clone();
         gtk::in_background(work, move |worked| {
             if NEWEST.load(Ordering::SeqCst) == number && let Some(worked) = worked {
-                look.status.set_text(&if worked { format!("Active: {}", look.name()) } else { "Could not apply that theme.".into() });
+                look.status.set_text(if worked { "" } else { "Could not apply that theme." });
+                look.status.show(!worked);
             }
         });
     }
@@ -198,15 +201,23 @@ pub fn look() -> Object {
         themes: themes.collect(),
     });
     look.mark();
-    look.status.set_text(&format!("Active: {}", look.name()));
+    look.status.show(false);
     for (id, button) in &look.themes {
         let (all, id) = (look.clone(), id.clone());
         app::on_click(button.clone(), move || all.apply(&id, None, all.night.get()));
     }
     let all = look.clone();
     let night = switch(look.night.get(), move |on| {
-        let theme = all.theme.borrow().clone();
-        all.apply(&theme, None, on);
+        if on != all.night.get() {
+            let theme = all.theme.borrow().clone();
+            all.apply(&theme, None, on);
+        }
+    });
+    // The night light changes it, too.
+    let (all, shown) = (look.clone(), night.clone());
+    app::when_back(move || {
+        all.night.set(settings::is_night());
+        shown.switch_to(all.night.get());
     });
     let picker = window::color_button();
     picker.set_color(&theme::custom(&color).accent);
@@ -235,7 +246,7 @@ pub fn look() -> Object {
     });
     let small = |words: &str| gtk::label(words).class("dim-label");
     let glass = gtk::row(8).with(&small("Clear")).with(&glass).with(&small("Frosted"));
-    let angle = Pick::new(&[("90", "USB-C at the bottom"), ("270", "Left side at the bottom")], &or("portrait_game_transform", "90"), |angle| {
+    let angle = Pick::new(&[("90", "USB-C side down"), ("270", "Left side down")], &or("portrait_game_transform", "90"), |angle| {
         settings::save("portrait_game_transform", angle);
     });
     let (pictures, own_picture) = background(&saved);
@@ -247,14 +258,12 @@ pub fn look() -> Object {
         .with(&grid)
         .with(&look.status)
         .with(&group(&[
-            &line("Night Mode", "Dark windows, easier on the eyes in the evening", &night),
+            &line("Night Mode", "Dark windows. It can also come with the night light: see Display.", &night),
             &line("Your own color", "Pick any color", &picker),
             &line_above("Glass", &note("How much shows through"), &glass),
         ]))
         .with(&title("Games"))
-        .with(&group(&[
-            &line_above("Upright games", &note("How you hold the tablet in Portrait Game Mode"), &angle.list.clone().halign(Align::Start)),
-        ]))
+        .with(&group(&[&line("Upright games", "How you hold the tablet in Portrait Game Mode", &angle.list)]))
 }
 
 // ---- Display
@@ -324,18 +333,19 @@ pub fn display() -> Object {
         }
         None => page,
     };
+    let together = switch(saved.flag(WITH_NIGHT_MODE, true), |on| settings::save(WITH_NIGHT_MODE, on));
     page.with(&title("Brightness"))
-        .with(&brightness)
-        .with(&group(&[&line("Automatic", "Follows the light in the room. Moving the slider teaches it what you like.", &automatic)]))
+        .with(&group(&[&line_above("Screen", &note("The keys and the side rail change it, too"), &brightness), &line("Automatic", "Follows the light in the room. Moving the slider teaches it what you like.", &automatic)]))
         .with(&title("Night Light"))
         .with(&group(&[
-            &line("Less blue light", "Warmer colors for the evening. Bed Mode is also as dark as the screen goes.", &filter.list),
+            &line("Less blue light", "Warmer colors. Bed Mode is also as dark as the screen goes.", &filter.list),
+            &line("Night Mode with it", "Windows turn dark when the colors get warm, and bright again after that", &together),
             &line_above("Warmth", &state, &slider),
         ]))
         .with(&title("Rotation"))
         .with(&group(&[
             &line("Lock rotation", "The picture stays as it is when you turn the tablet", &lock),
-            &line("Turn the picture by 90°", "", &turn),
+            &line("Turn by 90°", "", &turn),
         ]))
 }
 
@@ -397,18 +407,16 @@ pub fn keyboard() -> Object {
     page()
         .with(&title("On-Screen Keyboard"))
         .with(&group(&[&line("Size", "The button beside its arrow changes it, too. A floating one is moved by its top bar.", &size.list)]))
-        .with(&title(if hp { "Top Row" } else { "Top Row of the Type Cover" }))
-        .with(&note(if hp {
-            "What the keys do that have a picture on them"
-        } else {
-            "Look at the small light on the Fn key. Off: the top row does what is printed on it, such as volume and \
-             brightness. On: it sends F1 to F12 for apps that use them. Tap Fn to switch."
-        }))
-        .with(&keys(if hp { &TOP_ROW_HP } else { &TOP_ROW }))
-        .with(&group(&[&line("Brightness keys", "How far one press goes. Below 10 % it is never more than 2 %.", &steps.list)]))
-        .with(&title("Shortcuts"))
-        .with(&note("❖ is the Windows key."))
-        .with(&keys(&SHORTCUTS))
+        .with(&title("Keys"))
+        .with(&group(&[
+            &line("Brightness keys", "How far one press goes", &steps.list),
+            &line_unfolds(
+                if hp { "Top row" } else { "Top row of the Type Cover" },
+                if hp { "What the keys with a picture do" } else { "With the light on Fn off. With it on they are F1 to F12. Tap Fn to switch." },
+                &keys(if hp { &TOP_ROW_HP } else { &TOP_ROW }),
+            ),
+            &line_unfolds("Shortcuts", "With ❖, the Windows key", &keys(&SHORTCUTS)),
+        ]))
 }
 
 // ---- Sound
@@ -501,7 +509,7 @@ pub fn wifi() -> Object {
     let link = button("Open", || spawn(&["/usr/local/bin/ashlar-link-window"]));
     page()
         .with(&title("Wi-Fi"))
-        .with(&list)
+        .with(&gtk::column(0).class("group").with(&gtk::column(0).class("line").with(&list)))
         .with(&title("Other Devices"))
         .with(&group(&[
             &line("Bluetooth", "Connect headphones, a mouse or a controller", &bluetooth.search),
@@ -564,14 +572,11 @@ pub fn power() -> Object {
         line_with("Charging", Some(&about), &pick.list)
     });
     let mode = line_with("Power mode", Some(&state), &profiles.list);
+    let charge = fact("Charge", &note(&level));
     page()
         .with(&title("Battery"))
-        .with(&text(&level).class("heading"))
-        .with(&group(&std::iter::once(&mode).chain(&limit).collect::<Vec<_>>()))
-        .with(&note(
-            "Plugged in, the tablet switches to Performance, and unplugged to Balanced. At 30 % it switches to Battery Saver, until \
-             the battery is above 35 % or you plug in. Your choice holds until the next of those.",
-        ))
+        .with(&group(&[&charge, &mode].into_iter().chain(&limit).collect::<Vec<_>>()))
+        .with(&note("The mode changes by itself: Performance when plugged in, Balanced on battery, Battery Saver from 30 %."))
         .with(&title("When You Close the Cover"))
         .with(&group(&[&line("On battery", "", &cover_battery.list), &line("Plugged in", "", &cover_plugged.list)]))
         .with(&title("When Nobody Uses It"))
@@ -581,13 +586,11 @@ pub fn power() -> Object {
             &line("Sleep on battery", "", &sleep_battery.list),
             &line("Sleep plugged in", "", &sleep_plugged.list),
             &line("Lock it, too", "When the screen turns off or it goes to sleep by itself", &locks),
+            &line_with("Kind of sleep", Some(&about), &kind.list),
         ]))
         .with(&note(
-            "A video keeps the screen on, and music keeps the tablet awake. While it sleeps nothing goes on: no downloads, no \
-             backup and no AI at work.",
+            "Videos keep the screen on, and music keeps the tablet awake. Downloads, backups and AIs stop while it sleeps.",
         ))
-        .with(&title("Sleep"))
-        .with(&group(&[&line_with("Kind of sleep", Some(&about), &kind.list)]))
 }
 
 // ---- Lock screen
@@ -625,7 +628,7 @@ pub fn security() -> Object {
         gtk::in_background(face::is_recognized, move |yes| shown.set_text(if yes { "Recognized ✓" } else { "Not recognized. Try again, or remove it and set it up again." }));
     });
     let enroll = button("Set Up", face::set_up);
-    let faces = gtk::row(8).with(&test).with(&remove).with(&enroll);
+    let faces = gtk::row(8).even().with(&test).with(&remove).with(&enroll);
     // It is set up and removed in windows of their own.
     let has_camera = ashlar_native::face::has_camera();
     let (shown, was) = (face.clone(), Cell::new(None));
@@ -705,8 +708,7 @@ pub fn security() -> Object {
         .with(&title("Unlocking"))
         .with(&unlocking)
         .with(&note(
-            "With a PIN, AshlarOS also asks for it, or for your face, before a program or an AI may change the system. Use 6 \
-             digits or more.",
+            "AshlarOS also asks for the PIN or your face before a program or an AI may change the system.",
         ))
         .with(&title("Clipboard"))
         .with(&group(&[&line("Keep what I copy", "Texts, pictures and files, for 30 days (❖ V). Not what a password manager marks as secret", &clipboard)]))
@@ -717,22 +719,24 @@ pub fn security() -> Object {
 /// Encryption, Secure Boot and the firewall
 fn protection(rights_changed: impl Fn() + Clone + 'static) -> Object {
     let secure = match disk::secure_boot() {
-        Some(true) => "Secure Boot: on ✓  The tablet starts only signed systems.",
-        Some(false) => "Secure Boot: off. The tablet starts any system.",
-        None => "Secure Boot: this device does not have it.",
+        Some(true) => "On ✓  The tablet starts only signed systems.",
+        Some(false) => "Off. The tablet starts any system.",
+        None => "This device does not have it.",
     };
-    let wall = text("Firewall: …");
+    let wall = note("…");
     let shown = wall.clone();
     let is_active = || output(5, &["systemctl", "is-active", "ashlar-firewall.service"]).0;
     gtk::in_background(is_active, move |on| {
-        shown.set_text(if on { "Firewall: on ✓  Other devices reach only what they need." } else { "Firewall: OFF. Restart the tablet to switch it on." });
+        shown.set_text(if on { "On ✓  Other devices reach only what they need." } else { "OFF. Restart the tablet to switch it on." });
     });
     let part = gtk::column(12)
         .with(&title("Protection of This Device"))
-        .with(&text(disk::protection()))
-        .with(&text(secure))
-        .with(&wall)
-        .with(&text(&last_update()));
+        .with(&group(&[
+            &fact("Drive", &note(disk::protection())),
+            &fact("Secure Boot", &note(secure)),
+            &fact("Firewall", &wall),
+            &fact("Updates", &note(&last_update())),
+        ]));
     if !disk::is_encrypted() {
         return part.with(&note("A drive can only be encrypted while AshlarOS is installed from the USB drive, which erases it."));
     }
@@ -765,7 +769,7 @@ fn protection(rights_changed: impl Fn() + Clone + 'static) -> Object {
 fn last_update() -> String {
     let time = std::fs::read_to_string("/var/lib/ashlar/signed-time").ok().and_then(|time| time.trim().parse().ok());
     let last = time.map(|time| clock::text_at(time, " The last one is from %B %-d, %Y.")).unwrap_or_default();
-    format!("Updates: signed ✓  Only versions signed by the maker are installed.{last}")
+    format!("Signed ✓  Only versions signed by the maker are installed.{last}")
 }
 
 /// Which programs are administrator now, and a button that ends it. Also gives what looks again.
@@ -824,8 +828,7 @@ fn administrators() -> (Object, impl Fn() + Clone + 'static) {
         ]))
         .with(&saved)
         .with(&note(
-            "Unlimited is a risk: every program, download or AI can then change everything on this tablet without asking, also \
-             after a restart and while it is locked.",
+            "Unlimited is a risk: every program or AI can then change everything without asking, also while it is locked.",
         ));
     // It may have changed whenever the page is shown again.
     let again = refresh.clone();
@@ -897,7 +900,7 @@ fn opener(kind: &'static Kind, choice: &Choice) -> Object {
 }
 
 pub fn apps() -> Object {
-    let open_store = main_button("Open", || spawn(&["/usr/local/bin/ashlar-store"]));
+    let open_store = button("Open", || spawn(&["/usr/local/bin/ashlar-store"]));
     let airborne = button("Open", || spawn(&["/usr/local/bin/airborne-voice", "open"]));
     let more = button("Get More", || spawn(&["/usr/local/bin/ashlar-store", "--category", AI]));
     let (place, state) = (gtk::column(0), note("Looking for your AI apps…"));
@@ -951,7 +954,8 @@ pub fn apps() -> Object {
 
 // ---- System
 
-fn time_zone() -> Object {
+/// Its line, and what it says after a change
+fn time_zone() -> (Object, Object) {
     let mut zones = settings::time_zones();
     let link = std::fs::read_link("/etc/localtime").unwrap_or_default().to_string_lossy().into_owned();
     let current = link.split_once("zoneinfo/").map_or("UTC", |(_, zone)| zone).to_string();
@@ -959,7 +963,7 @@ fn time_zone() -> Object {
         zones.insert(0, current);
         0
     });
-    let (list, state) = (gtk::choice(&zones, chosen).searchable().hexpand(), note(""));
+    let (list, state) = (gtk::choice(&zones, chosen).searchable(), note(""));
     let (picked, shown) = (list.clone(), state.clone());
     list.on("notify::selected", move |_| {
         let Some(zone) = zones.get(picked.chosen()).cloned() else { return true };
@@ -976,24 +980,25 @@ fn time_zone() -> Object {
         true
     });
     state.show(false);
-    gtk::column(8).with(&group(&[&line("Time zone", "", &list)])).with(&state)
+    (line("Time zone", "", &list), state)
 }
 
 fn support() -> Object {
-    let open = button("☕ Buy Me a Coffee", || spawn_shell(&format!("/usr/local/bin/ashlar-browser {SUPPORT} || xdg-open {SUPPORT}")));
-    line_above("Made by Wilson Samiano", &note("If AshlarOS helps you, you can support the work with a coffee."), &open.halign(Align::Start))
+    let open = button("Buy Me a Coffee", || spawn_shell(&format!("/usr/local/bin/ashlar-browser {SUPPORT} || xdg-open {SUPPORT}")));
+    line("Made by Wilson Samiano", "If AshlarOS helps you, you can support the work.", &open)
 }
 
 pub fn system() -> Object {
     let version = std::fs::read_to_string("/etc/ashlar-version").unwrap_or("dev".into());
     let memory = ashlar_native::used_memory().zip(ashlar_native::whole_memory());
+    let (zone, zone_state) = time_zone();
     let memory = memory.map_or("Unknown".into(), |(used, all)| format!("{used} MB / {all} MB used"));
     page()
         .with(&title("Updates"))
         .with(&updates::part())
         .with(&title("This Device"))
-        .with(&text(&format!("AshlarOS {} on {}  ·  Memory: {memory}", version.trim(), Device::this().name())))
-        .with(&time_zone())
+        .with(&group(&[&fact("AshlarOS", &note(&format!("{} on {}", version.trim(), Device::this().name()))), &fact("Memory", &note(&memory)), &zone]))
+        .with(&zone_state)
         .with(&changes::part())
         .with(&title("Support"))
         .with(&group(&[&support()]))

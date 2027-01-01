@@ -2076,7 +2076,13 @@ pub mod app {
         unsafe {
             let dialog = gtk_color_dialog_new();
             gtk_color_dialog_set_with_alpha(dialog, 0);
-            Object::new(gtk_color_dialog_button_new(dialog)) // which takes the dialog over
+            let picker = gtk_color_dialog_button_new(dialog); // which takes the dialog over
+            // So the theme's framed button rule leaves the circular swatch alone.
+            let inner = gtk_widget_get_first_child(picker);
+            if !inner.is_null() {
+                gtk_widget_add_css_class(inner, c("flat").as_ptr());
+            }
+            Object::new(picker)
         }
     }
 

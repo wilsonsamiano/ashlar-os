@@ -1998,7 +1998,13 @@ pub fn run(line: UnixListener, asked: Vec<String>) {
     keys.on("key-pressed", move |values| me.upgrade().is_some_and(|player| player.pressed(values[1].uint())));
     window.add_controller(keys);
     window.fills_upright_screen();
-    window.on("close-request", player.handler(|player, _| player.ends()));
+    let me = player.me.clone();
+    window.on("close-request", move |_| {
+        if let Some(player) = me.upgrade() {
+            player.ends();
+        }
+        false // The one of `ends_with` has to come, too: it ends the program.
+    });
     app::ends_with(&window);
 
     player.show_order();

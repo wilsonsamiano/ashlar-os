@@ -4,9 +4,8 @@
 //!     use is in front.
 //!   - Every card is a live picture of its window, also of a minimized one. A window without a
 //!     picture gets a small title bar with the app's icon and name.
-//!   - The cards fill almost the whole screen. Swipe left, right or down to move through them.
-//!     Down has to travel as far as left or right. Swipe up to close the front window. Two fingers
-//!     on the touchpad follow in the same way. A mouse wheel flips one card, and so do Tab and the arrows.
+//!   - The cards fill almost the whole screen. Swipe any way to move through them: right and down
+//!     go to the next one, left and up to the one before, all equally far. No swipe closes a window. Two fingers on the touchpad follow in the same way. A mouse wheel flips one card, and so do Tab and the arrows.
 //!     Tap the front window to open it, or a card behind it to bring that forward. A tap beside the
 //!     cards, or Escape, closes Cascade.
 //!   - Opened with Super+Tab, it opens the front window as soon as Super is let go.
@@ -26,8 +25,6 @@ const PICTURE_SCALE: f64 = 1.5;
 const PICTURE_REFRESH_MS: u32 = 110;
 /// After this many pictures it looks which windows are open.
 const WINDOWS_EVERY: usize = 5;
-/// A window that was closed here and is still open after this time asks something first, and gets its card back.
-const ASKS_S: f64 = 1.5;
 /// The cards behind the front one, and all of them at first, have pictures of this part of the size.
 const SMALL: f64 = 0.5;
 /// A finger that moves less than this taps.
@@ -111,7 +108,7 @@ struct Swipe {
     across: f64,
     down: f64,
     time: f64,
-    /// None until left, right, down or up has clearly won
+    /// None until one way has clearly won
     kind: Option<anim::Finger>,
     /// A touchpad swipe has no point on the screen, so letting go must not tap a card.
     from_pad: bool,
@@ -127,13 +124,7 @@ pub struct Cascade {
     /// The screen, and the function that hears when it is turned
     screen: (Object, Cell<usize>),
     cards: RefCell<Vec<Card>>,
-    /// How far the front card is pushed up while a finger closes it. Negative is up.
-    lift: Cell<f64>,
-    lift_from: Cell<f64>,
-    lift_since: Cell<Option<f64>>,
     camera: RefCell<Camera>,
-    /// The windows that were closed here, and when
-    dismissed: RefCell<Vec<(u64, f64)>>,
     /// Opened with Super+Tab
     hold_super: bool,
     saw_super: Cell<bool>,
@@ -212,11 +203,7 @@ impl Cascade {
             scroll_quiet: Cell::new(0.0),
             target: Cell::new(if cards.len() > 1 { step.unwrap_or(0) as f64 } else { 0.0 }),
             cards: RefCell::new(cards),
-            lift: Cell::new(0.0),
-            lift_from: Cell::new(0.0),
-            lift_since: Cell::new(None),
             camera: RefCell::new(camera),
-            dismissed: RefCell::default(),
             hold_super: step.is_some(),
             saw_super: Cell::new(false),
             checked_super: Cell::new(false),
@@ -315,7 +302,6 @@ impl Cascade {
         swipe.on("drag-end", self.handler(|cascade, _| cascade.finger_up()));
         swipe.on("cancel", self.handler(|cascade, _| {
             cascade.quiet_scroll();
-            cascade.spring_lift();
             cascade.settle(cascade.position.get().round());
         }));
         self.window.add_controller(swipe);
@@ -344,7 +330,6 @@ impl Cascade {
                 let start = self.swipe.get().map(|swipe| swipe.start);
                 self.quiet_scroll();
                 self.swipe.set(None);
-                self.spring_lift();
                 if let Some(start) = start {
                     self.settle(start.round());
                 }
@@ -357,7 +342,6 @@ impl Cascade {
         if !self.closing.get() {
             self.quiet_scroll();
             let start = self.position.get();
-            self.lift.set(0.0);
             self.swipe.set(Some(Swipe {
                 x,
                 y,
@@ -392,13 +376,7 @@ impl Cascade {
         swipe.furthest = swipe.furthest.max(across.hypot(down));
         self.swipe.set(Some(swipe));
         match swipe.kind {
-            Some(anim::Finger::Close) => {
-                let (y, _) = anim::closing_card((-down).max(0.0), self.layout.card_h);
-                self.lift.set(y);
-                self.move_cards();
-            }
             Some(kind) if self.cards.borrow().len() > 1 => {
-                self.lift.set(0.0);
                 let distance = if kind == anim::Finger::Browse { down } else { across };
                 let position = swipe.start + self.layout.flips(distance);
                 self.position.set(position);
@@ -438,17 +416,7 @@ impl Cascade {
         // A finger that rested before it let go has no speed left.
         let rested = now_s() - swipe.time > 0.08;
         match swipe.kind {
-            Some(anim::Finger::Close) => {
-                let up = (-swipe.down).max(0.0);
-                let speed = if rested { 0.0 } else { -swipe.speed_y };
-                if anim::should_close(up, speed) && self.dismiss_front() {
-                    return;
-                }
-                self.spring_lift();
-                self.settle(self.position.get());
-            }
             Some(kind) => {
-                self.lift.set(0.0);
                 let (distance, speed) = if kind == anim::Finger::Browse {
                     (swipe.down, swipe.speed_y)
                 } else {
@@ -458,35 +426,9 @@ impl Cascade {
                 self.settle(self.layout.settle(swipe.start, self.position.get(), distance, speed));
             }
             None => {
-                self.lift.set(0.0);
                 self.settle(swipe.start);
             }
         }
-    }
-
-    /// Lets a card that was pushed up fall back into the stack.
-    fn spring_lift(&self) {
-        self.lift_from.set(self.lift.get());
-        self.lift_since.set(None);
-    }
-
-    /// Closes the front window and lets the card behind it take the front. False when the front
-    /// card is the desktop, which is not a window.
-    fn dismiss_front(&self) -> bool {
-        let cards = self.cards.borrow();
-        let count = cards.len();
-        if count == 0 {
-            return false;
-        }
-        let front = anim::front_card(self.position.get(), count);
-        let Some(id) = cards[front].id() else { return false };
-        drop(cards);
-        self.take_card(front);
-        self.lift.set(0.0);
-        self.rest_at(anim::after_dismiss(front, count));
-        self.dismissed.borrow_mut().push((id, now_s()));
-        Wayfire::default().call("window-rules/close-view", object([("id", (id as f64).into())]));
-        true
     }
 
     fn take_card(&self, at: usize) {
@@ -511,14 +453,12 @@ impl Cascade {
             return;
         }
         let Some(windows) = self.camera.borrow_mut().windows() else { return };
-        let now = now_s();
-        self.dismissed.borrow_mut().retain(|(_, when)| now - when < ASKS_S);
         let cards = self.cards.borrow();
         let front = anim::front_card(self.position.get(), cards.len());
         let front_id = cards[front].id();
         let is_open = |id: u64| windows.iter().any(|window| window.id == id);
         let gone: Vec<usize> = (0..cards.len()).rev().filter(|at| cards[*at].id().is_some_and(|id| !is_open(id))).collect();
-        let is_known = |id: u64| cards.iter().any(|card| card.id() == Some(id)) || self.dismissed.borrow().iter().any(|(other, _)| *other == id);
+        let is_known = |id: u64| cards.iter().any(|card| card.id() == Some(id));
         let new: Vec<Window> = windows.iter().filter(|window| !is_known(window.id)).cloned().collect();
         drop(cards);
         if gone.is_empty() && new.is_empty() {
@@ -741,15 +681,8 @@ impl Cascade {
             let (from, target) = (self.from.get(), self.target.get());
             self.position.set(if flip < 1.0 { from + (target - from) * anim::ease_out_cubic(flip) } else { target });
         }
-        // A card pushed up to be closed falls back when the finger lets go short of closing it.
-        let holding_close = self.swipe.get().is_some_and(|swipe| swipe.kind == Some(anim::Finger::Close));
-        if !holding_close && self.lift.get() != 0.0 {
-            let back = progress(&self.lift_since, now, 200.0);
-            let from = self.lift_from.get();
-            self.lift.set(if back < 1.0 { from * (1.0 - anim::ease_out_cubic(back)) } else { 0.0 });
-        }
         self.arrange(1.0);
-        let moving = !self.opened.get() || tracking || self.position.get() != self.target.get() || self.lift.get() != 0.0;
+        let moving = !self.opened.get() || tracking || self.position.get() != self.target.get();
         self.moving.set(moving);
         moving
     }
@@ -765,9 +698,7 @@ impl Cascade {
             }
             self.order.replace(order);
         }
-        let front = anim::front_card(self.position.get(), cards.len());
-        let lift = self.lift.get();
-        for (index, (card, pose)) in cards.iter().zip(&poses).enumerate() {
+        for (card, pose) in cards.iter().zip(&poses) {
             let (was_visible, was_front) = card.look.replace((pose.visible, pose.front));
             if was_visible != pose.visible {
                 card.widget.show(pose.visible);
@@ -776,14 +707,8 @@ impl Cascade {
                 card.widget.set_class("flip-card-front", pose.front);
             }
             if pose.visible {
-                let (y, opacity) = if index == front && lift < 0.0 {
-                    let (_, fade) = anim::closing_card(-lift, self.layout.card_h);
-                    (pose.y + lift, pose.opacity * fade)
-                } else {
-                    (pose.y, pose.opacity)
-                };
-                card.widget.set_opacity(opacity);
-                self.stage.place(&card.widget, pose.x, y, pose.scale, pose.scale);
+                card.widget.set_opacity(pose.opacity);
+                self.stage.place(&card.widget, pose.x, pose.y, pose.scale, pose.scale);
             }
         }
     }

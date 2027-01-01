@@ -541,6 +541,8 @@ impl Value {
 
 #[derive(Clone, Copy)]
 pub enum Align {
+    #[allow(dead_code)] // Settings uses it.
+    Fill = 0,
     Start = 1,
     End = 2,
     Center = 3,
@@ -681,8 +683,11 @@ impl Object {
         self
     }
     pub fn halign(self, align: Align) -> Self {
-        unsafe { gtk_widget_set_halign(self.0, align as c_int) };
+        self.set_halign(align);
         self
+    }
+    pub fn set_halign(&self, align: Align) {
+        unsafe { gtk_widget_set_halign(self.0, align as c_int) };
     }
     pub fn valign(self, align: Align) -> Self {
         unsafe { gtk_widget_set_valign(self.0, align as c_int) };
@@ -1613,6 +1618,7 @@ pub mod app {
         fn adw_overlay_split_view_new() -> Ptr;
         fn adw_overlay_split_view_set_sidebar(split: Ptr, child: Ptr);
         fn adw_overlay_split_view_set_content(split: Ptr, child: Ptr);
+        fn adw_overlay_split_view_get_min_sidebar_width(split: Ptr) -> f64;
         fn adw_overlay_split_view_set_min_sidebar_width(split: Ptr, width: f64);
         fn adw_overlay_split_view_set_max_sidebar_width(split: Ptr, width: f64);
         fn adw_overlay_split_view_get_collapsed(split: Ptr) -> c_int;
@@ -2821,9 +2827,31 @@ pub mod app {
                 adw_window_add_breakpoint(self.0, breakpoint);
             }
         }
+        /// Sets the sidebar width range of a `split_view` while the window matches `condition`.
+        #[allow(dead_code)] // Settings uses it.
+        pub fn while_window_sidebar(&self, condition: &str, split: &Object, width: (f64, f64)) {
+            unsafe {
+                let breakpoint = adw_breakpoint_new(adw_breakpoint_condition_parse(c(condition).as_ptr()));
+                adw_breakpoint_add_setters(
+                    breakpoint,
+                    split.0,
+                    c"min-sidebar-width".as_ptr(),
+                    width.0,
+                    split.0,
+                    c"max-sidebar-width".as_ptr(),
+                    width.1,
+                    null_mut::<c_void>(),
+                );
+                adw_window_add_breakpoint(self.0, breakpoint);
+            }
+        }
         /// The other object's property is always the same as this one's; `both` when it also goes the other way.
         pub fn ties(&self, property: &str, other: &Object, name: &str, both: bool) {
             unsafe { g_object_bind_property(self.0, c(property).as_ptr(), other.0, c(name).as_ptr(), 2 | c_uint::from(both)) };
+        }
+        #[allow(dead_code)] // Settings uses it.
+        pub fn sidebar_min_width(&self) -> f64 {
+            unsafe { adw_overlay_split_view_get_min_sidebar_width(self.0) }
         }
         pub fn is_drawer(&self) -> bool {
             unsafe { adw_overlay_split_view_get_collapsed(self.0) != 0 }

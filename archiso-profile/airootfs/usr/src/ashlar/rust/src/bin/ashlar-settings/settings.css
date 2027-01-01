@@ -7,6 +7,9 @@ box.ctl > button { padding: 0 4px; }
 .narrow button.ctl, .narrow dropdown.ctl > button, .narrow colorbutton.ctl > button { min-width: 116px; }
 .narrow box.ctl { min-width: 140px; }
 .navigation-sidebar > row { min-height: 34px; padding: 3px 0; margin: 1px 4px; font-weight: 500; }
+.page-row { margin: 0 10px; }
+.icons-only .navigation-sidebar > row { min-width: 0; padding: 3px 0; }
+.icons-only .page-row { margin: 0; }
 .page-icon { filter: grayscale(1); }
 .group { border-radius: 12px; background-color: alpha(currentColor, 0.05); border: 1px solid alpha(currentColor, 0.07); }
 .line { padding: 9px 14px; min-height: 38px; }

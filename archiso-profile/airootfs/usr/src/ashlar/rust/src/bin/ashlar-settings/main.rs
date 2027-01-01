@@ -79,26 +79,51 @@ fn main() {
     header.at_start(&sections);
 
     let mut names = gtk::app::list().class("navigation-sidebar");
+    let mut items: Vec<(Object, Object, &'static str)> = Vec::with_capacity(PAGES.len());
     for (icon, name, _) in PAGES {
-        let row = gtk::row(10).margins(0, 10, 0);
+        let row = gtk::row(10).class("page-row");
         let row = match gtk::icon(&format!("/usr/share/ashlar/icons/{icon}"), 18) {
             Some(icon) => row.with(&icon.class("page-icon")),
             None => row,
         };
-        names = names.list_row(&row.with(&gtk::label(name).left()));
+        let label = gtk::label(name).left();
+        let row = row.with(&label);
+        names = names.list_row(&row);
+        items.push((row, label, name));
     }
+    let items = Rc::new(items);
     let stack = gtk::stack(160).hexpand().vexpand();
     gtk::app::fade(&stack);
     let side = gtk::scroller(&names, false).class("sidebar-pane");
     let split = gtk::app::split_view(&side, &stack, (205.0, 225.0)).class("ashlar-body").vexpand();
     split.ties("show-sidebar", &sections, "active", true);
     split.ties("collapsed", &sections, "visible", false);
-    // Beside another window the list of pages is a drawer.
-    window.while_window("max-width: 740sp", &split, "collapsed", true);
-    // There the buttons are narrower, too, or the words beside them have no room.
-    let (is_narrow, pages) = (split.clone(), stack.clone());
+    // When skinny, shrink the sidebar to icons first; only collapse into the menu drawer when even skinnier.
+    window.while_window_sidebar("max-width: 740sp", &split, (56.0, 56.0));
+    window.while_window("max-width: 520sp", &split, "collapsed", true);
+    // Keep icon-only rows centered with tooltips, and narrow the page controls when there is less room.
+    let update_sidebar = {
+        let (split, side, pages, items) = (split.clone(), side.clone(), stack.clone(), Rc::clone(&items));
+        Rc::new(move || {
+            let collapsed = split.is_drawer();
+            let icons_only = !collapsed && split.sidebar_min_width() < 100.0;
+            side.set_class("icons-only", icons_only);
+            pages.set_class("narrow", collapsed || icons_only);
+            for (row, label, name) in items.iter() {
+                label.show(!icons_only);
+                row.set_halign(if icons_only { gtk::Align::Center } else { gtk::Align::Fill });
+                row.set_tooltip(if icons_only { name } else { "" });
+            }
+        })
+    };
+    let on_collapsed = Rc::clone(&update_sidebar);
     split.on("notify::collapsed", move |_| {
-        pages.set_class("narrow", is_narrow.is_drawer());
+        on_collapsed();
+        true
+    });
+    let on_width = Rc::clone(&update_sidebar);
+    split.on("notify::min-sidebar-width", move |_| {
+        on_width();
         true
     });
 

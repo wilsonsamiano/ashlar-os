@@ -26,6 +26,8 @@ pub mod ember_touch;
 pub mod face;
 pub mod files;
 pub mod film;
+pub mod finger;
+mod finger_tables;
 pub mod games;
 pub mod json;
 pub mod link;

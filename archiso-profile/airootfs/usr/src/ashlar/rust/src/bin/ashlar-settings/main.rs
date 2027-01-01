@@ -27,6 +27,7 @@ mod app;
 mod backups;
 mod changes;
 mod face;
+mod finger;
 mod pages;
 mod sounds;
 mod updates;

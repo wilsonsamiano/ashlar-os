@@ -3,7 +3,7 @@
 use crate::app::{self, Pick, button, group, line, line_above, line_with, main_button, note, switch, text, title};
 use crate::gtk::{self, Align, Fit, Object, Style, app as window};
 use crate::wifi::WifiPanel;
-use crate::{changes, face, updates};
+use crate::{changes, face, finger, updates};
 use ashlar_native::defaults::{self, Choice, KINDS, Kind};
 use ashlar_native::device::Device;
 use ashlar_native::settings::{self, capital};
@@ -693,9 +693,17 @@ pub fn security() -> Object {
     let opened = fields.clone();
     let change = button(if is_set { "Change" } else { "Set PIN" }, move || opened.unfold(!opened.is_unfolded()));
     let (administrators, refresh) = administrators();
+    let faces = line_with("Face", Some(&face), &faces);
+    let pins = line_with("PIN", Some(&state), &change);
+    let unlocking = if ashlar_native::finger::has_reader() {
+        let (text, buttons) = finger::parts();
+        group(&[&faces, &line_with("Finger", Some(&text), &buttons), &pins, &fields])
+    } else {
+        group(&[&faces, &pins, &fields])
+    };
     page()
         .with(&title("Unlocking"))
-        .with(&group(&[&line_with("Face", Some(&face), &faces), &line_with("PIN", Some(&state), &change), &fields]))
+        .with(&unlocking)
         .with(&note(
             "With a PIN, AshlarOS also asks for it, or for your face, before a program or an AI may change the system. Use 6 \
              digits or more.",

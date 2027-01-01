@@ -1,5 +1,5 @@
 //! The lock screen: a curtain with the clock, and a keypad for the PIN below it. Face unlock looks for the
-//! user meanwhile. Started by `ashlar-lock`, which starts it again after a crash.
+//! user meanwhile, and the fingerprint reader waits for a finger. Started by `ashlar-lock`, which starts it again after a crash.
 //!
 //! It uses Wayland's session lock: the compositor itself keeps everything else off the screen, and it stays
 //! locked when this program ends without unlocking. Only a real unlock ends it with 0.
@@ -10,7 +10,7 @@ mod gtk;
 
 use ashlar_native::approve::{self, Answer, Safe};
 use ashlar_native::lock::{self, Entry};
-use ashlar_native::{clock, first_lock, style_files, take_over_lock, tell_first_lock};
+use ashlar_native::{clock, finger, first_lock, style_files, take_over_lock, tell_first_lock};
 use gtk::session::{self, SessionLock};
 use gtk::{Align, Layer, Object, Screen};
 use std::cell::{Cell, RefCell};
@@ -18,6 +18,8 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, ExitCode, Stdio};
 use std::rc::{Rc, Weak};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// Written by `faceunlock enroll`
@@ -25,6 +27,15 @@ const FACE_FILE: &str = "/etc/keyboardpop/face/ashlar.npy";
 const RETRY: &str = "👁 Retry Face Unlock";
 const LOOKING: &str = "👁 Looking for you…";
 const SWIPE: f64 = 70.0;
+/// After so many wrong fingers only the PIN or the face opens it, until it is locked again.
+const MOST_WRONG: usize = 5;
+
+enum Finger {
+    Right,
+    Wrong,
+    /// Nothing is looked for anymore.
+    Ended,
+}
 
 /// The lock screen on one monitor. All of them show the same.
 struct View {
@@ -48,6 +59,10 @@ struct Lock {
     checking: Cell<bool>,
     curtain_is_up: Cell<bool>,
     looking: Cell<bool>,
+    /// The fingerprint reader waits for a finger.
+    feeling: Cell<bool>,
+    finger_wanted: Arc<AtomicBool>,
+    wrong_fingers: Cell<usize>,
     unlocking: Cell<bool>,
 }
 
@@ -86,6 +101,9 @@ impl Lock {
             checking: Cell::new(false),
             curtain_is_up: Cell::new(false),
             looking: Cell::new(false),
+            feeling: Cell::new(false),
+            finger_wanted: Arc::default(),
+            wrong_fingers: Cell::new(0),
             unlocking: Cell::new(false),
         });
         if let Some(session) = &lock.session {
@@ -123,6 +141,8 @@ impl Lock {
         }
         lock.every(5000, Self::show_time);
         lock.look_for_face();
+        lock.feel_for_finger();
+        lock.every(3000, Self::feel_for_finger);
         lock.work(|| approve::ask("pin-wait", ""), |lock, answer| {
             if let Some(Answer::Wait(time)) = answer.and_then(|answer| Answer::read(&answer)) {
                 lock.wait(time);
@@ -343,6 +363,52 @@ impl Lock {
                 view.retry.set_button_text(button);
             });
         });
+    }
+}
+
+impl Lock {
+    // ---- Finger
+
+    /// Has the reader wait for a finger while the screen is lit. Called all the time, as the reader is gone for a moment
+    /// after sleep.
+    fn feel_for_finger(&self) {
+        let is_wanted = finger::is_saved() && !is_dark() && self.wrong_fingers.get() < MOST_WRONG;
+        self.finger_wanted.store(is_wanted, Ordering::Relaxed);
+        if !is_wanted || self.feeling.get() {
+            return;
+        }
+        let me = self.me.clone();
+        let line = gtk::line(move |news| me.upgrade().is_some_and(|lock| {
+            lock.on_finger(news);
+            true
+        }));
+        let Ok(line) = line else { return };
+        self.feeling.set(true);
+        let wanted = self.finger_wanted.clone();
+        std::thread::spawn(move || {
+            let is_right = finger::follow("finger-check", |word, _| {
+                if word == "wrong" {
+                    line.send(Finger::Wrong);
+                }
+                wanted.load(Ordering::Relaxed)
+            });
+            line.send(if is_right { Finger::Right } else { Finger::Ended });
+        });
+    }
+
+    fn on_finger(&self, news: Finger) {
+        match news {
+            Finger::Right => {
+                self.each(|view| view.face.set_text("✓ Fingerprint recognized — Welcome back!"));
+                self.later(160, |lock| lock.unlock());
+            }
+            Finger::Wrong => {
+                self.wrong_fingers.set(self.wrong_fingers.get() + 1);
+                let text = if self.wrong_fingers.get() < MOST_WRONG { "Fingerprint not recognized. Try again" } else { "Too many wrong fingerprints. Enter your PIN" };
+                self.each(|view| view.face.set_text(text));
+            }
+            Finger::Ended => self.feeling.set(false),
+        }
     }
 }
 

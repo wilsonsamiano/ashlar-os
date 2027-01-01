@@ -28,9 +28,10 @@ use std::process::{Child, Command, ExitCode, Stdio};
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::{Duration, Instant, SystemTime};
 
-const USAGE: &str = "Usage: ashlar-approve <pin-check | pin-wait | pin-set | pin-clear | face-check | face-enroll | face-remove | admin-start | admin-state | admin-stop | admin-for-<0|5|15|60|240|lock|always> | forget-approval | step-back>\n\
+const USAGE: &str = "Usage: ashlar-approve <pin-check | pin-wait | pin-set | pin-clear | face-check | face-enroll | face-remove | finger-check | finger-enroll | finger-remove | admin-start | admin-state | admin-stop | admin-for-<0|5|15|60|240|lock|always> | forget-approval | step-back>\n\
     Without a command it is what sudo asks for permission.";
 const FACEUNLOCK: &str = "/usr/local/bin/faceunlock";
+const FINGER: &str = "/usr/local/bin/ashlar-finger";
 const FACE_FILE: &str = "/etc/keyboardpop/face/ashlar.npy";
 const USER: &str = "ashlar";
 const DESKTOP: &str = "/run/user/1000";
@@ -293,15 +294,20 @@ fn for_sudo(safe: &Safe) -> bool {
     allowed
 }
 
-/// Faces open the tablet, so only the PIN allows another one.
-fn change_face(safe: &Safe, command: &str, title: &str) -> ExitCode {
+/// Goes on as this program. Its output and its exit code are the answer.
+fn become_program(words: &[&str]) -> ExitCode {
+    eprintln!("{}", Command::new(words[0]).args(&words[1..]).exec());
+    ExitCode::FAILURE
+}
+
+/// Faces and fingers open the tablet, so only the PIN allows another one.
+fn with_pin(safe: &Safe, title: &str, words: &[&str]) -> ExitCode {
     let request = Request { title: title.into(), asked_by: "Asked by Settings".into(), command: String::new(), note: "Your face is not enough for this.".into(), face: false };
     if safe.is_set() && !ask(safe, &request) {
         println!("Nothing was changed: this needs your PIN.");
         return ExitCode::FAILURE;
     }
-    eprintln!("{}", Command::new(FACEUNLOCK).args([command, USER]).exec());
-    ExitCode::FAILURE
+    become_program(words)
 }
 
 /// Another time that an approval counts for. Programs could ask for it, too, so it needs the PIN each time.
@@ -373,8 +379,12 @@ fn main() -> ExitCode {
         return done(for_sudo(&safe));
     }
     match word.as_str() {
-        "face-enroll" => return change_face(&safe, "enroll", "Add a face that unlocks this tablet?"),
-        "face-remove" => return change_face(&safe, "remove", "Remove the face that unlocks this tablet?"),
+        "face-enroll" => return with_pin(&safe, "Add a face that unlocks this tablet?", &[FACEUNLOCK, "enroll", USER]),
+        "face-remove" => return with_pin(&safe, "Remove the face that unlocks this tablet?", &[FACEUNLOCK, "remove", USER]),
+        "finger-enroll" => return with_pin(&safe, "Add a finger that unlocks this device?", &[FINGER, "enroll"]),
+        "finger-remove" => return with_pin(&safe, "Remove the fingers that unlock this device?", &[FINGER, "remove"]),
+        // For the lock screen only: a finger does not count for administrator rights (Wilson, 2026-12-31).
+        "finger-check" => return become_program(&[FINGER, "verify"]),
         "pin-wait" => {
             println!("{}", Answer::Wait(safe.wait(SystemTime::now())).line());
             return ExitCode::SUCCESS;

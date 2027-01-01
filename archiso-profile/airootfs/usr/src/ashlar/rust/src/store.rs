@@ -42,6 +42,7 @@ const OWN_APPS: &str = r##"[
 {"id":"emberos","name":"Ember OS","category":"Gaming","backend":"builtin","pkg":"ember","desc":"Launcher for retro games","cmd":"/usr/local/bin/ashlar-games launch ember","glyph":"🎮","color":"#c84020","icon_name":"/usr/share/ashlar/icons/app-ember.svg"},
 {"id":"felt-solitaire","name":"Felt Solitaire","category":"My Apps","backend":"builtin","pkg":"felt-solitaire","desc":"Classic Klondike solitaire, with a daily deal","cmd":"ashlar-play solitaire","glyph":"♠","color":"#0b5d2c","icon_name":"/usr/share/ashlar/icons/web-felt-solitaire.svg"},
 {"id":"tic-tac-toe","name":"Tic-Tac-Toe","category":"My Apps","backend":"builtin","pkg":"tic-tac-toe","desc":"Against the device, or for two players","cmd":"ashlar-play tic-tac-toe","glyph":"⭕","color":"#1e293b","icon_name":"/usr/share/ashlar/icons/web-tic-tac-toe.png"},
+{"id":"ashlar-player","name":"Player","category":"Media","backend":"builtin","pkg":"ashlar-player","desc":"Your music, videos and internet radio","cmd":"ashlar-player","glyph":"▶","color":"#2b5a66","icon_name":"/usr/share/ashlar/icons/app-player.svg"},
 {"id":"mpv","name":"mpv","category":"Media","backend":"pacman","pkg":"mpv","desc":"Light video and music player","cmd":"mpv --player-operation-mode=pseudo-gui","glyph":"🎬","color":"#4a154b","icon_name":"mpv"},
 {"id":"imv","name":"imv","category":"Media","backend":"pacman","pkg":"imv","desc":"Light picture viewer","cmd":"imv","glyph":"🖼","color":"#0f766e","icon_name":"image-viewer"}
 ]"##;

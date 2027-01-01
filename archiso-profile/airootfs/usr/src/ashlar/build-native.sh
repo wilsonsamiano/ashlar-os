@@ -32,7 +32,7 @@ verify_baseline_isa() {
 mkdir -p "$OUT_DIR"
 
 # The Rust programs, in rust/src/bin. They use nothing but Rust's own library, so this needs no internet.
-RUST_PROGRAMS=(ashlar-gestures ashlar-palm ashlar-toplevel ashlar-autobrightness ashlar-nightlight ashlar-autorotate ashlar-shell-host ashlar-lock-screen ashlar-lock-first ashlar-approve ashlar-sign ashlar-theme ashlar-wallpaper ashlar-wallpaper-video ashlar-open ashlar-settings ashlar-store ashlar-ai ashlar-webapp ashlar-games ashlar-ctl ashlar-agents ashlar-timesync ashlar-disk ashlar-changes ashlar-sync-repo faceunlock ashlar-finger ashlar-stand-in ashlar-installer ashlar-pkg-install ashlar-play ashlar-tools ashlar-files ashlar-terminal ashlar-pictures ashlar-link ashlar-link-window ashlar-backup ashlar-rest airborne-mcp airborne-web)
+RUST_PROGRAMS=(ashlar-gestures ashlar-palm ashlar-toplevel ashlar-autobrightness ashlar-nightlight ashlar-autorotate ashlar-shell-host ashlar-lock-screen ashlar-lock-first ashlar-approve ashlar-sign ashlar-theme ashlar-wallpaper ashlar-wallpaper-video ashlar-open ashlar-settings ashlar-store ashlar-ai ashlar-webapp ashlar-games ashlar-ctl ashlar-agents ashlar-timesync ashlar-disk ashlar-changes ashlar-sync-repo faceunlock ashlar-finger ashlar-stand-in ashlar-installer ashlar-pkg-install ashlar-play ashlar-tools ashlar-files ashlar-terminal ashlar-pictures ashlar-player ashlar-link ashlar-link-window ashlar-backup ashlar-rest airborne-mcp airborne-web)
 # The other names of ashlar-open. Each opens the screen that it is named after.
 SCREENS=(ashlar-home ashlar-rail ashlar-switcher ashlar-cascade ashlar-prism-bar ashlar-start ashlar-search ashlar-clipboard ashlar-blackout airborne-voice)
 

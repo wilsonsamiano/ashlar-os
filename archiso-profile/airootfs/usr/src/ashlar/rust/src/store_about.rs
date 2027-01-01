@@ -80,6 +80,20 @@ const ABOUT: &[About] = &[
         "",
     ),
     app(
+        "ashlar-player",
+        "Wilson Samiano",
+        "https://github.com/wilsonsamiano/ashlar-os",
+        "Plays your music, your videos and internet radio. Made after the music and video players of Ember OS.\n\n\
+         • Albums with their covers, artists, genres, folders and playlists\n\
+         • Plays albums without a gap, and shuffles songs or whole albums\n\
+         • Goes on with a video where you stopped, with chapters and subtitles\n\
+         • Tap twice at the side of a video for 10 seconds back or on\n\
+         • Sleep timer, stars, and lists of what you hear most\n\n\
+         Songs belong into the folder Music and videos into Videos, also on a memory card. It plays with mpv, which has to stay \
+         installed.",
+        "",
+    ),
+    app(
         "ashlar-files",
         "Wilson Samiano",
         "https://github.com/wilsonsamiano/ashlar-os",

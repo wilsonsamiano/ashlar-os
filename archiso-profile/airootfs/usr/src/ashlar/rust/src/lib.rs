@@ -43,6 +43,7 @@ pub mod notes;
 pub mod os_changes;
 pub mod palm;
 pub mod pictures;
+pub mod player;
 pub mod png;
 pub mod power;
 pub mod recipes;

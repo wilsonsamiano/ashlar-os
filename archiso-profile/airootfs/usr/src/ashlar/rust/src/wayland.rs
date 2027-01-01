@@ -172,6 +172,45 @@ impl Connection {
     }
 }
 
+/// Tells the desktop that somebody is watching, so that the screen stays on, for as long as this is kept. GTK 4.24 has a
+/// call for this, but tells Wayfire nothing.
+pub struct Awake {
+    _desktop: Connection,
+}
+
+impl Awake {
+    pub fn new() -> Option<Self> {
+        let mut desktop = Connection::open()?;
+        let done = desktop.new_id();
+        desktop.send(DISPLAY, 0, &numbers(&[done]));
+        let (mut surfaces, mut manager) = (None, None);
+        'all: loop {
+            for (object, event, content) in desktop.receive()? {
+                if object == done {
+                    break 'all;
+                }
+                let mut content = reader(&content);
+                if (object, event) == (REGISTRY, 0)
+                    && let (Some(name), Some(interface)) = (content.number(), content.text())
+                {
+                    match interface.as_str() {
+                        "wl_compositor" => surfaces = Some(name),
+                        "zwp_idle_inhibit_manager_v1" => manager = Some(name),
+                        _ => {}
+                    }
+                }
+            }
+        }
+        let surfaces = desktop.bind(surfaces?, "wl_compositor", 1);
+        let manager = desktop.bind(manager?, "zwp_idle_inhibit_manager_v1", 1);
+        // It is asked for a surface, which needs no content.
+        let (surface, asked) = (desktop.new_id(), desktop.new_id());
+        desktop.send(surfaces, 0, &numbers(&[surface]));
+        desktop.send(manager, 1, &numbers(&[asked, surface]));
+        Some(Self { _desktop: desktop })
+    }
+}
+
 pub fn reader(content: &[u8]) -> Reader<'_> {
     Reader(content)
 }

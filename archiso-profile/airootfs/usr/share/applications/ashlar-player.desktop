@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Player
+Comment=Music, videos and internet radio
+Exec=ashlar-player %F
+Icon=/usr/share/ashlar/icons/app-player.svg
+Categories=AudioVideo;Audio;Video;Player;
+Keywords=music;video;film;movie;song;album;radio;mp3;mp4;media;
+MimeType=audio/mpeg;audio/mp4;audio/x-m4a;audio/aac;audio/flac;audio/x-flac;audio/ogg;audio/x-vorbis+ogg;audio/x-opus+ogg;audio/opus;audio/wav;audio/x-wav;audio/vnd.wave;audio/x-ms-wma;audio/x-aiff;audio/x-mpegurl;audio/mpegurl;audio/x-scpls;video/mp4;video/x-matroska;video/webm;video/quicktime;video/x-msvideo;video/mpeg;video/ogg;video/3gpp;video/mp2t;video/x-ms-wmv;video/x-flv;video/x-m4v;video/x-ogm+ogg;
+StartupWMClass=com.ashlar.Player

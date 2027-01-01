@@ -1,0 +1,36 @@
+/* The player. The colors are those of the theme. */
+
+.player-tabs { padding: 8px 12px; }
+.player-tabs button { min-height: 32px; padding: 2px 14px; }
+.player-head { padding: 2px 14px 8px; }
+.player-cells { background: none; padding: 0 8px 10px; }
+.player-cells > child { padding: 0; border-radius: 10px; }
+.player-cells > child:selected { background: none; box-shadow: none; }
+.player-cells > child:hover { background-color: alpha(currentColor, 0.08); }
+.player-line { padding: 5px 4px 5px 8px; }
+.player-cell { padding: 10px 6px; }
+.player-cells .plays label:first-child { color: @accent_color; font-weight: 700; }
+.player-cover { border-radius: 8px; background-color: alpha(currentColor, 0.10); }
+.player-empty { font-size: 16px; opacity: 0.78; margin: 0 24px; }
+
+.player-small { padding: 6px 10px; }
+.player-small button { padding: 4px 8px; min-height: 40px; min-width: 32px; }
+.player-small-all { border-top: 1px solid alpha(currentColor, 0.14); background-color: alpha(currentColor, 0.05); }
+.player-small-all progressbar trough, .player-small-all progressbar progress { min-height: 3px; border: none; border-radius: 0; }
+
+.player-stage.whole { background-color: #000000; }
+.player-song { padding: 18px 20px 6px; }
+.player-now-cover { margin-bottom: 12px; }
+.player-about { font-size: 16px; }
+.player-controls { padding: 6px 10px 12px; }
+.player-controls button { min-width: 26px; min-height: 42px; padding: 2px 4px; border-radius: 99px; }
+.player-controls button.player-play { min-width: 44px; min-height: 54px; }
+.player-controls button.on { color: @accent_color; }
+.player-controls.floating { margin: 0 14px 14px; padding: 8px 14px 10px; border-radius: 14px; background-color: alpha(@window_bg_color, 0.90); border: 1px solid alpha(currentColor, 0.18); }
+.player-time { font-size: 13px; font-feature-settings: "tnum"; min-width: 44px; }
+.player-menu { padding: 4px; min-width: 210px; }
+.player-menu.wide { min-width: 290px; }
+.player-menu button.flat { min-height: 38px; padding: 2px 12px; }
+.player-stars button { min-width: 38px; padding: 0; font-size: 20px; color: @accent_color; }
+.player-words { font-weight: 600; margin: 0 2px; }
+toast { margin-bottom: 140px; }

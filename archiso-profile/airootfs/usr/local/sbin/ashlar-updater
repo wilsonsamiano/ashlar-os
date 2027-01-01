@@ -29,7 +29,7 @@ remove_app() {
         ember) rm -rf /opt/emberos ;;
         airborne) rm -rf /usr/share/ashlar/voice ;;
         felt-solitaire | tic-tac-toe) ;; # Both are one small program, which stays.
-        calculator | notepad | ashlar-files | ashlar-pictures | ashlar-terminal) ;; # These are small as well.
+        calculator | notepad | ashlar-files | ashlar-pictures | ashlar-player | ashlar-terminal) ;; # These are small as well.
         *) echo "Unknown app: $1" >&2; return 1 ;;
     esac
     is_removed "$1" || echo "$1" >> "$REMOVED"

@@ -29,6 +29,7 @@ A multipurpose, **touch-first** Arch Linux OS, made on and for the **Surface Go 
   - **Calculator and Notepad (`ashlar-tools`)**: sums, functions, up to four graphs and a table of values; and a plain text editor that never loses a file.
   - **Ashlar Files (`ashlar-files`)**: a file manager of our own: copy, move, rename and search, a trash that gives everything back, Undo, USB drives, and pictures of your photos.
   - **Ashlar Terminal (`ashlar-terminal`)**: a terminal of our own in frosted glass: tabs, hold a finger on a word to choose and copy it, two fingers for larger letters, links, and Day and Night Mode.
+  - **Player (`ashlar-player`)**: music, videos and internet radio in one app, after the players of Ember OS: album covers, playlists, no gap between songs, sleep timer; videos go on where you stopped, with chapters and subtitles.
   - **Pictures (`ashlar-pictures`)**: a picture viewer made for fingers: swipe for the next one, pinch or tap twice to come closer, turn, full screen, copy, use as the background, and a trash with Undo.
   - **Ashlar App Installer (`ashlar-pkg-install`)**: tap any downloaded `.AppImage`, `.flatpakref`, `.pkg.tar.zst`, or `.tar.gz` from Brave Downloads or Files to install it in one tap, with a tile on Home if you like.
   - **LocalSend (`localsend`)**: baked directly into the OS for offline Wi-Fi file sharing with iPhone, Android, macOS, and Linux.

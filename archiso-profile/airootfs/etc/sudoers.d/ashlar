@@ -15,4 +15,4 @@ ashlar ALL=(root) NOPASSWD: /usr/bin/touch /var/lib/ashlar/timezone-set
 ashlar ALL=(root) NOPASSWD: /usr/bin/tee /sys/bus/hid/drivers/hid-multitouch/unbind, /usr/bin/tee /sys/bus/hid/drivers/hid-multitouch/bind
 ashlar ALL=(root) NOPASSWD: /usr/local/sbin/ashlar-updater ^(check|list|prepare)$
 # These ask for the PIN themselves.
-ashlar ALL=(root) NOPASSWD: /usr/local/bin/ashlar-approve ^(pin-(check|wait|set|clear)|face-(check|enroll|remove)|admin-(start|state|stop)|admin-for-(0|5|15|60|240|lock|always)|forget-approval)$
+ashlar ALL=(root) NOPASSWD: /usr/local/bin/ashlar-approve ^(pin-(check|wait|set|clear)|face-(check|enroll|remove)|finger-(check|enroll|remove)|admin-(start|state|stop)|admin-for-(0|5|15|60|240|lock|always)|forget-approval)$

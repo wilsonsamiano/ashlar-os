@@ -903,10 +903,44 @@ fn opener(kind: &'static Kind, choice: &Choice) -> Object {
 /// The bar of one limit with its words, which change with the time
 type Shown = (Limit, Object);
 
-fn limit_line(app: &str, limit: &Limit) -> (Object, Object) {
+/// Saved order of AI limits in settings.json
+fn load_limits_order() -> (String, Vec<String>) {
+    let saved = settings::load();
+    let sort = match saved.text("limits_sort") {
+        limits::SORT_MANUAL => limits::SORT_MANUAL,
+        _ => limits::SORT_RESET,
+    };
+    let order = saved
+        .get("limits_order")
+        .map(|list| {
+            list.list()
+                .iter()
+                .filter_map(|item| match item {
+                    Json::Text(text) => Some(text.clone()),
+                    _ => None,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    (sort.to_string(), order)
+}
+
+fn save_limits_order(order: &[String]) {
+    let json = Json::List(order.iter().cloned().map(Json::Text).collect());
+    settings::save("limits_order", json);
+}
+
+fn limit_line(app: &str, limit: &Limit, move_controls: Option<Object>) -> (Object, Object) {
     let (words, bar) = (note(""), gtk::meter());
     bar.set_meter(limit.used);
-    (line_above(&limit.name(app), &words, &bar), words)
+    let line = match move_controls {
+        Some(controls) => {
+            let heading = gtk::row(8).with(&text(&limit.name(app)).class("line-name").hexpand()).with(&controls);
+            gtk::column(4).class("line").with(&heading).with(&words).with(&bar)
+        }
+        None => line_above(&limit.name(app), &words, &bar),
+    };
+    (line, words)
 }
 
 /// How much of each subscription is used, and when it starts again. The AIs are only asked while this can be seen.
@@ -914,13 +948,111 @@ fn ai_limits() -> Object {
     const ASK_AGAIN: i64 = 180;
     let place = gtk::column(0);
     let state = note("Asking your AI apps…");
-    let whole = gtk::column(14).with(&title("Your Limits")).with(&state).with(&place);
+    let (initial_sort, initial_order) = load_limits_order();
+    let sort_mode = Rc::new(RefCell::new(initial_sort.clone()));
+    let manual_order = Rc::new(RefCell::new(initial_order));
     let on_screen = Rc::new(Cell::new(false));
     // When they were asked, what they said, and what shows it
     let asked = Rc::new(Cell::new(0));
     let shown: Rc<RefCell<(Option<Vec<Account>>, Option<Object>, Vec<Shown>)>> = Rc::default();
     let write = |lines: &[Shown]| lines.iter().for_each(|(limit, words)| words.set_text(&limit.about(clock::seconds())));
-    let (seen, list) = (on_screen.clone(), place.clone());
+
+    let draw: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::default();
+    let draw_fn: Rc<dyn Fn()> = {
+        let (list, shown, sort_mode, manual_order, draw_ref) =
+            (place.clone(), shown.clone(), sort_mode.clone(), manual_order.clone(), draw.clone());
+        Rc::new(move || {
+            let mut shown_mut = shown.borrow_mut();
+            let Some(found) = shown_mut.0.clone() else { return };
+            if let Some(old) = shown_mut.1.take() {
+                list.take_out(&old);
+            }
+            let mode = sort_mode.borrow().clone();
+            let order = manual_order.borrow().clone();
+            let entries = limits::ordered(&found, &mode, &order);
+            let keys: Vec<String> = entries.iter().map(|(app, limit)| limit.name(app)).collect();
+            let count = entries.len();
+            let is_manual = mode == limits::SORT_MANUAL;
+            let (mut lines, mut texts) = (Vec::new(), Vec::new());
+            for (index, (app, limit)) in entries.into_iter().enumerate() {
+                let controls = is_manual.then(|| {
+                    let up = gtk::icon_button("go-up-symbolic").class("flat").tooltip("Move up");
+                    let down = gtk::icon_button("go-down-symbolic").class("flat").tooltip("Move down");
+                    up.enable(index > 0);
+                    down.enable(index + 1 < count);
+                    let (keys_up, order_up, draw_up) = (keys.clone(), manual_order.clone(), draw_ref.clone());
+                    let up = app::on_click(up, move || {
+                        if index > 0 {
+                            let mut next = keys_up.clone();
+                            next.swap(index, index - 1);
+                            save_limits_order(&next);
+                            *order_up.borrow_mut() = next;
+                            if let Some(redraw) = draw_up.borrow().as_ref().cloned() {
+                                redraw();
+                            }
+                        }
+                    });
+                    let (keys_down, order_down, draw_down) = (keys.clone(), manual_order.clone(), draw_ref.clone());
+                    let down = app::on_click(down, move || {
+                        if index + 1 < keys_down.len() {
+                            let mut next = keys_down.clone();
+                            next.swap(index, index + 1);
+                            save_limits_order(&next);
+                            *order_down.borrow_mut() = next;
+                            if let Some(redraw) = draw_down.borrow().as_ref().cloned() {
+                                redraw();
+                            }
+                        }
+                    });
+                    gtk::row(2).with(&up).with(&down)
+                });
+                let (line, words) = limit_line(app, limit, controls);
+                lines.push(line);
+                texts.push((limit.clone(), words));
+            }
+            for account in &found {
+                if account.limits.is_none() {
+                    lines.push(fact(account.app, &note("It did not say. Open it and type /usage. You may have to sign in there first.")));
+                }
+            }
+            write(&texts);
+            if !lines.is_empty() {
+                let new = group(&lines.iter().collect::<Vec<_>>());
+                list.clone().with(&new);
+                shown_mut.1 = Some(new);
+            }
+            shown_mut.2 = texts;
+        })
+    };
+    *draw.borrow_mut() = Some(draw_fn.clone());
+
+    let pick_sort = sort_mode.clone();
+    let pick_order = manual_order.clone();
+    let pick_shown = shown.clone();
+    let pick_draw = draw_fn.clone();
+    let order_pick = Pick::new(
+        &[(limits::SORT_RESET, "Soonest reset"), (limits::SORT_MANUAL, "Manual")],
+        &initial_sort,
+        move |chosen| {
+            settings::save("limits_sort", chosen);
+            *pick_sort.borrow_mut() = chosen.to_string();
+            if chosen == limits::SORT_MANUAL && pick_order.borrow().is_empty() {
+                if let Some(found) = pick_shown.borrow().0.as_ref() {
+                    let seed: Vec<String> = limits::ordered(found, limits::SORT_RESET, &[])
+                        .into_iter()
+                        .map(|(app, limit)| limit.name(app))
+                        .collect();
+                    save_limits_order(&seed);
+                    *pick_order.borrow_mut() = seed;
+                }
+            }
+            pick_draw();
+        },
+    );
+    let header = gtk::row(12).with(&title("Your Limits").hexpand()).with(&order_pick.list.clone().valign(Align::Center));
+    let whole = gtk::column(14).with(&header).with(&state).with(&place);
+
+    let seen = on_screen.clone();
     let refresh = Rc::new(move || {
         if !seen.get() {
             return;
@@ -930,37 +1062,17 @@ fn ai_limits() -> Object {
             return;
         }
         asked.set(clock::seconds());
-        let (list, state, shown) = (list.clone(), state.clone(), shown.clone());
+        let (state, shown, draw_fn) = (state.clone(), shown.clone(), draw_fn.clone());
         gtk::in_background(limits::ask, move |found: Vec<Account>| {
             state.set_text(match found.is_empty() {
                 true => "Claude, Antigravity and Grok show here how much is used once they are installed.",
                 false => "Your use on all devices counts. Looking here uses nothing.",
             });
-            let mut shown = shown.borrow_mut();
-            if shown.0.as_ref() == Some(&found) {
+            if shown.borrow().0.as_ref() == Some(&found) {
                 return;
             }
-            if let Some(old) = shown.1.take() {
-                list.take_out(&old);
-            }
-            let (mut lines, mut texts) = (Vec::new(), Vec::new());
-            for account in &found {
-                for limit in account.limits.iter().flatten() {
-                    let (line, words) = limit_line(account.app, limit);
-                    lines.push(line);
-                    texts.push((limit.clone(), words));
-                }
-                if account.limits.is_none() {
-                    lines.push(fact(account.app, &note("It did not say. Open it and type /usage. You may have to sign in there first.")));
-                }
-            }
-            write(&texts);
-            if !lines.is_empty() {
-                let new = group(&lines.iter().collect::<Vec<_>>());
-                list.clone().with(&new);
-                shown.1 = Some(new);
-            }
-            (shown.0, shown.2) = (Some(found), texts);
+            shown.borrow_mut().0 = Some(found);
+            draw_fn();
         });
     });
     let (seen, again) = (on_screen.clone(), refresh.clone());

@@ -165,6 +165,33 @@ fn from_grok(answer: &str, _: i64) -> Option<Vec<Limit>> {
     Some(vec![Limit { models: String::new(), used, resets: utc(answer.text("resetsAt")), lasts }])
 }
 
+/// How to order the limits in Settings -> Apps & AI -> Your Limits
+pub const SORT_RESET: &str = "reset";
+pub const SORT_MANUAL: &str = "manual";
+
+/// Flattens `accounts` into `(app, limit)` entries ordered by soonest reset, or by `manual` key order.
+pub fn ordered<'a>(accounts: &'a [Account], sort: &str, manual: &[String]) -> Vec<(&'a str, &'a Limit)> {
+    let mut entries: Vec<(&'a str, &'a Limit)> = accounts
+        .iter()
+        .flat_map(|account| account.limits.iter().flatten().map(move |limit| (account.app, limit)))
+        .collect();
+    // Always break ties (and order new entries) by soonest reset, then shorter window, then name.
+    entries.sort_by(|(app_a, a), (app_b, b)| {
+        let reset_key = |limit: &Limit| (limit.resets.is_none(), limit.resets.unwrap_or(i64::MAX));
+        reset_key(a)
+            .cmp(&reset_key(b))
+            .then_with(|| a.lasts.cmp(&b.lasts))
+            .then_with(|| a.name(app_a).cmp(&b.name(app_b)))
+    });
+    if sort == SORT_MANUAL && !manual.is_empty() {
+        entries.sort_by_key(|(app, limit)| {
+            let key = limit.name(app);
+            manual.iter().position(|name| name == &key).unwrap_or(usize::MAX)
+        });
+    }
+    entries
+}
+
 // ---- In words
 
 impl Limit {
@@ -290,5 +317,51 @@ mod tests {
         one.resets = None;
         assert_eq!(one.about(NOW), "Used up. The time starts with your next message.");
         assert_eq!([how_long(20), how_long(DAY + 60), how_long(3 * DAY + 5 * HOUR)], ["1 min", "1 day 0 h", "3 days 5 h"]);
+    }
+
+    #[test]
+    fn orders_by_reset_or_manual() {
+        let accounts = vec![
+            Account {
+                app: "Claude",
+                limits: Some(vec![
+                    limit("", 0.6, Some("2027-01-04T11:00:00Z"), WEEK),
+                    limit("", 0.2, Some("2027-01-01T08:10:00Z"), FIVE_HOURS),
+                    limit("Opus", 0.0, None, WEEK),
+                ]),
+            },
+            Account {
+                app: "Antigravity",
+                limits: Some(vec![
+                    limit("Gemini", 0.1, Some("2027-01-01T07:00:00Z"), FIVE_HOURS),
+                    limit("Claude and GPT", 1.0, Some("2027-01-03T21:54:06Z"), WEEK),
+                ]),
+            },
+            Account { app: "Grok", limits: None },
+        ];
+        let names = |sort, manual: &[String]| -> Vec<String> {
+            ordered(&accounts, sort, manual).into_iter().map(|(app, limit)| limit.name(app)).collect()
+        };
+        assert_eq!(
+            names(SORT_RESET, &[]),
+            vec![
+                "Antigravity · Gemini · 5 hours",
+                "Claude · 5 hours",
+                "Antigravity · Claude and GPT · Week",
+                "Claude · Week",
+                "Claude · Opus · Week",
+            ]
+        );
+        let manual = vec!["Claude · Week".into(), "Claude · 5 hours".into()];
+        assert_eq!(
+            names(SORT_MANUAL, &manual),
+            vec![
+                "Claude · Week",
+                "Claude · 5 hours",
+                "Antigravity · Gemini · 5 hours",
+                "Antigravity · Claude and GPT · Week",
+                "Claude · Opus · Week",
+            ]
+        );
     }
 }

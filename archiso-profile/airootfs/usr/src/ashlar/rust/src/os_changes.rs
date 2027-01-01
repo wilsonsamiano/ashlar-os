@@ -393,7 +393,7 @@ fn report(changes: &[&Change], commit: &str, packages: &[String]) -> Result<Stri
     let (kept, sent): (Vec<&Change>, Vec<&Change>) = changes.iter().partition(|change| change.skipped.is_some());
     let commit = if commit.is_empty() { "unknown" } else { commit };
     let mut text = format!(
-        "AshlarOS changes made on the tablet\nMade from AshlarOS version: {commit}\nSaved: {}\n\nFiles in this list:\n",
+        "AshlarOS changes made on the device\nMade from AshlarOS version: {commit}\nSaved: {}\n\nFiles in this list:\n",
         clock::text("%Y-%m-%d"),
     );
     sent.iter().for_each(|change| text += &format!("  {:8} /{}\n", change.kind.name(), change.path));
@@ -405,7 +405,7 @@ fn report(changes: &[&Change], commit: &str, packages: &[String]) -> Result<Stri
         kept.iter().for_each(|change| text += &format!("  /{}: {}\n", change.path, change.skipped.as_deref().unwrap_or_default()));
     }
     if !packages.is_empty() {
-        text += &format!("\nPackages added on the tablet:\n  {}\n", packages.join(" "));
+        text += &format!("\nPackages added on the device:\n  {}\n", packages.join(" "));
     }
     text.push('\n');
     if !sent.is_empty() {
@@ -481,7 +481,7 @@ fn base(root: &Path, commit: &str, address: &str, place: &Path) -> Result<PathBu
     if !commit.is_empty() && fs::read_to_string(kept.join("commit")).is_ok_and(|text| text.trim() == commit) {
         return Ok(kept);
     }
-    let unknown = "It is not known which AshlarOS version this tablet came from. Run Update AshlarOS once first.";
+    let unknown = "It is not known which AshlarOS version this device came from. Run Update AshlarOS once first.";
     if commit.len() != 40 || !commit.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err(unknown.into());
     }

@@ -193,7 +193,7 @@ impl Places {
         match game {
             Game::Brightguard => {
                 let release = fetch_json(&format!("{}/tags/brightguard", self.releases))?;
-                let (number, file) = newest_brightguard(&release).ok_or("there is no Brightguard for this tablet in its release")?;
+                let (number, file) = newest_brightguard(&release).ok_or("there is no Brightguard for this device in its release")?;
                 say(&format!("==> Downloading build {number}..."));
                 let new = place.0.join("brightguard");
                 download_telling(file, &new, tell)?;
@@ -203,7 +203,7 @@ impl Places {
             }
             Game::Ember => {
                 let releases = fetch_json(&format!("{}?per_page=15", self.releases))?;
-                let file = newest_ember(&releases).ok_or("there is no Ember OS for this tablet in its releases")?;
+                let file = newest_ember(&releases).ok_or("there is no Ember OS for this device in its releases")?;
                 say(&format!("==> Downloading {}...", file.text("name")));
                 let packed = place.0.join("ember.tar.gz");
                 download_telling(file, &packed, tell)?;

@@ -96,7 +96,7 @@ const ABOUT: &[About] = &[
         "felt-solitaire",
         "Wilson Samiano",
         "https://github.com/wilsonsamiano/felt-solitaire",
-        "Classic Klondike solitaire, made for this tablet.\n\n\
+        "Classic Klondike solitaire, made for this device.\n\n\
          • Drag a card, or tap it to send it where it fits\n\
          • Draw one card or three\n\
          • A daily deal that is the same for everybody that day\n\
@@ -109,7 +109,7 @@ const ABOUT: &[About] = &[
         "tic-tac-toe",
         "Wilson Samiano",
         "https://github.com/wilsonsamiano/tic-tac-toe",
-        "Three in a row, against the tablet or with somebody next to you.\n\n\
+        "Three in a row, against the device or with somebody next to you.\n\n\
          • Three levels, from easy to unbeatable\n\
          • Two players on one tablet\n\
          • Keeps the score\n\
@@ -145,7 +145,7 @@ const ABOUT: &[About] = &[
          guns, shields, shots that follow their target, and more.\n\n\
          • Two thumb sticks on the screen: the left one moves, the right one aims\n\
          • Also with a keyboard and mouse, or a controller\n\
-         • Keeps your best scores on this tablet",
+         • Keeps your best scores on this device",
         "Internet when it opens.",
     ),
     app(
@@ -186,7 +186,7 @@ const ABOUT: &[About] = &[
          their skills together, six places to explore, and animals to ride.\n\n\
          • Alone, it needs no network\n\
          • Together, one player holds the world and the others on the same network join it. There is no server\n\
-         • Your character is saved on your own tablet and comes along into a friend's world\n\
+         • Your character is saved on your own device and comes along into a friend's world\n\
          • Play with your fingers, a keyboard or a controller",
         "It is downloaded the first time you open it.",
     ),
@@ -242,7 +242,7 @@ const ABOUT: &[About] = &[
         "airborne",
         "Wilson Samiano",
         "https://github.com/wilsonsamiano/ashlar-os",
-        "Talk to your tablet. Airborne turns what you say into text on the tablet itself, and gives it to an AI you already \
+        "Talk to your device. Airborne turns what you say into text on the device itself, and gives it to an AI you already \
          have an account with, which can also do things on the screen for you.\n\n\
          • It listens only after a tap, unless you switch on Hands-free\n\
          • It never listens while the tablet is locked\n\
@@ -333,7 +333,7 @@ const ABOUT: &[About] = &[
         "devin-desktop",
         "Cognition",
         "https://devin.ai/desktop",
-        "The code editor that used to be called Windsurf. Start agents on the tablet or in the cloud, follow them from one \
+        "The code editor that used to be called Windsurf. Start agents on the device or in the cloud, follow them from one \
          place, and look over their work.",
         ACCOUNT,
     ),
@@ -349,17 +349,17 @@ const ABOUT: &[About] = &[
         "msty",
         "Msty",
         "https://msty.ai/",
-        "Chat with AI models from many providers, or with models that run on the tablet, and compare their answers side by \
+        "Chat with AI models from many providers, or with models that run on the device, and compare their answers side by \
          side.",
-        "A key of an AI provider, or room for a model. Models on this tablet have to be small, and are slow.",
+        "A key of an AI provider, or room for a model. Models on this device have to be small, and are slow.",
     ),
     app(
         "anythingllm",
         "Mintplex Labs",
         "https://anythingllm.com/",
         "Ask questions about your own documents. Add files or web pages to a workspace, and the AI answers from them. It can \
-         work with models on the tablet or with online ones.",
-        "About 2.8 GB of room. Models on this tablet have to be small, and are slow.",
+         work with models on the device or with online ones.",
+        "About 2.8 GB of room. Models on this device have to be small, and are slow.",
     ),
     // ---- AI tools in the terminal
     app(
@@ -445,7 +445,7 @@ const ABOUT: &[About] = &[
         "jules",
         "Google",
         "https://jules.google/",
-        "Hands coding jobs to Google Jules, which works on them in the cloud, so the tablet stays free. You look over the \
+        "Hands coding jobs to Google Jules, which works on them in the cloud, so the device stays free. You look over the \
          result when it is done.",
         "A Google account, a project on GitHub, and internet.",
     ),
@@ -526,7 +526,7 @@ const ABOUT: &[About] = &[
         "nanocoder",
         "Nano Collective",
         "https://github.com/Nano-Collective/nanocoder",
-        "An open coding agent made by a community instead of a company. Your code stays on your tablet, and you bring your own \
+        "An open coding agent made by a community instead of a company. Your code stays on your device, and you bring your own \
          model, online or on your own computer.",
         ANY_AI,
     ),
@@ -570,7 +570,7 @@ const ABOUT: &[About] = &[
         "openclaw",
         "The OpenClaw project",
         "https://openclaw.ai/",
-        "A personal assistant that you write to from the chat apps you already use, and that does things on this tablet for \
+        "A personal assistant that you write to from the chat apps you already use, and that does things on this device for \
          you.\n\n\
          It can read files and run commands by itself. Be careful about who can write to it, and what you give it access to.",
         ANY_AI,
@@ -580,8 +580,8 @@ const ABOUT: &[About] = &[
         "ryoppippi",
         "https://ccusage.com/",
         "Shows how much your coding agents have used, by day, month or conversation. It reads the records they keep on the \
-         tablet.",
-        "A coding agent that you have used on this tablet, such as Claude Code.",
+         device.",
+        "A coding agent that you have used on this device, such as Claude Code.",
     ),
     app(
         "codex",
@@ -615,30 +615,30 @@ const ABOUT: &[About] = &[
         "llmfit",
         "Alex Jones",
         "https://github.com/AlexsJones/llmfit",
-        "Looks at the memory and processor of the tablet, and says which AI models can run on it and how well.",
+        "Looks at the memory and processor of the device, and says which AI models can run on it and how well.",
         "",
     ),
     app(
         "llama-cpp",
         "The ggml project",
         "https://github.com/ggml-org/llama.cpp",
-        "Runs AI language models on the tablet itself, without internet.",
-        "A model file (GGUF), which you download yourself. Only small models fit this tablet, and they are slow.",
+        "Runs AI language models on the device itself, without internet.",
+        "A model file (GGUF), which you download yourself. Only small models fit this device, and they are slow.",
     ),
     app(
         "whisper-cpp",
         "The ggml project",
         "https://github.com/ggml-org/whisper.cpp",
-        "Turns recorded speech into text on the tablet itself, without internet. Airborne uses the same engine.",
-        "A model file, which you download yourself. The smallest ones are best for this tablet.",
+        "Turns recorded speech into text on the device itself, without internet. Airborne uses the same engine.",
+        "A model file, which you download yourself. The smallest ones are best for this device.",
     ),
     app(
         "ollama",
         "Ollama",
         "https://ollama.com/",
-        "Downloads AI models and runs them on the tablet, without sending your questions anywhere. Other apps can use its \
+        "Downloads AI models and runs them on the device, without sending your questions anywhere. Other apps can use its \
          models, too.",
-        "Room for the models. Only small ones fit this tablet, and they are slow.",
+        "Room for the models. Only small ones fit this device, and they are slow.",
     ),
     // ---- Arch packages without a page on Flathub
     app(
@@ -653,7 +653,7 @@ const ABOUT: &[About] = &[
         "mangohud",
         "The MangoHud project",
         "https://github.com/flightlessmango/MangoHud",
-        "Shows frames per second, temperature, and how busy the tablet is, in a corner of a game.",
+        "Shows frames per second, temperature, and how busy the device is, in a corner of a game.",
         "A game to show it in, for example from Steam.",
     ),
     app(
@@ -668,7 +668,7 @@ const ABOUT: &[About] = &[
         "kdeconnect",
         "KDE",
         "https://kdeconnect.kde.org/",
-        "Connects your phone and the tablet: see the phone's notifications here, share files and what you copied, and use the \
+        "Connects your phone and the device: see the phone's notifications here, share files and what you copied, and use the \
          phone as a remote control.",
         "The KDE Connect app on the phone, and both on the same Wi-Fi.",
     ),
@@ -676,7 +676,7 @@ const ABOUT: &[About] = &[
         "scrcpy",
         "Genymobile",
         "https://github.com/Genymobile/scrcpy",
-        "Shows the screen of an Android phone on the tablet, and lets you control it from here. Nothing is installed on the \
+        "Shows the screen of an Android phone on the device, and lets you control it from here. Nothing is installed on the \
          phone.",
         "An Android phone with USB debugging switched on, and a USB cable.",
     ),
@@ -692,7 +692,7 @@ const ABOUT: &[About] = &[
         "gamemode",
         "Feral Interactive",
         "https://github.com/FeralInteractive/gamemode",
-        "Lets a game ask the tablet for its full speed while it runs, and puts everything back afterwards.",
+        "Lets a game ask the device for its full speed while it runs, and puts everything back afterwards.",
         "A game that asks for it, or \"gamemoderun\" before the command that starts it.",
     ),
     app(
@@ -758,7 +758,7 @@ const ABOUT: &[About] = &[
         "fastfetch",
         "The Fastfetch project",
         "https://github.com/fastfetch-cli/fastfetch",
-        "Shows what is in the tablet at a glance: system, processor, memory, screen and battery.",
+        "Shows what is in the device at a glance: system, processor, memory, screen and battery.",
         "",
     ),
     app(

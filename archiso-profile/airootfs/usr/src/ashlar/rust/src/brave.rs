@@ -70,7 +70,7 @@ fn package(release: &Json) -> Option<&Json> {
 
 fn install(notice: &mut Notice) -> Result {
     let release = fetch_json(RELEASE)?;
-    let file = package(&release).ok_or("there is no Brave for this tablet in its release")?;
+    let file = package(&release).ok_or("there is no Brave for this device in its release")?;
     // Not in /tmp, which is in memory
     let place = Workplace::new(&home(".cache"))?;
     let packed = place.0.join("brave.zip");

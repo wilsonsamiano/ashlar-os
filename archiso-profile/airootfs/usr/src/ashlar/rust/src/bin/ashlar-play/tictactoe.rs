@@ -107,18 +107,18 @@ impl Play {
         self.status.set_text(match (over, game.alone, game.turn) {
             (Some(End::Draw), ..) => "It's a draw",
             (Some(End::Won(Mark::X, _)), true, _) => "You win!",
-            (Some(End::Won(Mark::O, _)), true, _) => "The tablet wins",
+            (Some(End::Won(Mark::O, _)), true, _) => "The device wins",
             (Some(End::Won(Mark::X, _)), false, _) => "Player 1 (X) wins!",
             (Some(End::Won(Mark::O, _)), false, _) => "Player 2 (O) wins!",
             (None, true, Mark::X) => "Your move",
-            (None, true, Mark::O) => "The tablet is thinking…",
+            (None, true, Mark::O) => "The device is thinking…",
             (None, false, Mark::X) => "Player 1 (X), your move",
             (None, false, Mark::O) => "Player 2 (O), your move",
         });
         for (label, number) in self.numbers.iter().zip(game.score()) {
             label.set_text(&number.to_string());
         }
-        let names = if game.alone { ["You (X)", "Draws", "Tablet (O)"] } else { ["Player 1 (X)", "Draws", "Player 2 (O)"] };
+        let names = if game.alone { ["You (X)", "Draws", "Device (O)"] } else { ["Player 1 (X)", "Draws", "Player 2 (O)"] };
         for (label, name) in self.names.iter().zip(names) {
             label.set_text(name);
         }
@@ -180,7 +180,7 @@ fn fill() -> Object {
                 _ => Level::Medium,
             };
         }));
-        let players = [("one", "Against the tablet"), ("two", "Two players")];
+        let players = [("one", "Against the device"), ("two", "Two players")];
         let players = choices("Players", &players, if game.alone { "one" } else { "two" }, call(|game, chosen| game.alone = chosen == "one"));
         let begins = [("x", "X"), ("o", "O")];
         let begins = choices("Who begins", &begins, if game.o_begins { "o" } else { "x" }, call(|game, chosen| game.o_begins = chosen == "o"));

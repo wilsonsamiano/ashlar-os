@@ -315,7 +315,7 @@ impl Sync {
         let left_out = self.put_all(&changes)?;
         self.test().map_err(|error| format!("{error}. The changes are in {}, but not committed", self.repo.display()))?;
         if self.ask_git(&["status", "--porcelain"])?.is_empty() {
-            println!("==> Repository is already up to date with all tablet edits.");
+            println!("==> Repository is already up to date with all device edits.");
         } else {
             run(&mut self.git(&["add", "-A"]))?;
             run(&mut self.commit_git(&["commit", "-m", summary]))?;

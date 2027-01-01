@@ -438,11 +438,11 @@ def merge(root: Path, tree: Path, commit: str = "", ask: bool = False) -> int:
         try:
             base = base_tree(root, Path(tmp))
         except NoBase:
-            print("ERROR: Could not compare this tablet with the version it came from. Nothing was changed. "
+            print("ERROR: Could not compare this device with the version it came from. Nothing was changed. "
                   "Check the Wi-Fi, then try again.")
             return 1
         if base is None:
-            print("==> It is not known which version this tablet came from, so changes made on it can't be combined.")
+            print("==> It is not known which version this device came from, so changes made on it can't be combined.")
             print("    Copies of the replaced files are kept in /var/lib/ashlar/my-changes.")
             return 3
         edited = any(_merged_by_update(c.path) for c in shipped_changes(root, base / OVERLAY) + added_files(root, base / OVERLAY))
@@ -454,14 +454,14 @@ def merge(root: Path, tree: Path, commit: str = "", ask: bool = False) -> int:
         keep_copies(root, [c for c in changes if not c.uploaded], folder)
         uploaded = [c for c in changes if c.uploaded]
         if uploaded:
-            print(f"✓ {len(uploaded)} file{'s' if len(uploaded) != 1 else ''} changed on this tablet "
+            print(f"✓ {len(uploaded)} file{'s' if len(uploaded) != 1 else ''} changed on this device "
                   f"{'are' if len(uploaded) != 1 else 'is'} already on GitHub. Nothing to do for {'them' if len(uploaded) != 1 else 'it'}.")
         if clashes:
             try:
                 saved = save_edits(root)
             except (OSError, subprocess.SubprocessError):
                 saved = ""
-            print("These files were changed on this tablet and also on GitHub, in the same place:")
+            print("These files were changed on this device and also on GitHub, in the same place:")
             for rel in clashes:
                 print(f"    /{rel}")
             print(f"Your version of them is saved in Downloads as {saved}." if saved else f"Copies of yours are in {folder}.")
@@ -473,7 +473,7 @@ def merge(root: Path, tree: Path, commit: str = "", ask: bool = False) -> int:
                 change.replaced = True
         kept = [c for c in changes if not c.replaced and not c.uploaded]
         if kept:
-            print(f"==> Keeping {len(kept)} file{'s' if len(kept) != 1 else ''} that you changed on this tablet:")
+            print(f"==> Keeping {len(kept)} file{'s' if len(kept) != 1 else ''} that you changed on this device:")
         for change in kept:
             print(f"    /{change.path}" + (" (removed)" if change.kind == "removed" else ""))
         for change in changes:

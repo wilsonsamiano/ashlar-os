@@ -412,7 +412,7 @@ pub fn prompt(request: &str, before: &[Line], volume: &str) -> String {
     let windows: Vec<_> = wayfire::windows().iter().take(8).map(describe).collect();
     let windows = if windows.is_empty() { "none".into() } else { windows.join("; ") };
     let mode = if on_desktop { "Desktop" } else { "Home" };
-    let mut text = format!("{RULES}\nLive tablet state: Mode: {mode} | Open windows: {windows} | {}", volume.trim());
+    let mut text = format!("{RULES}\nLive device state: Mode: {mode} | Open windows: {windows} | {}", volume.trim());
     if !before.is_empty() {
         text.push_str("\n\nRecent conversation:");
         for line in &before[before.len().saturating_sub(REMEMBERED)..] {

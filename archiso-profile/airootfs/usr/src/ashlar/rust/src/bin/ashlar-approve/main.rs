@@ -253,7 +253,7 @@ fn start_admin(safe: &Safe) -> bool {
         title: "Make Antigravity (AGY) administrator?".into(),
         asked_by: "Only allow this if you have just started it yourself".into(),
         command,
-        note: "Until it ends, it can change everything on this tablet without asking, also while the screen is locked.".into(),
+        note: "Until it ends, it can change everything on this device without asking, also while the screen is locked.".into(),
         face: Path::new(FACE_FILE).exists(),
     });
     allowed && Admins(ADMINS.into()).add(*caller).is_ok()
@@ -379,8 +379,8 @@ fn main() -> ExitCode {
         return done(for_sudo(&safe));
     }
     match word.as_str() {
-        "face-enroll" => return with_pin(&safe, "Add a face that unlocks this tablet?", &[FACEUNLOCK, "enroll", USER]),
-        "face-remove" => return with_pin(&safe, "Remove the face that unlocks this tablet?", &[FACEUNLOCK, "remove", USER]),
+        "face-enroll" => return with_pin(&safe, "Add a face that unlocks this device?", &[FACEUNLOCK, "enroll", USER]),
+        "face-remove" => return with_pin(&safe, "Remove the face that unlocks this device?", &[FACEUNLOCK, "remove", USER]),
         "finger-enroll" => return with_pin(&safe, "Add a finger that unlocks this device?", &[FINGER, "enroll"]),
         "finger-remove" => return with_pin(&safe, "Remove the fingers that unlock this device?", &[FINGER, "remove"]),
         // For the lock screen only: a finger does not count for administrator rights (Wilson, 2026-12-31).

@@ -20,17 +20,17 @@ fn main() -> ExitCode {
         return if ["-h", "--help"].contains(&words[0].as_str()) { ExitCode::SUCCESS } else { ExitCode::FAILURE };
     }
     let summary = words.join(" ");
-    let summary = if summary.trim().is_empty() { "Sync AshlarOS tablet changes" } else { summary.trim() };
+    let summary = if summary.trim().is_empty() { "Sync AshlarOS device changes" } else { summary.trim() };
     let done = Sync::default().run(summary, push);
     let is_on_github = push && matches!(done, Ok(End::Finished | End::LeftOut(_)));
     let has_key = std::path::Path::new(&format!("{}.pub", signed::KEY)).exists();
     let is_signed = !is_on_github || !has_key || {
-        println!("==> Signing it for the tablets…");
+        println!("==> Signing it for the devices…");
         std::process::Command::new("/usr/local/bin/ashlar-sign").arg("publish").status().is_ok_and(|status| status.success())
     };
     match done {
         Ok(End::Finished) if !is_signed => {
-            println!("==> NOT finished. It is on GitHub, but not signed, so no tablet installs it. Run: ashlar-sign publish");
+            println!("==> NOT finished. It is on GitHub, but not signed, so no device installs it. Run: ashlar-sign publish");
             ExitCode::from(4)
         }
         Ok(End::Finished) => ExitCode::SUCCESS,

@@ -109,7 +109,7 @@ enum Problem {
 impl Problem {
     fn text(self) -> String {
         match self {
-            Problem::Away => "The Umbrel cannot be reached. Is the tablet in the same network?".into(),
+            Problem::Away => "The Umbrel cannot be reached. Is the device in the same network?".into(),
             Problem::Other(text) => text,
         }
     }
@@ -287,10 +287,10 @@ fn explain(code: Option<i32>, errors: &str) -> Problem {
         return Problem::Other("Another device answers at the Umbrel's address, so nothing was sent. If the Umbrel was set up anew, disconnect and connect it again.".into());
     }
     if has("Permission denied (") {
-        return Problem::Other("The Umbrel no longer accepts this tablet. Disconnect, and connect it again with the password.".into());
+        return Problem::Other("The Umbrel no longer accepts this device. Disconnect, and connect it again with the password.".into());
     }
     if has("No space left") || has("Disk quota") {
-        return Problem::Other("A disk is full, the Umbrel's or the tablet's.".into());
+        return Problem::Other("A disk is full, the Umbrel's or the device's.".into());
     }
     if code == Some(255) || ["Connection refused", "timed out", "No route to host", "Could not resolve"].into_iter().any(has) {
         return Problem::Away;
@@ -482,7 +482,7 @@ impl Backup {
         }
         let public = fs::read_to_string(self.folder.join("key.pub")).map_err(failed)?;
         let is_key = |key: &&str| key.chars().all(|c| c.is_ascii_alphanumeric() || "+/=".contains(c));
-        let public = public.split_whitespace().nth(1).filter(is_key).ok_or("The key of this tablet cannot be read.")?;
+        let public = public.split_whitespace().nth(1).filter(is_key).ok_or("The key of this device cannot be read.")?;
         let setup = SETUP.replace("@FOLDER@", FOLDER).replace("@NAME@", &device()).replace("@KEY@", public);
 
         // Only for this one answer, in memory, and only for this user
@@ -517,7 +517,7 @@ impl Backup {
                 let _ = code;
                 return Err("The Umbrel did not accept this password.".into());
             }
-            (_, _) if errors.contains("Connection refused") => return Err("The Umbrel does not let the tablet in: SSH is switched off in its settings.".into()),
+            (_, _) if errors.contains("Connection refused") => return Err("The Umbrel does not let the device in: SSH is switched off in its settings.".into()),
             (code, _) => return Err(explain(code, &errors).text()),
         };
         fs::rename(self.folder.join("umbrel.new"), self.folder.join("umbrel")).map_err(|error| error.to_string())?;
@@ -704,7 +704,7 @@ impl Backup {
     pub fn switch(&self, on: bool) -> Result {
         self.set("on", on.into())?;
         let (done, _) = output(15, &["systemctl", "--user", if on { "enable" } else { "disable" }, "--now", TIMER]);
-        if done { Ok(()) } else { Err("The daily backup could not be switched. Restart the tablet, and try again.".into()) }
+        if done { Ok(()) } else { Err("The daily backup could not be switched. Restart the device, and try again.".into()) }
     }
 
     /// Brings files back from this backup. Gives what to tell the user.
@@ -729,7 +729,7 @@ impl Backup {
             How::All => {
                 let kept = self.folder.join(format!("replaced-{}", clock::text("%Y-%m-%d_%H-%M-%S")));
                 bring.arg("--backup").arg(format!("--backup-dir={}", kept.display()));
-                "Everything is back as it was ✓ Restart the tablet to see restored settings. What was replaced is in the hidden folder .local/share/ashlar-backup.".into()
+                "Everything is back as it was ✓ Restart the device to see restored settings. What was replaced is in the hidden folder .local/share/ashlar-backup.".into()
             }
             How::Folder => {
                 let folder = format!("{RESTORED}{name}");

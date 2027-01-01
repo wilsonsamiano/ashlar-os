@@ -59,10 +59,10 @@ fn act(words: &[&str]) -> Result<()> {
             let (_, branch) = sync_repo::source_of(&settings, "main");
             let publisher = Publisher { repo: home("ashlar-os"), branch, signers: SIGNERS.into(), key: None };
             match publisher.publish(words.len() == 2)? {
-                Signed::Now => println!("==> Signed. Tablets can install it now."),
+                Signed::Now => println!("==> Signed. Devices can install it now."),
                 Signed::Before => println!("==> The newest version is signed already."),
                 Signed::LookFirst(commits) => {
-                    println!("==> These commits came from GitHub and were not made on this tablet:");
+                    println!("==> These commits came from GitHub and were not made on this device:");
                     commits.iter().for_each(|commit| println!("    {commit}"));
                     return Err("nothing was signed. Look at each of them (git show), then run: ashlar-sign publish --with-others".into());
                 }

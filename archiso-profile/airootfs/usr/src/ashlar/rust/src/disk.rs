@@ -76,7 +76,7 @@ fn protection_when(encrypted: bool, secure: bool, sealed: bool, was_sealed: bool
     match (encrypted, secure, sealed) {
         (false, ..) => "Not encrypted. Whoever takes the drive out, or starts another system, can read your files.",
         (true, true, true) => "Encrypted ✓  It opens by itself only on this device, and only for AshlarOS.",
-        (true, true, false) => "Encrypted, but not tied to Secure Boot yet. Restart the tablet once.",
+        (true, true, false) => "Encrypted, but not tied to Secure Boot yet. Restart the device once.",
         (true, false, _) if was_sealed => "Encrypted. Secure Boot is off, so every start needs the recovery key.",
         (true, false, _) => "Encrypted, but Secure Boot is off: another system started on this device could open it.",
     }

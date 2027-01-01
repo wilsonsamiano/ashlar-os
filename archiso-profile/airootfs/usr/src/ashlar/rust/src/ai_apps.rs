@@ -419,7 +419,7 @@ fn install_bundle(app: &Bundle) -> Result {
         return Ok(());
     }
     let files = release.get("assets").map_or(&[][..], |files| files.list());
-    let file = files.iter().find(|file| file.text("name").ends_with(app.ending)).ok_or("the maker has no download for this tablet")?;
+    let file = files.iter().find(|file| file.text("name").ends_with(app.ending)).ok_or("the maker has no download for this device")?;
     let checksum = file.text("digest").trim_start_matches("sha256:");
     if checksum.is_empty() {
         return Err("the maker gives no checksum for this download".into());

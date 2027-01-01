@@ -196,7 +196,7 @@ impl Page {
                 self.searching.set(false);
                 let found = self.places.borrow().iter().filter(|place| place.address.is_some()).count();
                 return self.search.set_text(match found {
-                    0 => "No Umbrel answered. Is it on, and in the same network as the tablet?",
+                    0 => "No Umbrel answered. Is it on, and in the same network as the device?",
                     _ => "Each has the name of the maker of its network adapter. With a USB adapter that is often not the computer's maker.",
                 });
             }
@@ -228,7 +228,7 @@ impl Page {
             self.dates.remove(&old);
         }
         if names.is_empty() {
-            self.say("There is no backup of this tablet on the Umbrel yet.");
+            self.say("There is no backup of this device on the Umbrel yet.");
             return;
         }
         let texts: Vec<String> = names.iter().map(|name| backup::readable(name)).collect();
@@ -313,8 +313,8 @@ pub fn page() -> Object {
     page.before
         .clone()
         .with(&note(
-            "AshlarOS copies your files to the Umbrel in your home network, once a day while the tablet charges. The password \
-             is needed once and is not saved. After that the tablet has a key that opens only its own backup folder.",
+            "AshlarOS copies your files to the Umbrel in your home network, once a day while the device charges. The password \
+             is needed once and is not saved. After that the device has a key that opens only its own backup folder.",
         ))
         .with(&page.umbrels)
         .with(&page.search)
@@ -363,7 +363,7 @@ pub fn page() -> Object {
         .clone()
         .with(&group(&[
             &line_with("Umbrel", Some(&page.umbrel), &disconnect),
-            &line("Every day", "While the tablet charges at home", &page.daily),
+            &line("Every day", "While the device charges at home", &page.daily),
             &line_with("Backup", Some(&page.last), &copy),
         ]))
         .with(&title("What Is Copied"))

@@ -263,7 +263,7 @@ pub fn look() -> Object {
             &line_above("Glass", &note("How much shows through"), &glass),
         ]))
         .with(&title("Games"))
-        .with(&group(&[&line("Upright games", "How you hold the tablet in Portrait Game Mode", &angle.list)]))
+        .with(&group(&[&line("Upright games", "How you hold the device in Portrait Game Mode", &angle.list)]))
 }
 
 // ---- Display
@@ -344,7 +344,7 @@ pub fn display() -> Object {
         ]))
         .with(&title("Rotation"))
         .with(&group(&[
-            &line("Lock rotation", "The picture stays as it is when you turn the tablet", &lock),
+            &line("Lock rotation", "The picture stays as it is when you turn the device", &lock),
             &line("Turn by 90°", "", &turn),
         ]))
 }
@@ -589,7 +589,7 @@ pub fn power() -> Object {
             &line_with("Kind of sleep", Some(&about), &kind.list),
         ]))
         .with(&note(
-            "Videos keep the screen on, and music keeps the tablet awake. Downloads, backups and AIs stop while it sleeps.",
+            "Videos keep the screen on, and music keeps the device awake. Downloads, backups and AIs stop while it sleeps.",
         ))
 }
 
@@ -649,7 +649,7 @@ pub fn security() -> Object {
     let old = gtk::password_field("Current PIN");
     old.show(is_set);
     let pin = gtk::password_field(NEW_PIN);
-    let state = note(if is_set { "Set ✓" } else { "None. Everybody can open the tablet." });
+    let state = note(if is_set { "Set ✓" } else { "None. Everybody can open the device." });
     // Whoever picks up the unlocked tablet must not be able to change the PIN, so both buttons ask for the current one.
     let busy = Rc::new(Cell::new(false));
     let change = {
@@ -719,15 +719,15 @@ pub fn security() -> Object {
 /// Encryption, Secure Boot and the firewall
 fn protection(rights_changed: impl Fn() + Clone + 'static) -> Object {
     let secure = match disk::secure_boot() {
-        Some(true) => "On ✓  The tablet starts only signed systems.",
-        Some(false) => "Off. The tablet starts any system.",
+        Some(true) => "On ✓  The device starts only signed systems.",
+        Some(false) => "Off. The device starts any system.",
         None => "This device does not have it.",
     };
     let wall = note("…");
     let shown = wall.clone();
     let is_active = || output(5, &["systemctl", "is-active", "ashlar-firewall.service"]).0;
     gtk::in_background(is_active, move |on| {
-        shown.set_text(if on { "On ✓  Other devices reach only what they need." } else { "OFF. Restart the tablet to switch it on." });
+        shown.set_text(if on { "On ✓  Other devices reach only what they need." } else { "OFF. Restart the device to switch it on." });
     });
     let part = gtk::column(12)
         .with(&title("Protection of This Device"))
@@ -750,14 +750,14 @@ fn protection(rights_changed: impl Fn() + Clone + 'static) -> Object {
             rights_changed();
             shown.set_text(if done { &printed } else { "" });
             said.set_text(if done {
-                "Write it down now, and keep it away from the tablet. It is not shown again, and the key before no longer works."
+                "Write it down now, and keep it away from the device. It is not shown again, and the key before no longer works."
             } else {
                 "No new key was made. The one you have still works."
             });
         });
     });
     part.with(&note(
-        "The recovery key opens the drive when the tablet asks for it at the start, for example after its firmware settings \
+        "The recovery key opens the drive when the device asks for it at the start, for example after its firmware settings \
          were changed. You type it on the Type Cover.",
     ))
     .with(&window::wrapping_row(8).wrap(&make))
@@ -944,7 +944,7 @@ pub fn apps() -> Object {
         .with(&default_apps())
         .with(&title("AI"))
         .with(&group(&[
-            &line("Airborne", "Talk to your tablet", &airborne),
+            &line("Airborne", "Talk to your device", &airborne),
             &line("AI apps", "Install or remove them in the App Store", &more),
         ]))
         .with(&title("Your AI Apps"))

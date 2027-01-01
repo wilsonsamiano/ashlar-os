@@ -40,7 +40,7 @@ fn show(root: &PathBuf, words: &[String]) -> Result<bool, String> {
                 println!("{:8} /{}{about}", change.kind.name(), change.path);
             }
             if found.all.is_empty() {
-                println!("No AshlarOS files were changed on this tablet.");
+                println!("No AshlarOS files were changed on this device.");
             }
         }
     }

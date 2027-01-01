@@ -336,7 +336,7 @@ fn build_whisper(to: &Path) -> Result {
     let packed = WHISPER.fetch(&place.0)?;
     fs::create_dir(&source).map_err(|error| error.to_string())?;
     run(program(&["tar", "--strip-components=1", "-xzf"]).arg(packed).arg("-C").arg(&source))?;
-    say("==> Building the recognition engine for this tablet (a few minutes)...");
+    say("==> Building the recognition engine for this device (a few minutes)...");
     let quietly = |command: &mut Command| run(command.stdout(std::process::Stdio::null()));
     let mut prepare = program(&["cmake", "-DCMAKE_BUILD_TYPE=Release", "-DBUILD_SHARED_LIBS=OFF", "-DWHISPER_BUILD_TESTS=OFF"]);
     // The Pentium Gold 4425Y has neither AVX nor BMI: code with them would crash on it.

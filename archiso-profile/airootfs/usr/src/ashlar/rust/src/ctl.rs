@@ -422,7 +422,7 @@ fn roll_back() -> Done {
         println!("What was replaced is in {}", folder.display());
     }
     if undone.rebuild {
-        println!("The window effects changed, too: run `ashlar-ctl rebuild` and restart the tablet to undo them.");
+        println!("The window effects changed, too: run `ashlar-ctl rebuild` and restart the device to undo them.");
     }
     if undone.pin_removed {
         println!("The older lock screen cannot read your PIN, so it was removed. SET IT AGAIN: Settings > Security & PIN.");

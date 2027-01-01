@@ -61,7 +61,7 @@ impl Kind {
             Kind::Package => "Arch Linux package",
             Kind::Archive => "Packed folder with an app in it",
             Kind::Foreign => "Package for Debian, Ubuntu or Fedora",
-            Kind::Unknown => "Not an app this tablet knows",
+            Kind::Unknown => "Not an app this device knows",
         }
     }
 }
@@ -220,7 +220,7 @@ impl Places {
             return Err(if full { reason(&printed) } else { "The file is damaged. Download it again.".into() });
         }
         let Some(found) = main_program(&new, &id) else {
-            return Err("There is no program for this tablet in it. It may be source code, or for Windows.".into());
+            return Err("There is no program for this device in it. It may be source code, or for Windows.".into());
         };
         let place = self.folders.join(&id);
         let moved = |from: &Path, to: &Path| fs::rename(from, to).map_err(|error| copy_error(&error));

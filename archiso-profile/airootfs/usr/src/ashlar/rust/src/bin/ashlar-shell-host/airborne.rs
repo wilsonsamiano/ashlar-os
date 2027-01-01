@@ -13,7 +13,7 @@ use std::rc::{Rc, Weak};
 const ESCAPE: u32 = 0xff1b;
 const ICON: &str = "/usr/share/ashlar/icons/app-airborne.svg";
 const INVITATION: &str = "Tap 🎙 and speak, or type below.";
-const LOCKED: &str = "Not listening while the tablet is locked.";
+const LOCKED: &str = "Not listening while the device is locked.";
 const SHOWN_LINES: usize = 12;
 const ABOVE_TASKBAR: i32 = 48;
 /// Airborne itself, for what needs no AI

@@ -129,7 +129,7 @@ impl Updater {
             News::Line(line) => self.log(&line),
             News::Checked { found, failed, mine } => {
                 if mine {
-                    self.log("✓ AshlarOS: your changes from this tablet are on GitHub, and nothing else is new.");
+                    self.log("✓ AshlarOS: your changes from this device are on GitHub, and nothing else is new.");
                 }
                 for line in found.iter().take(40) {
                     self.log(&format!("  • {line}"));
@@ -157,7 +157,7 @@ impl Updater {
                 self.confirm.show(true);
             }
             News::Finished(worked) => {
-                let says = if worked { "✓ Updated. Restart the tablet to finish." } else { "Something did not update. The details are below." };
+                let says = if worked { "✓ Updated. Restart the device to finish." } else { "Something did not update. The details are below." };
                 self.log(says);
                 self.restart.show(worked);
                 self.set_busy(false, says);

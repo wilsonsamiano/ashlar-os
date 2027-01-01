@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <!-- Ashlar Task Manager: a pane of dark glass with a live activity pulse -->
+  <defs>
+    <linearGradient id="a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4e5f73"/><stop offset="1" stop-color="#1c2530"/></linearGradient>
+    <linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity=".28"/><stop offset="1" stop-color="#ffffff" stop-opacity=".04"/></linearGradient>
+  </defs>
+  <rect x="5" y="9" width="54" height="46" rx="9" fill="url(#a)" stroke="#cfe0ec" stroke-opacity=".7" stroke-width="2"/>
+  <path d="M7 24V18a7 7 0 0 1 7-7h36a7 7 0 0 1 7 7v6z" fill="url(#b)"/>
+  <path d="M12 36h9l5-13 8 22 6-15 4 6h8" fill="none" stroke="#ff8a7a" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -2,7 +2,7 @@
 //! is known. Every further line is shown. It prints `pin <digits>`, `face` or `no`, and ends with its input.
 
 use crate::gtk::{self, Align, Layer, Object, Screen};
-use ashlar_native::lock::Entry;
+use ashlar_native::lock::{Entry, digit};
 use std::cell::RefCell;
 use std::io::{BufRead, Read};
 use std::process::ExitCode;
@@ -42,11 +42,14 @@ impl Ask {
 
     fn on_key(&self, key: u32) {
         match key {
-            0x30..=0x39 | 0xffb0..=0xffb9 => self.press(char::from(b'0' + (key & 0xf) as u8).encode_utf8(&mut [0; 4])),
             0xff0d | 0xff8d => self.press("✓"),
             0xff08 => self.press("⌫"),
             0xff1b => println!("no"),
-            _ => {}
+            key => {
+                if let Some(digit) = digit(key) {
+                    self.press(digit.encode_utf8(&mut [0; 4]));
+                }
+            }
         }
     }
 }

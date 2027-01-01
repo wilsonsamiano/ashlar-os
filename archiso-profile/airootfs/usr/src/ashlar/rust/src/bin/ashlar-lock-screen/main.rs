@@ -317,13 +317,7 @@ impl Lock {
     }
 
     fn on_key(&self, key: u32) {
-        const KEYPAD_0: u32 = 0xffb0;
-        const KEYPAD_9: u32 = 0xffb9;
-        let digit = match key {
-            0x30..=0x39 => char::from_u32(key),
-            KEYPAD_0..=KEYPAD_9 => char::from_u32(key - KEYPAD_0 + 0x30),
-            _ => None,
-        };
+        let digit = lock::digit(key);
         let is_enter = matches!(key, 0xff0d | 0xff8d);
         if !self.curtain_is_up.get() && (is_enter || matches!(key, 0x20 | 0xff52) || digit.is_some()) {
             self.raise_curtain(); // Enter, Space, Up, or the PIN right away

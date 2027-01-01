@@ -37,6 +37,19 @@ impl Entry {
     }
 }
 
+/// The digit on a key of the keyboard (its GDK number). Without Num Lock the number pad sends End, Down and so on, but
+/// where a PIN is entered it can only mean digits.
+pub fn digit(key: u32) -> Option<char> {
+    /// 0 to 9 without Num Lock: Insert, End, Down, Page Down, Left, Begin, Right, Home, Up, Page Up of the number pad
+    const WITHOUT: [u32; 10] = [0xff9e, 0xff9c, 0xff99, 0xff9b, 0xff96, 0xff9d, 0xff98, 0xff95, 0xff97, 0xff9a];
+    let number = match key {
+        0x30..=0x39 => key - 0x30,
+        0xffb0..=0xffb9 => key - 0xffb0,
+        _ => WITHOUT.iter().position(|other| *other == key)? as u32,
+    };
+    char::from_digit(number, 10)
+}
+
 /// Whether the tablet has a PIN. One that cannot be read counts: only a missing or empty file means that there is none.
 pub fn has_pin(file: &Path) -> bool {
     match std::fs::read(file) {
@@ -303,6 +316,16 @@ fn add_block(state: &mut [u32; 8], block: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_number_pad_means_digits_without_num_lock_too() {
+        let typed = |keys: &[u32]| keys.iter().filter_map(|key| digit(*key)).collect::<String>();
+        assert_eq!(typed(&(0x30..=0x39).collect::<Vec<_>>()), "0123456789");
+        assert_eq!(typed(&(0xffb0..=0xffb9).collect::<Vec<_>>()), "0123456789");
+        assert_eq!(typed(&[0xff9e, 0xff9c, 0xff99, 0xff9b, 0xff96, 0xff9d, 0xff98, 0xff95, 0xff97, 0xff9a]), "0123456789");
+        // Enter, Backspace, and the arrows and Home that are not on the number pad
+        assert_eq!(typed(&[0xff0d, 0xff8d, 0xff08, 0xff50, 0xff51, 0xff52, 0xff53, 0xff54, 0x61]), "");
+    }
     use std::process::Command;
 
     #[test]

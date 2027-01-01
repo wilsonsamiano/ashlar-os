@@ -627,7 +627,7 @@ pub fn security() -> Object {
     let enroll = button("Set Up", face::set_up);
     let faces = gtk::row(8).with(&test).with(&remove).with(&enroll);
     // It is set up and removed in windows of their own.
-    let has_camera = Device::this().is_surface();
+    let has_camera = ashlar_native::face::has_camera();
     let (shown, was) = (face.clone(), Cell::new(None));
     let look = move || {
         let on = enrolled();
@@ -635,7 +635,7 @@ pub fn security() -> Object {
             test.show(on);
             remove.show(on);
             enroll.show(!on && has_camera);
-            shown.set_text(if on || has_camera { says(on) } else { "Only on the Surface Go 2 so far" });
+            shown.set_text(if on || has_camera { says(on) } else { "Not with the camera of this device" });
         }
         true
     };

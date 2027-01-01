@@ -3,6 +3,7 @@
 //! YuNet finds the face, its eyes, nose and mouth. SFace makes 128 numbers of it, which point in nearly the same
 //! direction for pictures of the same person.
 
+use crate::device::Device;
 use crate::neural::{Network, Result, Tensor};
 use std::fs;
 use std::io::{Read, Write};
@@ -287,27 +288,34 @@ const HEIGHT: usize = 480;
 /// 25 points in every 32 bytes
 const LINE: usize = 832;
 const RECEIVER: &str = "ipu3-csi2 2";
+/// Built-in USB cameras that were tried, with maker and product. They set the exposure themselves, and light up every
+/// other picture: 04f2:b58e is in the HP EliteBook x360 1030 G2.
+const USB: [(&str, &str); 1] = [("04f2", "b58e")];
+const VIDEOS: &str = "/sys/class/video4linux";
 const LIGHT: &str = "/sys/class/leds/tps68470::ir_illuminator/brightness";
 /// Of 7. Enough at arm's length, and it stays cool.
 const BRIGHT: u8 = 3;
 
-/// The infrared light, on until this is dropped
-pub struct Light(Instant);
+/// The infrared light of the Surface, on until this is dropped. That of a USB camera comes on by itself: None
+pub struct Light(Option<Instant>);
 
 impl Light {
     pub fn on() -> Light {
-        Self::set(BRIGHT);
-        Light(Instant::now())
+        let is_ours = Path::new(LIGHT).exists();
+        if is_ours {
+            Self::set(BRIGHT);
+        }
+        Light(is_ours.then(Instant::now))
     }
 
     /// Lights it again when it is time, and says so: its chip turns it off by itself, after a second or two when the
     /// camera slept in between. Do not put a new `Light` in the place of the old one for it: dropping the old one turned
     /// the new one off.
     pub fn keep(&mut self) -> bool {
-        let is_due = self.0.elapsed() > Duration::from_millis(1500);
+        let is_due = self.0.is_some_and(|since| since.elapsed() > Duration::from_millis(1500));
         if is_due {
             Self::set(BRIGHT);
-            self.0 = Instant::now();
+            self.0 = Some(Instant::now());
         }
         is_due
     }
@@ -321,7 +329,9 @@ impl Light {
 
 impl Drop for Light {
     fn drop(&mut self) {
-        Self::set(0);
+        if self.0.is_some() {
+            Self::set(0);
+        }
     }
 }
 
@@ -340,6 +350,64 @@ fn unpack(line: &[u8]) -> impl Iterator<Item = u8> {
             (two >> (bit % 8 + 2)) as u8
         })
     })
+}
+
+/// How the bytes of a picture are laid out
+#[derive(Clone, Copy, PartialEq)]
+enum Layout {
+    Surface,
+    /// Brightness and color by turns, the brightness from 16 to 235
+    Usb,
+}
+
+impl Layout {
+    /// Bytes in a line
+    fn line(self) -> usize {
+        match self {
+            Layout::Surface => LINE,
+            Layout::Usb => WIDTH * 2,
+        }
+    }
+
+    /// Every point of every line, or only every second one of both
+    fn read(self, bytes: &[u8], step: usize) -> Gray {
+        let mut points = Vec::with_capacity(WIDTH * HEIGHT / step / step);
+        for line in bytes.chunks_exact(self.line()).step_by(step) {
+            match self {
+                Layout::Surface => points.extend(unpack(line).take(WIDTH).step_by(step)),
+                Layout::Usb => points.extend(line.iter().step_by(2 * step).map(|point| (u32::from(point.saturating_sub(16)) * 255 / 219).min(255) as u8)),
+            }
+        }
+        Gray { width: WIDTH / step, height: HEIGHT / step, points }
+    }
+
+    /// About how bright it is on the whole, only for comparing pictures with each other
+    fn sum(self, bytes: &[u8]) -> u64 {
+        bytes.iter().step_by(16).map(|point| u64::from(*point)).sum()
+    }
+}
+
+/// The USB camera for faces in this folder of the system, such as "video2". Only one that is wired to the board: anybody
+/// could plug in a device that says it is this camera, and sends pictures of the right face. "removable" is not enough
+/// for that, as it says "fixed" for what is inside of a dock, too.
+fn usb_camera(videos: &Path) -> Option<String> {
+    let mut names: Vec<_> = fs::read_dir(videos).ok()?.flatten().map(|entry| entry.file_name()).collect();
+    names.sort();
+    names.into_iter().find_map(|name| {
+        let video = videos.join(&name);
+        let read = |path: &Path| fs::read_to_string(path).unwrap_or_default().trim().to_string();
+        // Its second one has no pictures, only notes about them.
+        let device = fs::canonicalize(video.join("device")).ok()?;
+        let usb = device.parent()?;
+        let is_known = USB.contains(&(&read(&usb.join("idVendor")), &read(&usb.join("idProduct"))));
+        let is_ours = is_known && read(&video.join("index")) == "0" && read(&usb.join("port/connect_type")) == "hardwired";
+        is_ours.then(|| name.to_str().map(String::from)).flatten()
+    })
+}
+
+/// Whether this device has an infrared camera that faces can be seen with
+pub fn has_camera() -> bool {
+    Device::this().is_surface() || usb_camera(Path::new(VIDEOS)).is_some()
 }
 
 /// What a program prints. These are called by their whole path, as PAM starts this without a PATH.
@@ -366,6 +434,8 @@ fn gain_control(controls: &str) -> Option<&'static str> {
 }
 
 pub struct Camera {
+    layout: Layout,
+    /// This and the next two are empty for a USB camera.
     media: String,
     name: String,
     sensor: String,
@@ -376,14 +446,21 @@ pub struct Camera {
 
 impl Camera {
     pub fn open() -> Result<Camera> {
+        if let Some(name) = usb_camera(Path::new(VIDEOS)) {
+            let video = format!("/dev/{name}");
+            let format = format!("--set-fmt-video=width={WIDTH},height={HEIGHT},pixelformat=YUYV");
+            ask(&["/usr/bin/v4l2-ctl", "-d", &video, &format])?;
+            let (media, name, sensor) = Default::default();
+            return Ok(Camera { layout: Layout::Usb, media, name, sensor, video, gain_control: None, lighting: Lighting::default() });
+        }
         let found = (0..8).map(|number| format!("/dev/media{number}")).filter(|media| Path::new(media).exists()).find_map(|media| {
             let about = ask(&["/usr/bin/media-ctl", "-d", &media, "-p"]).ok()?;
             let (name, device) = sensor(&String::from_utf8_lossy(&about))?;
             Some((media, name, device))
         });
-        let (media, name, sensor) = found.ok_or("there is no infrared camera (ov7251)")?;
+        let (media, name, sensor) = found.ok_or("there is no infrared camera that works with it")?;
         // From here on, dropping it disconnects the sensor again.
-        let mut camera = Camera { media, name, sensor, video: String::new(), gain_control: None, lighting: Lighting::default() };
+        let mut camera = Camera { layout: Layout::Surface, media, name, sensor, video: String::new(), gain_control: None, lighting: Lighting::default() };
         camera.media(&["-l", &format!("\"{}\":0 -> \"{RECEIVER}\":0[1]", camera.name)])?;
         for side in [0, 1] {
             camera.media(&["-V", &format!("\"{RECEIVER}\":{side} [fmt:Y10_1X10/{WIDTH}x{HEIGHT}]")])?;
@@ -417,10 +494,19 @@ impl Camera {
         let mut from = program.stdout.take().ok_or("v4l2-ctl says nothing")?;
         let newest = Arc::new((Mutex::new(Newest::default()), Condvar::new()));
         let shared = newest.clone();
+        let layout = self.layout;
         std::thread::spawn(move || {
-            let mut bytes = vec![0; LINE * HEIGHT];
+            let mut bytes = vec![0; layout.line() * HEIGHT];
+            let mut before = None;
             loop {
                 let is_there = from.read_exact(&mut bytes).is_ok();
+                // Only those with the light on: the brighter one of two
+                if is_there && layout == Layout::Usb {
+                    let sum = layout.sum(&bytes);
+                    if before.replace(sum).is_none_or(|before| sum < before) {
+                        continue;
+                    }
+                }
                 let Ok(mut newest) = shared.0.lock() else { return };
                 newest.number += 1;
                 newest.ended = !is_there;
@@ -431,11 +517,14 @@ impl Camera {
                 }
             }
         });
-        Ok(Stream { program, newest, after: 0 })
+        Ok(Stream { program, layout, newest, after: 0 })
     }
 
     /// Makes the next pictures brighter or darker, for a face this bright or when none was found in this one. Whether it did
     pub fn adjust(&mut self, face: Option<f32>, picture: &Gray) -> Result<bool> {
+        if self.layout == Layout::Usb {
+            return Ok(false);
+        }
         let before = self.lighting.values();
         self.lighting.next(face, picture.white());
         let changed = self.lighting.values() != before;
@@ -456,6 +545,7 @@ struct Newest {
 /// What the camera sees, as it runs
 pub struct Stream {
     program: Child,
+    layout: Layout,
     newest: Arc<(Mutex<Newest>, Condvar)>,
     /// Pictures up to this one are old.
     after: usize,
@@ -463,22 +553,19 @@ pub struct Stream {
 
 /// For showing the pictures elsewhere at the same time
 #[derive(Clone)]
-pub struct Newer(Arc<(Mutex<Newest>, Condvar)>);
+pub struct Newer(Layout, Arc<(Mutex<Newest>, Condvar)>);
 
 impl Newer {
     /// The newest picture, half as wide and high
     pub fn small(&self) -> Option<Gray> {
-        let bytes = self.0.0.lock().ok()?.bytes.clone();
-        (!bytes.is_empty()).then(|| {
-            let lines = bytes.chunks_exact(LINE).step_by(2);
-            Gray { width: WIDTH / 2, height: HEIGHT / 2, points: lines.flat_map(|line| unpack(line).take(WIDTH).step_by(2)).collect() }
-        })
+        let bytes = self.1.0.lock().ok()?.bytes.clone();
+        (!bytes.is_empty()).then(|| self.0.read(&bytes, 2))
     }
 }
 
 impl Stream {
     pub fn newer(&self) -> Newer {
-        Newer(self.newest.clone())
+        Newer(self.layout, self.newest.clone())
     }
 
     /// The light or the camera's settings changed: that takes a few pictures to be seen.
@@ -496,7 +583,7 @@ impl Stream {
             return Err(none.into());
         }
         self.after = newest.number;
-        Ok(Gray { width: WIDTH, height: HEIGHT, points: newest.bytes.chunks_exact(LINE).flat_map(|line| unpack(line).take(WIDTH)).collect() })
+        Ok(self.layout.read(&newest.bytes, 1))
     }
 }
 
@@ -509,7 +596,9 @@ impl Drop for Stream {
 
 impl Drop for Camera {
     fn drop(&mut self) {
-        let _ = self.media(&["-l", &format!("\"{}\":0 -> \"{RECEIVER}\":0[0]", self.name)]);
+        if self.layout == Layout::Surface {
+            let _ = self.media(&["-l", &format!("\"{}\":0 -> \"{RECEIVER}\":0[0]", self.name)]);
+        }
     }
 }
 
@@ -614,6 +703,47 @@ mod tests {
             block[bit / 8] |= (((bit / 10 * 41) >> (bit % 10) & 1) as u8) << (bit % 8);
         }
         assert_eq!(unpack(&block).collect::<Vec<_>>(), (0..25).map(|point| (point * 41 / 4) as u8).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn pictures_of_both_cameras_are_read() {
+        let mut bytes = vec![128; WIDTH * 2 * HEIGHT];
+        bytes.iter_mut().step_by(2).enumerate().for_each(|(at, point)| *point = [16, 235, 125, 0][at % 4]);
+        let picture = Layout::Usb.read(&bytes, 1);
+        assert_eq!((picture.width, picture.height, picture.points.len()), (WIDTH, HEIGHT, WIDTH * HEIGHT));
+        assert_eq!(picture.points[..5], [0, 255, 126, 0, 0]);
+        let small = Layout::Usb.read(&bytes, 2);
+        assert_eq!((small.width, small.points.len(), &small.points[..3]), (WIDTH / 2, WIDTH * HEIGHT / 4, &[0, 126, 0][..]));
+        let picture = Layout::Surface.read(&vec![255; LINE * HEIGHT], 2);
+        assert_eq!(picture, Gray { width: WIDTH / 2, height: HEIGHT / 2, points: vec![255; WIDTH * HEIGHT / 4] });
+    }
+
+    #[test]
+    fn only_the_built_in_camera_counts() {
+        let folder = std::env::temp_dir().join(format!("ashlar-cameras-{}", std::process::id()));
+        let videos = folder.join("class");
+        let camera = |video: &str, index: &str, port: &str, product: &str, wired: &str| {
+            let (usb, video) = (folder.join(port), videos.join(video));
+            fs::create_dir_all(usb.join("interface")).unwrap();
+            fs::create_dir_all(usb.join("port")).unwrap();
+            fs::create_dir_all(&video).unwrap();
+            for (file, text) in [("idVendor", "04f2"), ("idProduct", product), ("removable", "fixed"), ("port/connect_type", wired)] {
+                fs::write(usb.join(file), format!("{text}\n")).unwrap();
+            }
+            fs::write(video.join("index"), format!("{index}\n")).unwrap();
+            std::os::unix::fs::symlink(usb.join("interface"), video.join("device")).unwrap();
+        };
+        assert_eq!(usb_camera(&videos), None);
+        camera("video0", "0", "1-7", "b58f", "hardwired");
+        camera("video1", "0", "3-1.3", "b58e", "unknown");
+        camera("video2", "0", "3-2", "b58e", "hotplug");
+        assert_eq!(usb_camera(&videos), None);
+        camera("video3", "1", "1-8", "b58e", "hardwired");
+        assert_eq!(usb_camera(&videos), None);
+        fs::remove_dir_all(videos.join("video3")).unwrap();
+        camera("video4", "0", "1-9", "b58e", "hardwired");
+        assert_eq!(usb_camera(&videos).as_deref(), Some("video4"));
+        fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

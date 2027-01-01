@@ -19,7 +19,7 @@ impl Device {
         Self { product: product.trim().into() }
     }
 
-    /// The tuned speakers, the infrared camera and the Type Cover are only here.
+    /// The tuned speakers and the Type Cover are only here.
     pub fn is_surface(&self) -> bool {
         self.product == SURFACE
     }

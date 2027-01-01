@@ -239,6 +239,9 @@ unsafe extern "C" {
 
     fn gtk_event_controller_key_new() -> Ptr;
     fn gtk_event_controller_scroll_new(flags: c_int) -> Ptr;
+    fn gtk_event_controller_scroll_get_type() -> usize;
+    fn gtk_widget_observe_controllers(widget: Ptr) -> Ptr;
+    fn gtk_scrolled_window_get_type() -> usize;
     fn gtk_event_controller_set_propagation_phase(controller: Ptr, phase: c_int);
     fn gtk_gesture_drag_new() -> Ptr;
     fn gtk_event_controller_legacy_new() -> Ptr;
@@ -262,6 +265,7 @@ unsafe extern "C" {
     fn g_object_ref(object: Ptr) -> Ptr;
     fn g_object_ref_sink(object: Ptr) -> Ptr;
     fn g_object_unref(object: Ptr);
+    fn g_type_check_instance_is_a(instance: Ptr, kind: usize) -> c_int;
     fn g_closure_new_simple(size: c_uint, data: Ptr) -> *mut Closure;
     fn g_closure_set_marshal(closure: *mut Closure, marshal: unsafe extern "C" fn(*mut Closure, *mut Value, c_uint, *const Value, Ptr, Ptr));
     fn g_closure_add_finalize_notifier(closure: *mut Closure, data: Ptr, done: unsafe extern "C" fn(Ptr, *mut Closure));
@@ -1309,7 +1313,35 @@ pub fn progress_bar() -> Object {
 pub fn slider(least: f64, most: f64, step: f64, value: f64) -> Object {
     let scale = Object::new(unsafe { gtk_scale_new_with_range(0, least, most, step) });
     unsafe { gtk_range_set_value(scale.0, value) };
+    leave_the_wheel(&scale);
     scale
+}
+
+/// On a page that scrolls, the wheel and two fingers move only the page: a slider that came below the pointer changed
+/// its value, and with that the volume or the equalizer. Elsewhere, such as in the taskbar's menus, it still follows them.
+fn leave_the_wheel(slider: &Object) {
+    slider.on("map", |values| {
+        // SAFETY: the slider lives as long as its signal, and the list and what is taken from it are given back.
+        unsafe {
+            let slider = g_value_get_object(&values[0]);
+            if gtk_widget_get_ancestor(slider, gtk_scrolled_window_get_type()).is_null() {
+                return false;
+            }
+            let controllers = gtk_widget_observe_controllers(slider);
+            for at in 0.. {
+                let controller = g_list_model_get_item(controllers, at);
+                if controller.is_null() {
+                    break;
+                }
+                if g_type_check_instance_is_a(controller, gtk_event_controller_scroll_get_type()) != 0 {
+                    gtk_event_controller_set_propagation_phase(controller, 0);
+                }
+                g_object_unref(controller);
+            }
+            g_object_unref(controllers);
+        }
+        false
+    });
 }
 
 /// The same upright, with the most on top
@@ -1320,6 +1352,7 @@ pub fn upright_slider(least: f64, most: f64, step: f64, value: f64) -> Object {
         gtk_range_set_inverted(scale.0, 1);
         gtk_range_set_value(scale.0, value);
     }
+    leave_the_wheel(&scale);
     scale
 }
 
@@ -1750,7 +1783,6 @@ pub mod app {
     #[link(name = "gobject-2.0")]
     unsafe extern "C" {
         fn g_object_bind_property(from: Ptr, property: *const c_char, to: Ptr, other: *const c_char, flags: c_uint) -> Ptr;
-        fn g_type_check_instance_is_a(instance: Ptr, kind: usize) -> c_int;
         fn g_signal_connect_data(
             instance: Ptr,
             signal: *const c_char,

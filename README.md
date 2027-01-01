@@ -14,7 +14,7 @@ A multipurpose, **touch-first** Arch Linux OS, made on and for the **Surface Go 
   - **Clear or frosted**: one slider in Settings → Appearance decides how much shows through all the glass, from the title bars to the on-screen keyboard.
   - **Bottom-edge windows, with the keyboard cover off**: swipe left or right along the bottom edge to move to the next or previous window, and swipe up to open Cascade 3D and pick one. With the cover on, a quick swipe up still opens the on-screen keyboard and a held swipe up opens Home.
   - **Right-Edge Side Rail (`ashlar-rail`)**: glass rail (Search, Airborne, Home, Desktop, Controls, Settings) + simultaneous bottom-left Clock / Date / Wi-Fi / Battery / live RAM HUD.
-  - **Swipe-Up Lock Curtain + Auto-Lock on Boot + IR Face Unlock (`ashlar-lock` + `faceunlock`)**: hands-free IR facial recognition via OV7251 + `tps68470-irled` DKMS plus a built-in touch PIN keypad.
+  - **Swipe-Up Lock Curtain + Auto-Lock on Boot + IR Face Unlock (`ashlar-lock` + `faceunlock`)**: hands-free IR facial recognition via OV7251 + `tps68470-irled` DKMS (Surface Go 2) or the built-in USB infrared camera (HP EliteBook x360 1030 G2) plus a built-in touch PIN keypad.
 - **Luminous Glass Desktop Mode (`ashlar-desktop` + `wayfire` + `libashlar-glass-anim.so`)**
   - **Bespoke C++ GPU Window Animations (`ashlar-glass-anim.cpp`)**:
     - **Open & Close (`glass-pop`)**: subtle gentle scale (`0.90 ↔ 1.00`) + soft alpha dissolve (`210–240ms`).

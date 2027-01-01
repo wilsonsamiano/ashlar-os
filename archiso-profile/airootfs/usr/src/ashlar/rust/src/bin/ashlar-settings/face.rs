@@ -125,7 +125,7 @@ impl Window {
                 self.close.set_button_text("Close");
                 if done {
                     self.meter.set_meter(1.0);
-                    self.advice.set_text("Done ✓  Your face now unlocks the tablet.");
+                    self.advice.set_text("Done ✓  Your face now unlocks the screen.");
                 } else if words.is_empty() && self.has_pictures.get() {
                     self.advice.set_text("Your face could not be seen clearly enough. Close this and try again, facing the camera.");
                 } else {

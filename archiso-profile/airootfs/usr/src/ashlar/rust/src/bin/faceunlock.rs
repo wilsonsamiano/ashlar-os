@@ -1,4 +1,4 @@
-//! faceunlock — unlocks with the face, seen by the Surface Go 2's infrared camera. How is in ../face.rs.
+//! faceunlock — unlocks with the face, seen by the infrared camera (Surface Go 2, HP EliteBook x360 1030 G2). How is in ../face.rs.
 //!
 //!   faceunlock enroll [user]   look at the camera; saves the face (run as root)
 //!   faceunlock verify [user]   ends with 0 when the face is the saved one, within a few seconds

@@ -1,7 +1,7 @@
 AshlarOS update 1
 branch claude/project-thread-x13hta
-commit 707e98ed1260c49b6b7539e69547743bf9ebf7a6
-time 1798767860
+commit 0d2bfc75e31d3b411e58e458eead8c1073489bad
+time 1798768003
 file 2744827ad107e813d02ad6db18a9314d64b5b0f3007539f5de75a9f789636dec .github/workflows/ci.yml
 file bb42be9e36ff011e69146338c6dfb2f619a24d3acbc117152bad48eb4c14133b .github/workflows/release.yml
 file 1bd80d0467dbe8f46b8af6985b96b3a40a81b40dcf3a1176b4cb784b4fc0b5ca .gitignore
@@ -99,7 +99,7 @@ file f9b110f2c9e73601e9839541e6c6aaf2fc62f4c9c50726bcd51bdef72e4868db archiso-pr
 file 86b1654bd9c76d01148049132448bb5c083ef54f45785c6755b98d324a206d5a archiso-profile/airootfs/home/ashlar/.config/gtk-4.0/gtk.css
 file f9b110f2c9e73601e9839541e6c6aaf2fc62f4c9c50726bcd51bdef72e4868db archiso-profile/airootfs/home/ashlar/.config/gtk-4.0/settings.ini
 file 2bcbb11b5b3a09c62d645d11313e18c1754825c425e8b06dca1819061880f3ce archiso-profile/airootfs/home/ashlar/.config/keyboardpop/keyboardpop.conf
-file e5684663bb5ff2bfea8658486562e8a789f925dc4763bd90388654f012c8949c archiso-profile/airootfs/home/ashlar/.config/wayfire.ini
+file c47c031e110dd75882dcb566da2a5e75c635ad04bc0b7865f3b250e302217495 archiso-profile/airootfs/home/ashlar/.config/wayfire.ini
 file 7b50d15feae7b63b94d845b2fa6e19e3220527c5b0cac69303b7fc19bd7484a8 archiso-profile/airootfs/home/ashlar/.gemini/GEMINI.md
 file b0151fbc9cfede35d45bec5b4b8a05d04eb8f7cd5127193f5ccb2f074732a8f5 archiso-profile/airootfs/home/ashlar/.gemini/antigravity/mcp_config.json
 file b0151fbc9cfede35d45bec5b4b8a05d04eb8f7cd5127193f5ccb2f074732a8f5 archiso-profile/airootfs/home/ashlar/.gemini/settings.json
@@ -500,6 +500,6 @@ program 9f2fb52068613778639e3e6bf05d56d2aad04663f0658f4883b1d85cd6ced9fb update.
 -----BEGIN SSH SIGNATURE-----
 U1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgIuURVwaM/I35MMNH4MBugEuZ+v
 qT+I94s9HH05DJRfcAAAANYXNobGFyLXVwZGF0ZQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtz
-c2gtZWQyNTUxOQAAAECs+b87SFLCtfvdUW4GcwST3JGxogudsg9S4cdnj8IsxtW91sqLoA
-+l/8H3oy2uxAabivL/jKUhU5zpSZHGGKYI
+c2gtZWQyNTUxOQAAAEADXgWlKlR1yW/GfAt541vxQ4h1WE6bvA1pZglkYzphV+X+rgFgQu
+QOakjFE4EbYtUGHAvMICNMLy9wqRsQ/kUM
 -----END SSH SIGNATURE-----

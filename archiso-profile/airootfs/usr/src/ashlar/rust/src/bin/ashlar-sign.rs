@@ -1,7 +1,10 @@
 //! ashlar-sign — signs versions of AshlarOS, and checks them before an update. How is in ../signed.rs.
 //!
-//!   ashlar-sign publish [--with-others]    sign what is on GitHub now, so that tablets get it. With --with-others also
-//!                                          commits that were not made on this tablet: look at them first
+//!   ashlar-sign publish [branch] [--with-others]
+//!                                          sign what is on GitHub now, so that tablets get it. Another branch than that
+//!                                          of this tablet, such as main, has to be checked out in ~/ashlar-os, or be the
+//!                                          same commit. With --with-others also commits that were not made on this
+//!                                          tablet: look at them first
 //!   sudo ashlar-sign new-key               make the key, once
 //!   sudo ashlar-sign backup <folder>       a copy of the key, closed with a password that you choose
 //!   sudo ashlar-sign restore <file>        put such a copy back
@@ -54,11 +57,12 @@ fn no_key_yet() -> Result<()> {
 
 fn act(words: &[&str]) -> Result<()> {
     match *words {
-        ["publish"] | ["publish", "--with-others"] => {
+        ["publish", ref options @ ..] if options.iter().all(|word| *word == "--with-others" || !word.starts_with('-')) && options.len() <= 2 => {
             let settings = fs::read_to_string("/etc/ashlar-update.conf").unwrap_or_default();
-            let (_, branch) = sync_repo::source_of(&settings, "main");
+            let named = options.iter().find(|word| **word != "--with-others");
+            let branch = named.map_or_else(|| sync_repo::source_of(&settings, "main").1, |name| name.to_string());
             let publisher = Publisher { repo: home("ashlar-os"), branch, signers: SIGNERS.into(), key: None };
-            match publisher.publish(words.len() == 2)? {
+            match publisher.publish(options.contains(&"--with-others"))? {
                 Signed::Now => println!("==> Signed. Devices can install it now."),
                 Signed::Before => println!("==> The newest version is signed already."),
                 Signed::LookFirst(commits) => {

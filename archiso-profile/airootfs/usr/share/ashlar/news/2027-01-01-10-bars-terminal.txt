@@ -1,0 +1,2 @@
+Slimmer bars everywhere, and Shift+Enter in Terminal
+Loading and progress bars are thinner and cleaner throughout AshlarOS, with the extra thick bar removed from Updates and installers. Pressing Shift+Enter in Terminal now starts a new line in the shell as well as in AI chats.

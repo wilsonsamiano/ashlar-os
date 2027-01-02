@@ -85,7 +85,7 @@ impl Installer {
             upgrade,
             reboot,
             bar,
-            state: app::text(""),
+            state: gtk::label("").left().anywhere(),
             asked: RefCell::default(),
             works: Cell::new(false),
             drives,

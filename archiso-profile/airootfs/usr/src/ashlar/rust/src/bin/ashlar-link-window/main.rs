@@ -197,12 +197,13 @@ fn computer(link: &Rc<Link>, device: &Device) -> Object {
         })
     };
     let file = {
-        let (tell, device, bar, window) = (tell.clone(), device.clone(), bar.clone(), link.window.clone());
+        let (tell, said, device, bar, window) = (tell.clone(), said.clone(), device.clone(), bar.clone(), link.window.clone());
         let progress = Rc::new(progress.ok());
         button("Choose…", move || {
-            let (tell, device, bar, progress) = (tell.clone(), device.clone(), bar.clone(), progress.clone());
+            let (tell, said, device, bar, progress) = (tell.clone(), said.clone(), device.clone(), bar.clone(), progress.clone());
             window::pick_file(&window, "Send a file", move |path: PathBuf| {
                 tell(&format!("Sending {}…", path.file_name().unwrap_or_default().to_string_lossy()));
+                said.set_class("wait-text", false);
                 bar.set_meter(0.0);
                 bar.show(true);
                 app::set_busy(true);
@@ -403,6 +404,7 @@ fn carry_on(device: &Device) -> Object {
         Rc::new(move |deleted: Deleted| {
             let (state, bar, decide, device, id) = (state.clone(), bar.clone(), decide.clone(), device.clone(), device.id());
             state.set_text("Looking at both computers…");
+            state.set_class("wait-text", false);
             bar.set_meter(0.0);
             bar.show(true);
             app::set_busy(true);

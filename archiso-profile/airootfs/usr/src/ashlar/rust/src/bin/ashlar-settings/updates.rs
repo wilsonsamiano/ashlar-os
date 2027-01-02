@@ -23,7 +23,6 @@ enum News {
 
 struct Updater {
     state: Object,
-    bar: Object,
     log: Object,
     confirm: Object,
     restart: Object,
@@ -89,13 +88,11 @@ impl Updater {
         self.state.set_text(says);
         self.state.set_class("update-done", says.starts_with('✓'));
         self.confirm.show(false);
-        self.bar.show(busy);
         self.details.show(true);
         if busy {
             self.os.show(false);
             self.all.show(false);
         }
-        self.bar.spin(busy);
     }
 
     /// Does the work on another thread, unless there is some already.
@@ -159,7 +156,6 @@ impl Updater {
 pub fn part() -> Object {
     let updater = Rc::new(Updater {
         state: note("Your files and your own changes to AshlarOS are kept."),
-        bar: gtk::wait_bar(),
         log: gtk::text_view().as_log(),
         os: gtk::button("Only AshlarOS"),
         all: gtk::button("Update Everything").class("suggested-action"),
@@ -178,7 +174,7 @@ pub fn part() -> Object {
         true
     });
     updater.news.replace(line.ok());
-    for hidden in [&updater.bar, &updater.confirm, &updater.restart, &updater.os, &updater.all, &updater.details, &updater.found] {
+    for hidden in [&updater.confirm, &updater.restart, &updater.os, &updater.all, &updater.details, &updater.found] {
         hidden.show(false);
     }
     let all = updater.clone();
@@ -193,7 +189,6 @@ pub fn part() -> Object {
     updater.details.clone().with(&group(&[&line_unfolds("Technical Details", "What the updater is doing, word for word", &log)]));
     gtk::column(12)
         .with(&group(&[&line_with("AshlarOS, apps and games", Some(&updater.state), &look)]))
-        .with(&updater.bar)
         .with(&window::wrapping_row(8).wrap(&updater.all).wrap(&updater.os).wrap(&updater.confirm).wrap(&updater.restart))
         .with(&updater.found)
         .with(&updater.details)

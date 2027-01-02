@@ -64,7 +64,7 @@ const ABOUT: &[About] = &[
          • Hold a finger on a word to choose it, move on to choose more, and copy it from the menu\n\
          • Two fingers make the letters larger or smaller\n\
          • Opens links, finds text, and follows Day and Night Mode\n\
-         • Shift+Enter begins a new line in Claude Code and other AI chats\n\n\
+         • Shift+Enter begins a new line in the shell and AI chats\n\n\
          It shows its text with VTE, the library of GNOME's terminal.",
         "",
     ),

@@ -697,6 +697,7 @@ impl Window {
         const TAB: u32 = 0xff09;
         const SHIFT_TAB: u32 = 0xfe20;
         const ENTER: u32 = 0xff0d;
+        const KP_ENTER: u32 = 0xff8d;
         const ESCAPE: u32 = 0xff1b;
         let held = state & (SHIFT | CTRL | ALT);
         let letter = char::from_u32(key).unwrap_or_default().to_ascii_lowercase();
@@ -722,9 +723,10 @@ impl Window {
             (CTRL, '0') => self.letters(0.0),
             _ if held & CTRL != 0 && matches!(letter, '+' | '=') => self.letters(1.0),
             (ALT, '1'..='9') if count > 1 => self.show_tab(key as usize - '1' as usize),
-            (SHIFT, _) if key == ENTER && self.tab().is_some_and(|tab| tab.chats()) => {
+            (SHIFT, _) if matches!(key, ENTER | KP_ENTER) => {
+                let Some(text) = self.tab().and_then(|tab| tab.shift_enter()) else { return false };
                 if let Some(tab) = self.tab() {
-                    tab.terminal.type_in("\x1b\r");
+                    tab.terminal.type_in(text);
                 }
             }
             _ if held & CTRL != 0 && count > 1 && matches!(key, PAGE_UP | SHIFT_TAB) => self.show_tab((shown + count - 1) % count),
@@ -741,9 +743,9 @@ impl Window {
 }
 
 impl Tab {
-    /// Whether an AI chat is in front
-    fn chats(&self) -> bool {
-        terminal::in_front(self.shell.get()).is_some_and(|(_, program)| terminal::is_chat(&program))
+    /// What Shift+Enter should type to insert a newline in the foreground program
+    fn shift_enter(&self) -> Option<&'static str> {
+        terminal::shift_enter(self.shell.get())
     }
 }
 

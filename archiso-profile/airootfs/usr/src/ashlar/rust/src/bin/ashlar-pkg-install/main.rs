@@ -48,8 +48,6 @@ fn show(file: PathBuf) -> Result<(), String> {
     let title = app::title(&if can_install || needs_wine { format!("Install {name}?") } else { "This file can't be installed here".into() });
     let pin = gtk::check_box("Add a tile to Home", true);
     pin.show(can_install);
-    let bar = gtk::wait_bar();
-    bar.show(false);
     let state = app::text(match kind {
         Kind::Foreign => "Look for the app in the App Store, or download it as an AppImage.",
         Kind::Unknown => "Apps end in .AppImage, .flatpakref, .pkg.tar.zst, .tar.gz or .zip. The App Store has many more.",
@@ -76,26 +74,23 @@ fn show(file: PathBuf) -> Result<(), String> {
     let button = gtk::button("Install").class("suggested-action");
     button.show(can_install);
     let busy = Rc::new(Cell::new(false));
-    let parts = (title.clone(), button.clone(), open.clone(), pin.clone(), bar.clone(), state.clone());
+    let parts = (title.clone(), button.clone(), open.clone(), pin.clone(), state.clone());
     let button = app::on_click(button, move || {
         if busy.replace(true) {
             return;
         }
-        let (title, button, open, pin, bar, state) = parts.clone();
+        let (title, button, open, pin, state) = parts.clone();
         app::set_busy(true);
         for part in [&button, &pin] {
             part.enable(false);
         }
-        bar.show(true);
         state.set_text(&match is_windows {
             true => format!("Setting up {name}. Its window opens in a moment…"),
             false => format!("Installing {name}…"),
         });
-        bar.spin(true);
         let (file, wanted, busy, start) = (file.clone(), pin.is_checked(), busy.clone(), start.clone());
         gtk::in_background(move || install(&file, wanted), move |done| {
             busy.set(false);
-            bar.show(false);
             match done {
                 Ok(app) => {
                     let hint = if app.command.is_some() { "" } else { " You find it in Start." };
@@ -124,7 +119,6 @@ fn show(file: PathBuf) -> Result<(), String> {
         .with(&title)
         .with(&app::note(&format!("{file_name}\n{}", kind.text())))
         .with(&pin)
-        .with(&bar)
         .with(&state)
         .with(&buttons)
         .margins(22, 24, 22);

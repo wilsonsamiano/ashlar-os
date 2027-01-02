@@ -10,8 +10,9 @@
 }
 .tasks-stat-label { font-size: 12px; opacity: 0.72; font-weight: 600; }
 .tasks-stat-value { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.tasks-stat progressbar trough { min-height: 5px; border-radius: 99px; background-color: alpha(currentColor, 0.12); }
-.tasks-stat progressbar progress { min-height: 5px; border-radius: 99px; background-color: @accent_bg_color; }
+.tasks-stat progressbar, .tasks-stat progressbar trough, .tasks-stat progressbar progress { min-height: 3px; border: none; border-radius: 99px; }
+.tasks-stat progressbar trough { background-color: alpha(currentColor, 0.14); }
+.tasks-stat progressbar progress { background-color: @accent_bg_color; }
 
 .tasks-tab, .tasks-sort {
     min-height: 34px;

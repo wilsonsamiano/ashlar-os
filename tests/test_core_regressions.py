@@ -1021,5 +1021,58 @@ class StoreWebApps(unittest.TestCase):
             self.assertTrue((AIROOTFS / entry["icon_name"].lstrip("/")).is_file())
 
 
+class ThinBarsAndTerminal(unittest.TestCase):
+    def test_thin_bars_are_default_and_no_duplicate_wait_bars(self):
+        controls = (AIROOTFS / "usr/src/ashlar/rust/src/theme/controls.css").read_text()
+        self.assertIn("min-height: 3px;", controls)
+        self.assertNotIn("min-height: 10px;", controls)
+        for rel in (
+            "usr/src/ashlar/rust/src/bin/ashlar-settings/updates.rs",
+            "usr/src/ashlar/rust/src/bin/ashlar-store/window.rs",
+            "usr/src/ashlar/rust/src/bin/ashlar-pkg-install/main.rs",
+        ):
+            self.assertNotIn("wait_bar()", (AIROOTFS / rel).read_text(), rel)
+
+    def test_terminal_handles_shift_enter_in_shells_and_chats(self):
+        term = (AIROOTFS / "usr/src/ashlar/rust/src/terminal.rs").read_text()
+        win = (AIROOTFS / "usr/src/ashlar/rust/src/bin/ashlar-terminal/window.rs").read_text()
+        self.assertIn("pub fn shift_enter(", term)
+        self.assertIn("KP_ENTER", win)
+        self.assertIn("tab.shift_enter()", win)
+
+
+class OsKeyring(unittest.TestCase):
+    def test_gnome_keyring_is_shipped_updated_and_grouped(self):
+        packages = (PROFILE / "packages.x86_64").read_text().splitlines()
+        self.assertIn("gnome-keyring", packages)
+        self.assertIn("gnome-keyring", (AIROOTFS / "usr/local/sbin/ashlar-self-update").read_text())
+        self.assertIn("gnome-keyring", (AIROOTFS / "usr/local/sbin/ashlar-updater").read_text())
+        updates = (AIROOTFS / "usr/src/ashlar/rust/src/updates.rs").read_text()
+        self.assertIn('"gnome-keyring"', updates)
+
+    def test_session_sets_wayfire_gnome_and_initializes_unlocked_keyring_safely(self):
+        session = (AIROOTFS / "usr/local/bin/ashlar-session").read_text()
+        self.assertIn("export XDG_CURRENT_DESKTOP=wayfire:GNOME", session)
+        self.assertIn("login.keyring", session)
+        # Brave must keep basic password storage so existing profiles do not lose saved cookies/logins.
+        brave = (AIROOTFS / "etc/brave/ashlar-flags.conf").read_text()
+        self.assertIn("--password-store=basic", brave)
+        # Verify the keyring initialization block creates an unlocked login.keyring when absent
+        # and leaves an existing keyring untouched.
+        block = re.search(r"if \[\[ ! -e \"\$HOME/\.local/share/keyrings/default\".*?\nfi", session, re.S)
+        self.assertIsNotNone(block)
+        with tempfile.TemporaryDirectory() as home:
+            env = {**os.environ, "HOME": home}
+            subprocess.run(["bash", "-eu", "-c", block[0]], env=env, check=True)
+            kr = Path(home) / ".local/share/keyrings"
+            self.assertEqual((kr / "default").read_text(), "login")
+            self.assertIn("display-name=Login", (kr / "login.keyring").read_text())
+            self.assertEqual((kr / "login.keyring").stat().st_mode & 0o777, 0o600)
+            # An existing custom keyring must never be overwritten.
+            (kr / "login.keyring").write_text("custom\n")
+            subprocess.run(["bash", "-eu", "-c", block[0]], env=env, check=True)
+            self.assertEqual((kr / "login.keyring").read_text(), "custom\n")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -12,9 +12,9 @@
 .vol-card progressbar,
 .vol-card progressbar trough,
 .vol-card progressbar progress {
-    min-height: 8px;
+    min-height: 3px;
     border: none;
-    border-radius: 0;
+    border-radius: 99px;
 }
 .vol-card progressbar trough {
     background-color: rgba(255, 255, 255, 0.18);

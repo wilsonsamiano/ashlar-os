@@ -2776,6 +2776,8 @@ impl Window {
                 let last = if all > 0 && done_bytes >= all { "Finishing…" } else { &now };
                 window.work_text.set_text(&format!("{text} {last}{far}…"));
                 window.meter.set_meter(if all > 0 { done_bytes as f64 / all as f64 } else { 0.0 }.min(1.0));
+                window.meter.show(all > 0);
+                window.work_text.set_class("wait-text", all == 0);
                 window.work_bar.show(true);
             }
             true

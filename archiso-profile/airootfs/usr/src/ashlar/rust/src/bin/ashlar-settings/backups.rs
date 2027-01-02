@@ -174,8 +174,12 @@ impl Page {
         // A backup goes on when the window is closed.
         app::set_busy(true);
         self.say(says);
+        let show_bar = matches!(task, Task::Copy | Task::Restore);
+        if show_bar {
+            self.state.set_class("wait-text", false);
+        }
         self.bar.set_meter(0.0);
-        self.bar.show(matches!(task, Task::Copy | Task::Restore));
+        self.bar.show(show_bar);
         let words: Vec<String> = [PROGRAM].iter().chain(words).map(|word| word.to_string()).collect();
         std::thread::spawn(move || {
             let words: Vec<&str> = words.iter().map(String::as_str).collect();

@@ -85,6 +85,7 @@ hicolor-icon-theme
 papirus-icon-theme
 xdg-desktop-portal
 xdg-desktop-portal-gtk
+gnome-keyring
 thunar
 gvfs
 ffmpeg

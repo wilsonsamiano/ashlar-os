@@ -115,7 +115,7 @@ impl Window {
                 title: gtk::label("Pictures").class("title").cut_off(),
                 room,
                 slots: std::array::from_fn(|_| gtk::picture_empty(Fit::Fill).pass_through()),
-                wait: gtk::wait_bar(),
+                wait: gtk::wait_bar().class("running"),
                 empty: gtk::column(14).centered(),
                 empty_text: gtk::label("").class("pictures-empty").wrapped().lines_centered(),
                 bar: window::wrapping_row(6).class("pictures-bar"),

@@ -54,7 +54,6 @@ pub struct Store {
     search: Object,
     top_bar: Object,
     status: Object,
-    bar: Object,
     count: Object,
     /// The list, and what is in it now
     list: Object,
@@ -130,8 +129,7 @@ impl Store {
             tab: Cell::new(Tab::Browse),
             search: gtk::search_field("Filter 100+ popular apps or search Arch & Flathub online…").class("touch-search").hexpand(),
             top_bar: gtk::column(6).margins(10, 18, 4),
-            status: gtk::label("").class("dim-label").left().wrapped().halign(gtk::Align::Start).says(),
-            bar: gtk::wait_bar(),
+            status: gtk::label("").class("dim-label").left().wrapped().says(),
             count: gtk::label("").class("dim-label").left(),
             scroller: gtk::scroller(&list, false).vexpand(),
             list,
@@ -246,8 +244,7 @@ impl Store {
         });
         self.window.add_controller(keys);
 
-        self.bar.show(false);
-        let top = self.top_bar.clone().with(&self.bar).with(&self.status);
+        let top = self.top_bar.clone().with(&self.status);
         self.status.set_text(&format!(
             "{} popular apps ready — tap Install to add one. It is pinned to Home when it's ready. AI agents can add more anytime.",
             self.catalog.borrow().len()
@@ -349,8 +346,6 @@ impl Store {
     pub fn set_busy(&self, busy: bool, says: &str) {
         self.say(says);
         self.busy.set(busy);
-        self.bar.show(busy);
-        self.bar.spin(busy);
         self.tell_whether_working();
     }
 

@@ -214,15 +214,71 @@ pub fn parts(color: &str) -> [f32; 3] {
     crate::theme::bytes(color).map(|part| f32::from(part) / 255.0)
 }
 
-/// The number and name of the program that has the keyboard in the terminal of this shell
+/// The number and name of the program that has the keyboard in the terminal of this shell.
+/// Follows foreground children in the same process group too, so wrappers like `bash -c "agy; exec bash"` find the app.
 pub fn in_front(shell: u32) -> Option<(u32, String)> {
     let front = front_of(&fs::read_to_string(format!("/proc/{shell}/stat")).ok()?)?;
-    Some((front, fs::read_to_string(format!("/proc/{front}/comm")).ok()?.trim().into()))
+    let mut pid = front;
+    for _ in 0..16 {
+        match child_in_group(pid, front) {
+            Some(child) if child != pid => pid = child,
+            _ => break,
+        }
+    }
+    let comm = fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
+    let cmdline = fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+    Some((pid, program_name(&comm, &cmdline)))
+}
+
+fn stat_groups(stat: &str) -> Option<(u32, u32)> {
+    // After the name: state, parent, group, session, terminal, and the group in front
+    let mut parts = stat.rsplit_once(')')?.1.split_whitespace();
+    let pgrp = parts.nth(2)?.parse().ok()?;
+    let tpgid = parts.nth(2)?.parse().ok()?;
+    Some((pgrp, tpgid))
 }
 
 fn front_of(stat: &str) -> Option<u32> {
-    // After the name: state, parent, group, session, terminal, and the group in front
-    stat.rsplit_once(')')?.1.split_whitespace().nth(5)?.parse().ok()
+    stat_groups(stat).map(|(_, tpgid)| tpgid)
+}
+
+/// The newest direct child of `pid` that shares the foreground process group `group`
+fn child_in_group(pid: u32, group: u32) -> Option<u32> {
+    let tasks = fs::read_dir(format!("/proc/{pid}/task")).ok()?;
+    let mut found = None;
+    for task in tasks.flatten() {
+        let Ok(children) = fs::read_to_string(task.path().join("children")) else { continue };
+        for child in children.split_whitespace().filter_map(|word| word.parse::<u32>().ok()) {
+            let Ok(stat) = fs::read_to_string(format!("/proc/{child}/stat")) else { continue };
+            if stat_groups(&stat).is_some_and(|(pgrp, _)| pgrp == group) {
+                found = Some(child);
+            }
+        }
+    }
+    found
+}
+
+/// The basename of a path from /proc/<pid>/cmdline
+fn word_name(word: &str) -> &str {
+    word.rsplit('/').next().unwrap_or(word)
+}
+
+/// Recognizes AI chats even when /proc/<pid>/comm is an interpreter (`node`, `python3`, `bun`) or symlinked version.
+fn program_name(comm: &str, cmdline: &[u8]) -> String {
+    let comm = comm.trim();
+    if is_chat(comm) {
+        return comm.into();
+    }
+    let words: Vec<&str> = cmdline.split(|byte| *byte == 0).filter_map(|part| std::str::from_utf8(part).ok()).filter(|word| !word.is_empty()).collect();
+    if let Some(first) = words.first().map(|word| word_name(word)).filter(|name| is_chat(name)) {
+        return first.into();
+    }
+    if matches!(comm, "node" | "bun" | "deno" | "python" | "python3" | "env" | "MainThread")
+        && let Some(script) = words.iter().skip(1).find(|word| !word.starts_with('-')).map(|word| word_name(word)).filter(|name| is_chat(name))
+    {
+        return script.into();
+    }
+    comm.into()
 }
 
 /// Where the shell is, for a new tab
@@ -232,7 +288,65 @@ pub fn folder_of(shell: u32) -> Option<String> {
 
 /// AI chats, where Shift+Enter begins a new line. Terminals send the same for both, unless told otherwise.
 pub fn is_chat(program: &str) -> bool {
-    ["claude", "agy", "codex", "grok", "gemini", "opencode", "amp", "antigravity"].iter().any(|chat| program.starts_with(chat))
+    [
+        "claude", "agy", "antigravity", "codex", "grok", "gemini", "opencode", "amp", "cursor-agent", "agent", "copilot",
+        "kiro-cli", "vibe", "aider", "goose", "crush", "cline", "cn", "pi", "kimi", "codebuddy", "iflow", "openclaw",
+        "letta", "forge", "qodercli", "nanocoder", "jules", "abacusai", "tgpt", "ollama",
+    ]
+    .iter()
+    .any(|chat| program.starts_with(chat))
+}
+
+/// What Shift+Enter sends to add a new line without running or sending what was typed.
+pub fn shift_enter(shell: u32) -> Option<&'static str> {
+    let (pid, program) = in_front(shell)?;
+    let cmdline = fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+    shift_enter_for(&program, &cmdline)
+}
+
+fn shift_enter_for(program: &str, cmdline: &[u8]) -> Option<&'static str> {
+    if program.starts_with("agy") || program.starts_with("antigravity") {
+        // agy enables Kitty keyboard protocol (\x1b[>5u) and binds shift+enter to newline everywhere (prompt, vim, comments).
+        Some("\x1b[13;2u")
+    } else if is_chat(program) || program == "fish" {
+        Some("\x1b\r")
+    } else if matches!(program, "bash" | "zsh") {
+        // Ctrl+V followed by LF inserts a literal newline in readline / zsh without executing the line.
+        Some("\x16\n")
+    } else if matches!(program, "python" | "python3" | "ipython") && is_interactive_python(cmdline) {
+        Some("\x1b[200~\n\x1b[201~")
+    } else {
+        None
+    }
+}
+
+/// Whether python is running an interactive REPL rather than a script file
+fn is_interactive_python(cmdline: &[u8]) -> bool {
+    let words: Vec<&str> = cmdline.split(|byte| *byte == 0).filter_map(|part| std::str::from_utf8(part).ok()).filter(|word| !word.is_empty()).collect();
+    if words.len() <= 1 {
+        return true;
+    }
+    let mut skip_next = false;
+    for word in words.iter().skip(1) {
+        if skip_next {
+            skip_next = false;
+            continue;
+        }
+        if *word == "-i" {
+            return true;
+        }
+        if matches!(*word, "-c" | "-m") {
+            return false;
+        }
+        if matches!(*word, "-W" | "-X") {
+            skip_next = true;
+            continue;
+        }
+        if !word.starts_with('-') {
+            return false;
+        }
+    }
+    true
 }
 
 /// bash names the window "user@computer:folder", and only the folder is worth the room.
@@ -334,8 +448,22 @@ mod tests {
     #[test]
     fn finds_who_is_in_front() {
         assert_eq!(front_of("42 (a) b) S 1 42 42 34816 77 4194304 1 2"), Some(77));
+        assert_eq!(stat_groups("42 (a) b) S 1 42 42 34816 77 4194304 1 2"), Some((42, 77)));
         assert_eq!(front_of("nonsense"), None);
-        assert!(is_chat("claude") && is_chat("agy") && !is_chat("bash") && !is_chat("vim"));
+        assert!(is_chat("claude") && is_chat("agy") && is_chat("grok") && is_chat("aider") && !is_chat("bash") && !is_chat("vim"));
+        assert_eq!(program_name("node", b"node\0/home/u/.npm-global/bin/codex\0"), "codex");
+        assert_eq!(program_name("python3", b"python3\0/home/u/.local/bin/aider\0"), "aider");
+        assert_eq!(program_name("2.1.358", b"/home/u/.local/bin/claude\0"), "claude");
+        assert_eq!(program_name("bash", b"/bin/bash\0"), "bash");
+        assert_eq!(shift_enter_for("agy", b"/home/u/.local/bin/agy\0"), Some("\x1b[13;2u"));
+        assert_eq!(shift_enter_for("claude", b"claude\0"), Some("\x1b\r"));
+        assert_eq!(shift_enter_for("grok", b"grok\0"), Some("\x1b\r"));
+        assert_eq!(shift_enter_for("bash", b"bash\0"), Some("\x16\n"));
+        assert_eq!(shift_enter_for("zsh", b"zsh\0"), Some("\x16\n"));
+        assert_eq!(shift_enter_for("fish", b"fish\0"), Some("\x1b\r"));
+        assert_eq!(shift_enter_for("python3", b"python3\0"), Some("\x1b[200~\n\x1b[201~"));
+        assert_eq!(shift_enter_for("python3", b"python3\0app.py\0"), None);
+        assert_eq!(shift_enter_for("vim", b"vim\0notes.txt\0"), None);
     }
 
     #[test]

@@ -43,5 +43,6 @@ textview.sd-text, textview.sd-text text {
     font-size: 14px;
     color: #f4f4f5;
 }
-.sd-meter trough { min-height: 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); }
-.sd-meter progress { min-height: 6px; border-radius: 999px; background: #38bdf8; }
+.sd-meter, .sd-meter trough, .sd-meter progress { min-height: 3px; border: none; border-radius: 99px; }
+.sd-meter trough { background: rgba(255, 255, 255, 0.14); }
+.sd-meter progress { background: #38bdf8; }

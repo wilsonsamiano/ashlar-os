@@ -328,7 +328,7 @@ fn main() {
     let main_window = window::window("Task Manager", 760, 620).size(360, 420);
 
     let cpu_value = gtk::label("0%").class("tasks-stat-value").halign(Align::End);
-    let cpu_bar = gtk::progress_bar().hexpand();
+    let cpu_bar = gtk::meter().hexpand();
     let cpu_card = gtk::column(6)
         .class("tasks-stat")
         .hexpand()
@@ -340,7 +340,7 @@ fn main() {
         .with(&cpu_bar);
 
     let mem_value = gtk::label("—").class("tasks-stat-value").halign(Align::End);
-    let mem_bar = gtk::progress_bar().hexpand();
+    let mem_bar = gtk::meter().hexpand();
     let mem_card = gtk::column(6)
         .class("tasks-stat")
         .hexpand()

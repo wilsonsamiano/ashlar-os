@@ -1,6 +1,7 @@
 //! The installed apps and their icons
 
-use crate::{home, quote_word, split_words, terminal};
+use crate::accounts::{Apps, Person};
+use crate::{guard, home, quote_word, split_words, terminal};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -106,6 +107,11 @@ pub(crate) fn program_words(command: &str) -> Option<Vec<String>> {
     Some(words)
 }
 
+/// The program with its folder, if a command names one: `env A=1 /usr/bin/vlc`
+pub(crate) fn program_path(command: &str) -> Option<String> {
+    split_words(command)?.into_iter().find(|word| word != "env" && !word.contains('=') && !word.ends_with("ashlar-desktop") && !["enter", "tile"].contains(&word.as_str())).filter(|word| word.starts_with('/'))
+}
+
 /// Which one of the REMOVABLE apps these `program_words` start
 pub(crate) fn own_app(words: &[String]) -> Option<&'static str> {
     // A website with its own tile, like YouTube, still opens in another browser.
@@ -118,8 +124,12 @@ pub(crate) fn own_app(words: &[String]) -> Option<&'static str> {
     REMOVABLE.iter().find(|(_, _, start)| !website && is_start(start)).map(|(id, ..)| *id)
 }
 
-/// False if the app that a tile or taskbar button starts has been removed. In doubt, true.
+/// False if the app that a tile or taskbar button starts has been removed, or is not open for this account. In doubt, true.
 pub fn launchable(command: &str, removed: &[String]) -> bool {
+    guard::opens(command) && is_there(command, removed)
+}
+
+fn is_there(command: &str, removed: &[String]) -> bool {
     let Some(words) = program_words(command) else { return true };
     let Some(program) = words.first() else { return true };
     if own_app(&words).is_some_and(|own| removed.iter().any(|app| app == own)) {
@@ -210,7 +220,7 @@ pub fn launcher_folders() -> [PathBuf; 4] {
 /// When apps were installed or removed the last time. Another answer means that the apps have to be read again.
 pub fn last_change() -> Vec<Option<SystemTime>> {
     let changed = |path: &PathBuf| fs::metadata(path).ok()?.modified().ok();
-    launcher_folders().iter().chain([&PathBuf::from(REMOVED_APPS)]).map(changed).collect()
+    launcher_folders().iter().chain([&PathBuf::from(REMOVED_APPS), &PathBuf::from(Person::FILE)]).map(changed).collect()
 }
 
 /// All installed apps, by name
@@ -230,6 +240,15 @@ pub fn installed_apps() -> Vec<App> {
     }
     for tool in crate::ai_apps::tools() {
         apps.entry(tool.id.clone()).or_insert(tool);
+    }
+    let rules = Person::me().rules;
+    if rules.limits_apps() {
+        // A launcher in the home folder could have the name of an approved app.
+        if rules.apps == Apps::Chosen {
+            let real = guard::for_everybody();
+            apps = real.into_iter().map(|app| (app.id.clone(), app)).collect();
+        }
+        apps.retain(|id, _| rules.allows(id));
     }
     let removed = removed_apps();
     for (id, launcher, _) in REMOVABLE {

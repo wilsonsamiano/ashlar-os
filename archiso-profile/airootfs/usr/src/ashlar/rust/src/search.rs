@@ -1,13 +1,14 @@
 //! What search finds: apps, AI assistants, pages of Settings, files, apps in the App Store and websites. It also calculates
 //! and runs commands.
 
+use crate::accounts::Person;
 use crate::ai_apps::command_of;
 use crate::apps::{self, App, Icons};
 use crate::calculator::calculate;
 use crate::json::Json;
 use crate::store::{self, Installed};
 use crate::terminal;
-use crate::{files, home, quote_word};
+use crate::{files, guard, home, quote_word};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -99,6 +100,8 @@ pub struct Search {
     icons: Icons,
     more: More,
     assistants: Vec<Assistant>,
+    /// Not everything may be used by this account.
+    limited: bool,
 }
 
 fn is_installed(program: &str) -> bool {
@@ -152,7 +155,7 @@ impl Search {
             let installed = program == "airborne" || is_installed(program);
             Assistant { program, title, about, words, installed }
         });
-        Search { icons: Icons::of_apps(&apps), more: More::default(), assistants: assistants.collect(), apps }
+        Search { icons: Icons::of_apps(&apps), more: More::default(), assistants: assistants.collect(), apps, limited: Person::me().rules.limits_apps() }
     }
 
     pub fn learn(&mut self, more: More) {
@@ -253,11 +256,23 @@ impl Search {
         assistants.map(|assistant| Search::assistant(assistant, "AI")).chain(apps.map(|app| self.app(app))).take(MOST_FAVORITES).collect()
     }
 
+    /// Without what an administrator has not allowed
+    fn only_open(&self, mut hits: Vec<Hit>) -> Vec<Hit> {
+        if self.limited {
+            hits.retain(|hit| match hit.kind {
+                "Calc" => true,
+                "File" | "Folder" => guard::opens(FILES),
+                _ => guard::opens(&hit.command),
+            });
+        }
+        hits
+    }
+
     /// The best first
     pub fn find(&self, typed: &str) -> Vec<Hit> {
         let typed = typed.trim();
         if typed.is_empty() {
-            return self.favorites();
+            return self.only_open(self.favorites());
         }
         let wanted = typed.to_lowercase();
         let mut hits = Vec::new();
@@ -322,7 +337,7 @@ impl Search {
         }));
         hits.truncate(MOST_HITS - last.len());
         hits.append(&mut last);
-        hits
+        self.only_open(hits)
     }
 }
 
@@ -353,7 +368,7 @@ mod tests {
         };
         let files = (0..9).map(|at| home(&format!("Music/a song {at}.ogg"))).chain([home("Song list.txt")]).collect();
         let store = vec![item("tag", "Tagger", "Names every song"), item("x", "Other", "Nothing"), item("song's", "Songbird", "Plays")];
-        let search = Search { apps: Vec::new(), icons: Icons::of_apps(&[]), more: More { files, store }, assistants: Vec::new() };
+        let search = Search { apps: Vec::new(), icons: Icons::of_apps(&[]), more: More { files, store }, assistants: Vec::new(), limited: false };
         let hits = search.find("song");
         assert_eq!(hits[0].title, "Song list.txt");
         assert_eq!(hits.iter().filter(|hit| hit.kind == "File").count(), MOST_FILES);
@@ -366,7 +381,7 @@ mod tests {
 
     #[test]
     fn what_is_typed_cannot_leave_its_quotes() {
-        let search = Search { apps: Vec::new(), icons: Icons::of_apps(&[]), more: More::default(), assistants: Vec::new() };
+        let search = Search { apps: Vec::new(), icons: Icons::of_apps(&[]), more: More::default(), assistants: Vec::new(), limited: false };
         let hits = search.find("a'; rm b & c");
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].command, "/usr/local/bin/ashlar-browser 'https://duckduckgo.com/?q=a%27%3B+rm+b+%26+c'");

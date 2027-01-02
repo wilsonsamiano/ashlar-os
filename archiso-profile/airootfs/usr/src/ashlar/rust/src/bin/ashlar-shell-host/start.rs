@@ -6,7 +6,7 @@ use crate::gtk::{self, Align, Layer, Object, Screen, Style};
 use crate::row_menu::{Line, RowMenu};
 use crate::taskbar::app_icon;
 use crate::uninstall::Uninstaller;
-use ashlar_native::accounts::Person;
+use ashlar_native::accounts::{Apps, Person};
 use ashlar_native::apps::{self, App, Icons};
 use ashlar_native::json::Json;
 use ashlar_native::taskbar::{Config, Pinnable};
@@ -126,7 +126,8 @@ impl Start {
             },
             menu: RowMenu::new(),
             rows: RefCell::default(),
-            showing_all: Cell::new(false),
+            // A few approved apps need no second list.
+            showing_all: Cell::new(Person::me().rules.apps == Apps::Chosen),
             on_closed: Box::new(on_closed),
         });
         start.build();
@@ -164,6 +165,7 @@ impl Start {
             start.fill();
             start.scroller.scroll_to_top();
         });
+        self.all.show(!self.showing_all.get());
         let programs = gtk::column(0).class("start-left").with(&self.scroller).with(&gtk::separator()).with(&self.all);
         self.search.on("search-started", self.handler(|start, _| start.search.focus()));
         self.search.on("search-changed", self.handler(|start, _| start.fill()));
@@ -174,7 +176,15 @@ impl Start {
             }
         }));
 
-        for place in PLACES {
+        let rules = Person::me().rules;
+        let is_open = |command: &str| match command {
+            command if command.contains("gio open") => rules.allows("ashlar-files"),
+            command if command.contains("ashlar-settings") => rules.allows("ashlar-settings"),
+            _ => true,
+        };
+        let mut places: Vec<_> = PLACES.into_iter().filter(|place| place.is_none_or(|(_, command)| is_open(command))).collect();
+        places.dedup();
+        for place in places.into_iter().skip_while(Option::is_none) {
             let Some((name, command)) = place else {
                 self.places.clone().with(&gtk::separator());
                 continue;
@@ -260,7 +270,7 @@ impl Start {
         self.all.set_button_child(&gtk::label(all).left());
         let mut rows: Vec<_> = self.wanted().into_iter().map(|i| self.row(i)).collect();
         if rows.is_empty() {
-            rows.push(gtk::label("No programs match your search.").margins(16, 0, 0));
+            rows.push(gtk::label(if self.typed().is_empty() { "No apps yet. An administrator can allow some." } else { "No programs match your search." }).margins(16, 0, 0));
         }
         for row in &rows {
             self.list.clone().with(row);

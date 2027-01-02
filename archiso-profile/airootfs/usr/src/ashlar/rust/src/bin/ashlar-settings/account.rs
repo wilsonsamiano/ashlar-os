@@ -1,11 +1,11 @@
 //! The page with the name and the picture of the account, and for an administrator everybody else who uses this device
 
-use crate::app::{Pick, button, fact, group, line, line_with, main_button, note, on_click, title};
+use crate::app::{Pick, button, fact, group, line, line_unfolds, line_with, main_button, note, on_click, switch, title};
 use crate::gtk::{self, Object, app as window};
 use crate::pages::page;
-use ashlar_native::accounts::{ANIMALS, FIRST, Kind, PICTURES, Person, picture_file, user_of};
+use ashlar_native::accounts::{ANIMALS, Apps, FIRST, Kind, PICTURES, Person, picture_file, user_of};
 use ashlar_native::approve::Safe;
-use ashlar_native::settings;
+use ashlar_native::{guard, settings};
 use std::cell::{Cell, RefCell};
 use std::io::Write;
 use std::process::{Command, Stdio};
@@ -138,6 +138,119 @@ fn mine(me: &Person, user: &str) -> Object {
 
 // ---- Everybody else
 
+/// The times to choose from, and the one that is set now, should it be another
+fn with_own(mut options: Vec<(&'static str, String)>, own: &str, title: String) -> Vec<(&'static str, String)> {
+    if !options.iter().any(|(id, _)| *id == own) {
+        options.push((own.to_string().leak(), title));
+    }
+    options
+}
+
+fn pick(options: &[(&'static str, String)], chosen: &str) -> (Object, Rc<Cell<&'static str>>) {
+    let now = Rc::new(Cell::new(options.iter().find(|(id, _)| *id == chosen).map_or("none", |(id, _)| *id)));
+    let set = now.clone();
+    let options: Vec<_> = options.iter().map(|(id, title)| (*id, title.as_str())).collect();
+    (Pick::new(&options, chosen, move |id| set.set(id)).list.clone(), now)
+}
+
+fn minutes_text(minutes: u32) -> String {
+    match (minutes / 60, minutes % 60) {
+        (0, minutes) => format!("{minutes} minutes"),
+        (1, 0) => "1 hour".into(),
+        (hours, 0) => format!("{hours} hours"),
+        (hours, minutes) => format!("{hours} h {minutes} min"),
+    }
+}
+
+/// Which apps somebody may use, and for how long
+fn limits(person: &Person, user: String) -> Object {
+    let rules = person.rules.clone();
+    let work = Work::new("");
+
+    // The switches show what is on one of two lists: what is approved, or what is taken away.
+    let (approved, hidden) = (Rc::new(RefCell::new(rules.approved.clone())), Rc::new(RefCell::new(rules.hidden_apps.clone())));
+    let list = gtk::column(0);
+    let mode = Rc::new(Cell::new(if rules.apps == Apps::Chosen { "chosen" } else { "ask" }));
+    let apps = Rc::new(guard::to_choose_from());
+    let fill = {
+        let (list, approved, hidden, apps) = (list.clone(), approved.clone(), hidden.clone(), apps.clone());
+        move |mode: &str| {
+            list.empty_box();
+            let only_approved = mode == "chosen";
+            for app in apps.iter() {
+                let names = if only_approved { approved.clone() } else { hidden.clone() };
+                let id = app.id.clone();
+                let on = names.borrow().contains(&id) == only_approved;
+                let turned = switch(on, move |on| {
+                    let mut names = names.borrow_mut();
+                    names.retain(|name| *name != id);
+                    if on == only_approved {
+                        names.push(id.clone());
+                    }
+                });
+                let about = match () {
+                    () if app.categories.contains("WebBrowser") => "Opens every website: they cannot be limited yet",
+                    () if app.id == "ashlar-airborne" => "An AI to talk to",
+                    () => "",
+                };
+                let icon = gtk::icon(&app.icon, 28).or_else(|| gtk::icon("application-x-executable", 28));
+                let row = icon.iter().fold(gtk::row(0), |row, icon| row.with(&icon.clone().margins(8, 0, 0)));
+                list.clone().with(&row.with(&line(&app.title, about, &turned).hexpand()));
+            }
+        }
+    };
+    fill(mode.get());
+    let chosen_mode = mode.clone();
+    let which = Pick::new(&[("chosen", "Only approved apps"), ("ask", "All installed apps")], mode.get(), move |id| {
+        chosen_mode.set(id);
+        fill(id);
+    });
+
+    let times = |now: Option<u32>| {
+        let mut options: Vec<(&'static str, String)> = [("30", 30), ("45", 45), ("60", 60), ("90", 90), ("120", 120), ("180", 180), ("240", 240)].map(|(id, minutes)| (id, minutes_text(minutes))).to_vec();
+        options.push(("none", "No limit".into()));
+        let own = now.map_or("none".to_string(), |now| now.to_string());
+        pick(&with_own(options, &own, minutes_text(now.unwrap_or(0))), &own)
+    };
+    let (weekday, on_weekday) = times(rules.minutes[0]);
+    let (weekend, on_weekend) = times(rules.minutes[1]);
+    let clock = |now: Option<u32>, from: u32, to: u32, none: bool| {
+        let id = |minute: u32| format!("{:02}:{:02}", minute / 60, minute % 60);
+        let mut options: Vec<(&'static str, String)> = (from..=to).step_by(30).map(|minute| (&*id(minute).leak(), guard::time_text(minute))).collect();
+        if none {
+            options.push(("none", "No bedtime".into()));
+        }
+        let own = now.map_or("none".to_string(), id);
+        pick(&with_own(options, &own, guard::time_text(now.unwrap_or(0))), &own)
+    };
+    let (from, sleeps) = clock(rules.bedtime.map(|(from, _)| from), 17 * 60, 23 * 60 + 30, true);
+    let (to, wakes) = clock(Some(rules.bedtime.map_or(7 * 60, |(_, to)| to)), 5 * 60, 10 * 60, false);
+
+    let saves = work.clone();
+    let save = main_button("Save Limits", move || {
+        let bedtime = if sleeps.get() == "none" { "none".into() } else { format!("{}-{}", sleeps.get(), wakes.get()) };
+        let limits = [
+            format!("apps={}", mode.get()),
+            format!("approved={}", approved.borrow().join(",")),
+            format!("hidden={}", hidden.borrow().join(",")),
+            format!("weekday={}", on_weekday.get()),
+            format!("weekend={}", on_weekend.get()),
+            format!("bedtime={bedtime}"),
+        ];
+        let words = [words(&["limits", &user]), limits.to_vec()].concat();
+        saves.start(words, String::new(), "Saved ✓", || ());
+    });
+    let used = guard::Used::load(person.uid).minutes(&guard::Now::read());
+    gtk::column(0)
+        .with(&line("Apps", "What starts in this account", &which.list))
+        .with(&line_unfolds("Choose Apps", "Turn on what may be used. Apps from Flathub that you installed are only in your own account.", &list))
+        .with(&line("Monday to Friday", &format!("Used today: {}", minutes_text(used)), &weekday))
+        .with(&line("Weekend", "", &weekend))
+        .with(&line("Bedtime", "The screen stays locked. Your PIN opens it for 30 minutes.", &from))
+        .with(&line("Until", "", &to))
+        .with(&gtk::column(8).margins(8, 0, 10).with(&work.state).with(&window::wrapping_row(8).wrap(&save)))
+}
+
 /// A new PIN for somebody who forgot theirs, and deleting the account
 fn manage(person: &Person, user: String, changed: Rc<dyn Fn()>) -> Object {
     let work = Work::new("");
@@ -162,7 +275,8 @@ fn manage(person: &Person, user: String, changed: Rc<dyn Fn()>) -> Object {
     if person.uid == FIRST {
         return parts.with(&note("This account was there first. Only whoever uses it can change its PIN, and it cannot be deleted."));
     }
-    parts.with(&fields).with(&window::wrapping_row(8).wrap(&save).wrap(&ask)).with(&sure)
+    let parts = if person.kind.is_minor() { parts.with(&limits(person, user_of(person.uid).unwrap_or_default())) } else { parts };
+    parts.with(&note("A new PIN for this account")).with(&fields).with(&window::wrapping_row(8).wrap(&save).wrap(&ask)).with(&sure)
 }
 
 fn row_of(person: &Person, changed: Rc<dyn Fn()>) -> Option<Object> {
@@ -170,7 +284,7 @@ fn row_of(person: &Person, changed: Rc<dyn Fn()>) -> Option<Object> {
     let place = gtk::folded();
     place.set_folded(&gtk::column(0).class("folded").with(&more));
     let (folded, shown) = (place.clone(), Rc::new(Cell::new(false)));
-    let show = button("Change", move || folded.unfold(!shown.replace(!shown.get())));
+    let show = button(if person.kind.is_minor() { "Limits & PIN" } else { "Change" }, move || folded.unfold(!shown.replace(!shown.get())));
     let row = line(&person.name, person.kind.title(), &show);
     let picture = person.picture.as_ref().and_then(|file| gtk::icon(&file.to_string_lossy(), 40));
     let row = picture.iter().fold(gtk::row(0), |all, picture| all.with(&picture.clone().margins(10, 14, 0))).with(&row.hexpand());
@@ -183,7 +297,7 @@ fn new_account(changed: Rc<dyn Fn()>, close: impl Fn() + 'static) -> Object {
     let born = gtk::text_field("Year-month-day, such as 2018-05-31").hexpand();
     let birth = fact("Date of birth", &gtk::column(8).with(&note("The rules for a child follow from the age.")).with(&born));
     let about = note("");
-    let not_yet = note("Limits for apps, websites and time are not ready yet. Until then this account is like one for an adult, without administrator rights.");
+    let not_yet = note("You choose the apps, the time each day and bedtime afterwards, with the button Limits & PIN next to the name. Websites cannot be limited yet: whoever may use a browser can open every page.");
     let kind = Rc::new(Cell::new("child"));
     let show = {
         let (kind, birth, about, not_yet) = (kind.clone(), birth.clone(), about.clone(), not_yet.clone());

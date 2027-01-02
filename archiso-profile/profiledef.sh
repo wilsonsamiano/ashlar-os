@@ -78,6 +78,7 @@ file_permissions=(
   ["/usr/local/bin/ashlar-lock-screen"]="0:0:0755"
   ["/usr/local/bin/ashlar-lock-first"]="0:0:0755"
   ["/usr/local/bin/ashlar-account"]="0:0:0755"
+  ["/usr/local/bin/ashlar-guard"]="0:0:0755"
   ["/usr/local/bin/ashlar-approve"]="0:0:0755"
   ["/usr/local/bin/ashlar-sign"]="0:0:0755"
   ["/usr/local/bin/agy-admin"]="0:0:0755"

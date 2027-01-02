@@ -1,0 +1,14 @@
+[Unit]
+Description=Limits for apps and time of accounts
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+ExecStart=/usr/local/bin/ashlar-guard
+Restart=on-failure
+RestartSec=200ms
+# The kernel waits for its answers.
+Nice=-10
+OOMScoreAdjust=-900
+ProtectHome=read-only
+NoNewPrivileges=yes

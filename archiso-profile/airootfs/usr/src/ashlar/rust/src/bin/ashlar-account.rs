@@ -5,6 +5,8 @@
 //!   sudo ashlar-account picture <user> <picture>
 //!   sudo ashlar-account add <kind> <date of birth, or -> <picture> <name>     the PIN is read from its input
 //!   sudo ashlar-account pin <user>                                            gives a new PIN, from its input
+//!   sudo ashlar-account limits <user> [apps=chosen] [approved=a,b] [hidden=c] [weekday=60] [weekend=none]
+//!                              [bedtime=19:00-07:00] [terminal=no]            what is not named stays as it is
 //!   sudo ashlar-account remove <user>                                         with all files of that account
 //!   sudo ashlar-account renew                                                 after an update: what AshlarOS has in every home
 //!
@@ -14,6 +16,7 @@
 use ashlar_native::accounts::{ANIMALS, Accounts, Date, FIRST, Kind, New, PICTURES, Person, face_file, uid_of, user_name, user_of};
 use ashlar_native::approve::Safe;
 use ashlar_native::clock;
+use ashlar_native::guard;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -94,6 +97,7 @@ fn delete(user: &str) {
     if let Some(uid) = uid_of(user).filter(|uid| *uid > FIRST) {
         let _ = fs::remove_file(face_file(uid));
         Safe::of(uid).remove();
+        guard::forget(uid);
         let _ = run("userdel", &["--remove", user]);
     }
 }
@@ -126,8 +130,16 @@ fn give_pin(user: &str) -> Result<()> {
     Safe::of(account.uid).give(&typed_pin())
 }
 
+/// Everybody may read what they may use. An older version did not write that down.
+fn show_again() -> Result<()> {
+    Accounts::of_this_device().show_people(Path::new(Person::FILE)).map_err(|error| error.to_string())
+}
+
 /// After an update. Each of these works as the user, as a link that somebody put there must not lead to a file of root.
 fn renew() -> Result<()> {
+    if Accounts::file().exists() {
+        show_again()?;
+    }
     for account in Accounts::of_this_device().0.iter().filter(|account| account.uid != FIRST) {
         for name in OURS {
             let (from, to) = (Path::new(HOME).join(name), Path::new("/home").join(&account.user).join(name));
@@ -178,6 +190,11 @@ fn switch(uid: u32) -> Result<()> {
     let accounts = Accounts::of_this_device();
     let user = accounts.of(uid).map(|account| account.user.clone()).filter(|user| user_of(uid).as_ref() == Some(user)).ok_or("There is no such account.")?;
     let others = || accounts.0.iter().filter(|account| account.uid != uid).map(|account| account.uid).filter(|uid| is_signed_in(*uid)).collect::<Vec<_>>();
+    // Before anything of it starts. Without it there would be no limits, so the desktop stays closed.
+    let rules = accounts.of(uid).filter(|account| account.kind != Kind::Administrator).map(|account| &account.rules);
+    if rules.is_some_and(|rules| rules.limits_apps() || rules.limits_time()) {
+        run("systemctl", &["start", "ashlar-guard.service"])?;
+    }
     choose_session(uid, &user)?;
     accounts.0.iter().filter(|account| account.uid != FIRST).for_each(|account| end_with_desktop(&account.user));
     let _ = run("systemctl", &["stop", "greetd.service"]);
@@ -224,6 +241,7 @@ fn main() -> ExitCode {
         ["name", user, name] => change(|accounts| accounts.change(user, Some(name), None)),
         ["picture", user, picture] => change(|accounts| accounts.change(user, None, Some(picture))),
         ["add", kind, born, picture, name] => add(kind, born, picture, name),
+        ["limits", user, ref limits @ ..] if !limits.is_empty() => change(|accounts| accounts.limit(user, limits)),
         ["pin", user] => give_pin(user),
         ["remove", user] => remove(user),
         ["renew"] => renew(),
@@ -231,7 +249,7 @@ fn main() -> ExitCode {
         _ => {
             let pictures: Vec<&str> = PICTURES.iter().chain(&ANIMALS).map(|(id, _)| *id).collect();
             println!(
-                "Usage: ashlar-account <list | name <user> <name> | picture <user> <picture> | add <kind> <born or -> <picture> <name> | pin <user> | remove <user> | renew>\n\
+                "Usage: ashlar-account <list | name <user> <name> | picture <user> <picture> | add <kind> <born or -> <picture> <name> | pin <user> | limits <user> <limit=value>… | remove <user> | renew>\n\
                 Kinds: administrator, standard, teen, child, young-child. The PIN is read from the input.\nPictures: {}",
                 pictures.join(", ")
             );

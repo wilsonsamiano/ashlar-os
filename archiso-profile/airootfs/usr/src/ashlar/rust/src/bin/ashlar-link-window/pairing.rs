@@ -147,6 +147,7 @@ impl Page {
         gtk::in_background(move || approve::ask("pin-check", &entered), move |answer| match answer.as_deref().and_then(Answer::read) {
             Some(Answer::Right) => yes(&page),
             Some(Answer::Wait(time)) => page.state.set_text(&wait_text(time)),
+            Some(Answer::Closed(why)) => page.state.set_text(&why),
             Some(Answer::Wrong) => page.state.set_text("That is not the PIN of this computer."),
             None => page.state.set_text("The PIN could not be checked. Try again."),
         });

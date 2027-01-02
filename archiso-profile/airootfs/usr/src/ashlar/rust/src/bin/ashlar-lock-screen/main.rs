@@ -11,7 +11,7 @@ mod gtk;
 use ashlar_native::accounts::{Person, face_file, my_uid};
 use ashlar_native::approve::{self, Answer, Safe};
 use ashlar_native::lock::{self, Entry};
-use ashlar_native::{clock, finger, first_lock, style_files, take_over_lock, tell_first_lock};
+use ashlar_native::{clock, finger, first_lock, guard, style_files, take_over_lock, tell_first_lock};
 use gtk::session::{self, SessionLock};
 use gtk::{Align, Layer, Object, Screen};
 use std::cell::{Cell, RefCell};
@@ -211,7 +211,7 @@ impl Lock {
             clock: gtk::label("").class("lock-time").left(),
             date: gtk::label("").class("lock-date").left(),
             face: gtk::label("").class("lock-face").left().wrapped(),
-            dots: gtk::label(HINT).class("lock-dots"),
+            dots: gtk::label(HINT).class("lock-dots").wrapped().lines_centered().at_most(32).halign(Align::Center),
             retry: gtk::button(RETRY).class("flat"),
         };
         session::slide_up(&view.pages);
@@ -394,13 +394,19 @@ impl Lock {
                 Some(Answer::Right) => lock.unlock(),
                 Some(Answer::Wrong) => lock.say("Wrong PIN"),
                 Some(Answer::Wait(time)) => lock.wait(time),
+                Some(Answer::Closed(why)) => lock.say(&format!("{why}. An administrator’s PIN gives {} more minutes.", guard::MORE)),
                 None => lock.say("Could not check the PIN. Try again."),
             }
         });
     }
 
     fn say(&self, text: &str) {
-        self.each(|view| view.dots.set_text(text));
+        // A sentence has to break, or it is wider than a screen that is upright, and the lock screen ends.
+        let long = text.chars().count() > 20;
+        self.each(|view| {
+            view.dots.set_class("lock-says", long);
+            view.dots.set_text(text);
+        });
     }
 
     fn on_key(&self, key: u32) {

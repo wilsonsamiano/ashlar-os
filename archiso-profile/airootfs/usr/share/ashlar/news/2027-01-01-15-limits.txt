@@ -1,0 +1,2 @@
+Limits for children
+In Settings, Account, tap Limits & PIN next to a child's name to choose which apps they can use, how long they can use the device each day, and when it is bedtime. A young child starts without any apps. When the time is over the screen locks, and your PIN gives 30 more minutes.

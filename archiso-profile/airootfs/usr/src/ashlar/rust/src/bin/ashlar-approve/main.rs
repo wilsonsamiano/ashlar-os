@@ -15,6 +15,7 @@ mod window;
 
 use ashlar_native::accounts::{Accounts, FIRST, Kind, face_file, uid_of, user_of};
 use ashlar_native::approve::{Admins, Answer, Lasts, PROGRAM, Safe, ancestors, command_text, is_quiet, name_of, process};
+use ashlar_native::guard;
 use ashlar_native::lock::{wait_text, write_whole};
 use hands::Hands;
 use std::ffi::c_int;
@@ -164,6 +165,28 @@ fn check(safe: &Safe, entered: &str) -> Answer {
     if file.is_err() { Answer::Wrong } else { safe.check(entered, SystemTime::now()) }
 }
 
+/// A PIN on the lock screen that opens this account. When its time is over, that of an administrator opens it for a while.
+fn open_account(uid: u32, safe: &Safe, entered: &str) -> Answer {
+    let Some(why) = guard::closed(uid) else { return check(safe, entered) };
+    let answer = check(safe, entered);
+    match answer {
+        Answer::Right => return Answer::Closed(why),
+        Answer::Wrong => {}
+        answer => return answer,
+    }
+    let accounts = Accounts::of_this_device();
+    let administrators: Vec<_> = accounts.0.iter().filter(|account| account.kind == Kind::Administrator).map(|account| account.uid).collect();
+    let pins = Safe::of_administrators(&administrators, uid);
+    if !pins.is_set() || check(&pins, entered) != Answer::Right {
+        return answer;
+    }
+    safe.forget_tries();
+    match guard::give_more(uid) {
+        Ok(()) => Answer::Right,
+        Err(error) => Answer::Closed(format!("It could not be saved: {error}")),
+    }
+}
+
 fn face_is_right(asker: &Asker) -> bool {
     let quiet = Command::new("timeout").args(["-k", "1", "8", FACEUNLOCK, "verify", &asker.user]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
     quiet.is_ok_and(|status| status.success())
@@ -207,6 +230,7 @@ fn ask(asker: &Asker, safe: &Safe, request: &Request) -> bool {
                 Answer::Right => break true,
                 Answer::Wrong => say("Wrong PIN"),
                 Answer::Wait(time) => say(&wait_text(time)),
+                Answer::Closed(why) => say(&why),
             },
         };
         if !go_on {
@@ -420,7 +444,7 @@ fn switch_to(asker: &Asker, uid: u32, entered: &str) -> Answer {
     if uid == asker.uid || accounts.of(uid).is_none() || !safe.is_set() {
         return Answer::Wrong;
     }
-    let answer = check(&safe, entered);
+    let answer = open_account(uid, &safe, entered);
     if answer == Answer::Right {
         let _ = write_whole(Path::new(LET_IN), &format!("{uid} {}", uptime()));
         // What was allowed here must not go on when this account comes back.
@@ -493,7 +517,7 @@ fn main() -> ExitCode {
         }
         "face-check" => {
             // Wrong PINs still count: a program could ask for this again and again while the user sits here.
-            let is_right = face_is_right(asker);
+            let is_right = guard::closed(asker.uid).is_none() && face_is_right(asker);
             println!("{}", if is_right { Answer::Right } else { Answer::Wrong }.line());
             return done(is_right);
         }
@@ -523,7 +547,7 @@ fn main() -> ExitCode {
     let mut lines = input.lines().map(str::trim);
     let (entered, new) = (lines.next().unwrap_or_default(), lines.next().unwrap_or_default());
     if word == "pin-check" {
-        let answer = check(&safe, entered);
+        let answer = open_account(asker.uid, &safe, entered);
         println!("{}", answer.line());
         return done(answer == Answer::Right);
     }

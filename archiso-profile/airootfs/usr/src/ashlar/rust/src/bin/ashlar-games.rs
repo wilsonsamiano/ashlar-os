@@ -23,6 +23,10 @@ fn main() -> ExitCode {
                 eprintln!("ashlar-games: there is no game named {game}");
                 return ExitCode::FAILURE;
             };
+            let launcher = if words[1] == "brightguard" { "ashlar-brightguard" } else { "ashlar-emberos" };
+            if !ashlar_native::guard::may_start(launcher) {
+                return ExitCode::FAILURE;
+            }
             return ExitCode::from(places.launch(game, &turn(more)));
         }
         _ => {

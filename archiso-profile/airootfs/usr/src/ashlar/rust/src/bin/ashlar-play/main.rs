@@ -76,6 +76,13 @@ fn open(id: &'static str, title: &str, size: (i32, i32), fill: impl FnOnce(&Obje
 }
 
 fn main() -> ExitCode {
+    let launcher = match std::env::args().nth(1).as_deref() {
+        Some("solitaire") => "io.github.wilsonsamiano.feltsolitaire",
+        _ => "io.github.wilsonsamiano.tictactoe",
+    };
+    if !ashlar_native::guard::may_start(launcher) {
+        return ExitCode::FAILURE;
+    }
     let result = match std::env::args().nth(1).as_deref() {
         Some("solitaire") => solitaire::run(),
         Some("tic-tac-toe") => tictactoe::run(),

@@ -1,6 +1,7 @@
 //! The tiles of Home: reading and saving them, and where each of them goes
 
-use crate::apps::{App, launchable};
+use crate::accounts::{Apps, Person};
+use crate::apps::{App, installed_apps, launchable};
 use crate::home;
 use crate::json::{Json, object};
 use std::fs;
@@ -31,6 +32,14 @@ pub fn load(removed_apps: &[String]) -> Vec<Json> {
         tiles = read(DEFAULT_TILES);
     }
     tiles.retain(|tile| matches!(tile, Json::Object(_)) && launchable(tile.text("cmd"), removed_apps));
+    // Who has only a few approved apps finds all of them here, also those that were approved just now.
+    if Person::me().rules.apps == Apps::Chosen {
+        for app in installed_apps() {
+            if find(&tiles, &app).is_none() {
+                tiles.push(tile_of(&app, &app.icon));
+            }
+        }
+    }
     tiles
 }
 

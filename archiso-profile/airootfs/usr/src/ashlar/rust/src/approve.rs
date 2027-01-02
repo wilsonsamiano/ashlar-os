@@ -29,6 +29,8 @@ pub enum Answer {
     Wrong,
     /// So long until the next one is looked at
     Wait(Duration),
+    /// The PIN was right, but this account cannot be used now. Why, for the user
+    Closed(String),
 }
 
 impl Answer {
@@ -38,6 +40,7 @@ impl Answer {
             Answer::Right => "right".into(),
             Answer::Wrong => "wrong".into(),
             Answer::Wait(time) => format!("wait {}", time.as_millis()),
+            Answer::Closed(why) => format!("closed {why}"),
         }
     }
 
@@ -45,6 +48,7 @@ impl Answer {
         match line.trim() {
             "right" => Some(Answer::Right),
             "wrong" => Some(Answer::Wrong),
+            line if line.starts_with("closed ") => Some(Answer::Closed(line["closed ".len()..].into())),
             line => Some(Answer::Wait(Duration::from_millis(line.strip_prefix("wait ")?.parse().ok()?))),
         }
     }
@@ -172,6 +176,7 @@ impl Safe {
             match self.check(entered, now) {
                 Answer::Right => {}
                 Answer::Wrong => return Err("That is not your current PIN. Nothing was changed.".into()),
+                Answer::Closed(why) => return Err(why),
                 Answer::Wait(time) => return Err(format!("Too many wrong PINs. {}", lock::wait_text(time))),
             }
         }
@@ -546,7 +551,7 @@ mod tests {
 
     #[test]
     fn answers_reach_other_programs() {
-        for answer in [Answer::Right, Answer::Wrong, Answer::Wait(Duration::from_millis(29_500))] {
+        for answer in [Answer::Right, Answer::Wrong, Answer::Wait(Duration::from_millis(29_500)), Answer::Closed("Time is up".into())] {
             assert_eq!(Answer::read(&(answer.line() + "\n")), Some(answer));
         }
         assert_eq!([Answer::read(""), Answer::read("wait x"), Answer::read("Right")], [None, None, None]);

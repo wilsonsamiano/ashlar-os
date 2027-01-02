@@ -6,7 +6,7 @@
 //! ashlar-rail, ashlar-switcher, ashlar-cascade, ashlar-prism-bar, ashlar-start, ashlar-search,
 //! ashlar-clipboard, ashlar-blackout and airborne-voice.
 
-use ashlar_native::{apps, backlight, running, runtime_dir, screen_locked, tell_shell};
+use ashlar_native::{apps, backlight, guard, running, runtime_dir, screen_locked, tell_shell};
 use std::process::{Command, ExitCode};
 use std::time::{Duration, Instant};
 
@@ -58,6 +58,9 @@ fn main() -> ExitCode {
     if screen == "airborne" && action != "close" && apps::removed_apps().iter().any(|app| app == "airborne") {
         let _ = Command::new("notify-send").args(["Airborne is removed", "You can install it again in the App Store."]).status();
         return ExitCode::SUCCESS;
+    }
+    if screen == "airborne" && action != "close" && !guard::may_start("ashlar-airborne") {
+        return ExitCode::FAILURE;
     }
     wait_for_shell();
     let done = if screen == "blackout" { blackout(&action) } else { tell_shell(&screen, &action) };

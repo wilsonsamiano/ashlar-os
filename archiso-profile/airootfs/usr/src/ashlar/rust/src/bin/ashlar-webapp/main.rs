@@ -129,6 +129,13 @@ fn run(app: &'static WebApp) -> Result<(), String> {
 fn main() -> ExitCode {
     let words: Vec<String> = std::env::args().skip(1).collect();
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    // Each of them has a launcher of its own.
+    if let ["run", app, ..] = words[..]
+        && let Ok(known) = web_apps::app(app)
+        && !ashlar_native::guard::may_start(&known.window_id().to_lowercase())
+    {
+        return ExitCode::FAILURE;
+    }
     let result = match words[..] {
         ["run", app, ..] if let Some((_, game)) = REBUILT.iter().find(|(old, _)| *old == app) => {
             Err(std::process::Command::new("/usr/local/bin/ashlar-play").arg(game).exec().to_string())

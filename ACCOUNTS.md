@@ -28,14 +28,18 @@ for each child.
   `/var/lib/ashlar/pin` becomes the one of user 1000.
 - **Administrator rights**: only administrators are in `wheel` and have a line in `sudoers`. For others the window of
   `ashlar-approve` asks for the PIN of an administrator, for this one thing, and nothing is remembered.
-- **Apps**: a child can't start the package managers and Flatpak as itself (`/usr/bin/flatpak` for a group it is not in), and
-  its home folder is mounted `noexec`, so that a downloaded program does not run. The Store sends a request instead.
+- **Apps**: `ashlar-guard`, a service of root, is asked by the kernel before any program starts (fanotify, `FAN_OPEN_EXEC_PERM`),
+  and refuses what is not approved, what does not belong to root (downloads, the home folder, USB drives), terminals, package
+  managers and languages such as Python. An approved app may start programs of its own, except a file manager or a browser.
+  Programs that are several apps (`ashlar-tools`, `ashlar-play`, `ashlar-webapp`, `ashlar-games`) look for themselves. The shell
+  hides what is closed, and Home shows what is approved. All of it is in `guard.rs`.
 - **Websites**: a resolver of our own decides by user, so it works in every browser and app. `nftables` lets a child's
   programs reach no other one (port 53 and 853, known addresses of DNS over HTTPS). Brave has policies for the whole
   computer only, so the child's Brave gets its own in a mount space: no other DNS, safe search, no private windows, no
   extensions.
-- **Time**: a service of root counts the minutes of the session that is in front, warns 10 and 2 minutes before, then locks
-  it. The lock screen takes an administrator's PIN for 30 minutes more.
+- **Time**: the same service counts the minutes while the screen is not locked (`/var/lib/ashlar/times`), warns 10 and 2 minutes
+  before, then locks it, and ends the desktop if that does not work. `ashlar-approve` does not take the PIN of the account then,
+  but the one of an administrator, for 30 minutes more, also at bedtime.
 
 ## Changing accounts
 
@@ -67,11 +71,16 @@ computer that is switched off takes the change over when it is there again, and 
 
 - Programs of other accounts must not run without their desktop (`linger` is refused in `40-ashlar-admin.rules`, and taken away when somebody switches): these accounts are in the group `input` for the gestures, and could read the PIN of whoever comes next.
 
-Done, and tried in a virtual machine: steps 1 to 3. Names, pictures, Add Account, a PIN for each, switching and deleting.
+Done, and tried in a virtual machine: steps 1 to 3 (names, pictures, Add Account, a PIN for each, switching and deleting), and of
+step 4 apps and time, in Settings → Account → Limits & PIN, or `sudo ashlar-account limits <user> approved=… weekday=60`.
 
 ## Still open
 
-- **The rules for children are only written down, nothing enforces them yet** (step 4). Settings says so.
-- When an administrator enters their PIN at the desktop of somebody else, a program of that person could read the keys (group `input`). Before the rules for children count for anything, the gestures need a way without that group, or the window of `ashlar-approve` has to take the keyboard for itself. Until then: change to your own account for it.
+- **Websites**: nothing limits them yet, so whoever may use a browser can open every page. Settings says so next to each browser.
+- Asking for an app ("Mia asks for Krita"): a child has to ask in person so far. The type does not move on with the age yet.
+- Only apps of the whole system can be approved, not what an administrator has from Flathub for themselves.
+- An approved app that can change any file (an editor) could change `wayfire.ini` or a tile. What those start is refused as well, but a shell command would run.
+- Sound goes on behind the lock screen when the time is over.
+- When an administrator enters their PIN at the desktop of somebody else, a program of that person could read the keys (group `input`). For children `ashlar-guard` refuses such a program. For a standard account the gestures need a way without that group, or the window of `ashlar-approve` has to take the keyboard for itself. Until then: change to your own account for it.
 - `ashlar-account renew` puts the `wayfire.ini` of AshlarOS over the one of the other accounts at every update, with what they changed there in Settings.
 - Fingerprints are only for the first account.

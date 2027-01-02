@@ -123,6 +123,9 @@ pub enum Web {
     Chosen,
 }
 
+/// With one of these everything else could be started.
+const TERMINALS: [&str; 4] = ["ashlar-terminal", "foot", "footclient", "foot-server"];
+
 /// Minutes since midnight
 pub type Clock = u32;
 const DAY: Clock = 24 * 60;
@@ -136,6 +139,8 @@ pub struct Rules {
     pub blocked: Vec<String>,
     /// Apps that do not start, by the name of their launcher
     pub hidden_apps: Vec<String>,
+    /// With `Apps::Chosen` only these start, by the name of their launcher
+    pub approved: Vec<String>,
     pub terminal: bool,
     /// Minutes each day from Monday to Friday, and on the weekend. None is no limit.
     pub minutes: [Option<u32>; 2],
@@ -156,7 +161,7 @@ impl Rules {
             _ => ([None; 2], None),
         };
         let terminal = kind >= Kind::Teen;
-        Rules { apps, web, allowed: Vec::new(), blocked: Vec::new(), hidden_apps: Vec::new(), terminal, minutes, bedtime }
+        Rules { apps, web, allowed: Vec::new(), blocked: Vec::new(), hidden_apps: Vec::new(), approved: Vec::new(), terminal, minutes, bedtime }
     }
 
     /// What is decided without the list of bad websites: Some(yes or no), or None if that list has to be asked.
@@ -171,6 +176,72 @@ impl Rules {
             (None, _, Web::Everything) => Some(true),
             (None, _, Web::Filtered) => None,
         }
+    }
+
+    /// Whether the app with this launcher may be used
+    pub fn allows(&self, app: &str) -> bool {
+        let has = |list: &[String]| list.iter().any(|known| known.eq_ignore_ascii_case(app));
+        !has(&self.hidden_apps) && (self.terminal || !TERMINALS.contains(&app)) && (self.apps != Apps::Chosen || has(&self.approved))
+    }
+
+    pub fn limits_apps(&self) -> bool {
+        self.apps != Apps::Everything || !self.terminal || !self.hidden_apps.is_empty()
+    }
+
+    pub fn limits_time(&self) -> bool {
+        self.minutes != [None; 2] || self.bedtime.is_some()
+    }
+
+    /// Changes what is given as words: `apps=chosen approved=a,b hidden=c weekday=60 weekend=none bedtime=19:00-07:00 terminal=no`.
+    /// Nothing is changed if one of them is wrong. An error is a sentence for the user.
+    pub fn change(&mut self, words: &[&str]) -> Result<(), String> {
+        let list = |text: &str| -> Option<Vec<String>> {
+            let is_id = |id: &&str| id.len() <= 200 && id.chars().all(|c| c.is_ascii_alphanumeric() || "._-+".contains(c));
+            let ids: Vec<&str> = text.split(',').filter(|id| !id.is_empty()).collect();
+            ids.iter().all(is_id).then(|| ids.iter().map(|id| id.to_lowercase()).collect())
+        };
+        let minutes = |text: &str| if text == "none" { Some(None) } else { text.parse().ok().filter(|minutes| *minutes <= DAY).map(Some) };
+        let time = |text: &str| {
+            let (hour, minute) = text.split_once(':')?;
+            let (hour, minute): (Clock, Clock) = (hour.parse().ok()?, minute.parse().ok()?);
+            (hour < 24 && minute < 60).then_some(hour * 60 + minute)
+        };
+        let bedtime = |text: &str| match text.split_once('-') {
+            _ if text == "none" => Some(None),
+            Some((from, to)) => Some(Some((time(from)?, time(to)?))).filter(|times| times.is_none_or(|(from, to)| from != to)),
+            None => None,
+        };
+        let mut new = self.clone();
+        for word in words {
+            let wrong = || format!("This is no limit: {word}");
+            let (key, value) = word.split_once('=').ok_or_else(wrong)?;
+            match key {
+                "apps" => new.apps = match value {
+                    "everything" => Apps::Everything,
+                    "ask" => Apps::Ask,
+                    "chosen" => Apps::Chosen,
+                    _ => return Err(wrong()),
+                },
+                "approved" => new.approved = list(value).ok_or_else(wrong)?,
+                "hidden" => new.hidden_apps = list(value).ok_or_else(wrong)?,
+                "weekday" => new.minutes[0] = minutes(value).ok_or_else(wrong)?,
+                "weekend" => new.minutes[1] = minutes(value).ok_or_else(wrong)?,
+                "bedtime" => new.bedtime = bedtime(value).ok_or_else(wrong)?,
+                "terminal" => new.terminal = match value {
+                    "yes" => true,
+                    "no" => false,
+                    _ => return Err(wrong()),
+                },
+                _ => return Err(wrong()),
+            }
+        }
+        *self = new;
+        Ok(())
+    }
+
+    /// What every program may know: the shell shows only what may be used. Not which websites were chosen for somebody.
+    fn public(&self) -> Json {
+        Rules { allowed: Vec::new(), blocked: Vec::new(), ..self.clone() }.save()
     }
 
     pub fn is_bedtime(&self, now: Clock) -> bool {
@@ -213,6 +284,7 @@ impl Rules {
             ("allowed", list(&self.allowed)),
             ("blocked", list(&self.blocked)),
             ("hidden_apps", list(&self.hidden_apps)),
+            ("approved", list(&self.approved)),
             ("terminal", if self.terminal { "yes" } else { "no" }.into()),
             ("weekday", minutes(self.minutes[0]).as_str().into()),
             ("weekend", minutes(self.minutes[1]).as_str().into()),
@@ -252,6 +324,7 @@ impl Rules {
             allowed: list("allowed"),
             blocked: list("blocked"),
             hidden_apps: list("hidden_apps"),
+            approved: list("approved"),
             terminal: match saved.text("terminal") {
                 "yes" => true,
                 "no" => false,
@@ -428,10 +501,10 @@ impl Accounts {
         write_whole(file, &Json::List(self.0.iter().map(account).collect()).to_string()).map_err(|error| format!("It could not be saved: {error}"))
     }
 
-    /// Writes down what everybody may see: a screen with names needs no birthdays and no rules of children.
+    /// Writes down what everybody may see: a screen with names needs no birthdays.
     pub fn show_people(&self, file: &Path) -> std::io::Result<()> {
         let person = |account: &Account| {
-            object([("uid", f64::from(account.uid).into()), ("name", account.name.as_str().into()), ("picture", account.picture.as_str().into()), ("kind", account.kind.word().into())])
+            object([("uid", f64::from(account.uid).into()), ("name", account.name.as_str().into()), ("picture", account.picture.as_str().into()), ("kind", account.kind.word().into()), ("limits", account.rules.public())])
         };
         write_whole(file, &Json::List(self.0.iter().map(person).collect()).to_string())?;
         fs::set_permissions(file, fs::Permissions::from_mode(0o644))
@@ -446,6 +519,17 @@ impl Accounts {
         if let Some(picture) = picture {
             account.picture = self::picture(picture).ok_or("There is no such picture.")?.into();
         }
+        account.version += 1;
+        Ok(())
+    }
+
+    /// Gives an account other limits. An administrator has none, or nobody could take them away again.
+    pub fn limit(&mut self, user: &str, words: &[&str]) -> Result<(), String> {
+        let account = self.0.iter_mut().find(|account| account.user == user).ok_or("There is no such account.")?;
+        if account.kind == Kind::Administrator {
+            return Err("An administrator has no limits.".into());
+        }
+        account.rules.change(words)?;
         account.version += 1;
         Ok(())
     }
@@ -515,6 +599,8 @@ pub struct Person {
     pub name: String,
     pub kind: Kind,
     pub picture: Option<PathBuf>,
+    /// Without the websites
+    pub rules: Rules,
 }
 
 impl Person {
@@ -543,7 +629,11 @@ impl Person {
         // Before there were accounts, everybody was the administrator.
         let usual = if uid == FIRST { Kind::Administrator } else { Kind::Standard };
         let kind = saved.and_then(|person| Kind::read(person.text("kind"))).unwrap_or(usual);
-        Person { uid, name, kind, picture: saved.and_then(|person| picture_file(person.text("picture"))) }
+        let rules = match kind {
+            Kind::Administrator => Rules::usual(kind),
+            _ => Rules::read(saved.and_then(|person| person.get("limits")).unwrap_or(&Json::Null), kind),
+        };
+        Person { uid, name, kind, picture: saved.and_then(|person| picture_file(person.text("picture"))), rules }
     }
 }
 
@@ -662,6 +752,40 @@ mod tests {
     }
 
     #[test]
+    fn limits_are_changed_as_a_whole() {
+        let mut all = Accounts::first();
+        all.add(New::read("Mia", "moon", "child", "2022-03-04", date("2027-01-01")).unwrap(), "mia", 1001).unwrap();
+        assert!(all.limit("ashlar", &["weekday=1"]).is_err(), "an administrator has none");
+        for wrong in ["apps=all", "approved=a b", "approved=../x", "weekday=-1", "weekday=2000", "weekday=", "bedtime=19:00", "bedtime=24:00-07:00", "bedtime=7:00-7:00", "terminal=1", "x=1", "x"] {
+            let before = all.clone();
+            assert!(all.limit("mia", &["weekend=5", wrong]).is_err(), "{wrong}");
+            assert_eq!(all, before, "{wrong}");
+        }
+        let rules = |all: &Accounts| all.of(1001).unwrap().rules.clone();
+        assert!(!rules(&all).allows("ashlar-calculator"), "nothing at first");
+        all.limit("mia", &["approved=ashlar-calculator,io.github.X,ashlar-terminal", "weekday=45", "weekend=none", "bedtime=20:30-06:15"]).unwrap();
+        let now = rules(&all);
+        assert_eq!((now.minutes, now.bedtime), ([Some(45), None], Some((20 * 60 + 30, 6 * 60 + 15))));
+        assert_eq!(["ashlar-calculator", "io.github.X", "ashlar-terminal", "steam"].map(|app| now.allows(app)), [true, true, false, false]);
+        all.limit("mia", &["apps=ask", "approved=", "hidden=steam"]).unwrap();
+        assert_eq!(["ashlar-calculator", "ashlar-terminal", "steam"].map(|app| rules(&all).allows(app)), [true, false, false]);
+
+        let work = Workplace::new(&std::env::temp_dir()).unwrap();
+        let people = work.0.join("people");
+        all.0[1].rules.blocked = vec!["private.example.org".into()];
+        all.show_people(&people).unwrap();
+        assert_eq!(Person::read(&people, 1001).rules, rules(&all.clone()).clone_without_websites());
+        assert!(!fs::read_to_string(&people).unwrap().contains("private"));
+    }
+
+    impl Rules {
+        fn clone_without_websites(mut self) -> Rules {
+            self.blocked.clear();
+            self
+        }
+    }
+
+    #[test]
     fn damaged_rules_never_allow_more() {
         let broken = Json::parse(r#"{"apps":"all","web":7,"terminal":1,"weekday":"-5","weekend":"99999","bedtime":"1260-"}"#).unwrap();
         assert_eq!(Rules::read(&broken, Kind::Child), Rules::usual(Kind::Child));
@@ -672,7 +796,7 @@ mod tests {
     fn names_and_pictures() {
         let work = Workplace::new(&std::env::temp_dir()).unwrap();
         let (file, people) = (work.0.join("accounts"), work.0.join("people"));
-        assert_eq!(Person::read(&people, 1000), Person { uid: 1000, name: "ashlar".into(), kind: Kind::Administrator, picture: None });
+        assert_eq!(Person::read(&people, 1000), Person { uid: 1000, name: "ashlar".into(), kind: Kind::Administrator, picture: None, rules: Rules::usual(Kind::Administrator) });
         let mut accounts = Accounts::load(&file).unwrap();
         accounts.change("ashlar", Some("  Anna   Maria "), None).unwrap();
         accounts.change("ashlar", None, Some("fox")).unwrap();
@@ -682,11 +806,11 @@ mod tests {
         accounts.save(&file).unwrap();
         assert_eq!(Accounts::load(&file).unwrap(), accounts);
         accounts.show_people(&people).unwrap();
-        assert_eq!(Person::read(&people, 1000), Person { uid: 1000, name: "Anna Maria".into(), kind: Kind::Administrator, picture: picture_file("fox") });
+        assert_eq!(Person::read(&people, 1000), Person { uid: 1000, name: "Anna Maria".into(), kind: Kind::Administrator, picture: picture_file("fox"), rules: Rules::usual(Kind::Administrator) });
         assert_eq!(Person::read(&people, 1001).name, "ashlar");
         let mode = |file: &Path| fs::metadata(file).unwrap().permissions().mode() & 0o777;
         assert_eq!((mode(&file), mode(&people)), (0o600, 0o644));
-        assert!(!fs::read_to_string(&people).unwrap().contains("rules"));
+        assert!(!fs::read_to_string(&people).unwrap().contains("born"));
         let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../share/ashlar/people");
         assert!(PICTURES.iter().chain(&ANIMALS).all(|(id, _)| shipped.join(picture_file(id).unwrap().file_name().unwrap()).is_file()));
         assert!(OLDER.iter().all(|(old, _)| picture_file(old).is_some()), "nobody loses their picture");

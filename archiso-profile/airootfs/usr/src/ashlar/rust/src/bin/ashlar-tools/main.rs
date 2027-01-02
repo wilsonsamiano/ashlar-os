@@ -11,6 +11,7 @@ mod calculator;
 mod gtk;
 mod notepad;
 
+use ashlar_native::guard::may_start;
 use gtk::Object;
 use std::process::ExitCode;
 
@@ -38,6 +39,9 @@ fn window(title: &Object, name: &str, size: (i32, i32), buttons: (&[&Object], &[
 
 fn main() -> ExitCode {
     let words: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(app @ ("calculator" | "notepad")) = words.first().map(String::as_str) && !may_start(&format!("ashlar-{app}")) {
+        return ExitCode::FAILURE;
+    }
     let result = match words.first().map(String::as_str) {
         Some("calculator") => calculator::run(words.get(1).is_some_and(|word| word == "graph")),
         Some("notepad") => notepad::run(words.get(1).map(String::as_str)),

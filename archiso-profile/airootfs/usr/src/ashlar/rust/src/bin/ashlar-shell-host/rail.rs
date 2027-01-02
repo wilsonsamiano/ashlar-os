@@ -3,6 +3,7 @@
 
 use crate::gtk::{self, Align, Layer, Object, Screen, Style};
 use crate::panel::{CLOSED_AFTER_MS, EdgePanel};
+use ashlar_native::accounts::Person;
 use ashlar_native::network::{self, Network};
 use ashlar_native::{apps, clock, link, link_sync, power, runtime_dir, spawn_shell, used_memory, volume};
 use std::cell::{Cell, RefCell};
@@ -152,8 +153,10 @@ impl Rail {
                 }
             });
         };
+        // Who has only approved apps finds them on Home.
+        let rules = Person::me().rules;
         starts(button("rail-search.svg", "⌕", "Search"), "/usr/local/bin/ashlar-home search");
-        if !apps::removed_apps().iter().any(|app| app == "airborne") {
+        if rules.allows("ashlar-airborne") && !apps::removed_apps().iter().any(|app| app == "airborne") {
             starts(button("app-airborne.svg", "◉", "Airborne"), "/usr/local/bin/airborne-voice open");
         }
         if home_is_open {
@@ -176,7 +179,9 @@ impl Rail {
                 rail.show_controls();
             }
         });
-        starts(button("app-settings.svg", "⬡", "Settings"), "/usr/local/bin/ashlar-settings");
+        if rules.allows("ashlar-settings") {
+            starts(button("app-settings.svg", "⬡", "Settings"), "/usr/local/bin/ashlar-settings");
+        }
         // More than seven do not fit in landscape at their full height.
         self.buttons.set_class("rail-many", !link::devices().is_empty());
     }

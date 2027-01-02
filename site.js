@@ -2,7 +2,7 @@
 // any in a release, has the `file` word of that device in its name.
 const DEVICES = [
   {
-    name: "Most PCs", title: "Most Intel and AMD PCs", state: "New in the 2026 Beta Edition, and hardly tried yet.",
+    name: "Most PCs", title: "Most Intel and AMD PCs", state: "2027 Release Candidate 1, and hardly tried yet.",
     text: "Start it from the USB drive first: that changes nothing on your computer, and shows what works. What you need, and what is less certain:",
     points: ["A 64-bit Intel or AMD processor and UEFI, as in most PCs from 2013 on", "4 GB of memory or more, and a drive of 32 GB or more", "Graphics by Intel or AMD. NVIDIA is less certain, with the open driver only", "A touch screen is nice to have. Mouse and keyboard are enough", "Encryption needs a security chip (TPM 2.0)", "Not for Macs, Chromebooks or ARM processors"],
   },

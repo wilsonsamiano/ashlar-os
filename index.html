@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AshlarOS 2026 Beta Edition: a touch-first system for your PC</title>
+<title>AshlarOS 2027 Release Candidate 1: a touch-first system for your PC</title>
 <meta name="description" content="AshlarOS is a free, open-source system for most Intel and AMD PCs, made for fingers, mouse and keyboard. Glass tiles and windows, an app store, an on-screen keyboard, encryption and signed updates.">
 <meta property="og:title" content="AshlarOS">
-<meta property="og:description" content="A free, touch-first system for most Intel and AMD PCs. 2026 Beta Edition.">
+<meta property="og:description" content="A free, touch-first system for most Intel and AMD PCs. 2027 Release Candidate 1.">
 <meta property="og:image" content="https://wilsonsamiano.github.io/ashlar-os/pics/home.jpg">
 <meta property="og:type" content="website">
 <meta name="theme-color" content="#0b2a6b">
@@ -26,7 +26,7 @@
 <section class="hero">
   <div class="words">
     <h1>A touch-first system for the PC you have</h1>
-    <p>AshlarOS is a free system that replaces Windows. Glass tiles, real windows, its own keyboard and an app store, for fingers, mouse and keyboard. It is made on a small tablet with a slow chip, and the <b>2026 Beta Edition</b> is the first for most Intel and AMD PCs.</p>
+    <p>AshlarOS is a free system that replaces Windows. Glass tiles, real windows, its own keyboard and an app store, for fingers, mouse and keyboard. It is made on a small tablet with a slow chip, and <b>2027 Release Candidate 1</b> runs on most Intel and AMD PCs.</p>
     <p class="go"><a class="button" href="#install">Get AshlarOS</a> <a class="button quiet" href="#devices">Will it run on mine?</a></p>
   </div>
   <figure class="tablet"><img src="pics/home.jpg" width="1600" height="1067" alt="Home: glass tiles in different sizes and colors over a soft blue and green wallpaper"></figure>
@@ -110,6 +110,7 @@
     <li><h3>It asks before big changes</h3><p>A program that wants to change the system needs your PIN or your face, and you see the exact command. You choose how long a yes lasts.</p></li>
     <li><h3>Signed updates</h3><p>Only versions signed with the maker's key are installed. A firewall is on from the start.</p></li>
   </ul>
+  <p class="more"><b>Accounts and limits for children:</b> add an account for each person in the house, with its own desktop, files and PIN. For a child, choose which apps they can use, how long they can use the device each day, and when it is bedtime; websites cannot be limited yet.</p>
 </section>
 
 <section class="full" id="details">
@@ -202,6 +203,7 @@
     <li><b>Administrator rights</b> ask in a window with the exact command. A yes lasts from a single time up to as long as you choose.</li>
     <li><b>The firewall</b> blocks what comes in, apart from LocalSend, Airborne on your phone and Ashlar Link, and those only from your own network.</li>
     <li><b>Updates</b> are checked against a signature before anything of them runs. You can go back to the version before.</li>
+    <li><b>Accounts and limits for children:</b> each person gets a separate account and PIN, and a root service enforces a child’s approved apps, daily time and bedtime. Websites cannot be limited yet.</li>
   </ul></details>
   <details><summary>Technical details</summary><ul>
     <li><b>Base:</b> Arch Linux, with the linux-surface kernel, Wayland, the Wayfire window manager, GTK 4 and PipeWire.</li>
@@ -211,7 +213,8 @@
     <li><b>License:</b> MIT. Everything is on GitHub, and you can build the ISO yourself.</li>
   </ul></details>
   <details><summary>What does not work yet</summary><ul>
-    <li><b>It is a beta.</b> Expect mistakes, and keep a copy of your files.</li>
+    <li><b>It is a release candidate.</b> It is nearly finished, though mistakes are still possible, so keep a copy of your files.</li>
+    <li><b>Websites for children</b> cannot be limited yet: whoever may use a browser can open every page.</li>
     <li><b>The photo cameras</b> of the Surface have not been tested, and no camera app is included. Only the infrared camera is used, for face unlock.</li>
     <li><b>Windows programs</b> run only through apps such as Bottles or Steam, and not all of them do.</li>
     <li><b>Most PCs have not been tried.</b> AshlarOS is used on two devices so far. Graphics by NVIDIA run only with the open driver, and some Wi-Fi chips by Broadcom need a driver that is not included.</li>
@@ -225,15 +228,15 @@
   <div class="choose" role="tablist" aria-label="Device"></div>
   <div id="device" role="tabpanel" aria-live="polite">
     <h3>Most Intel and AMD PCs</h3>
-    <p><strong>New in the 2026 Beta Edition, and hardly tried yet.</strong> AshlarOS is in daily use on the Surface Go 2.</p>
+    <p><strong>2027 Release Candidate 1, and hardly tried yet.</strong> AshlarOS is in daily use on the Surface Go 2.</p>
   </div>
 </section>
 
 <section class="install" id="install">
   <h2>Install it</h2>
-  <p class="warn"><strong>AshlarOS is a beta version.</strong> Installing it erases the drive, with Windows and all files on it. Copy what you want to keep first. You can try it from the USB drive without changing anything.</p>
+  <p class="warn"><strong>AshlarOS 2027 Release Candidate 1 is nearly finished, though mistakes are still possible.</strong> Installing it erases the drive, with Windows and all files on it. Copy what you want to keep first. You can try it from the USB drive without changing anything.</p>
   <ol>
-    <li><h3>Get the file</h3><p id="download">The 2026 Beta Edition is being tested, and the download appears here when it is out. Until then you can <a href="https://github.com/wilsonsamiano/ashlar-os#build--install">build it yourself</a> on Arch Linux.</p></li>
+    <li><h3>Get the file</h3><p id="download">AshlarOS 2027 Release Candidate 1 is being tested, and the download appears here when it is out. Until then you can <a href="https://github.com/wilsonsamiano/ashlar-os#build--install">build it yourself</a> on Arch Linux.</p></li>
     <li><h3>Write it to a USB drive</h3><p>Use a USB drive of 4 GB or more, and a program such as <a href="https://etcher.balena.io/">balenaEtcher</a>. Everything on the USB drive is erased.</p></li>
     <li><h3>Switch off Secure Boot</h3><p>It is in the firmware settings: press <b>F2</b>, <b>F10</b>, <b>Del</b> or <b>Esc</b> while the computer starts. On a Surface, hold <b>Volume up</b> and press <b>Power</b>. Leave it off afterwards, unless you encrypt the drive and the installer could save its own keys: it tells you at the end.</p></li>
     <li><h3>Try it, then install</h3><p>Start from the USB drive, often with <b>F12</b> or <b>F9</b>, and look around. If the screen stays black, choose “safe graphics” in its menu. When you like it, tap <b>Install AshlarOS</b> on Home. It takes about 5 to 15 minutes.</p></li>

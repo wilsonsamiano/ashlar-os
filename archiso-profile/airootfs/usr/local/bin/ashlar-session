@@ -2,7 +2,9 @@
 set -u
 
 export XDG_SESSION_TYPE=wayland
-export XDG_CURRENT_DESKTOP=wayfire
+# wayfire first for wayfire-portals.conf; :GNOME lets Chromium/Electron os_crypt
+# and xdg-desktop-portal Secret portal discover gnome-keyring via libsecret.
+export XDG_CURRENT_DESKTOP=wayfire:GNOME
 export XDG_SESSION_DESKTOP=wayfire
 export MOZ_ENABLE_WAYLAND=1
 export MOZ_USE_XINPUT2=1
@@ -23,6 +25,24 @@ if [[ -z "${XDG_RUNTIME_DIR:-}" ]]; then
     export XDG_RUNTIME_DIR="/run/user/$(id -u)"
     mkdir -p "$XDG_RUNTIME_DIR"
     chmod 700 "$XDG_RUNTIME_DIR"
+fi
+
+# Ensure an unlocked default login keyring exists so apps (Electron, CLI tools, Flatpak)
+# can store credentials via org.freedesktop.secrets without prompting on auto-login / Face / Fingerprint unlock.
+if [[ ! -e "$HOME/.local/share/keyrings/default" ]] && ! compgen -G "$HOME/.local/share/keyrings/*.keyring" >/dev/null; then
+    (
+        umask 077
+        mkdir -p "$HOME/.local/share/keyrings"
+        printf 'login' > "$HOME/.local/share/keyrings/default"
+        cat > "$HOME/.local/share/keyrings/login.keyring" <<'EOF'
+[keyring]
+display-name=Login
+ctime=0
+mtime=0
+lock-on-idle=false
+lock-after=false
+EOF
+    )
 fi
 
 rm -f "$XDG_RUNTIME_DIR/ashlar-exiting" "$XDG_RUNTIME_DIR/ashlar-gamemode" "$XDG_RUNTIME_DIR/ashlar-desktop-mode" \

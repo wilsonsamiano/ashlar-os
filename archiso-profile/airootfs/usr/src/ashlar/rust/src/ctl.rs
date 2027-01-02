@@ -49,6 +49,9 @@ fn desktop_settings(known: impl Fn(&str) -> Option<String>, runtime: &Path) -> V
     if known("DBUS_SESSION_BUS_ADDRESS").is_none() && runtime.join("bus").exists() {
         settings.push(("DBUS_SESSION_BUS_ADDRESS", format!("unix:path={}", in_runtime("bus"))));
     }
+    if known("XDG_CURRENT_DESKTOP").is_none() {
+        settings.push(("XDG_CURRENT_DESKTOP", "wayfire:GNOME".into()));
+    }
     // That of a desktop which has ended leads nowhere.
     if known("WAYFIRE_SOCKET").is_none_or(|socket| !Path::new(&socket).exists())
         && let Some(socket) = first(runtime, "wayfire-", ".socket")
@@ -669,6 +672,7 @@ mod tests {
         assert_eq!(get(&outside, "WAYFIRE_SOCKET"), Some(format!("{folder}/wayfire-wayland-1-.socket")));
         assert!(get(&outside, "PATH").unwrap().ends_with("/.npm-global/bin:/usr/local/bin:/usr/bin:/bin"));
         assert_eq!(get(&outside, "LC_CTYPE").as_deref(), Some("C.UTF-8"));
+        assert_eq!(get(&outside, "XDG_CURRENT_DESKTOP").as_deref(), Some("wayfire:GNOME"));
         // What is known stays as it is, unless it leads nowhere.
         let inside = desktop_settings(|name| Some(if name == "WAYFIRE_SOCKET" { "/gone" } else { "mine" }.into()), &place.0);
         assert_eq!((get(&inside, "WAYLAND_DISPLAY"), get(&inside, "DBUS_SESSION_BUS_ADDRESS"), get(&inside, "LC_CTYPE")), (None, None, None));

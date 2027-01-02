@@ -44,7 +44,7 @@ const GROUPS: [(&str, &str, &[&str]); 8] = [
     ("Graphics and Windows", "Draws what you see", &["mesa*", "lib32-mesa*", "vulkan-*", "lib32-vulkan-*", "wayfire*", "wlroots*", "wayland*", "xorg-*", "libdrm*", "gtk*", "libadwaita*", "cairo*", "pango*", "intel-media-driver", "libva*", "nvidia*", "qt5-*", "qt6-*", "vte*"]),
     ("Sound and Video", "Plays music and films, and hears the microphone", &["pipewire*", "wireplumber*", "libpipewire", "alsa-*", "ffmpeg*", "libass*", "gst*", "x264*", "x265*", "dav1d*", "libvpx*", "opus*", "flac*"]),
     ("Internet and Bluetooth", "Connects this device", &["networkmanager*", "libnm*", "wpa_supplicant*", "iwd*", "bluez*", "curl*", "openssh*", "tailscale*", "nftables*", "bind*", "wireless-regdb", "modemmanager*"]),
-    ("Security", "Keeps what is private private", &["openssl*", "gnutls*", "gnupg*", "ca-certificates*", "archlinux-keyring", "nss*", "libgcrypt*", "tpm2-*", "sbctl*", "pcsc*", "opensc*", "polkit*"]),
+    ("Security", "Keeps what is private private", &["openssl*", "gnutls*", "gnupg*", "ca-certificates*", "archlinux-keyring", "nss*", "libgcrypt*", "tpm2-*", "sbctl*", "pcsc*", "opensc*", "polkit*", "gnome-keyring", "gcr*", "libsecret"]),
     ("Printers, Cameras and Devices", "Makes what you plug in work", &["cups*", "sane*", "libcamera*", "libinput*", "udisks2*", "usbutils*", "fwupd*", "v4l-utils*", "libusb*", "ntfs-3g*", "exfatprogs*", "sof-firmware"]),
     ("Fonts and Icons", "How texts and symbols look", &["ttf-*", "otf-*", "noto-*", "fontconfig*", "freetype2*", "harfbuzz*", "papirus-*", "adwaita-*", "hicolor-*"]),
     ("Small Helpers", "Parts that apps and the system share", &["*"]),

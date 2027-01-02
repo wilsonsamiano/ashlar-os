@@ -170,11 +170,16 @@ install_tree() {
             mkinitcpio -P >/dev/null 2>&1 || echo "That did not work. Run this later: sudo mkinitcpio -P"
         fi
         /usr/local/sbin/ashlar-updater check >/dev/null 2>&1 || true
-        # Systems installed before these were part of AshlarOS can't open apps made for the older X11, and Ashlar
-        # Terminal (vte4) opens foot instead.
-        if [[ ! -x /usr/bin/Xwayland || ! -e /usr/lib/libvte-2.91-gtk4.so.0 ]]; then
+        # Ensure an unlocked default login keyring exists before gnome-keyring is installed or activated.
+        if [[ -d /home/ashlar && ! -e /home/ashlar/.local/share/keyrings/default ]] \
+            && ! compgen -G "/home/ashlar/.local/share/keyrings/*.keyring" >/dev/null; then
+            runuser -u ashlar -- bash -c 'umask 077 && mkdir -p "$HOME/.local/share/keyrings" && printf login > "$HOME/.local/share/keyrings/default" && printf "[keyring]\ndisplay-name=Login\nctime=0\nmtime=0\nlock-on-idle=false\nlock-after=false\n" > "$HOME/.local/share/keyrings/login.keyring"' >/dev/null 2>&1 || true
+        fi
+        # Systems installed before these were part of AshlarOS can't open apps made for the older X11, Ashlar
+        # Terminal (vte4) opens foot instead, and apps needing an OS keyring have no Secret Service.
+        if [[ ! -x /usr/bin/Xwayland || ! -e /usr/lib/libvte-2.91-gtk4.so.0 || ! -x /usr/bin/gnome-keyring-daemon ]]; then
             echo "==> Adding support for more apps..."
-            /usr/local/sbin/ashlar-updater prepare && pacman -S --needed --noconfirm xorg-xwayland vte4 \
+            /usr/local/sbin/ashlar-updater prepare && pacman -S --needed --noconfirm xorg-xwayland vte4 gnome-keyring \
                 || echo "That did not work. Update All will try it again."
         fi
         # The Player reads files with ffmpeg and draws subtitles with libass. Both came only with mpv, and would go with it.

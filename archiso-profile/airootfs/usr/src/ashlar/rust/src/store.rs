@@ -75,7 +75,9 @@ const TO_FLATHUB: [(&str, &str); 1] = [("qdirstat", "io.github.shundhammer.qdirs
 const GONE: [&str; 6] = ["gemini-cli", "com.beeper.Beeper", "net.mullvad.MullvadVPN", "org.gnome.Pomodoro", "xyz.armcord.ArmCord", "pidgin"];
 /// Curated apps added after older devices already wrote their store-catalog.json
 const ADDED: &str = r##"[
-{"id":"grok-bot","name":"Grok Bot","category":"AI Apps","desc":"Always-on AI teammates that work in your apps","backend":"ai","pkg":"grok-bot","cmd":"grok-bot","glyph":"🤖","color":"#111111","icon_name":"/usr/share/ashlar/icons/app-grok-bot.svg"}
+{"id":"grok-bot","name":"Grok Bot","category":"AI Apps","desc":"Always-on AI teammates that work in your apps","backend":"ai","pkg":"grok-bot","cmd":"grok-bot","glyph":"🤖","color":"#111111","icon_name":"/usr/share/ashlar/icons/app-grok-bot.svg"},
+{"id":"vacuumtube","name":"VacuumTube","category":"Media","desc":"Touch & TV-style YouTube client with sign-in, ad blocking & SponsorBlock","backend":"flatpak","pkg":"rocks.shy.VacuumTube","cmd":"flatpak run rocks.shy.VacuumTube --ozone-platform=wayland --enable-wayland-ime --wayland-text-input-version=3","glyph":"📺","color":"#9e2438","icon_name":"rocks.shy.VacuumTube"},
+{"id":"pipeline","name":"Pipeline","category":"Media","desc":"Touch-friendly GTK4 YouTube & PeerTube subscription viewer","backend":"flatpak","pkg":"de.schmidhuberj.tubefeeder","cmd":"flatpak run de.schmidhuberj.tubefeeder","glyph":"▶","color":"#c0292d","icon_name":"de.schmidhuberj.tubefeeder"}
 ]"##;
 
 fn catalog_file() -> PathBuf {
@@ -108,8 +110,13 @@ pub fn catalog() -> Vec<Json> {
     own.extend(others.into_iter().filter_map(corrected));
     for extra in list(ADDED) {
         if own.iter().all(|app| app.text("id") != extra.text("id")) {
-            let after_cursor = own.iter().position(|app| app.text("id") == "cursor").map(|at| at + 1);
-            match after_cursor {
+            let anchor = match extra.text("id") {
+                "vacuumtube" => "freetube",
+                "pipeline" => "vacuumtube",
+                _ => "cursor",
+            };
+            let after = own.iter().position(|app| app.text("id") == anchor).map(|at| at + 1);
+            match after {
                 Some(at) => own.insert(at, extra),
                 None => own.push(extra),
             }
@@ -664,7 +671,10 @@ mod tests {
         cursor.set("name", "Cursor".into());
         let cursor = corrected(cursor).unwrap();
         assert_eq!(cursor.text("name"), "Grok Build (Cursor)");
-        assert_eq!(list(ADDED).len(), 1);
+        let added = list(ADDED);
+        assert_eq!(added.iter().map(|app| app.text("id")).collect::<Vec<_>>(), ["grok-bot", "vacuumtube", "pipeline"]);
+        assert!(added[1].text("cmd").contains("--ozone-platform=wayland"));
+        assert!(added[1].text("cmd").contains("--wayland-text-input-version=3"));
     }
 
     #[test]

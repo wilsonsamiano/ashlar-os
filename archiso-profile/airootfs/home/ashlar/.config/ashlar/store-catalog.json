@@ -540,6 +540,30 @@
     "icon_name": "io.freetubeapp.FreeTube"
   },
   {
+    "id": "vacuumtube",
+    "name": "VacuumTube",
+    "category": "Media",
+    "desc": "Touch & TV-style YouTube client with sign-in, ad blocking & SponsorBlock",
+    "backend": "flatpak",
+    "pkg": "rocks.shy.VacuumTube",
+    "cmd": "flatpak run rocks.shy.VacuumTube --ozone-platform=wayland --enable-wayland-ime --wayland-text-input-version=3",
+    "glyph": "\ud83d\udcfa",
+    "color": "#9e2438",
+    "icon_name": "rocks.shy.VacuumTube"
+  },
+  {
+    "id": "pipeline",
+    "name": "Pipeline",
+    "category": "Media",
+    "desc": "Touch-friendly GTK4 YouTube & PeerTube subscription viewer",
+    "backend": "flatpak",
+    "pkg": "de.schmidhuberj.tubefeeder",
+    "cmd": "flatpak run de.schmidhuberj.tubefeeder",
+    "glyph": "\u25b6",
+    "color": "#c0292d",
+    "icon_name": "de.schmidhuberj.tubefeeder"
+  },
+  {
     "id": "parabolic",
     "name": "Parabolic",
     "category": "Media",

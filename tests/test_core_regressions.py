@@ -1045,10 +1045,16 @@ class OsKeyring(unittest.TestCase):
     def test_gnome_keyring_is_shipped_updated_and_grouped(self):
         packages = (PROFILE / "packages.x86_64").read_text().splitlines()
         self.assertIn("gnome-keyring", packages)
-        self.assertIn("gnome-keyring", (AIROOTFS / "usr/local/sbin/ashlar-self-update").read_text())
-        self.assertIn("gnome-keyring", (AIROOTFS / "usr/local/sbin/ashlar-updater").read_text())
+        for rel in ("usr/local/sbin/ashlar-self-update", "usr/local/sbin/ashlar-updater"):
+            text = (AIROOTFS / rel).read_text()
+            install = re.search(r"pacman -S\S* --needed[^\n]*gnome-keyring", text)
+            self.assertIsNotNone(install, rel)
+            self.assertIn("login.keyring", text, rel)
+            self.assertLess(text.index("login.keyring"), install.start(), rel)
         updates = (AIROOTFS / "usr/src/ashlar/rust/src/updates.rs").read_text()
         self.assertIn('"gnome-keyring"', updates)
+        ctl = (AIROOTFS / "usr/src/ashlar/rust/src/ctl.rs").read_text()
+        self.assertIn('"wayfire:GNOME"', ctl)
 
     def test_session_sets_wayfire_gnome_and_initializes_unlocked_keyring_safely(self):
         session = (AIROOTFS / "usr/local/bin/ashlar-session").read_text()
@@ -1072,6 +1078,23 @@ class OsKeyring(unittest.TestCase):
             (kr / "login.keyring").write_text("custom\n")
             subprocess.run(["bash", "-eu", "-c", block[0]], env=env, check=True)
             self.assertEqual((kr / "login.keyring").read_text(), "custom\n")
+
+
+class CuratedYouTubeApps(unittest.TestCase):
+    def test_vacuumtube_and_pipeline_are_curated_with_icons_and_wayland_flags(self):
+        catalog = {app["id"]: app for app in json.loads((AIROOTFS / "home/ashlar/.config/ashlar/store-catalog.json").read_text())}
+        for app_id, pkg in (("vacuumtube", "rocks.shy.VacuumTube"), ("pipeline", "de.schmidhuberj.tubefeeder")):
+            self.assertIn(app_id, catalog)
+            self.assertEqual(catalog[app_id]["backend"], "flatpak")
+            self.assertEqual(catalog[app_id]["pkg"], pkg)
+            self.assertEqual(catalog[app_id]["category"], "Media")
+            self.assertEqual(catalog[app_id]["icon_name"], pkg)
+        self.assertIn("--ozone-platform=wayland", catalog["vacuumtube"]["cmd"])
+        self.assertIn("--wayland-text-input-version=3", catalog["vacuumtube"]["cmd"])
+        self.assertTrue((AIROOTFS / "usr/share/ashlar/icons/rocks.shy.VacuumTube.svg").is_file())
+        store_src = (AIROOTFS / "usr/src/ashlar/rust/src/store.rs").read_text()
+        self.assertIn('"id":"vacuumtube"', store_src)
+        self.assertIn('"id":"pipeline"', store_src)
 
 
 if __name__ == "__main__":

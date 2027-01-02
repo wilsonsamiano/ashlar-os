@@ -1,0 +1,2 @@
+Saved sign-ins for apps
+Apps like Antigravity, Grok Bot and Grok Build now have a built-in system keyring, so your sign-ins stay saved after closing them without extra password prompts.

@@ -146,9 +146,15 @@ case "$cmd" in
         wayfire_before="$(pacman -Q wayfire 2>/dev/null || true)"
         echo "==> Updating Arch & linux-surface packages..."
         rust_before="$(command -v cargo || true)"
-        # Apps made for the older X11 need xorg-xwayland to open. AshlarOS's own programs are built with rust, and
-        # Ashlar Terminal shows its text with vte4. The Player needs ffmpeg and libass, also when mpv is removed.
-        pacman -Syu --needed --noconfirm xorg-xwayland rust vte4 ffmpeg libass
+        # Ensure an unlocked default login keyring exists before gnome-keyring is installed or activated.
+        if [[ -d /home/ashlar && ! -e /home/ashlar/.local/share/keyrings/default ]] \
+            && ! compgen -G "/home/ashlar/.local/share/keyrings/*.keyring" >/dev/null; then
+            runuser -u ashlar -- bash -c 'umask 077 && mkdir -p "$HOME/.local/share/keyrings" && printf login > "$HOME/.local/share/keyrings/default" && printf "[keyring]\ndisplay-name=Login\nctime=0\nmtime=0\nlock-on-idle=false\nlock-after=false\n" > "$HOME/.local/share/keyrings/login.keyring"' >/dev/null 2>&1 || true
+        fi
+        # Apps made for the older X11 need xorg-xwayland to open. AshlarOS's own programs are built with rust,
+        # Ashlar Terminal shows its text with vte4, and apps store credentials in gnome-keyring. The Player needs
+        # ffmpeg and libass, also when mpv is removed.
+        pacman -Syu --needed --noconfirm xorg-xwayland rust vte4 gnome-keyring ffmpeg libass
         pacman -D --asexplicit ffmpeg libass >/dev/null 2>&1 || true
         if [[ "$(pacman -Q wayfire 2>/dev/null || true)" != "$wayfire_before" || -z "$rust_before" ]]; then
             echo "==> Rebuilding AshlarOS's own programs and window effects to match..."

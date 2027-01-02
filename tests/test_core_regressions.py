@@ -236,8 +236,12 @@ esac
             "0.5 0.02 0.9 0.4 300 1 0": "snap-right",
             "0.5 0.99 0.5 0.7 100 1 0": "keyboard",
             "0.5 0.99 0.5 0.7 400 1 0": "home",
-            "0.5 0.99 0.5 0.7 100 1 0 0 1": "cascade",  # cover off: swipe up opens Cascade
-            "0.5 0.99 0.5 0.7 400 1 0 0 1": "cascade",
+            "0.5 0.99 0.5 0.89 100 1 0 0 1": "home",  # cover off: short quick swipe up goes Home
+            "0.5 0.99 0.5 0.7 100 1 0 0 1": "home",
+            "0.5 0.99 0.5 0.94 100 1 0 0 1": "none",  # too short for Home
+            "0.5 0.99 0.5 0.7 400 1 0 0 1": "cascade",  # cover off: swipe up and hold opens Cascade
+            "0.99 0.5 0.89 0.5 100 1 0 90 1": "home",  # rotated 90°: bottom edge short swipe up goes Home
+            "0.5 0.99 0.5 0.89 100 1 0": "none",  # cover on still needs full EDGE_TRAVEL
             "0.7 0.98 0.4 0.97 120 1 0 0 1": "next-window",  # bottom, finger moves left
             "0.3 0.98 0.6 0.97 120 1 0 0 1": "prev-window",
             "0.7 0.94 0.4 0.94 140 1 0 0 1": "none",  # only the very edge, not the app above it
@@ -830,6 +834,87 @@ class FingerFollowingSwipe(unittest.TestCase):
         heard, shell_hit = run_swipe([(9900, 3500), (9200, 3500), (8500, 3500)], timeout=0.5)
         self.assertEqual([m[:2] for m in heard], [["rail", "begin"], ["rail", "move"], ["rail", "end"]])
         self.assertEqual(shell_hit, [])
+
+    def test_tablet_bottom_swipe_up_opens_home_or_holds_for_cascade(self):
+        """Cover off: a short quick swipe up opens Home (not toggle); swiping up and pausing opens Cascade live."""
+        exe = rust_program("ashlar-gestures")
+
+        def open_session(tmp):
+            shell_hits = []
+            got = threading.Event()
+            shell = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            shell.bind(f"{tmp}/ashlar-shell.sock")
+            shell.listen(4)
+            shell.settimeout(0.2)
+            stop = threading.Event()
+
+            def watch_shell():
+                while not stop.is_set():
+                    try:
+                        conn, _ = shell.accept()
+                    except OSError:
+                        continue
+                    with conn:
+                        data = conn.recv(256).decode().strip()
+                        if data:
+                            shell_hits.append(json.loads(data))
+                            got.set()
+                        conn.sendall(b"ok\n")
+
+            thread = threading.Thread(target=watch_shell, daemon=True)
+            thread.start()
+            env = {**os.environ, "XDG_RUNTIME_DIR": tmp, "HOME": tmp, "ASHLAR_GESTURE_AWAY": "1"}
+            proc = subprocess.Popen([exe, "--replay"], stdin=subprocess.PIPE, env=env)
+            return proc, shell, stop, thread, shell_hits, got
+
+        def send_frame(proc, *events, delay=0.015):
+            proc.stdin.write(b"".join(struct.pack("llHHi", 0, 0, *e) for e in (*events, (0, 0, 0))))
+            proc.stdin.flush()
+            time.sleep(delay)
+
+        # 1. Short quick swipe up -> Home ("open", never "toggle")
+        with tempfile.TemporaryDirectory() as tmp:
+            proc, shell, stop, thread, hits, got = open_session(tmp)
+            send_frame(proc, (3, 0x2F, 0), (3, 0x39, 1), (3, 0x35, 5000), (3, 0x36, 9900))
+            send_frame(proc, (3, 0x36, 9400))
+            send_frame(proc, (3, 0x36, 8900))
+            send_frame(proc, (3, 0x39, -1))
+            self.assertTrue(got.wait(1.0))
+            proc.stdin.close()
+            proc.wait(5)
+            stop.set()
+            thread.join(2)
+            shell.close()
+            self.assertEqual([(h["surface"], h["action"]) for h in hits], [("home", "open")])
+
+        # 2. Swipe up and pause -> Cascade opens while finger is still down, and lifting does not re-fire
+        with tempfile.TemporaryDirectory() as tmp:
+            proc, shell, stop, thread, hits, got = open_session(tmp)
+            send_frame(proc, (3, 0x2F, 0), (3, 0x39, 1), (3, 0x35, 5000), (3, 0x36, 9900))
+            send_frame(proc, (3, 0x36, 8400))
+            self.assertTrue(got.wait(1.0), "Cascade should open while the finger is still held")
+            self.assertEqual([(h["surface"], h["action"]) for h in hits], [("cascade", "open")])
+            send_frame(proc, (3, 0x39, -1), delay=0.1)
+            proc.stdin.close()
+            proc.wait(5)
+            stop.set()
+            thread.join(2)
+            shell.close()
+            self.assertEqual([(h["surface"], h["action"]) for h in hits], [("cascade", "open")])
+
+        # 3. Swipe up then drag back down before lifting -> cancelled (no action)
+        with tempfile.TemporaryDirectory() as tmp:
+            proc, shell, stop, thread, hits, got = open_session(tmp)
+            send_frame(proc, (3, 0x2F, 0), (3, 0x39, 1), (3, 0x35, 5000), (3, 0x36, 9900))
+            send_frame(proc, (3, 0x36, 8500))
+            send_frame(proc, (3, 0x36, 9800))
+            send_frame(proc, (3, 0x39, -1), delay=0.15)
+            proc.stdin.close()
+            proc.wait(5)
+            stop.set()
+            thread.join(2)
+            shell.close()
+            self.assertEqual(hits, [])
 
 
 class Rotation(unittest.TestCase):

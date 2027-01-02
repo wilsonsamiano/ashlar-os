@@ -211,12 +211,12 @@ impl Shell {
             _ if action != "start" && screen_locked() => return "ok locked".into(),
             // A swipe up from the bottom. Home deals with it by itself; elsewhere it is for the keyboard.
             "edge-up" => return if open { "ok" } else { "err closed" }.into(),
-            // Cascade is on top of Home, which was open below it and could not be seen.
-            "open" | "toggle" if open && self.cascade.borrow().is_some() => self.close_cascade(),
+            // Cascade or another overlay is on top of Home, which was open below it and could not be seen.
+            "toggle" if open && self.cascade.borrow().is_some() => self.close_cascade(),
             "toggle" if open => self.leave_home(),
-            "open" if open => {}
+            "open" if open => self.close_overlays_for_home(),
             _ => {
-                self.close_cascade();
+                self.close_overlays_for_home();
                 self.close_home();
                 if gtk::start() {
                     self.load_style(false);
@@ -240,6 +240,18 @@ impl Shell {
             }
         }
         "ok".into()
+    }
+
+    /// Closes overlays that would cover Home when the user asks to go Home.
+    fn close_overlays_for_home(&self) {
+        self.close_cascade();
+        if self.rail.borrow().as_ref().is_some_and(|rail| !rail.is_closing()) {
+            self.close(&self.rail);
+        }
+        self.close(&self.start);
+        self.close(&self.search);
+        self.close(&self.clipboard);
+        self.close(&self.desk_menu);
     }
 
     fn close_home(&self) {

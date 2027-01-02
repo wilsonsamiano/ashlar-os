@@ -1,0 +1,2 @@
+Swipe up to go Home
+Without the keyboard cover, a short swipe up from the bottom of the screen takes you to Home. Swipe up and pause to see your open windows.

@@ -4,7 +4,8 @@
 //!   - Top edge drag straight down (>38%)         close the active window
 //!   - Top edge drag down, veer left/right        snap the active window to that side
 //!   - Bottom edge, cover off, left or right     the windows slide with the finger, then the next or previous one
-//!   - Bottom edge, cover off, swipe up           Cascade 3D
+//!   - Bottom edge, cover off, short swipe up     Home
+//!   - Bottom edge, cover off, swipe up and hold  Cascade 3D
 //!   - Bottom edge, cover on, quick swipe up      KeyboardPOP
 //!   - Bottom edge, cover on, swipe up and hold   Tile Home
 //!   - 3 or more fingers left or right            previous and next window
@@ -50,6 +51,8 @@ const SLOTS: usize = 16;
 // Parts of the screen's width or height
 const EDGE: f64 = 0.055;
 const EDGE_TRAVEL: f64 = 0.12;
+/// How far up from the bottom edge a short swipe must go in tablet mode (about 12 mm landscape, 18 mm portrait).
+const HOME_TRAVEL: f64 = 0.08;
 /// How much of the screen, from the bottom, a sideways swipe may start in and still change windows.
 /// Wilson wants only the very edge, about 4 mm: a fifth of the screen got in the way of the apps.
 const BOTTOM_SWITCH: f64 = 0.03;
@@ -64,6 +67,10 @@ const SLIDE_START: f64 = 0.02;
 const PULL_START: f64 = 0.006;
 
 const HOLD_MS: f64 = 280.0;
+/// How long a finger must pause after swiping up from the bottom edge before Cascade opens while still down.
+const PAUSE_MS: f64 = 120.0;
+/// Tiny movement tolerated while holding a finger still (about 2 mm on a 10" screen).
+const PAUSE_SLOP: f64 = 0.015;
 const COOLDOWN_MS: f64 = 420.0;
 const SIDEWAYS_RATIO: f64 = 1.4;
 /// How far three fingers must travel on the touchpad. Shorter than this is a click, not a swipe.
@@ -139,7 +146,8 @@ fn rotated((x, y): (f64, f64), degrees: i32) -> (f64, f64) {
 #[derive(Clone, Copy, PartialEq)]
 enum Action {
     Rail,
-    Home,
+    /// `true` only opens Home (tablet mode); `false` toggles it (cover on).
+    Home(bool),
     Keyboard,
     Cascade,
     CloseActive,
@@ -153,7 +161,7 @@ impl Action {
     fn name(self) -> &'static str {
         match self {
             Self::Rail => "rail",
-            Self::Home => "home",
+            Self::Home(_) => "home",
             Self::Keyboard => "keyboard",
             Self::Cascade => "cascade",
             Self::CloseActive => "close-active",
@@ -168,7 +176,8 @@ impl Action {
     fn run(self) {
         let (request, command) = match self {
             Self::Rail => (Some(("rail", "toggle")), "/usr/local/bin/ashlar-rail toggle"),
-            Self::Home => (Some(("home", "toggle")), "/usr/local/bin/ashlar-home toggle"),
+            Self::Home(true) => (Some(("home", "open")), "/usr/local/bin/ashlar-home open"),
+            Self::Home(false) => (Some(("home", "toggle")), "/usr/local/bin/ashlar-home toggle"),
             Self::Keyboard => (Some(("home", "edge-up")), "/usr/local/bin/keyboardpop toggle"),
             Self::Cascade => (Some(("cascade", "open")), "/usr/local/bin/ashlar-cascade open"),
             Self::CloseActive => (
@@ -230,15 +239,16 @@ fn classify(swipe: &Swipe, game_mode: bool, keyboard_away: bool) -> Option<Actio
             return Some(Action::SnapRight);
         }
     }
-    // With the cover off, the bottom edge is the iPad gesture: sideways changes windows, and up
-    // opens Cascade. With the cover on, up still opens the keyboard or, held, Tile Home.
+    // With the cover off, the bottom edge is the iPad/iPhone gesture: sideways changes windows,
+    // a short quick swipe up brings up Home, and swiping up and holding opens Cascade. With the
+    // cover on, up still opens the keyboard or, held, Tile Home.
     if y0 >= 1.0 - EDGE {
         if keyboard_away {
-            if -dy >= EDGE_TRAVEL && along > across {
-                return Some(Action::Cascade);
+            if -dy >= HOME_TRAVEL && along > across {
+                return Some(if swipe.ms >= HOLD_MS { Action::Cascade } else { Action::Home(true) });
             }
         } else if -dy >= EDGE_TRAVEL && along > across {
-            return Some(if swipe.ms >= HOLD_MS { Action::Home } else { Action::Keyboard });
+            return Some(if swipe.ms >= HOLD_MS { Action::Home(false) } else { Action::Keyboard });
         }
     }
     None
@@ -332,6 +342,9 @@ struct Finger {
     /// Where it landed and where it is, on the upright screen. None before the first full report.
     path: Option<((f64, f64), (f64, f64))>,
     since_ms: f64,
+    /// Where and since when the finger stopped moving, for swipe-up-and-hold in tablet mode.
+    still_at: Option<(f64, f64)>,
+    still_since: f64,
 }
 
 struct Screen {
@@ -348,6 +361,8 @@ struct Screen {
     away: bool,
     /// This touch has gone up rather than sideways, so it is Cascade, the keyboard or Home.
     slide_no: bool,
+    /// Swipe-up-and-hold already opened Cascade while this finger is still down.
+    hold_fired: bool,
     /// Normalized bounds of KeyboardPOP and the touchpad on the screen when this touch started.
     keyboard: Vec<(f64, f64, f64, f64)>,
     /// First finger landed on one of them, so this entire touch belongs to it.
@@ -410,6 +425,7 @@ impl Screen {
             drag: None,
             away: false,
             slide_no: false,
+            hold_fired: false,
             keyboard: Vec::new(),
             on_keyboard: false,
             replay: false,
@@ -439,10 +455,19 @@ impl Screen {
                     self.rotation = screen_rotation();
                     self.away = cover_away();
                     self.slide_no = false;
+                    self.hold_fired = false;
                     self.on_keyboard = false;
                     self.keyboard = gestures.keyboard_rects(self.replay);
                 }
-                self.fingers[self.slot] = Some(Finger { raw_x: None, raw_y: None, path: None, since_ms: now_ms() });
+                let now = now_ms();
+                self.fingers[self.slot] = Some(Finger {
+                    raw_x: None,
+                    raw_y: None,
+                    path: None,
+                    since_ms: now,
+                    still_at: None,
+                    still_since: now,
+                });
                 self.most_fingers = self.most_fingers.max(self.down());
             }
             (EV_ABS, ABS_MT_POSITION_X) => {
@@ -456,6 +481,7 @@ impl Screen {
                 }
             }
             (EV_SYN, SYN_REPORT) => {
+                let now = now_ms();
                 for slot in 0..SLOTS {
                     let Some(finger) = &mut self.fingers[slot] else { continue };
                     let (Some(x), Some(y)) = (finger.raw_x, finger.raw_y) else { continue };
@@ -467,6 +493,10 @@ impl Screen {
                         && self.keyboard.iter().any(|kb| ashlar_native::wayfire::rect_contains(*kb, at, KB_PAD))
                     {
                         self.on_keyboard = true;
+                    }
+                    if !finger.still_at.is_some_and(|anchor| (at.0 - anchor.0).hypot(at.1 - anchor.1) <= PAUSE_SLOP) {
+                        finger.still_at = Some(at);
+                        finger.still_since = now;
                     }
                     finger.path = Some((from, at));
                     self.follow(from, at, gestures);
@@ -588,6 +618,38 @@ impl Screen {
         self.drag_ms = now;
     }
 
+    /// When a tablet-mode bottom swipe-up-and-hold should open Cascade while the finger is still down.
+    fn hold_deadline(&self, last_fired: f64) -> Option<f64> {
+        if !self.away || self.hold_fired || self.drag.is_some() || self.on_keyboard {
+            return None;
+        }
+        if self.down() != 1 || self.most_fingers != 1 || game_mode() || gestures_blocked() {
+            return None;
+        }
+        let finger = self.fingers.iter().flatten().next()?;
+        let (from, at) = finger.path?;
+        if from.1 < 1.0 - EDGE {
+            return None;
+        }
+        let (dx, dy) = (at.0 - from.0, at.1 - from.1);
+        if -dy < HOME_TRAVEL || dy.abs() <= dx.abs() {
+            return None;
+        }
+        Some((finger.since_ms + HOLD_MS).max(finger.still_since + PAUSE_MS).max(last_fired + COOLDOWN_MS))
+    }
+
+    /// Opens Cascade as soon as the finger has swiped up from the bottom edge and paused long enough.
+    fn check_hold(&mut self, gestures: &mut Gestures) {
+        let Some(deadline) = self.hold_deadline(gestures.last_fired) else { return };
+        let now = now_ms();
+        if now < deadline {
+            return;
+        }
+        self.hold_fired = true;
+        gestures.last_fired = now;
+        Action::Cascade.run();
+    }
+
     fn lifted(&mut self, finger: Option<Finger>, gestures: &mut Gestures) {
         let now = now_ms();
         let swipe = finger.and_then(|finger| {
@@ -596,8 +658,9 @@ impl Screen {
         });
         let away = self.away;
         let on_keyboard = self.on_keyboard;
+        let hold_fired = self.hold_fired;
         let action = || {
-            if on_keyboard {
+            if on_keyboard || hold_fired {
                 return None;
             }
             swipe.as_ref().and_then(|swipe| classify(swipe, game_mode(), away)).filter(|_| !gestures_blocked())
@@ -633,6 +696,7 @@ impl Screen {
         if self.down() == 0 {
             self.most_fingers = 0;
             self.on_keyboard = false;
+            self.hold_fired = false;
         }
     }
 
@@ -1226,12 +1290,22 @@ fn attend(screens: &mut [Screen], pad: &mut Option<Pad>, gestures: &mut Gestures
                 return;
             }
         }
+        for screen in screens.iter_mut() {
+            screen.check_hold(gestures);
+        }
+        let now = now_ms();
+        let timeout = screens
+            .iter()
+            .filter_map(|screen| screen.hold_deadline(gestures.last_fired))
+            .map(|deadline| (deadline - now).ceil().clamp(1.0, 2000.0) as i32)
+            .min()
+            .unwrap_or(2000);
         let mut waiting: Vec<_> = screens.iter().map(|screen| PollFd::readable(screen.input.as_raw_fd())).collect();
         let pad_at = pad.as_ref().map(|pad| {
             waiting.push(PollFd::readable(pad.input.as_raw_fd()));
             waiting.len() - 1
         });
-        if !wait_for(&mut waiting, 2000) {
+        if !wait_for(&mut waiting, timeout) {
             continue;
         }
         let mut pad_gone = false;

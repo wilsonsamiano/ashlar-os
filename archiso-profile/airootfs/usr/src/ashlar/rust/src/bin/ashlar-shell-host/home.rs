@@ -134,7 +134,7 @@ impl Screen for Home {
 /// Open windows are reached from the bottom edge, or from the touchpad while the cover is on.
 fn home_hint() -> &'static str {
     if cover::keyboard_away() {
-        "Swipe up (or tap ↑): All apps  •  From the right edge: Menu  •  From the bottom edge: Open windows"
+        "Swipe up (or tap ↑): All apps  •  From the right edge: Menu  •  From the bottom edge, up & hold: Open windows"
     } else {
         "Swipe up (or tap ↑): All apps  •  From the right edge: Menu  •  3 fingers up on the touchpad: Open windows"
     }

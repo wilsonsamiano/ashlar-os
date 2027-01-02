@@ -241,6 +241,7 @@ computer_name() {
     case "$1" in
         "Surface Go 2") echo ashlar-go2 ;;
         *"EliteBook x360 1030 G2"*) echo ashlar-elitebook ;;
+        *"XPS 15 9560"*) echo ashlar-xps ;;
         *) echo "ashlar-$(od -An -tx1 -N2 /dev/urandom | tr -d ' \n')" ;;
     esac
 }

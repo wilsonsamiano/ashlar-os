@@ -49,7 +49,8 @@ class AnyComputer(unittest.TestCase):
     def test_every_installation_has_a_name_of_its_own(self):
         self.assertEqual(self.backend('computer_name "Surface Go 2"').strip(), "ashlar-go2")
         self.assertEqual(self.backend('computer_name "HP EliteBook x360 1030 G2"').strip(), "ashlar-elitebook")
-        names = {self.backend('computer_name "XPS 15 9560"').strip() for _ in range(4)}
+        self.assertEqual(self.backend('computer_name "XPS 15 9560"').strip(), "ashlar-xps")
+        names = {self.backend('computer_name "ThinkPad X1 Carbon"').strip() for _ in range(4)}
         self.assertGreater(len(names), 1)
         for name in names:
             self.assertRegex(name, r"^ashlar-[0-9a-f]{4}$")
@@ -58,6 +59,32 @@ class AnyComputer(unittest.TestCase):
             self.backend(f'name_computer "{root}"')
             name = Path(root, "etc/hostname").read_text().strip()
             self.assertIn(f"127.0.1.1\t{name}.localdomain\t{name}\n", Path(root, "etc/hosts").read_text())
+
+    def test_power_saver_scales_cpu_and_protects_nvidia_and_ath10k(self):
+        power = AIROOTFS / "usr/local/sbin/ashlar-power"
+        subprocess.run(["bash", str(power), "self-test"], check=True)
+        source = power.read_text()
+        helpers = source[source.index("pci_driver() {"):source.index("apply_battery_savings() {")]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ("i915", "nvidia", "iwlwifi", "ath10k_pci"):
+                (root / "drivers" / name).mkdir(parents=True)
+            for dev, drv in (("pci_intel", "i915"), ("pci_nv", "nvidia"), ("pci_none", None)):
+                (root / dev).mkdir()
+                if drv:
+                    os.symlink(root / "drivers" / drv, root / dev / "driver")
+            for nic, drv in (("wlp_intel", "iwlwifi"), ("wlp_killer", "ath10k_pci")):
+                (root / nic / "device").mkdir(parents=True)
+                os.symlink(root / "drivers" / drv, root / nic / "device/driver")
+
+            def check(expr: str) -> bool:
+                return subprocess.run(["bash", "-c", f"{helpers}\n{expr}"]).returncode == 0
+
+            self.assertTrue(check(f'should_autosuspend_pci "{root}/pci_intel"'))
+            self.assertTrue(check(f'should_autosuspend_pci "{root}/pci_none"'))
+            self.assertFalse(check(f'should_autosuspend_pci "{root}/pci_nv"'))
+            self.assertTrue(check(f'should_powersave_wifi "{root}/wlp_intel"'))
+            self.assertFalse(check(f'should_powersave_wifi "{root}/wlp_killer"'))
 
     def test_a_desktop_computer_is_plugged_in(self):
         source = (AIROOTFS / "usr/local/sbin/ashlar-power").read_text()

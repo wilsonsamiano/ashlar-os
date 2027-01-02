@@ -28,9 +28,13 @@ impl Device {
         self.product.contains("EliteBook")
     }
 
+    pub fn is_xps(&self) -> bool {
+        self.product.contains("XPS 15 9560")
+    }
+
     /// For a sentence such as "AshlarOS on …"
     pub fn name(&self) -> &str {
-        if self.is_surface() || self.is_elitebook() { &self.product } else { "this computer" }
+        if self.is_surface() || self.is_elitebook() || self.is_xps() { &self.product } else { "this computer" }
     }
 
     /// "tablet" or "computer"
@@ -45,11 +49,19 @@ mod tests {
 
     #[test]
     fn devices_are_told_apart() {
-        let (surface, elitebook, other) =
-            (Device::named("Surface Go 2\n"), Device::named("HP EliteBook x360 1030 G2\n"), Device::named("Standard PC (Q35 + ICH9, 2009)"));
-        assert!(surface.is_surface() && !surface.is_elitebook());
-        assert!(elitebook.is_elitebook() && !elitebook.is_surface());
-        assert_eq!([surface.name(), elitebook.name(), other.name()], ["Surface Go 2", "HP EliteBook x360 1030 G2", "this computer"]);
-        assert_eq!([surface.kind(), elitebook.kind()], ["tablet", "computer"]);
+        let (surface, elitebook, xps, other) = (
+            Device::named("Surface Go 2\n"),
+            Device::named("HP EliteBook x360 1030 G2\n"),
+            Device::named("XPS 15 9560\n"),
+            Device::named("Standard PC (Q35 + ICH9, 2009)"),
+        );
+        assert!(surface.is_surface() && !surface.is_elitebook() && !surface.is_xps());
+        assert!(elitebook.is_elitebook() && !elitebook.is_surface() && !elitebook.is_xps());
+        assert!(xps.is_xps() && !xps.is_surface() && !xps.is_elitebook());
+        assert_eq!(
+            [surface.name(), elitebook.name(), xps.name(), other.name()],
+            ["Surface Go 2", "HP EliteBook x360 1030 G2", "XPS 15 9560", "this computer"]
+        );
+        assert_eq!([surface.kind(), elitebook.kind(), xps.kind()], ["tablet", "computer", "computer"]);
     }
 }

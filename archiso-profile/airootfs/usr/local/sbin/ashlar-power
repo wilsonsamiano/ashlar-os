@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ashlar-power — Zero-RAM AC/Battery power optimizer for Surface Go 2 (Intel 4425Y / m3-8100Y)
+# ashlar-power — Zero-RAM AC/Battery power optimizer for AshlarOS devices
 # Started by udev and by ashlar-rest when the cord or the battery changes, and at sign-in.
 # Usage: ashlar-power <auto|battery|balanced|performance|status|self-test|sleep-kind <instant|deep>>
 #
@@ -8,8 +8,8 @@
 # so a reading that wobbles around 30% does not bounce the profile.
 # Choosing a profile by hand holds until the next one of those changes.
 #
-# This Pentium has no turbo boost, so its top speed is 1.7 GHz. Battery Saver
-# lowers that ceiling. The other two profiles allow the full speed.
+# Battery Saver lowers the CPU speed ceiling (800 MHz on the 1.7 GHz Surface Go 2,
+# half of max speed up to 1.8 GHz on faster laptops). The other two profiles allow full speed.
 set -u
 
 STATE_DIR="/var/lib/ashlar"
@@ -17,8 +17,9 @@ PROFILE_FILE="$STATE_DIR/power-profile"
 SITUATION_FILE="$STATE_DIR/power-situation"
 # Emptied by a restart, and so are the kernel's settings.
 APPLIED_FILE="/run/ashlar-power-applied"
-# About half of 1.7 GHz. Low enough to change battery life, high enough for the shell.
+# About half of 1.7 GHz on the Surface Go 2; floor for faster CPUs (capped at SAVER_MAX_KHZ).
 SAVER_KHZ=800000
+SAVER_MAX_KHZ=1800000
 # On battery, Saver starts at this percent and holds until the battery is back above RELEASE_AT.
 SAVER_AT=30
 RELEASE_AT=35
@@ -87,13 +88,28 @@ cpu_max_khz() {
     cat /sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq 2>/dev/null || echo 1700000
 }
 
-# intel_pstate keeps one ceiling for every core, so the first core is enough.
+# Half of top speed, between SAVER_KHZ (800 MHz) and SAVER_MAX_KHZ (1.8 GHz).
+# Keeps Surface Go 2 (1.7 GHz) at 800 MHz while keeping faster laptops (such as i7-7600U / i7-7700HQ) responsive without turbo.
+saver_khz() {
+    local max="${1:-$(cpu_max_khz)}"
+    if [[ "$max" -le "$SAVER_MAX_KHZ" ]]; then
+        echo "$SAVER_KHZ"
+        return
+    fi
+    local half=$(( max / 2 ))
+    [[ "$half" -lt "$SAVER_KHZ" ]] && half="$SAVER_KHZ"
+    [[ "$half" -gt "$SAVER_MAX_KHZ" ]] && half="$SAVER_MAX_KHZ"
+    echo "$half"
+}
+
 apply_ceiling() {
-    local khz="$1" max pct
+    local khz="$1" max pct f
     max="$(cpu_max_khz)"
     [[ "$max" -gt 0 ]] || return 0
     [[ "$khz" -gt "$max" ]] && khz="$max"
-    write_sys /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq "$khz"
+    for f in /sys/devices/system/cpu/cpu*/cpufreq/scaling_max_freq; do
+        write_sys "$f" "$khz"
+    done
     pct=$(( khz * 100 / max ))
     [[ "$pct" -lt 1 ]] && pct=1
     [[ "$pct" -gt 100 ]] && pct=100
@@ -114,6 +130,28 @@ apply_epp() {
     done
 }
 
+pci_driver() {
+    local link
+    link="$(readlink -f "$1/driver" 2>/dev/null || true)"
+    [[ -n "$link" ]] && basename "$link" || true
+}
+
+wifi_driver() {
+    local link
+    link="$(readlink -f "$1/device/driver" 2>/dev/null || true)"
+    [[ -n "$link" ]] && basename "$link" || true
+}
+
+should_autosuspend_pci() {
+    # Older NVIDIA GPUs (such as Pascal GTX 1050) on the proprietary driver do not support RTD3 runtime suspend.
+    [[ "$(pci_driver "$1")" != "nvidia" ]]
+}
+
+should_powersave_wifi() {
+    # Killer 1535 / QCA6174 (ath10k_pci) drops connections when Wi-Fi power save is forced on.
+    [[ "$(wifi_driver "$1")" != "ath10k_pci" ]]
+}
+
 apply_battery_savings() {
     # The deepest one makes some drives and Wi-Fi cards disappear, so it is only for devices it was tried on.
     case "$(cat /sys/class/dmi/id/product_name 2>/dev/null)" in
@@ -123,11 +161,18 @@ apply_battery_savings() {
     write_sys /sys/module/snd_hda_intel/parameters/power_save "1"
     write_sys /sys/module/snd_hda_intel/parameters/power_save_controller "Y"
     write_sys /proc/sys/kernel/nmi_watchdog "0"
-    for dev in /sys/bus/pci/devices/*/power/control; do
-        write_sys "$dev" "auto"
+    local dev iface
+    for dev in /sys/bus/pci/devices/*; do
+        [[ -d "$dev" ]] || continue
+        if should_autosuspend_pci "$dev"; then
+            write_sys "$dev/power/control" "auto"
+        fi
     done
     for iface in /sys/class/net/wl*; do
-        [[ -d "$iface" ]] && iw dev "$(basename "$iface")" set power_save on 2>/dev/null || true
+        [[ -d "$iface" ]] || continue
+        if should_powersave_wifi "$iface"; then
+            iw dev "$(basename "$iface")" set power_save on 2>/dev/null || true
+        fi
     done
 }
 
@@ -143,7 +188,7 @@ apply_saved() {
     local saved="${1:-balanced}"
     if [[ "$saved" == "battery" ]]; then
         apply_epp "power" "powersave"
-        apply_ceiling "$SAVER_KHZ"
+        apply_ceiling "$(saver_khz)"
         apply_battery_savings
     elif [[ "$saved" == "performance" ]]; then
         full_speed
@@ -212,6 +257,20 @@ self_test() {
     check 0 40 ac balanced battery
     check 0 "" "" balanced battery
     check 0 "" low balanced battery
+    check_saver() {
+        got="$(saver_khz "$1")"
+        if [[ "$got" != "$2" ]]; then
+            echo "fail: saver_khz($1) → $got, want $2" >&2
+            fail=1
+        fi
+    }
+    check_saver 1700000 800000
+    check_saver 1800000 800000
+    check_saver 2400000 1200000
+    check_saver 3400000 1700000
+    check_saver 3800000 1800000
+    check_saver 3900000 1800000
+    check_saver 5000000 1800000
     exit "$fail"
 }
 

@@ -1,0 +1,2 @@
+Ready for the Dell XPS 15 9560 and faster laptops
+Battery Saver now keeps faster laptops responsive while saving power, skips risky Wi-Fi and NVIDIA power-saving tweaks, and Settings shows the right keyboard labels on non-Surface computers.

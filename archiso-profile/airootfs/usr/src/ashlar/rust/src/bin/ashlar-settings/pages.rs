@@ -386,6 +386,16 @@ const TOP_ROW_HP: [(&str, &str); 7] = [
     ("Answer, hang up", "Left to the apps for calls"),
 ];
 
+/// What the top row does on other laptops and PCs (such as the Dell XPS 15 9560)
+const TOP_ROW_PC: [(&str, &str); 6] = [
+    ("Mute, volume", "The sound of the speakers or headphones"),
+    ("Play/Pause, skip", "Pauses, goes on, or skips with the app that is playing"),
+    ("Two screens", "Another screen: side by side, the same on both, or only this one"),
+    ("Keyboard light", "The light under the keys. The laptop does this by itself."),
+    ("Brightness", "Makes the screen darker or brighter, one step at a time, or hold the key"),
+    ("PrtScn", "Saves a picture of the screen in Pictures, ready to paste"),
+];
+
 /// What `wayfire.ini` has with the Windows key
 const SHORTCUTS: [(&str, &str); 11] = [
     ("❖", "Start on the desktop, or back from Home"),
@@ -409,7 +419,14 @@ fn keys(list: &[(&str, &str)]) -> Object {
 }
 
 pub fn keyboard() -> Object {
-    let hp = Device::this().is_elitebook();
+    let device = Device::this();
+    let (row_title, row_about, row_keys): (&str, &str, &[(&str, &str)]) = if device.is_surface() {
+        ("Top row of the Type Cover", "With the light on Fn off. With it on they are F1 to F12. Tap Fn to switch.", &TOP_ROW)
+    } else if device.is_elitebook() {
+        ("Top row", "What the keys with a picture do", &TOP_ROW_HP)
+    } else {
+        ("Top row", "What the keys with a picture do", &TOP_ROW_PC)
+    };
     let chosen = settings::brightness_step(&settings::load()).to_string();
     let steps = Pick::new(&[("2", "Small (2 %)"), ("5", "Normal (5 %)"), ("10", "Large (10 %)")], &chosen, |step| {
         settings::save("brightness_step", step.parse().unwrap_or(5.0));
@@ -424,11 +441,7 @@ pub fn keyboard() -> Object {
         .with(&title("Keys"))
         .with(&group(&[
             &line("Brightness keys", "How far one press goes", &steps.list),
-            &line_unfolds(
-                if hp { "Top row" } else { "Top row of the Type Cover" },
-                if hp { "What the keys with a picture do" } else { "With the light on Fn off. With it on they are F1 to F12. Tap Fn to switch." },
-                &keys(if hp { &TOP_ROW_HP } else { &TOP_ROW }),
-            ),
+            &line_unfolds(row_title, row_about, &keys(row_keys)),
             &line_unfolds("Shortcuts", "With ❖, the Windows key", &keys(&SHORTCUTS)),
         ]))
 }
@@ -770,10 +783,11 @@ fn protection(rights_changed: impl Fn() + Clone + 'static) -> Object {
             });
         });
     });
-    part.with(&note(
+    let keyboard = if Device::this().is_surface() { "the Type Cover" } else { "the keyboard" };
+    part.with(&note(&format!(
         "The recovery key opens the drive when the device asks for it at the start, for example after its firmware settings \
-         were changed. You type it on the Type Cover.",
-    ))
+         were changed. You type it on {keyboard}.",
+    )))
     .with(&window::wrapping_row(8).wrap(&make))
     .with(&key)
     .with(&state)

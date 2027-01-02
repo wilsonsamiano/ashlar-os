@@ -3733,15 +3733,27 @@
   },
   {
     "id": "cursor",
-    "name": "Cursor",
+    "name": "Grok Build (Cursor)",
     "category": "AI Apps",
-    "desc": "AI code editor",
+    "desc": "Grok coding app & IDE, formerly called Cursor",
     "backend": "ai",
     "pkg": "cursor",
     "cmd": "cursor",
     "glyph": "\ud83d\uddb1\ufe0f",
     "color": "#1d1d1d",
     "icon_name": "cursor"
+  },
+  {
+    "id": "grok-bot",
+    "name": "Grok Bot",
+    "category": "AI Apps",
+    "desc": "Always-on AI teammates that work in your apps",
+    "backend": "ai",
+    "pkg": "grok-bot",
+    "cmd": "grok-bot",
+    "glyph": "\ud83e\udd16",
+    "color": "#111111",
+    "icon_name": "/usr/share/ashlar/icons/app-grok-bot.svg"
   },
   {
     "id": "kiro",

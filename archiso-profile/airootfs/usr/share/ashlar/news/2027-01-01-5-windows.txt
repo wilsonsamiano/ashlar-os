@@ -1,0 +1,2 @@
+Windows programs
+Get "Windows Programs" in the App Store, then open an .exe or .msi file. Each program runs in its own sandbox.

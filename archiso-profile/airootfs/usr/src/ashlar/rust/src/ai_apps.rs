@@ -112,6 +112,8 @@ enum Source {
     /// A file with this name that Antigravity's download page links to
     Antigravity(&'static str),
     Cursor,
+    /// Grok Bot's download link from grok.com/product/download
+    GrokBot,
     Kiro,
     Devin,
     /// The files of a release on GitHub: repository, tag, and what the name of the file for Linux ends with
@@ -125,7 +127,7 @@ enum Source {
 type Desktop = (&'static str, &'static str, Source, &'static str, &'static [&'static str]);
 /// Every app has to use Wayland itself: that is lighter than Xwayland.
 const ELECTRON: &[&str] = &["--ozone-platform=wayland", "--enable-wayland-ime", "--wayland-text-input-version=3"];
-const DESKTOP: [Desktop; 11] = [
+const DESKTOP: [Desktop; 12] = [
     ("claude-desktop", "Claude Desktop", Source::Claude, "claude-desktop", ELECTRON),
     (
         "chatgpt-desktop",
@@ -136,7 +138,8 @@ const DESKTOP: [Desktop; 11] = [
     ),
     ("antigravity", "Antigravity", Source::Antigravity("Antigravity.tar.gz"), "antigravity", ELECTRON),
     ("antigravity-ide", "Antigravity IDE", Source::Antigravity("Antigravity%20IDE.tar.gz"), "antigravity-ide", ELECTRON),
-    ("cursor", "Cursor", Source::Cursor, "cursor", ELECTRON),
+    ("cursor", "Grok Build", Source::Cursor, "cursor", ELECTRON),
+    ("grok-bot", "Grok Bot", Source::GrokBot, "grok-bot", ELECTRON),
     ("kiro", "Kiro", Source::Kiro, "kiro", ELECTRON),
     ("devin-desktop", "Devin (Windsurf)", Source::Devin, "devin", ELECTRON),
     (
@@ -259,6 +262,23 @@ fn newest_file(release: &Json, ending: &str) -> Option<Version> {
     files.max_by_key(|file| numbers(&file.name))
 }
 
+/// The Linux .deb (x64) link for Grok Bot on grok.com/product/download
+fn grok_bot_link(page: &str) -> Option<String> {
+    let (_, after) = page.split_once(r#"data-track="download.bot.linux.deb-x64""#)?;
+    let start = after.find("https://")?;
+    let rest = &after[start..];
+    let end = rest.find(|c: char| c.is_whitespace() || "\"'<>\\".contains(c)).unwrap_or(rest.len());
+    let link = &rest[..end];
+    link.contains("grok-bot").then(|| link.to_string())
+}
+
+/// The version in a Debian package name like ".../grok-bot_1.17.1_amd64.deb"
+fn deb_version(address: &str) -> Option<String> {
+    let name = address.split('?').next()?.rsplit('/').next()?;
+    let version = name.split('_').nth(1)?;
+    (version.starts_with(|c: char| c.is_ascii_digit()) && version.contains('.')).then(|| version.to_string())
+}
+
 impl Source {
     fn newest(&self) -> Result<Version> {
         let version = |name: &str, address: &str, checksum: &str| {
@@ -275,6 +295,17 @@ impl Source {
             Source::Cursor => {
                 let answer = fetch_json("https://cursor.com/api/download?platform=linux-x64&releaseTrack=stable")?;
                 version(answer.text("version"), answer.text("debUrl"), "")
+            }
+            Source::GrokBot => {
+                let page = fetch("https://grok.com/product/download")?;
+                match grok_bot_link(&page) {
+                    Some(link) => {
+                        let (address, etag) = recipes::version_at(&link)?;
+                        let name = deb_version(&address).unwrap_or(etag);
+                        version(&name, &address, "")
+                    }
+                    None => None,
+                }
             }
             Source::Kiro => {
                 let answer = fetch_json("https://prod.download.desktop.kiro.dev/stable/metadata-linux-x64-stable.json")?;
@@ -615,6 +646,21 @@ mod tests {
             assert_eq!(may_be_icon(path), wanted, "{path}");
         }
         assert_eq!(link_kinds("MimeType=x-scheme-handler/b;x-scheme-handler/a+c;text/x\nx-scheme-handler/b"), "x-scheme-handler/a+c;x-scheme-handler/b;");
+    }
+
+    #[test]
+    fn finds_grok_bot_download() {
+        let page = r#"<a data-track="download.bot.linux.deb-x64" href="https://api2.cursor.sh/updates/download/stable/linux-x64/grok-bot-abc123">deb</a>"#;
+        assert_eq!(
+            grok_bot_link(page).as_deref(),
+            Some("https://api2.cursor.sh/updates/download/stable/linux-x64/grok-bot-abc123")
+        );
+        assert_eq!(grok_bot_link("no link here"), None);
+        assert_eq!(
+            deb_version("https://downloads.cursor.com/grokbot/stable/deadbeef/linux/x64/grok-bot_1.17.1_amd64.deb").as_deref(),
+            Some("1.17.1")
+        );
+        assert_eq!(deb_version("https://x.y/plain.deb"), None);
     }
 
     #[test]

@@ -1,9 +1,11 @@
 //! The updater: AshlarOS itself, packages of Arch, Brave, the games and Flathub apps
 
-use crate::app::{self, button, group, line_with, main_button, note};
+use crate::app::{self, button, group, line_unfolds, line_with, main_button, note};
 use crate::gtk::{self, Line, Object, app as window};
+use crate::update_list;
 use ashlar_native::recipes::there_is;
-use ashlar_native::{each_line, output, spawn};
+use ashlar_native::updates::{self, Found};
+use ashlar_native::{each_line, spawn};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::thread;
@@ -11,7 +13,9 @@ use std::thread;
 /// What the thread that works has to say
 enum News {
     Line(String),
-    Checked { found: Vec<String>, failed: bool, mine: bool },
+    /// What it works on now
+    Step(&'static str),
+    Checked(Found),
     /// Files were changed here and on GitHub, and the user has to say which stay.
     Asks { only_os: bool },
     Finished(bool),
@@ -27,53 +31,29 @@ struct Updater {
     os: Object,
     all: Object,
     details: Object,
+    /// Where the list of updates goes, and the list
+    found: Object,
+    shown: RefCell<Option<Object>>,
     busy: Cell<bool>,
     /// What to do after "Confirm"
     only_os: Cell<bool>,
     news: RefCell<Option<Line<News>>>,
 }
 
-/// Looks for updates.
-fn check() -> News {
-    let mut found = Vec::new();
-    let answer = output(90, &["/usr/local/sbin/ashlar-self-update", "--check"]).1;
-    let answer = answer.lines().last().unwrap_or_default().trim();
-    if answer == "update" {
-        found.push("[AshlarOS] New version — a small download".to_string());
-    }
-    let mut failed = answer == "unknown";
-    let mut add = |name: &str, printed: &str| {
-        found.extend(printed.lines().map(str::trim).filter(|line| !line.is_empty()).map(|line| format!("[{name}] {line}")));
-    };
-    if there_is("pacman") {
-        let (worked, printed) = output(90, &["sudo", "/usr/local/sbin/ashlar-updater", "list"]);
-        failed |= !worked;
-        if worked {
-            add("Arch", &printed);
-        }
-    }
-    if there_is("flatpak") {
-        let (worked, printed) = output(25, &["flatpak", "remote-ls", "--updates", "--columns=name,version"]);
-        if worked {
-            add("Flatpak", &printed);
-        }
-    }
-    News::Checked { found, failed, mine: answer == "mine" }
-}
-
 /// Installs updates, and tells every line that is printed meanwhile.
 fn install(only_os: bool, ask: bool, tell: &Line<News>) -> News {
     let mut os = vec!["sudo", "/usr/local/sbin/ashlar-updater", "os"];
     os.extend(ask.then_some("--ask"));
-    let mut steps = vec![("AshlarOS", os)];
+    let mut steps = vec![("AshlarOS", "Updating AshlarOS…", os)];
     if !only_os {
-        steps.push(("system packages, Brave and games", vec!["sudo", "/usr/local/sbin/ashlar-updater", "apply"]));
+        steps.push(("the system and apps", "Updating the system and apps…", vec!["sudo", "/usr/local/sbin/ashlar-updater", "apply"]));
         if there_is("flatpak") {
-            steps.push(("Flathub App Updates", vec!["flatpak", "update", "--user", "-y"]));
+            steps.push(("apps from Flathub", "Updating apps from Flathub…", vec!["flatpak", "update", "--user", "-y"]));
         }
     }
     let mut all_worked = true;
-    for (name, words) in steps {
+    for (name, says, words) in steps {
+        tell.send(News::Step(says));
         tell.send(News::Line(format!("==> Updating {name}…")));
         let code = each_line(&words, |line| tell.send(News::Line(line.to_string())));
         match code {
@@ -91,6 +71,16 @@ fn install(only_os: bool, ask: bool, tell: &Line<News>) -> News {
 impl Updater {
     fn log(&self, line: &str) {
         self.log.add_line(line, line.starts_with('✓'));
+    }
+
+    /// Shows these updates in the place of those from before.
+    fn list(&self, found: Option<&Found>) {
+        if let Some(old) = self.shown.take() {
+            self.found.take_out(&old);
+        }
+        let list = found.filter(|found| !found.is_empty()).map(update_list::list);
+        self.found.show(list.is_some());
+        self.shown.replace(list.inspect(|list| drop(self.found.clone().with(list))));
     }
 
     fn set_busy(self: &Rc<Self>, busy: bool, says: &str) {
@@ -127,24 +117,21 @@ impl Updater {
     fn hear(self: &Rc<Self>, news: News) {
         match news {
             News::Line(line) => self.log(&line),
-            News::Checked { found, failed, mine } => {
-                if mine {
-                    self.log("✓ AshlarOS: your changes from this device are on GitHub, and nothing else is new.");
+            News::Step(says) => self.state.set_text(says),
+            News::Checked(found) => {
+                self.list(Some(&found));
+                if found.is_from_here {
+                    self.log("✓ AshlarOS: the newest version is what was made on this device.");
                 }
-                for line in found.iter().take(40) {
-                    self.log(&format!("  • {line}"));
-                }
-                let only = found.iter().filter(|line| line.starts_with("[AshlarOS]")).count();
+                self.log(&found.summary());
+                let missing = if found.failed { " Not everything could be checked. Is the Wi-Fi on?" } else { "" };
                 if !found.is_empty() {
-                    let updates = if found.len() == 1 { "update" } else { "updates" };
-                    self.set_busy(false, &format!("{} {updates} available.", found.len()));
-                    self.os.show(only > 0);
+                    self.set_busy(false, &format!("{}.{missing}", found.summary()));
+                    self.os.show(found.os.is_some() && !(found.apps.is_empty() && found.system.is_empty()));
                     self.all.show(true);
-                } else if failed {
-                    self.log("✗ Could not reach the package servers.");
-                    self.set_busy(false, "Update check failed. Check Wi-Fi, then try again.");
+                } else if found.failed {
+                    self.set_busy(false, "Could not look for updates. Check the Wi-Fi, then try again.");
                 } else {
-                    self.log("✓ Nothing to update.");
                     self.set_busy(false, "✓ Everything is up to date.");
                 }
             }
@@ -157,9 +144,12 @@ impl Updater {
                 self.confirm.show(true);
             }
             News::Finished(worked) => {
-                let says = if worked { "✓ Updated. Restart the device to finish." } else { "Something did not update. The details are below." };
+                let says = if worked { "✓ Updated. Restart the device to finish." } else { "Something did not update. See Technical Details." };
                 self.log(says);
                 self.restart.show(worked);
+                if worked {
+                    self.list(None);
+                }
                 self.set_busy(false, says);
             }
         }
@@ -174,6 +164,8 @@ pub fn part() -> Object {
         os: gtk::button("Only AshlarOS"),
         all: gtk::button("Update Everything").class("suggested-action"),
         details: gtk::column(0),
+        found: gtk::column(0),
+        shown: RefCell::new(None),
         confirm: gtk::button("Confirm").class("suggested-action"),
         restart: main_button("Restart now", || spawn(&["systemctl", "reboot"])),
         busy: Cell::new(false),
@@ -186,7 +178,7 @@ pub fn part() -> Object {
         true
     });
     updater.news.replace(line.ok());
-    for hidden in [&updater.bar, &updater.confirm, &updater.restart, &updater.os, &updater.all, &updater.details] {
+    for hidden in [&updater.bar, &updater.confirm, &updater.restart, &updater.os, &updater.all, &updater.details, &updater.found] {
         hidden.show(false);
     }
     let all = updater.clone();
@@ -196,11 +188,13 @@ pub fn part() -> Object {
     let all = updater.clone();
     app::on_click(updater.all.clone(), move || all.update(false, true));
     let all = updater.clone();
-    let look = button("Check Now", move || all.start("Checking for updates…", "→ Checking for available updates…", |_| check()));
-    updater.details.clone().with(&gtk::scroller(&updater.log, false).at_least(150));
+    let look = button("Check Now", move || all.start("Checking for updates…", "→ Checking for available updates…", |_| News::Checked(updates::look())));
+    let log = gtk::scroller(&updater.log, false).at_least(150);
+    updater.details.clone().with(&group(&[&line_unfolds("Technical Details", "What the updater is doing, word for word", &log)]));
     gtk::column(12)
         .with(&group(&[&line_with("AshlarOS, apps and games", Some(&updater.state), &look)]))
         .with(&updater.bar)
         .with(&window::wrapping_row(8).wrap(&updater.all).wrap(&updater.os).wrap(&updater.confirm).wrap(&updater.restart))
+        .with(&updater.found)
         .with(&updater.details)
 }

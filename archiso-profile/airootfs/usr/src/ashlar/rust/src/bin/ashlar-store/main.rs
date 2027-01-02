@@ -24,6 +24,9 @@ mod app;
 #[allow(dead_code)] // The shell uses the rest of it.
 mod gtk;
 
+#[path = "../ashlar-settings/update_list.rs"]
+mod update_list;
+
 mod cards;
 mod details;
 mod updates;

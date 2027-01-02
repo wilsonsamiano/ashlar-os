@@ -101,6 +101,9 @@ class snap_anim_node_t : public wf::scene::transformer_base_node_t {
     wf::geometry_t old_geom{};
     wf::geometry_t old_bbox{};
     wf::geometry_t displayed{};
+    /* Where it was really drawn last. The app's frame can change between two pictures, and then get_bounding_box()
+     * no longer says where the old picture is: a strip of it stayed on the desktop. */
+    wf::geometry_t drawn{};
     bool show_live_view = false;
 
     explicit snap_anim_node_t(wayfire_toplevel_view v)
@@ -364,6 +367,7 @@ class spring_move_t : public wf::custom_data_t {
 
     void clear_transformers() {
         if (node) {
+            wf::scene::damage_node(node, wf::regionf_t{node->drawn});
             view->get_transformed_node()->rem_transformer<snap_anim_node_t>();
             node.reset();
         }
@@ -376,12 +380,14 @@ class spring_move_t : public wf::custom_data_t {
     void show() {
         view->get_transformed_node()->begin_transform_update();
         if (node) {
-            auto before = node->get_bounding_box();
+            wf::regionf_t changed{node->drawn};
+            changed |= node->get_bounding_box();
             node->displayed = shown();
             node->show_live_view = applied_ms != 0;
-            auto after = node->get_bounding_box();
+            node->drawn = node->get_bounding_box();
+            changed |= node->drawn;
             /* Explicitly damage our node so parent transformers (ashlar-blur) always refresh inner_content. */
-            wf::scene::damage_node(node, wf::regionf_t{before} | after);
+            wf::scene::damage_node(node, changed);
         } else if (move_tr) {
             auto cur = view->get_geometry();
             move_tr->scale_x = 1.0f;

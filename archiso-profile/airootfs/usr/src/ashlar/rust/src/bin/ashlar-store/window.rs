@@ -7,7 +7,8 @@ use crate::gtk::{self, Line, Object, Screen, app as adw};
 use crate::updates::UpdatesPage;
 use ashlar_native::json::Json;
 use ashlar_native::recipes;
-use ashlar_native::store::{self, Action, CATEGORIES, Installed, Update};
+use ashlar_native::store::{self, Action, CATEGORIES, Installed};
+use ashlar_native::updates::Found;
 use ashlar_native::store_details::{self, AppDetails};
 use ashlar_native::{output, spawn};
 use std::cell::{Cell, RefCell};
@@ -29,7 +30,7 @@ pub enum News {
     Doing(String, String),
     Done { item: Json, action: Action, error: Option<String>, installed: Installed },
     Found { words: String, items: Vec<Json>, installed: Installed },
-    Updates(Vec<Update>, bool),
+    Updates(Found),
     Log(String),
     Updated { worked: bool, installed: Installed },
     Details { req_id: u64, details: AppDetails },
@@ -522,7 +523,7 @@ impl Store {
                     self.put_cards(items);
                 }
             }
-            News::Updates(found, worked) => self.show_updates(&found, worked),
+            News::Updates(found) => self.show_updates(&found),
             News::Log(line) => self.updates.log(&line),
             News::Updated { worked, installed } => {
                 self.installed.replace(installed);

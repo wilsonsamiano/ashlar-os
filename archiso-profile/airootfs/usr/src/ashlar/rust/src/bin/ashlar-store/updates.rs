@@ -1,9 +1,11 @@
 //! The page with updates: what there is, and "Update All"
 
 use crate::gtk::{self, Object, Screen, app as adw};
+use crate::update_list;
 use crate::window::{News, PACKAGES, Store, Tab, act_button, banner};
 use ashlar_native::each_line;
-use ashlar_native::store::{self, Installed, Update};
+use ashlar_native::store::{self, Installed};
+use ashlar_native::updates::{self, Found};
 use std::cell::RefCell;
 use std::thread;
 
@@ -22,16 +24,16 @@ impl UpdatesPage {
             shown: RefCell::default(),
             log: gtk::text_view().as_log(),
         };
-        page.put(vec![banner("Tap 'Check for Updates' to scan installed apps, or tap 'Update All' to update everything at once.")]);
-        page.log("Ready. No terminal window needed.");
+        page.put(vec![banner("Tap 'Check for Updates' to see what is new, or 'Update All' to update everything at once.")]);
+        page.log("Ready.");
         page
     }
 
     /// Puts everything in its place.
     pub fn connect(&self, store: &Store) {
         let words = gtk::column(2).hexpand().size(300, -1);
-        let words = words.with(&gtk::label("Graphical App & System Updates").class("title-2").left().wrapped()).with(
-            &gtk::label("Checks Arch packages, Flatpak apps, Brave, LocalSend, Brightguard & Ember OS — zero terminal required.")
+        let words = words.with(&gtk::label("Updates").class("title-2").left().wrapped()).with(
+            &gtk::label("AshlarOS, the system and all your apps")
                 .class("dim-label")
                 .left()
                 .wrapped(),
@@ -49,7 +51,7 @@ impl UpdatesPage {
         let page = self.page.clone();
         page.with(&adw::wrapping_row(10).wrap(&words).wrap(&check).wrap(&all))
             .with(&gtk::scroller(&self.list, false).vexpand())
-            .with(&gtk::label("Live Update Activity Log").class("heading").left())
+            .with(&gtk::label("Technical Details").class("heading").left())
             .with(&gtk::scroller(&self.log, false).at_least(130));
     }
 
@@ -73,38 +75,25 @@ impl Store {
         if self.busy.get() {
             return;
         }
-        self.set_busy(true, "Checking Arch repos, Flathub apps, Brave & Ashlar OS for updates…");
-        self.updates.log("→ Scanning installed Arch packages & Flatpak apps…");
+        self.set_busy(true, "Looking for updates…");
+        self.updates.log("→ Looking for updates of AshlarOS, apps and the system…");
         let news = self.news.clone();
         thread::spawn(move || {
-            let (found, worked) = store::updates();
-            news.send(News::Updates(found, worked));
+            news.send(News::Updates(updates::look()));
         });
     }
 
-    pub fn show_updates(&self, found: &[Update], worked: bool) {
+    pub fn show_updates(&self, found: &Found) {
         let page = &self.updates;
-        if found.is_empty() && !worked {
-            page.put(vec![banner("Could not reach the package servers. Check Wi-Fi, then try again.")]);
+        let summary = found.summary();
+        if found.is_empty() && found.failed {
+            page.put(vec![banner("Could not look for updates. Check the Wi-Fi, then try again.")]);
             page.log("✗ Update check failed.");
             return self.set_busy(false, "Update check failed.");
         }
-        if found.is_empty() {
-            page.put(vec![banner(
-                "✓ All installed Arch & Flatpak apps are up to date! You can still tap 'Update All' to refresh Brave, Brightguard & Ember OS.",
-            )]);
-            page.log("✓ Scan finished: 0 pending package updates.");
-            return self.set_busy(false, "Everything looks up to date!");
-        }
-        let card = |(name, version, from): &Update| {
-            let words = gtk::column(2).hexpand().margins(10, 14, 10);
-            let words = words.with(&gtk::label(&format!("{name}  ({from})")).class("heading").left().wrapped());
-            gtk::row(12).class("card").with(&words.with(&gtk::label(version).class("dim-label").left().wrapped()))
-        };
-        page.put(found.iter().take(50).map(card).collect());
-        let updates = if found.len() == 1 { "update" } else { "updates" };
-        page.log(&format!("Found {} available {updates}. Tap 'Update All' to install.", found.len()));
-        self.set_busy(false, &format!("{} {updates} ready to install!", found.len()));
+        page.put(vec![if found.is_empty() { banner("✓ Everything is up to date.") } else { update_list::list(found) }]);
+        page.log(&summary);
+        self.set_busy(false, &summary);
     }
 
     fn update_all(&self) {

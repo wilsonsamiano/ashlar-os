@@ -6,6 +6,7 @@
 //!   --audio     Where the sound is played, volume, equalizer, microphone, how loud each app is
 //!   --wifi      Wi-Fi, Bluetooth, LocalSend
 //!   --power     Battery and power profiles
+//!   --account   The name and the picture of whoever uses this device
 //!   --security  Face unlock, the PIN, encryption, Secure Boot, the firewall, who is administrator
 //!   --backup    Copies of the files on the user's Umbrel, and bringing them back
 //!   --apps      App Store, Airborne and the AI agents
@@ -24,30 +25,34 @@ mod wifi;
 
 #[allow(dead_code)] // The games use the rest of it.
 mod app;
+mod account;
 mod backups;
 mod changes;
 mod face;
 mod finger;
 mod pages;
 mod sounds;
+mod update_list;
 mod updates;
 
 use ashlar_native::settings;
 use gtk::{Object, Style};
 use std::cell::Cell;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 const ID: &str = "com.ashlar.Settings";
 
 /// The pages in the order of `settings::PAGES`: icon, name, and what makes it
 type Page = (&'static str, &'static str, fn() -> Object);
-const PAGES: [Page; 10] = [
+const PAGES: [Page; 11] = [
     ("set-look.svg", "Appearance", pages::look),
     ("set-display.svg", "Display", pages::display),
     ("set-keyboard.svg", "Keyboard", pages::keyboard),
     ("set-audio.svg", "Sound", sounds::page),
     ("set-wifi.svg", "Network", pages::wifi),
     ("set-battery.svg", "Battery", pages::power),
+    ("set-account.svg", "Account", account::account),
     ("set-face.svg", "Security & PIN", pages::security),
     ("set-backup.svg", "Backup", backups::page),
     ("set-apps.svg", "Apps & AI", pages::apps),
@@ -116,6 +121,16 @@ fn main() {
             }
         })
     };
+    // Just after the sidebar has changed, GTK moves the focus on by one row, and another page would open by itself.
+    let asked = asked_page(&words);
+    let (shown, changed) = (Rc::new(Cell::new(asked)), Rc::new(Cell::new(None::<Instant>)));
+    let update_sidebar = {
+        let changed = changed.clone();
+        Rc::new(move || {
+            changed.set(Some(Instant::now()));
+            update_sidebar();
+        })
+    };
     let on_collapsed = Rc::clone(&update_sidebar);
     split.on("notify::collapsed", move |_| {
         on_collapsed();
@@ -129,10 +144,16 @@ fn main() {
 
     let whole = gtk::column(0).with(&header).with(&split);
     // A page is made when it is shown for the first time.
-    let made: Rc<[Cell<Option<Object>>; 10]> = Rc::default();
+    let made: Rc<[Cell<Option<Object>>; 11]> = Rc::default();
     let list = names.clone();
     names.on("row-selected", move |_| {
         let Some(chosen) = list.selected_row() else { return true };
+        if chosen != shown.get() && changed.get().is_some_and(|when| when.elapsed() < Duration::from_millis(400)) {
+            let (list, shown) = (list.clone(), shown.clone());
+            gtk::once_after(0, move || list.select_row(shown.get()));
+            return true;
+        }
+        shown.set(chosen);
         let page = made[chosen].take().unwrap_or_else(|| {
             let page = gtk::scroller(&(PAGES[chosen].2)(), false).keeps_typing_in_sight();
             stack.add_page(&page);
@@ -145,7 +166,7 @@ fn main() {
         }
         true
     });
-    names.select_row(asked_page(&words));
+    names.select_row(asked);
 
     window.set_content(&whole);
     app::keep_window(&window);

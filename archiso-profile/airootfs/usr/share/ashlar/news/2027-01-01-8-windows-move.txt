@@ -1,0 +1,2 @@
+Smoother windows
+Windows move to a side or to full screen in one piece, without a second picture of them behind.

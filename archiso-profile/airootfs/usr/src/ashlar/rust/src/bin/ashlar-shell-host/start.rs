@@ -6,6 +6,7 @@ use crate::gtk::{self, Align, Layer, Object, Screen, Style};
 use crate::row_menu::{Line, RowMenu};
 use crate::taskbar::app_icon;
 use crate::uninstall::Uninstaller;
+use ashlar_native::accounts::Person;
 use ashlar_native::apps::{self, App, Icons};
 use ashlar_native::json::Json;
 use ashlar_native::taskbar::{Config, Pinnable};
@@ -27,9 +28,9 @@ const LIST_WIDTH: i32 = 300;
 const LIST_HEIGHT: i32 = 385;
 const ESCAPE: u32 = 0xff1b;
 
-/// None is a line between them.
+/// None is a line between them. The first one, the home folder, has the name of the account.
 const PLACES: [Option<(&str, &str)>; 10] = [
-    Some(("ashlar", "gio open ~")),
+    Some(("", "gio open ~")),
     Some(("Documents", "mkdir -p ~/Documents; gio open ~/Documents")),
     Some(("Pictures", "mkdir -p ~/Pictures; gio open ~/Pictures")),
     Some(("Music", "mkdir -p ~/Music; gio open ~/Music")),
@@ -178,10 +179,18 @@ impl Start {
                 self.places.clone().with(&gtk::separator());
                 continue;
             };
-            let button = gtk::button_with(&gtk::label(name).left()).class("start-place");
+            let (label, name) = if name.is_empty() {
+                let me = Person::me();
+                let picture = me.picture.and_then(|file| gtk::icon(&file.to_string_lossy(), 26));
+                let label = picture.iter().fold(gtk::row(8), |row, picture| row.with(picture));
+                (label.with(&gtk::label(&me.name).left()), me.name)
+            } else {
+                (gtk::label(name).left(), name.to_string())
+            };
+            let button = gtk::button_with(&label).class("start-place");
             self.on_click(&button, move |start| start.launch(command));
             let row = button.clone();
-            self.on_button_hold(&button, move |start| start.place_menu(name, command, &row));
+            self.on_button_hold(&button, move |start| start.place_menu(&name, command, &row));
             self.places.clone().with(&button);
         }
         let power = |icon: &str, name: &str, command: &'static str| {

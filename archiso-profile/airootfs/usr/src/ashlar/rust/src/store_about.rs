@@ -328,10 +328,18 @@ const ABOUT: &[About] = &[
     ),
     app(
         "cursor",
-        "Anysphere",
-        "https://cursor.com/",
-        "A code editor with AI at its center. Ask about your project, let an agent make the changes, and look them over before \
-         you keep them. It is based on Visual Studio Code, and most of its extensions work.",
+        "SpaceX Super Intelligence",
+        "https://grok.com/product/build",
+        "The coding app that used to be called Cursor. Plan in shared projects, run coding agents in the Agents Window or \
+         in the cloud, and edit code in the built-in IDE.",
+        ACCOUNT,
+    ),
+    app(
+        "grok-bot",
+        "SpaceX Super Intelligence",
+        "https://grok.com/product/bot",
+        "Always-on AI teammates in a desktop app. Give each Bot its own job, let it sign in to your apps and websites, \
+         and come back to finished work.",
         ACCOUNT,
     ),
     app(

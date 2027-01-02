@@ -173,6 +173,10 @@ pub fn set_up_apps() {
             edit(&home(settings), |text| set(text, &[key], &"native".into(), false));
         }
     }
+    // Grok Build (Cursor 3.37+) keeps drawing its own window buttons even with titleBarStyle=native unless controlsStyle=hidden.
+    if home(".local/opt/cursor").exists() {
+        edit(&home(".config/Cursor/User/settings.json"), |text| set(text, &["window.controlsStyle"], &"hidden".into(), false));
+    }
     let notecraft = "com.alientechsoftware.notecraft";
     if home(".local/share/flatpak/app").join(notecraft).exists() {
         let settings = home(".var/app").join(notecraft).join("config/notecraft/settings.toml");

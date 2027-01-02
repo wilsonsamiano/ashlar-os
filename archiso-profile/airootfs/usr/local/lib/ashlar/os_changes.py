@@ -30,12 +30,17 @@ HOME_MERGED = (".bashrc", "AGENTS.md", "CLAUDE.md", ".config/wayfire.ini", ".con
 # Folders where a file that AshlarOS does not ship was most likely added on purpose.
 NEW_FILE_DIRS = (
     "usr/local/bin", "usr/local/sbin", "usr/local/lib/ashlar", "usr/src/ashlar", "usr/share/applications",
-    "usr/share/ashlar/icons", "usr/share/ashlar/wallpapers", "usr/share/wayfire/metadata",
+    "usr/share/ashlar/icons", "usr/share/ashlar/people", "usr/share/ashlar/news", "usr/share/ashlar/wallpapers", "usr/share/wayfire/metadata",
     "etc/systemd/system", "etc/systemd/user", "etc/udev/rules.d", "etc/profile.d", "etc/modprobe.d", "etc/sysctl.d",
     "etc/wireplumber/wireplumber.conf.d",
     f"{HOME}/.local/bin", f"{HOME}/.local/share/applications", f"{HOME}/.config/systemd/user", f"{HOME}/.config/autostart",
 )
 MAX_SIZE = 1_000_000
+# What `ashlar-sync-repo` published from this tablet, as it was then
+SENT = f"{HOME}/.local/state/ashlar-sync"
+# One file for each change that people notice. Its first line is the title.
+NEWS = "usr/share/ashlar/news"
+EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
 
 @dataclass
@@ -258,26 +263,56 @@ class History:
                 return None
         return tablet
 
-    def differs_from(self, root: Path) -> bool:
-        """Whether the newest version has anything that is not on the tablet yet."""
-        if not self.old:
-            return True
-        for line in self._git("diff", "--raw", "--no-abbrev", "--no-renames", self.old, self.new).decode().splitlines():
+    def new_here(self, root: Path) -> list[str]:
+        """The files of the newest version that this tablet does not have yet, as they are called in the repository."""
+        found = []
+        span = (self.old, self.new) if self.old else (EMPTY_TREE, self.new)
+        for line in self._git("diff", "--raw", "--no-abbrev", "--no-renames", *span).decode().splitlines():
             info, _, path = line.partition("\t")
             if path == "archiso-profile/packages.x86_64":
-                return True
+                if self._new_packages(root, path):
+                    found.append(path)
+                continue
             rel = path.removeprefix(f"{OVERLAY}/")
             if rel == path or not _merged_by_update(rel):
                 continue
-            if rel.startswith("usr/src/"):
-                return True  # it has to be compiled
             blob = info.split()[3]
-            here = root / rel
             if not blob.strip("0"):
                 continue
-            if not here.is_file() or self._name(tablet_content(rel, here.read_bytes(), self._git("cat-file", "blob", blob), root)) != blob:
-                return True
-        return False
+            here = root / rel
+            if here.is_symlink() and self._name(os.readlink(here).encode()) == blob:
+                continue
+            if here.is_file() and self._name(tablet_content(rel, here.read_bytes(), self._git("cat-file", "blob", blob), root)) == blob:
+                continue
+            # It was published from here, and somebody has gone on working on it since.
+            sent = root / SENT / rel
+            if sent.is_file() and self._name(sent.read_bytes()) == blob:
+                continue
+            found.append(path)
+        return found
+
+    def _new_packages(self, root: Path, path: str) -> set[str]:
+        """Packages that AshlarOS did not have before and that are not installed here either."""
+        lists = [self._git("show", f"{commit}:{path}").decode().splitlines() if commit else [] for commit in (self.old, self.new)]
+        before, now = ({line.split("#")[0].strip() for line in lines} - {""} for lines in lists)
+        installed = {entry.name.rsplit("-", 2)[0] for entry in (root / "var/lib/pacman/local").glob("*-*-*")}
+        return now - before - installed
+
+    def news(self, root: Path, paths: list[str]) -> list[tuple[str, str]]:
+        """What is new in words for everybody, the newest first: a title, and what it means."""
+        folder = f"{OVERLAY}/{NEWS}/"
+        found = []
+        for path in sorted((p for p in paths if p.startswith(folder) and p.endswith(".txt")), reverse=True):
+            if (root / path.removeprefix(f"{OVERLAY}/")).exists():
+                continue
+            title, _, text = self._git("cat-file", "blob", f"{self.new}:{path}").decode(errors="replace").strip().partition("\n")
+            found.append((title, " ".join(text.split())))
+        if not found and paths:
+            # An older version, or one that only has small things: what its changes are called
+            span = f"{self.old}..{self.new}" if self.old else self.new
+            titles = self._git("log", "--no-merges", "-n", "30", "--format=%s", span, "--", *paths).decode(errors="replace").splitlines()
+            found = [(title, "") for title in dict.fromkeys(titles)][:8]
+        return found
 
 
 def fetch_history(root: Path, scratch: Path, new: str) -> History | None:
@@ -483,13 +518,21 @@ def merge(root: Path, tree: Path, commit: str = "", ask: bool = False) -> int:
 
 
 def check(root: Path, commit: str) -> str:
-    """"mine" when the newest version only has what this tablet has already, for example because it came from here."""
+    """"mine" when the newest version only has what this tablet has already, for example because it came from here.
+
+    After "update" there is a line for everything that is new: its title, a tab, and what it means.
+    """
     with tempfile.TemporaryDirectory(dir="/var/tmp") as tmp:
         history = fetch_history(root, Path(tmp), commit)
         try:
-            return "update" if history is None or history.differs_from(root) else "mine"
+            paths = history.new_here(root) if history else []
+            if history and not paths:
+                return "mine"
+            news = history.news(root, paths) if history else []
         except (OSError, subprocess.SubprocessError):
-            return "update"
+            news = []
+        clean = lambda text: "".join(c if c.isprintable() else " " for c in text)
+        return "\n".join(["update", *(f"{clean(title)}\t{clean(text)}" for title, text in news)])
 
 
 def main(args: list[str]) -> int:

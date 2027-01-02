@@ -8,6 +8,7 @@
 #[allow(dead_code)] // The shell uses the rest of it.
 mod gtk;
 
+use ashlar_native::accounts::Person;
 use ashlar_native::approve::{self, Answer, Safe};
 use ashlar_native::lock::{self, Entry};
 use ashlar_native::{clock, finger, first_lock, style_files, take_over_lock, tell_first_lock};
@@ -195,7 +196,10 @@ impl Lock {
         tap.on("released", self.handler(|lock, _| lock.raise_curtain()));
         curtain.add_controller(tap);
 
-        let mut keypad = view.keypad.clone().with(&gtk::label("👤 ashlar").class("lock-date")).with(&view.dots);
+        let me = Person::me();
+        let picture = me.picture.and_then(|file| gtk::icon(&file.to_string_lossy(), 88));
+        let keypad = picture.iter().fold(view.keypad.clone(), |keypad, picture| keypad.with(picture));
+        let mut keypad = keypad.with(&gtk::label(&me.name).class("lock-date")).with(&view.dots);
         for keys in [["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"], ["⌫", "0", "✓"]] {
             let mut row = gtk::row(8).even().halign(Align::Center);
             for key in keys {

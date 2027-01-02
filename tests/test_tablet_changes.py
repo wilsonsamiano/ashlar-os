@@ -173,9 +173,28 @@ class TabletChanges(unittest.TestCase):
         mine = SCRIPT.replace("echo 5\n", "echo mine\n")
         self.write(self.root, RAIL, mine)
         history = self.with_history(SCRIPT, mine)
-        self.assertFalse(history.differs_from(self.root))
+        self.assertEqual(history.new_here(self.root), [])
         self.write(self.root, RAIL, SCRIPT)
-        self.assertTrue(history.differs_from(self.root))
+        self.assertEqual(history.new_here(self.root), [f"{os_changes.OVERLAY}/{RAIL}"])
+        # It was published from here, and somebody has gone on with it since.
+        self.write(self.root, RAIL, mine + "echo not published yet\n")
+        self.write(self.root / os_changes.SENT, RAIL, mine)
+        self.assertEqual(history.new_here(self.root), [])
+
+    def test_tells_what_is_new_in_plain_words(self):
+        history = self.with_history(SCRIPT, SCRIPT + "echo new\n")
+        self.write(self.root, RAIL, SCRIPT)
+        self.assertEqual(history.news(self.root, history.new_here(self.root)), [("x", "")])  # the name of the commit
+        repo, folder = self.root.parent / "repo", f"{os_changes.OVERLAY}/{os_changes.NEWS}"
+        git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com"]
+        for name, text in (("2027-01-01-a", "Old\nKnown here\n"), ("2027-01-02-b", "First\nTwo\nlines\n"), ("2027-01-03-c", "Second\n")):
+            self.write(repo, f"{folder}/{name}.txt", text)
+        self.write(self.root, f"{os_changes.NEWS}/2027-01-01-a.txt", "Old\nKnown here\n")
+        subprocess.run([*git, "add", "-A"], check=True)
+        subprocess.run([*git, "commit", "-q", "-m", "y"], check=True)
+        newest = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
+        history = os_changes.History(self.root.parent / "history2.git", str(repo), history.old, newest)
+        self.assertEqual(history.news(self.root, history.new_here(self.root)), [("Second", ""), ("First", "Two lines")])
 
 
 if __name__ == "__main__":

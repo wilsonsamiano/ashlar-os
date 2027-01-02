@@ -6,6 +6,7 @@
 #                                Without it, GitHub's version of such a file is used and a copy of the tablet's kept
 #   ashlar-self-update --check   print "current", "update", "unknown", or "mine": the newest version is what was
 #                                changed on this tablet, so there is nothing to install
+#   ashlar-self-update --news    the same, and after "update" a line for everything that is new
 #   ashlar-self-update --undo    put back the system files the last update replaced
 #
 # Only versions that were signed are installed (ashlar-sign), so whoever gets into the account on GitHub cannot send a
@@ -44,7 +45,7 @@ newest_signed() {
 }
 
 check() {
-    local newest list
+    local newest list found
     pick_branch
     list="$(mktemp)"
     newest="$(newest_signed "$list" 2>/dev/null)" || newest=""
@@ -54,7 +55,9 @@ check() {
     if [[ "$newest" == "$(cat "$STATE/commit" 2>/dev/null)" ]]; then
         echo current
     else
-        python3 -B "$ROOT/usr/local/lib/ashlar/os_changes.py" check "$ROOT" "$newest" 2>/dev/null || echo update
+        found="$(python3 -B "$ROOT/usr/local/lib/ashlar/os_changes.py" check "$ROOT" "$newest" 2>/dev/null)" || found=update
+        [[ "${1:-}" == "--news" ]] || found="${found%%$'\n'*}" # only the first line
+        printf '%s\n' "$found"
     fi
 }
 
@@ -207,8 +210,8 @@ undo() {
 }
 
 main() {
-    if [[ "${1:-}" == "--check" ]]; then
-        check
+    if [[ "${1:-}" == "--check" || "${1:-}" == "--news" ]]; then
+        check "$1"
         return
     fi
     [[ "$EUID" -eq 0 ]] || die "Run this with sudo."
@@ -219,7 +222,7 @@ main() {
         --from) install_tree "$2" "$3"; return ;;
         --ask) export ASHLAR_ASK=1 ;;
         "") ;;
-        *) die "Usage: ashlar-self-update [--check|--ask|--undo]" ;;
+        *) die "Usage: ashlar-self-update [--check|--news|--ask|--undo]" ;;
     esac
 
     local commit signed_time newest

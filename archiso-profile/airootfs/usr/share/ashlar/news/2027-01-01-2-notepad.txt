@@ -1,0 +1,2 @@
+Notepad has tabs and saves by itself
+Your notes are still there when you open it again, also those you never saved.

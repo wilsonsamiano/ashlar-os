@@ -1,0 +1,2 @@
+Frosted windows everywhere
+All apps of AshlarOS have the frosted look of Terminal. How solid they are is a slider in Settings, Appearance.

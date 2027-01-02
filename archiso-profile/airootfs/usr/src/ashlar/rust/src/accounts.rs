@@ -6,6 +6,7 @@
 use crate::json::{Json, object};
 use crate::lock::write_whole;
 use std::fs;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, PartialOrd, Ord)]
@@ -44,6 +45,15 @@ impl Kind {
 
     pub fn title(self) -> &'static str {
         Kind::ALL.iter().find(|(kind, ..)| *kind == self).map_or("", |(.., title)| title)
+    }
+
+    /// What it means, in a sentence for everybody
+    pub fn about(self) -> &'static str {
+        match self {
+            Kind::Administrator => "Can install apps and change everything on this device",
+            Kind::Standard => "Uses this device. An administrator has to allow changes to it",
+            _ => "An administrator looks after this account",
+        }
     }
 
     pub fn read(word: &str) -> Option<Kind> {
@@ -278,6 +288,8 @@ pub struct Account {
     pub user: String,
     /// What is shown
     pub name: String,
+    /// One of `PICTURES`, or nothing
+    pub picture: String,
     pub kind: Kind,
     pub born: Option<Date>,
     pub rules: Rules,
@@ -339,6 +351,7 @@ impl Accounts {
                 uid: saved.number("uid").filter(|uid| (1000.0..60000.0).contains(uid) && uid.fract() == 0.0)? as u32,
                 user: Some(saved.text("user")).filter(|user| !user.is_empty())?.to_string(),
                 name: saved.text("name").to_string(),
+                picture: saved.text("picture").to_string(),
                 kind,
                 born: Date::read(saved.text("born")),
                 rules: Rules::read(saved.get("rules").unwrap_or(&Json::Null), kind),
@@ -351,7 +364,7 @@ impl Accounts {
 
     fn first() -> Accounts {
         let kind = Kind::Administrator;
-        Accounts(vec![Account { uid: 1000, user: "ashlar".into(), name: "ashlar".into(), kind, born: None, rules: Rules::usual(kind), version: 0 }])
+        Accounts(vec![Account { uid: 1000, user: "ashlar".into(), name: "ashlar".into(), picture: String::new(), kind, born: None, rules: Rules::usual(kind), version: 0 }])
     }
 
     /// Somebody has to be the administrator, and nobody can be there twice.
@@ -370,6 +383,7 @@ impl Accounts {
                 ("uid", f64::from(account.uid).into()),
                 ("user", account.user.as_str().into()),
                 ("name", account.name.as_str().into()),
+                ("picture", account.picture.as_str().into()),
                 ("kind", account.kind.word().into()),
                 ("born", account.born.map(Date::text).unwrap_or_default().as_str().into()),
                 ("version", f64::from(account.version).into()),
@@ -379,8 +393,75 @@ impl Accounts {
         write_whole(file, &Json::List(self.0.iter().map(account).collect()).to_string()).map_err(|error| format!("It could not be saved: {error}"))
     }
 
+    /// Writes down what everybody may see: a screen with names needs no birthdays and no rules of children.
+    pub fn show_people(&self, file: &Path) -> std::io::Result<()> {
+        let person = |account: &Account| {
+            object([("uid", f64::from(account.uid).into()), ("name", account.name.as_str().into()), ("picture", account.picture.as_str().into()), ("kind", account.kind.word().into())])
+        };
+        write_whole(file, &Json::List(self.0.iter().map(person).collect()).to_string())?;
+        fs::set_permissions(file, fs::Permissions::from_mode(0o644))
+    }
+
+    /// Gives an account another name or picture. An error is a sentence for the user.
+    pub fn change(&mut self, user: &str, name: Option<&str>, picture: Option<&str>) -> Result<(), String> {
+        let account = self.0.iter_mut().find(|account| account.user == user).ok_or("There is no such account.")?;
+        if let Some(name) = name {
+            account.name = shown_name(name).ok_or("A name has 1 to 32 letters.")?;
+        }
+        if let Some(picture) = picture {
+            account.picture = PICTURES.iter().find(|(id, _)| *id == picture).ok_or("There is no such picture.")?.0.into();
+        }
+        account.version += 1;
+        Ok(())
+    }
+
     pub fn of(&self, uid: u32) -> Option<&Account> {
         self.0.iter().find(|account| account.uid == uid)
+    }
+}
+
+/// The pictures to choose from, in `/usr/share/ashlar/people`
+pub const PICTURES: [(&str, &str); 16] = [
+    ("fox", "Fox"), ("cat", "Cat"), ("panda", "Panda"), ("owl", "Owl"), ("penguin", "Penguin"), ("whale", "Whale"), ("frog", "Frog"), ("bear", "Bear"),
+    ("mountain", "Mountains"), ("sunrise", "Sunrise"), ("moon", "Moon"), ("flower", "Flower"), ("rocket", "Rocket"), ("gem", "Gem"), ("music", "Music"), ("game", "Game"),
+];
+
+pub fn picture_file(id: &str) -> Option<PathBuf> {
+    let (id, _) = PICTURES.iter().find(|(known, _)| *known == id)?;
+    Some(Path::new("/usr/share/ashlar/people").join(format!("{id}.svg")))
+}
+
+/// A name as it is shown, or None if it cannot be one
+fn shown_name(text: &str) -> Option<String> {
+    let name = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    // Some signs turn the text around or cannot be seen, and could make one account look like another.
+    let is_hidden = |letter: char| letter.is_control() || matches!(letter, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}');
+    ((1..=32).contains(&name.chars().count()) && !name.chars().any(is_hidden)).then_some(name)
+}
+
+/// What every program may know about whoever uses it
+#[derive(Clone, Debug, PartialEq)]
+pub struct Person {
+    pub name: String,
+    pub kind: Kind,
+    pub picture: Option<PathBuf>,
+}
+
+impl Person {
+    pub const FILE: &str = "/var/lib/ashlar/people";
+
+    /// The one whose program this is
+    pub fn me() -> Person {
+        Person::read(Path::new(Person::FILE), fs::metadata("/proc/self").map_or(1000, |about| about.uid()))
+    }
+
+    fn read(file: &Path, uid: u32) -> Person {
+        let people = fs::read_to_string(file).ok().and_then(|text| Json::parse(&text)).unwrap_or(Json::Null);
+        let saved = people.list().iter().find(|person| person.number("uid") == Some(f64::from(uid)));
+        let name = saved.and_then(|person| shown_name(person.text("name"))).unwrap_or_else(|| "ashlar".into());
+        // Before there were accounts, everybody was the administrator.
+        let kind = saved.map_or(Some(Kind::Administrator), |person| Kind::read(person.text("kind"))).unwrap_or(Kind::Standard);
+        Person { name, kind, picture: saved.and_then(|person| picture_file(person.text("picture"))) }
     }
 }
 
@@ -458,7 +539,7 @@ mod tests {
             rules.minutes[0] = None;
             rules.bedtime = None;
             let born = Some(date("2015-01-31"));
-            all.0.push(Account { uid: 1001 + number as u32, user: format!("u{number}"), name: "Zoë \"Z\"".into(), kind, born, rules, version: 3 });
+            all.0.push(Account { uid: 1001 + number as u32, user: format!("u{number}"), name: "Zoë \"Z\"".into(), picture: "owl".into(), kind, born, rules, version: 3 });
         }
         all.save(&file).unwrap();
         assert_eq!(Accounts::load(&file).unwrap(), all);
@@ -477,6 +558,29 @@ mod tests {
         let broken = Json::parse(r#"{"apps":"all","web":7,"terminal":1,"weekday":"-5","weekend":"99999","bedtime":"1260-"}"#).unwrap();
         assert_eq!(Rules::read(&broken, Kind::Child), Rules::usual(Kind::Child));
         assert_eq!(Rules::read(&Json::Null, Kind::YoungChild), Rules::usual(Kind::YoungChild));
+    }
+
+    #[test]
+    fn names_and_pictures() {
+        let work = Workplace::new(&std::env::temp_dir()).unwrap();
+        let (file, people) = (work.0.join("accounts"), work.0.join("people"));
+        assert_eq!(Person::read(&people, 1000), Person { name: "ashlar".into(), kind: Kind::Administrator, picture: None });
+        let mut accounts = Accounts::load(&file).unwrap();
+        accounts.change("ashlar", Some("  Anna   Maria "), None).unwrap();
+        accounts.change("ashlar", None, Some("fox")).unwrap();
+        for (user, name, picture) in [("bob", Some("Bob"), None), ("ashlar", Some(" "), None), ("ashlar", Some("a\u{202e}b"), None), ("ashlar", None, Some("../fox"))] {
+            assert!(accounts.change(user, name, picture).is_err());
+        }
+        accounts.save(&file).unwrap();
+        assert_eq!(Accounts::load(&file).unwrap(), accounts);
+        accounts.show_people(&people).unwrap();
+        assert_eq!(Person::read(&people, 1000), Person { name: "Anna Maria".into(), kind: Kind::Administrator, picture: picture_file("fox") });
+        assert_eq!(Person::read(&people, 1001).name, "ashlar");
+        let mode = |file: &Path| fs::metadata(file).unwrap().permissions().mode() & 0o777;
+        assert_eq!((mode(&file), mode(&people)), (0o600, 0o644));
+        assert!(!fs::read_to_string(&people).unwrap().contains("rules"));
+        let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../share/ashlar/people");
+        assert!(PICTURES.iter().all(|(id, _)| shipped.join(format!("{id}.svg")).is_file()));
     }
 
     #[test]

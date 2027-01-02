@@ -46,7 +46,7 @@ def rust_programs() -> Path:
     """The folder with AshlarOS's Rust programs, compiled from this repository."""
     target = Path(tempfile.gettempdir(), f"ashlar-rust-tests-{os.getuid()}")
     # The shell needs GTK's libraries, which a computer that only runs the tests does not have.
-    small = ("ashlar-gestures", "ashlar-palm", "ashlar-toplevel", "ashlar-autobrightness", "ashlar-theme", "ashlar-wallpaper", "ashlar-wallpaper-video", "ashlar-open", "ashlar-ai", "ashlar-games", "ashlar-ctl", "ashlar-agents", "ashlar-timesync", "ashlar-changes", "ashlar-sync-repo", "faceunlock", "ashlar-finger", "ashlar-stand-in", "ashlar-disk", "ashlar-lock-first", "ashlar-nightlight", "ashlar-link", "ashlar-backup", "ashlar-rest", "airborne-mcp",
+    small = ("ashlar-gestures", "ashlar-palm", "ashlar-toplevel", "ashlar-autobrightness", "ashlar-theme", "ashlar-wallpaper", "ashlar-wallpaper-video", "ashlar-open", "ashlar-ai", "ashlar-games", "ashlar-ctl", "ashlar-agents", "ashlar-timesync", "ashlar-changes", "ashlar-sync-repo", "faceunlock", "ashlar-account", "ashlar-finger", "ashlar-stand-in", "ashlar-disk", "ashlar-lock-first", "ashlar-nightlight", "ashlar-link", "ashlar-backup", "ashlar-rest", "airborne-mcp",
              "airborne-web")
     cargo(target, "build", *(f"--bin={name}" for name in small))
     return target / "release"
@@ -915,6 +915,12 @@ class StoreAiApps(unittest.TestCase):
     def test_antigravity_has_one_set_of_window_buttons(self):
         source = (AIROOTFS / "usr/src/ashlar/ashlar-decoration/deco-subsurface.cpp").read_text()
         self.assertIn('{"antigravity-app", 100, 41}', source)
+
+    def test_grok_desktop_apps_have_one_set_of_window_buttons(self):
+        frame = (AIROOTFS / "usr/src/ashlar/ashlar-decoration/deco-subsurface.cpp").read_text()
+        self.assertIn('{"grok-bot", 140, 52}', frame)
+        look = (AIROOTFS / "usr/src/ashlar/rust/src/app_look.rs").read_text()
+        self.assertIn('"window.controlsStyle"', look)
 
     def test_web_apps_have_one_set_of_window_buttons(self):
         """Brave shows its own in every installed website, also with the system's title bar."""

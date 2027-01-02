@@ -515,6 +515,7 @@ static const own_buttons_t apps_with_own_buttons[] = {
     {"org.spotube.spotube", 120, 44},
     {"ai.storyteller.craft-anything", 140, 40}, // the same buttons, in a header 40 high
     {"antigravity-app", 100, 41},
+    {"grok-bot", 140, 52},
 };
 
 static const own_buttons_t *find_own_buttons(const std::string& app_id)

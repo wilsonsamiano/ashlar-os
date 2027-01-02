@@ -73,6 +73,10 @@ const MOVED: [(&str, &str); 5] = [
 const TO_FLATHUB: [(&str, &str); 1] = [("qdirstat", "io.github.shundhammer.qdirstat")];
 /// No longer on Flathub or in Arch, or withdrawn there. Pidgin is left on Flathub, but needs Xwayland.
 const GONE: [&str; 6] = ["gemini-cli", "com.beeper.Beeper", "net.mullvad.MullvadVPN", "org.gnome.Pomodoro", "xyz.armcord.ArmCord", "pidgin"];
+/// Curated apps added after older devices already wrote their store-catalog.json
+const ADDED: &str = r##"[
+{"id":"grok-bot","name":"Grok Bot","category":"AI Apps","desc":"Always-on AI teammates that work in your apps","backend":"ai","pkg":"grok-bot","cmd":"grok-bot","glyph":"🤖","color":"#111111","icon_name":"/usr/share/ashlar/icons/app-grok-bot.svg"}
+]"##;
 
 fn catalog_file() -> PathBuf {
     home(".config/ashlar/store-catalog.json")
@@ -102,6 +106,15 @@ pub fn catalog() -> Vec<Json> {
     let others = read_catalog().ok().filter(|items| !items.is_empty()).unwrap_or_else(|| list(FEW_APPS));
     let others: Vec<Json> = others.into_iter().filter(|item| own.iter().all(|app| app.text("id") != item.text("id"))).collect();
     own.extend(others.into_iter().filter_map(corrected));
+    for extra in list(ADDED) {
+        if own.iter().all(|app| app.text("id") != extra.text("id")) {
+            let after_cursor = own.iter().position(|app| app.text("id") == "cursor").map(|at| at + 1);
+            match after_cursor {
+                Some(at) => own.insert(at, extra),
+                None => own.push(extra),
+            }
+        }
+    }
     own
 }
 
@@ -136,6 +149,10 @@ fn corrected(mut item: Json) -> Option<Json> {
         && item.text("cmd") == format!("flatpak run {package}")
     {
         item.set("cmd", format!("flatpak run {package} {words}").as_str().into());
+    }
+    if item.text("id") == "cursor" && item.text("name") == "Cursor" {
+        item.set("name", "Grok Build (Cursor)".into());
+        item.set("desc", "Grok coding app & IDE, formerly called Cursor".into());
     }
     Some(item)
 }
@@ -573,34 +590,6 @@ fn arch_results(printed: &str) -> Vec<Json> {
     lines.chunks(2).take(15).filter_map(entry).collect()
 }
 
-/// An update that there is: name, version, and where it comes from
-pub type Update = (String, String, &'static str);
-
-/// Looks for updates. False when the package servers could not be asked.
-pub fn updates() -> (Vec<Update>, bool) {
-    let flathub = std::thread::spawn(|| {
-        let wanted = "--columns=name,application,version";
-        if there_is("flatpak") { output(25, &["flatpak", "remote-ls", "--updates", wanted]) } else { (true, String::new()) }
-    });
-    let (worked, printed) = if there_is("pacman") { output(90, &["sudo", UPDATER, "list"]) } else { (true, String::new()) };
-    let mut found: Vec<Update> = Vec::new();
-    for line in printed.lines().filter(|_| worked) {
-        if let Some((name, version)) = line.trim().split_once(' ') {
-            found.push((name.to_string(), version.trim().to_string(), "Arch Repo"));
-        }
-    }
-    if let Ok((true, printed)) = flathub.join() {
-        for line in printed.lines() {
-            let parts: Vec<&str> = line.split('\t').map(str::trim).collect();
-            let version = parts.get(2).filter(|version| !version.is_empty()).unwrap_or(&"Update available");
-            if !parts[0].is_empty() {
-                found.push((parts[0].to_string(), version.to_string(), "Flathub"));
-            }
-        }
-    }
-    (found, worked)
-}
-
 /// Everything "Update All" runs, one after the other
 pub fn update_steps() -> Vec<(&'static str, &'static [&'static str])> {
     let mut steps: Vec<(&str, &[&str])> = Vec::new();
@@ -671,6 +660,11 @@ mod tests {
         assert_eq!((backend(&arch), arch.text("pkg")), ("flatpak", "io.github.shundhammer.qdirstat"));
         assert_eq!(arch.text("cmd"), "flatpak run io.github.shundhammer.qdirstat");
         assert!(corrected(item("c", "com.beeper.Beeper")).is_none() && corrected("text".into()).is_none());
+        let mut cursor = item("cursor", "cursor");
+        cursor.set("name", "Cursor".into());
+        let cursor = corrected(cursor).unwrap();
+        assert_eq!(cursor.text("name"), "Grok Build (Cursor)");
+        assert_eq!(list(ADDED).len(), 1);
     }
 
     #[test]

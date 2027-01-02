@@ -81,6 +81,7 @@ pub mod touchpad;
 pub mod tictactoe;
 pub mod timesync;
 pub mod uninstall;
+pub mod updates;
 pub mod wallpapers;
 pub mod wayfire;
 pub mod wayland;

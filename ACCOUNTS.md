@@ -58,3 +58,11 @@ computer that is switched off takes the change over when it is there again, and 
 5. Ashlar Link.
 6. The installer: all questions first, then it runs to the end by itself.
 7. The Surface and the EliteBook, after a snapshot, when Wilson says so.
+
+## Decided since (2027-01-01)
+
+- Switching to another account closes the apps of the first one, on every device. It is said before, so that nothing is lost.
+- The account that a device has today becomes its administrator. On Wilson's devices it is called Wilson. The user of Linux stays `ashlar`.
+- There are pictures to choose from, drawn for AshlarOS: `/usr/share/ashlar/people`.
+
+Done: names and pictures (`ashlar-account`, Settings → Account, Home, Start, lock screen).

@@ -10,6 +10,7 @@
 use crate::cover;
 use crate::gtk::{self, Align, Layer, Object, Screen, Style};
 use crate::uninstall::Uninstaller;
+use ashlar_native::accounts::Person;
 use ashlar_native::apps::{self, App, Icons};
 use ashlar_native::json::Json;
 use ashlar_native::network::{Network, network};
@@ -232,8 +233,10 @@ impl Home {
             home.type_to_search();
         });
         let user = gtk::row(6);
-        let user = symbol("sys-user.svg", 16).iter().fold(user, |user, icon| user.with(icon));
-        let user = gtk::button_with(&user.with(&gtk::label("ashlar"))).class("tile-btn");
+        let me = Person::me();
+        let picture = me.picture.and_then(|file| gtk::icon(&file.to_string_lossy(), 22)).or_else(|| symbol("sys-user.svg", 16));
+        let user = picture.iter().fold(user, |user, icon| user.with(icon));
+        let user = gtk::button_with(&user.with(&gtk::label(&me.name))).class("tile-btn");
         let user = user.tooltip("Lock Screen");
         self.on_click(&user, |home| home.launch("/usr/local/bin/ashlar-lock"));
         let power = small("sys-power.svg", "⏻").class("ends");

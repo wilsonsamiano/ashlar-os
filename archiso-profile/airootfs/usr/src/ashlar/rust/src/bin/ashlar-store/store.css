@@ -42,3 +42,11 @@ button.yt-card { padding: 10px; border-radius: 12px; background: alpha(currentCo
     border-color: alpha(#ffffff, 0.35);
     box-shadow: 0 6px 18px alpha(@accent_bg_color, 0.45);
 }
+
+/* The list of updates, as in Settings */
+.group { border-radius: 12px; background-color: alpha(currentColor, 0.05); border: 1px solid alpha(currentColor, 0.07); }
+.line { padding: 9px 14px; min-height: 38px; }
+.folded { padding: 4px 14px 14px; }
+.group > * + .line, .group > * + box:not(.folded) > .line:first-child { border-top: 1px solid alpha(currentColor, 0.09); }
+.line-name { font-weight: 500; }
+button.ctl { min-width: 96px; }

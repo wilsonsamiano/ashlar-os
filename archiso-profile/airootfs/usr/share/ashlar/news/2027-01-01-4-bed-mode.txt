@@ -1,0 +1,2 @@
+Bed Mode ends in the morning
+The screen gets bright again when it is day. You can switch this off in Settings, Display.

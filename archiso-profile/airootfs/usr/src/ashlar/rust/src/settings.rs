@@ -7,7 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// The pages, as the command line and other programs name them
-pub const PAGES: [&str; 10] = ["look", "display", "keyboard", "audio", "wifi", "power", "security", "backup", "apps", "system"];
+pub const PAGES: [&str; 11] = ["look", "display", "keyboard", "audio", "wifi", "power", "account", "security", "backup", "apps", "system"];
 
 const FILE: &str = ".config/ashlar/settings.json";
 

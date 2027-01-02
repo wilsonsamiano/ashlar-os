@@ -854,6 +854,29 @@ class Themes(unittest.TestCase):
                 seen.add((Path(home) / ".config/ashlar/theme.css").read_text())
             self.assertEqual(len(seen), 6)
 
+    def test_cursor_theme_and_settings_are_wired(self):
+        self.assertTrue((AIROOTFS / "usr/share/ashlar/icons/set-cursor.svg").is_file())
+        self.assertTrue((AIROOTFS / "usr/share/wayfire/metadata/ashlar-cursor.xml").is_file())
+        with tempfile.TemporaryDirectory() as home:
+            env = {k: v for k, v in os.environ.items() if k not in ("WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS")}
+            env |= {"HOME": home, "XDG_RUNTIME_DIR": home, "GSETTINGS_BACKEND": "memory"}
+            env = {k: v for k, v in env.items() if not k.startswith("XDG_") or k == "XDG_RUNTIME_DIR"}
+            cfg_dir = Path(home) / ".config/ashlar"
+            cfg_dir.mkdir(parents=True)
+            (cfg_dir / "settings.json").write_text(json.dumps({
+                "theme": "emerald", "color_mode": "night",
+                "cursor_style": "crystal", "cursor_size": 32, "cursor_color_mode": "theme_glass", "cursor_anim": "theme",
+            }))
+            (Path(home) / ".config/wayfire.ini").write_text("[input]\ncursor_theme = Adwaita\ncursor_size = 24\n")
+            subprocess.check_output([rust_program("ashlar-theme"), "cursor"], env=env)
+            wf = (Path(home) / ".config/wayfire.ini").read_text()
+            self.assertIn("cursor_theme = ashlar-cursor-", wf)
+            self.assertIn("cursor_size = 32", wf)
+            self.assertIn("cursor_anim_style = crystal_spark", wf)
+            default_cur = list((Path(home) / ".local/share/icons").glob("ashlar-cursor-*/cursors/default"))
+            self.assertEqual(len(default_cur), 1)
+            self.assertTrue(default_cur[0].read_bytes().startswith(b"Xcur"))
+
     def test_every_background_is_there_and_the_garden_is_the_first(self):
         folder = AIROOTFS / "usr/share/ashlar/wallpapers"
         source = (AIROOTFS / "usr/src/ashlar/rust/src/wallpapers.rs").read_text()

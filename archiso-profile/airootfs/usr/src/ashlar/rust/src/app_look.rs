@@ -15,9 +15,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 /// What apps from Flathub need to look and behave like the others
-pub const FLATPAK_DEFAULTS: [&str; 11] = [
+pub const FLATPAK_DEFAULTS: [&str; 12] = [
     "--filesystem=xdg-config/gtk-3.0:ro",
     "--filesystem=xdg-config/gtk-4.0:ro",
+    "--filesystem=xdg-data/icons:ro",
     "--socket=wayland",
     "--env=MOZ_ENABLE_WAYLAND=1",
     "--env=MOZ_USE_XINPUT2=1",

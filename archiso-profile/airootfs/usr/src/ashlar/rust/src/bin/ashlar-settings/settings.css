@@ -38,4 +38,13 @@ button.person.chosen { outline-color: currentColor; }
 .update-done { color: #5aa574; font-weight: 700; }
 .face-picture { border-radius: 14px; background-color: black; }
 .link-digits { font-size: 44px; font-weight: 700; letter-spacing: 4px; }
-.percent { min-width: 46px; font-weight: 600; font-feature-settings: "tnum"; }
+.percent { min-width: 52px; font-weight: 600; font-feature-settings: "tnum"; }
+.cursor-stage { border-radius: 14px; border: 1px solid alpha(currentColor, 0.14); min-height: 134px; }
+button.cursor-pad { padding: 6px 2px; min-width: 0; min-height: 56px; border-radius: 10px; background-color: alpha(currentColor, 0.045); border: 1px solid alpha(currentColor, 0.08); outline: 2px solid transparent; outline-offset: 1px; transition: outline-color 180ms ease, background-color 150ms ease; }
+button.cursor-pad:hover { background-color: alpha(currentColor, 0.09); }
+button.cursor-pad.chosen { outline-color: currentColor; background-color: alpha(currentColor, 0.10); }
+.narrow button.cursor-pad { min-width: 96px; }
+button.cursor-card { padding: 4px; min-height: 82px; border-radius: 12px; background-color: alpha(currentColor, 0.045); border: 1px solid alpha(currentColor, 0.08); outline: 2px solid transparent; outline-offset: 1px; transition: outline-color 180ms ease, background-color 150ms ease; }
+button.cursor-card:hover { background-color: alpha(currentColor, 0.09); }
+button.cursor-card.chosen { outline-color: currentColor; background-color: alpha(currentColor, 0.10); }
+button.cursor-chip { min-height: 30px; padding: 0 10px; font-size: 12.5px; }

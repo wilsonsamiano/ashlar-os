@@ -156,8 +156,14 @@ fn generated_section(text: &str) -> Option<&str> {
     Some(&text[..text.len() - left.len()])
 }
 
-/// What `ashlar-theme` writes into wayfire.ini
-const THEME_LINES: [&str; 3] = ["active_color =", "inactive_color =", "kawase_offset ="];
+/// What `ashlar-theme` and cursor settings write into wayfire.ini
+const THEME_LINES: [&str; 14] = [
+    "active_color =", "inactive_color =", "kawase_offset =",
+    "cursor_theme =", "cursor_size =",
+    "cursor_anim_style =", "cursor_anim_color =", "cursor_anim_accent =",
+    "cursor_anim_click =", "cursor_anim_trail =", "cursor_anim_shake =",
+    "cursor_anim_intensity =", "cursor_anim_speed =", "cursor_anim_size =",
+];
 
 /// wayfire.ini with the scale AshlarOS comes with, where `ashlar-autorotate fit-screen` chose the one for this screen.
 /// Otherwise the scale of one computer would be published for all of them.
@@ -556,7 +562,7 @@ mod tests {
             let place = Workplace::new(&std::env::temp_dir()).unwrap();
             let world = World(place, "a".repeat(40));
             world.both(RAIL, &script(""));
-            world.both(WAYFIRE, "[output:eDP-1]\nscale = 1.5\n\n[glass]\nkawase_offset = 2\nactive_color = 1 1 1 1\ninactive_color = 1 1 1 1\n");
+            world.both(WAYFIRE, "[output:eDP-1]\nscale = 1.5\n\n[input]\ncursor_theme = Adwaita\ncursor_size = 24\n\n[glass]\nkawase_offset = 2\nactive_color = 1 1 1 1\ninactive_color = 1 1 1 1\n\n[ashlar-cursor]\ncursor_anim_style = glass_ripple\n");
             write(&world.root().join("var/lib/ashlar/commit"), &world.1).unwrap();
             write(&world.root().join("var/lib/ashlar/base/commit"), &world.1).unwrap();
             world
@@ -645,7 +651,7 @@ mod tests {
         world.edit("usr/share/applications/steam-game.desktop", "x\n");
         world.edit("usr/share/applications/packaged.desktop", "x\n");
         world.edit("var/lib/pacman/local/x-1/files", "%FILES%\nusr/share/applications/packaged.desktop\n");
-        let turned = "[output:eDP-1]\ntransform = 90\nscale = 1.5\n\n[glass]\nkawase_offset = 3\nactive_color = 0 1 0 1\ninactive_color = 0 1 0 1\n\n[output:DP-1]\ntransform = normal\nmode = auto\n\
+        let turned = "[output:eDP-1]\ntransform = 90\nscale = 1.5\n\n[input]\ncursor_theme = ashlar-cursor-deadbeef\ncursor_size = 40\n\n[glass]\nkawase_offset = 3\nactive_color = 0 1 0 1\ninactive_color = 0 1 0 1\n\n[ashlar-cursor]\ncursor_anim_style = crystal_spark\n\n[output:DP-1]\ntransform = normal\nmode = auto\n\
                       scale = 1.0\n\n[input-device:ELAN9038:00 04F3:2A1C]\noutput = eDP-1\ncalibration = 1 0 0 0 1 0\n";
         world.edit(WAYFIRE, turned);
         let paths = |world: &World| world.find().all.into_iter().map(|change| change.path).collect::<Vec<_>>();
@@ -653,7 +659,7 @@ mod tests {
         world.edit(WAYFIRE, &turned.replace("scale = 1.5", "scale = 2"));
         let found = world.find();
         let wayfire = found.all.iter().find(|change| change.path == WAYFIRE).unwrap();
-        assert_eq!(String::from_utf8_lossy(&wayfire.new), "[output:eDP-1]\nscale = 2\n\n[glass]\nkawase_offset = 2\nactive_color = 1 1 1 1\ninactive_color = 1 1 1 1\n");
+        assert_eq!(String::from_utf8_lossy(&wayfire.new), "[output:eDP-1]\nscale = 2\n\n[input]\ncursor_theme = Adwaita\ncursor_size = 24\n\n[glass]\nkawase_offset = 2\nactive_color = 1 1 1 1\ninactive_color = 1 1 1 1\n\n[ashlar-cursor]\ncursor_anim_style = glass_ripple\n");
     }
 
     #[test]

@@ -44,8 +44,9 @@ const FAVORITES: [&str; 6] = ["ashlar-brave", "ashlar-files", "ashlar-terminal",
 const WEB_ENDINGS: [&str; 10] = ["com", "org", "net", "io", "dev", "ai", "gg", "tv", "edu", "gov"];
 
 /// Title, what is there, the page's option, and other words for it
-const SETTINGS: [(&str, &str, &str, &str); 9] = [
+const SETTINGS: [(&str, &str, &str, &str); 10] = [
     ("Appearance & Themes", "Day/Night mode, colors, wallpaper, Glass vs Tile mode", "look", "theme color dark light wallpaper background picture photo glass"),
+    ("Cursor & Pointer", "Cursor styles, sizes, theme colors, ripples, trails and shake to locate", "cursor", "cursor pointer mouse size color ripple trail spark aurora animation shake locate"),
     ("Display & Brightness", "Screen brightness, Night Eye Protection, auto-rotate", "display", "brightness night light rotate portrait screen"),
     ("Sound & Studio Speakers", "Volume and tuned speakers", "audio", "volume audio speaker dsp sound mute"),
     ("Wi-Fi, Bluetooth & LocalSend", "Connect Wi-Fi, pair Bluetooth devices, LocalSend", "wifi", "wifi network internet bluetooth localsend"),

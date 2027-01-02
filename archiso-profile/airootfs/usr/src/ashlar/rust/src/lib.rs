@@ -18,6 +18,7 @@ pub mod cascade_anim;
 pub mod clipboard;
 pub mod clock;
 pub mod ctl;
+pub mod cursor;
 pub mod defaults;
 pub mod device;
 pub mod disk;

@@ -1,0 +1,59 @@
+<?xml version="1.0"?>
+<wayfire>
+  <plugin name="ashlar-cursor">
+    <_short>Ashlar Cursor Animations</_short>
+    <_long>Theme-matching click ripples, crystal sparks, aurora trails, and shake-to-locate cursor animations for Ashlar OS.</_long>
+    <category>Effects</category>
+    <option name="cursor_anim_style" type="string">
+      <_short>Animation style</_short>
+      <_long>Cursor animation preset matching Ashlar cursor styles.</_long>
+      <default>glass_ripple</default>
+    </option>
+    <option name="cursor_anim_color" type="color">
+      <_short>Primary color</_short>
+      <_long>Primary glow color matching the active theme or cursor.</_long>
+      <default>0.247 0.498 0.741 1.000</default>
+    </option>
+    <option name="cursor_anim_accent" type="color">
+      <_short>Highlight color</_short>
+      <_long>Specular highlight accent color for glass and crystal reflections.</_long>
+      <default>0.940 0.970 1.000 1.000</default>
+    </option>
+    <option name="cursor_anim_click" type="bool">
+      <_short>Click effect</_short>
+      <_long>Show animated ripple or crystal burst on pointer clicks.</_long>
+      <default>true</default>
+    </option>
+    <option name="cursor_anim_trail" type="bool">
+      <_short>Motion trail</_short>
+      <_long>Show subtle trail or ambient halo while moving the pointer.</_long>
+      <default>true</default>
+    </option>
+    <option name="cursor_anim_shake" type="bool">
+      <_short>Shake to locate</_short>
+      <_long>Highlight the cursor with a glass beacon ring when shaken rapidly.</_long>
+      <default>true</default>
+    </option>
+    <option name="cursor_anim_intensity" type="double">
+      <_short>Intensity</_short>
+      <_long>Opacity and visual strength of cursor animations.</_long>
+      <default>0.65</default>
+      <min>0.15</min>
+      <max>1.0</max>
+    </option>
+    <option name="cursor_anim_speed" type="double">
+      <_short>Speed</_short>
+      <_long>Playback pace multiplier for cursor animations.</_long>
+      <default>1.0</default>
+      <min>0.5</min>
+      <max>2.0</max>
+    </option>
+    <option name="cursor_anim_size" type="int">
+      <_short>Cursor size</_short>
+      <_long>Active logical cursor size used to scale animations proportionally.</_long>
+      <default>24</default>
+      <min>16</min>
+      <max>64</max>
+    </option>
+  </plugin>
+</wayfire>

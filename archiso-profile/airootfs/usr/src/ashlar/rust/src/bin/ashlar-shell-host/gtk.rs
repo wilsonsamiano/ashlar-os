@@ -123,6 +123,8 @@ unsafe extern "C" {
     fn gtk_widget_set_can_target(widget: Ptr, can: c_int);
     fn gtk_widget_set_opacity(widget: Ptr, opacity: f64);
     fn gtk_widget_set_tooltip_text(widget: Ptr, text: *const c_char);
+    #[allow(dead_code)]
+    fn gtk_widget_set_cursor_from_name(widget: Ptr, name: *const c_char);
     fn gtk_widget_grab_focus(widget: Ptr) -> c_int;
     fn gtk_widget_insert_before(widget: Ptr, parent: Ptr, next: Ptr);
 
@@ -725,6 +727,11 @@ impl Object {
     }
     pub fn set_tooltip(&self, text: &str) {
         unsafe { gtk_widget_set_tooltip_text(self.0, c(text).as_ptr()) }
+    }
+    /// Shows this named cursor (e.g. "pointer", "text", "wait") while the pointer is over this widget.
+    #[allow(dead_code)]
+    pub fn set_cursor_name(&self, name: &str) {
+        unsafe { gtk_widget_set_cursor_from_name(self.0, if name.is_empty() { std::ptr::null() } else { c(name).as_ptr() }) }
     }
     pub fn focus(&self) {
         unsafe { gtk_widget_grab_focus(self.0) };

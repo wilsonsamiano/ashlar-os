@@ -1,0 +1,2 @@
+Customize your cursor
+In Settings, Cursor, you can now choose from eight cursor styles, adjust the size from small to huge, match your cursor's colors to your theme or pick your own, and turn on matching click ripples, trails, and shake-to-locate animations.

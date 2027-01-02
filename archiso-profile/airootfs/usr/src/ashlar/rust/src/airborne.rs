@@ -221,7 +221,7 @@ pub struct Instant {
 /// Words that ask for more than one simple thing
 const COMPLEX: [&str; 11] = ["then", "screen", "click", "read", "write", "summarize", "explain", "tell me", "what", "why", "how"];
 
-const APPS: [(&str, &str, &str); 23] = [
+const APPS: [(&str, &str, &str); 25] = [
     ("brave", "Brave", "/usr/local/bin/ashlar-browser"),
     ("browser", "Brave", "/usr/local/bin/ashlar-browser"),
     ("youtube", "YouTube", "/usr/local/bin/ashlar-ctl youtube open"),
@@ -233,6 +233,8 @@ const APPS: [(&str, &str, &str); 23] = [
     ("settings", "Settings", "/usr/local/bin/ashlar-settings"),
     ("wifi settings", "Wi-Fi Settings", "/usr/local/bin/ashlar-settings --wifi"),
     ("wi-fi settings", "Wi-Fi Settings", "/usr/local/bin/ashlar-settings --wifi"),
+    ("cursor settings", "Cursor Settings", "/usr/local/bin/ashlar-settings --cursor"),
+    ("pointer settings", "Cursor Settings", "/usr/local/bin/ashlar-settings --cursor"),
     ("store", "the App Store", "/usr/local/bin/ashlar-store"),
     ("app store", "the App Store", "/usr/local/bin/ashlar-store"),
     ("localsend", "LocalSend", "/usr/local/bin/localsend"),

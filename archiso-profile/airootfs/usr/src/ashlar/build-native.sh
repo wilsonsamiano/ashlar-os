@@ -154,6 +154,7 @@ if [[ -f /usr/include/wayfire/plugin.hpp && -d /usr/include/glm ]]; then
     first=$!
     failed=0
     { build_plugin ashlar-snap "$SRC_DIR/ashlar-snap" && build_plugin ashlar-slide "$SRC_DIR/ashlar-slide.cpp" \
+        && build_plugin ashlar-cursor "$SRC_DIR/ashlar-cursor.cpp" "${PANGO[@]}" \
         && build_plugin ashlar-decoration "$SRC_DIR/ashlar-decoration" "${PANGO[@]}"; } || failed=1
     wait "$first" || failed=1
     [[ "$failed" == 0 ]] || exit 1

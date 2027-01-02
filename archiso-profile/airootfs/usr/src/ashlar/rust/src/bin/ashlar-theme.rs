@@ -13,6 +13,7 @@
 //!   ashlar-theme terminal <day|night>   only the settings of the AIs in the terminal
 
 use ashlar_native::app_look::{self, write_whole};
+use ashlar_native::cursor;
 use ashlar_native::json::{Json, object};
 use ashlar_native::png::{self, Picture, Pixels};
 use ashlar_native::theme::{self, Theme, gray, shade};
@@ -189,8 +190,11 @@ fn apply(theme: &Theme, day: bool, restoring: bool) {
     write(&settings_file(), &saved.pretty());
 
     let icons = if day { "Papirus" } else { "Papirus-Dark" };
+    let cursor_cfg = cursor::CursorConfig::from_settings(&saved);
+    let cursor_theme = cursor::prepare_theme(&cursor_cfg, theme, day);
+    let cursor_size = cursor_cfg.size;
     let ini = format!(
-        "[Settings]\ngtk-application-prefer-dark-theme={}\ngtk-icon-theme-name={icons}\ngtk-decoration-layout=menu:minimize,maximize,close\ngtk-cursor-aspect-ratio=0.1\n",
+        "[Settings]\ngtk-application-prefer-dark-theme={}\ngtk-icon-theme-name={icons}\ngtk-decoration-layout=menu:minimize,maximize,close\ngtk-cursor-aspect-ratio=0.1\ngtk-cursor-theme-name={cursor_theme}\ngtk-cursor-theme-size={cursor_size}\n",
         u8::from(!day)
     );
     for (folder, css) in [(".config/gtk-3.0", theme.gtk3_css(day)), (".config/gtk-4.0", theme.gtk4_css(day))] {
@@ -224,7 +228,12 @@ fn apply(theme: &Theme, day: bool, restoring: bool) {
 
     let wayfire = home(".config/wayfire.ini");
     if let Ok(before) = fs::read_to_string(&wayfire) {
-        write(&wayfire, &theme.wayfire(&before));
+        let themed = theme.wayfire(&before);
+        let next = cursor::wayfire_ini(&themed, &cursor_cfg, &cursor_theme, theme, day);
+        if next != before {
+            write(&wayfire, &next);
+            let _ = fs::File::options().append(true).open(&wayfire);
+        }
     }
     if !renew && !soft_wallpaper_file().exists()
         && let Some(picture) = png::read(&wallpaper_file(), Pixels::Rgb)
@@ -234,12 +243,25 @@ fn apply(theme: &Theme, day: bool, restoring: bool) {
     tell_shell("css", "reload");
 
     // None of these needs another one.
+    let cursor_size_str = cursor_size.to_string();
     std::thread::scope(|all| {
         all.spawn(|| {
-            for (key, value) in [("color-scheme", if day { "default" } else { "prefer-dark" }), ("icon-theme", icons)] {
+            for (key, value) in [
+                ("color-scheme", if day { "default" } else { "prefer-dark" }),
+                ("icon-theme", icons),
+                ("cursor-theme", cursor_theme.as_str()),
+                ("cursor-size", cursor_size_str.as_str()),
+            ] {
                 let mut gsettings = Command::new("gsettings");
                 let gsettings = gsettings.args(["set", "org.gnome.desktop.interface", key, value]);
                 let _ = gsettings.stdout(Stdio::null()).stderr(Stdio::null()).status();
+            }
+            if std::env::var_os("DBUS_SESSION_BUS_ADDRESS").is_some_and(|v| !v.is_empty()) {
+                let _ = Command::new("dbus-update-activation-environment")
+                    .args(["--systemd", &format!("XCURSOR_THEME={cursor_theme}"), &format!("XCURSOR_SIZE={cursor_size_str}")])
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
             }
         });
         all.spawn(app_look::set_up_flatpak);
@@ -337,9 +359,13 @@ fn main() -> ExitCode {
             };
             apply(&theme, day, false);
         }
+        "cursor" => {
+            let (theme, day) = cursor::active_theme(&saved);
+            cursor::apply(&saved, &theme, day);
+        }
         "terminal" => app_look::set_up_ais(words.get(1) == Some(&"day")),
         _ => {
-            eprintln!("Usage: ashlar-theme <apply [theme] [day|night] | custom <#RRGGBB> [day|night] | mode <day|night> | glass <0-100> | windows <30-100> | wallpaper <name | picture.png | theme> | wallpapers | restore | list | apps | flatpak | terminal <day|night>>");
+            eprintln!("Usage: ashlar-theme <apply [theme] [day|night] | custom <#RRGGBB> [day|night] | mode <day|night> | glass <0-100> | windows <30-100> | cursor | wallpaper <name | picture.png | theme> | wallpapers | restore | list | apps | flatpak | terminal <day|night>>");
             return ExitCode::FAILURE;
         }
     }

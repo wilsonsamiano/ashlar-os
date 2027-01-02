@@ -101,7 +101,13 @@ def tablet_content(rel: str, tablet: bytes, shipped: bytes, root: Path = Path("/
         return tablet
     if re.search(rb"(?m)^\[output:eDP-\d+\]\n(?:(?!\[).*\n)*?scale = 1\.5$", shipped):
         tablet = _with_shipped_scale(root, tablet)
-    theme = (b"active_color =", b"inactive_color =", b"kawase_offset =")
+    theme = (
+        b"active_color =", b"inactive_color =", b"kawase_offset =",
+        b"cursor_theme =", b"cursor_size =",
+        b"cursor_anim_style =", b"cursor_anim_color =", b"cursor_anim_accent =",
+        b"cursor_anim_click =", b"cursor_anim_trail =", b"cursor_anim_shake =",
+        b"cursor_anim_intensity =", b"cursor_anim_speed =", b"cursor_anim_size =",
+    )
     was = {name: l for l in reversed(shipped.splitlines()) for name in theme if l.startswith(name)}
     shipped_transforms = [l for l in shipped.splitlines() if l.replace(b" ", b"").startswith(b"transform=")]
     lines = []

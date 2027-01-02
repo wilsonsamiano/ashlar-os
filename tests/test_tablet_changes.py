@@ -96,6 +96,23 @@ class TabletChanges(unittest.TestCase):
         self.merge()
         self.assertIn("scale = 2", (self.new / WAYFIRE).read_text())
 
+    def test_cursor_settings_are_not_edits(self):
+        shipped = (
+            "[output:eDP-1]\nscale = 1.5\n\n"
+            "[input]\ncursor_theme = Adwaita\ncursor_size = 24\n\n"
+            "[ashlar-cursor]\ncursor_anim_style = glass_ripple\ncursor_anim_size = 24\n"
+        )
+        for side in (self.base, self.new):
+            self.write(side, WAYFIRE, shipped)
+        self.write(
+            self.root,
+            WAYFIRE,
+            "[output:eDP-1]\nscale = 1.5\n\n"
+            "[input]\ncursor_theme = ashlar-cursor-deadbeef\ncursor_size = 48\n\n"
+            "[ashlar-cursor]\ncursor_anim_style = crystal_spark\ncursor_anim_size = 48\n",
+        )
+        self.assertEqual(self.merge(), ([], []))
+
     def test_the_scale_that_fits_the_screen_is_not_an_edit(self):
         modes = self.root / "sys/class/drm/card1-eDP-1/modes"
         modes.parent.mkdir(parents=True)

@@ -7,7 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// The pages, as the command line and other programs name them
-pub const PAGES: [&str; 11] = ["look", "display", "keyboard", "audio", "wifi", "power", "account", "security", "backup", "apps", "system"];
+pub const PAGES: [&str; 12] = ["look", "cursor", "display", "keyboard", "audio", "wifi", "power", "account", "security", "backup", "apps", "system"];
 
 const FILE: &str = ".config/ashlar/settings.json";
 
@@ -16,6 +16,7 @@ pub fn page_of(option: &str) -> &'static str {
     match option.trim_start_matches('-').to_lowercase().as_str() {
         "updates" | "update" | "about" | "support" => "system",
         "agents" | "games" => "apps",
+        "pointer" | "mouse" | "cursors" => "cursor",
         name => PAGES.into_iter().find(|page| *page == name).unwrap_or(PAGES[0]),
     }
 }
@@ -147,8 +148,8 @@ mod tests {
     #[test]
     fn finds_the_page() {
         assert_eq!((page_of("--keyboard"), brightness_step(&Json::Null)), ("keyboard", 5));
-        let pages = ["--wifi", "--updates", "--about", "games", "--LOOK", "--nonsense", ""].map(page_of);
-        assert_eq!(pages, ["wifi", "system", "system", "apps", "look", "look", "look"]);
+        let pages = ["--wifi", "--cursor", "--pointer", "--mouse", "--updates", "--about", "games", "--LOOK", "--nonsense", ""].map(page_of);
+        assert_eq!(pages, ["wifi", "cursor", "cursor", "cursor", "system", "system", "apps", "look", "look", "look"]);
     }
 
     #[test]

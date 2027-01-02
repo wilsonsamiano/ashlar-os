@@ -28,6 +28,7 @@ mod app;
 mod account;
 mod backups;
 mod changes;
+mod cursors;
 mod face;
 mod finger;
 mod pages;
@@ -45,8 +46,9 @@ const ID: &str = "com.ashlar.Settings";
 
 /// The pages in the order of `settings::PAGES`: icon, name, and what makes it
 type Page = (&'static str, &'static str, fn() -> Object);
-const PAGES: [Page; 11] = [
+const PAGES: [Page; 12] = [
     ("set-look.svg", "Appearance", pages::look),
+    ("set-cursor.svg", "Cursor", cursors::page),
     ("set-display.svg", "Display", pages::display),
     ("set-keyboard.svg", "Keyboard", pages::keyboard),
     ("set-audio.svg", "Sound", sounds::page),
@@ -144,7 +146,7 @@ fn main() {
 
     let whole = gtk::column(0).with(&header).with(&split);
     // A page is made when it is shown for the first time.
-    let made: Rc<[Cell<Option<Object>>; 11]> = Rc::default();
+    let made: Rc<[Cell<Option<Object>>; 12]> = Rc::default();
     let list = names.clone();
     names.on("row-selected", move |_| {
         let Some(chosen) = list.selected_row() else { return true };

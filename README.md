@@ -1,5 +1,7 @@
 # AshlarOS
 
+**Current release: AshlarOS 2027 Release Candidate 1** ([release notes](RELEASE.md))
+
 **Website: https://wilsonsamiano.github.io/ashlar-os/**
 
 A multipurpose, **touch-first** Arch Linux OS, made on and for the **Surface Go 2** (8 GB RAM, 128 GB SSD), with one luminous **glass look** for Home, the desktop and every window, a graphical **App Store + Download Installer**, studio-tuned speakers, and **full AI agent live hackability**. After a start it uses **about 1 GB of memory** on a real Surface Go 2, everything included. It also runs on the **HP EliteBook x360 1030 G2**, and since the **2026 Beta Edition** the same ISO is for most 64-bit Intel and AMD PCs with UEFI ([what was tried](RELEASE.md)).
@@ -78,7 +80,7 @@ AshlarOS files you edited on the tablet keep your edits: the update combines the
 **Settings → System & Updates → Show my changes** lists the AshlarOS files that were edited on the tablet and saves the ones you pick in Downloads as one patch file. Passwords, Wi-Fi details, sign-ins and personal files are left out. To apply it here: `git apply --directory=archiso-profile/airootfs <file>`.
 
 ### Option A: Automated Build via GitHub Actions
-Run **Actions → Build & Release Ashlar OS ISO → Run workflow** to download a one-off ISO artifact, or push a `v*` tag (for example `v2026-beta.1`) to publish a GitHub Release with the installable ISO and `SHA256SUMS.txt`. Alpha/beta/rc tags are marked as GitHub prereleases.
+Run **Actions → Build & Release Ashlar OS ISO → Run workflow** to download a one-off ISO artifact, or push a `v*` tag (for example `v2027-rc.1`) to publish a GitHub Release with the installable ISO and `SHA256SUMS.txt`. Alpha/beta/rc tags are marked as GitHub prereleases.
 
 ### Option B: Local Build on Arch Linux
 ```bash

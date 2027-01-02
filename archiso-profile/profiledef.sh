@@ -4,7 +4,7 @@
 iso_name="ashlar-os"
 iso_label="ASHLAR_$(date --date="@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%y%m)"
 iso_publisher="Ashlar OS"
-iso_application="AshlarOS 2026 Beta Edition"
+iso_application="AshlarOS 2027 Release Candidate 1"
 _ashlar_profile_root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [[ -n "${ASHLAR_ISO_VERSION:-}" ]]; then
   iso_version="${ASHLAR_ISO_VERSION}"

@@ -1,8 +1,11 @@
-# AshlarOS 2026 Beta Edition
+# AshlarOS 2027 Release Candidate 1
 
-The first public version, and the first for most PCs, not only for the Surface Go 2.
+A release candidate for most 64-bit Intel and AMD PCs with UEFI. It is nearly finished, though mistakes are still possible.
 
-**This is a beta. Installing it erases the whole drive, with Windows and all files on it.** Copy what you want to keep first. You can try everything from the USB drive without changing the computer.
+**This is a release candidate. Installing it erases the whole drive, with Windows and all files on it.** Copy what you want to keep first. You can try everything from the USB drive without changing the computer.
+
+## Accounts and limits for children
+In **Settings → Account**, an administrator can add accounts for other people in the house, each with its own desktop, files and PIN. For a child's account, **Limits & PIN** lets you choose which apps they can use, how long they can use the device each day, and when it is bedtime; when the time is over, the screen locks until an administrator enters their PIN for 30 more minutes. Websites cannot be limited yet.
 
 ## What you need
 - A 64-bit Intel or AMD computer with UEFI (most from 2013 on), 4 GB of memory or more, and a drive of 32 GB or more

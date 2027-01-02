@@ -15,4 +15,13 @@ ashlar ALL=(root) NOPASSWD: /usr/bin/touch /var/lib/ashlar/timezone-set
 ashlar ALL=(root) NOPASSWD: /usr/bin/tee /sys/bus/hid/drivers/hid-multitouch/unbind, /usr/bin/tee /sys/bus/hid/drivers/hid-multitouch/bind
 ashlar ALL=(root) NOPASSWD: /usr/local/sbin/ashlar-updater ^(check|list|prepare)$
 # These ask for the PIN themselves.
-ashlar ALL=(root) NOPASSWD: /usr/local/bin/ashlar-approve ^(pin-(check|wait|set|clear)|face-(check|enroll|remove)|finger-(check|enroll|remove)|admin-(start|state|stop)|admin-for-(0|5|15|60|240|lock|always)|forget-approval)$
+ashlar ALL=(root) NOPASSWD: /usr/local/bin/ashlar-approve ^(pin-(check|wait|set|clear)|face-(check|enroll|remove)|finger-(check|enroll|remove)|admin-(start|state|stop)|admin-for-(0|5|15|60|240|lock|always)|forget-approval|let-in|switch-to-[0-9]{4,5})$
+
+# Everybody else who has an account (ashlar-account adds them to these groups). ashlar-approve asks an administrator for
+# the PIN each time, and remembers nothing, unless the account is one of an administrator.
+Defaults:%ashlar-people pam_service=ashlar-sudo, passwd_tries=1, lecture=never
+Defaults:%ashlar-people timestamp_timeout=0, noninteractive_auth
+%ashlar-people ALL=(ALL:ALL) ALL
+%ashlar-people ALL=(root) NOPASSWD: /usr/local/sbin/ashlar-power ^(auto|battery|balanced|performance|status)$
+%ashlar-people ALL=(root) NOPASSWD: /usr/bin/tee /sys/bus/hid/drivers/hid-multitouch/unbind, /usr/bin/tee /sys/bus/hid/drivers/hid-multitouch/bind
+%ashlar-people ALL=(root) NOPASSWD: /usr/local/bin/ashlar-approve ^(pin-(check|wait|set)|face-(check|enroll|remove)|let-in|switch-to-[0-9]{4,5}|admin-(start|state|stop)|admin-for-(0|5|15|60|240|lock|always)|forget-approval)$

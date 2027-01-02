@@ -357,7 +357,11 @@ class FaceUnlock(unittest.TestCase):
         self.assertIn('format!("{user}.npy")', (rust / "bin/faceunlock.rs").read_text())
         lock_screen = AIROOTFS / "usr/src/ashlar/rust/src/bin/ashlar-lock-screen/main.rs"
         settings = AIROOTFS / "usr/src/ashlar/rust/src/bin/ashlar-settings/pages.rs"
-        for file in (lock_screen, settings, BIN / "ashlar-autostart"):
+        # Everybody has a face of their own, and one function knows the file.
+        self.assertIn("Path::new(crate::face::FACES).join(format!(\"{}.npy\", user_of(uid)", (rust / "accounts.rs").read_text())
+        for file in (lock_screen, settings):
+            self.assertIn("face_file(my_uid())", file.read_text(), file.name)
+        for file in (BIN / "ashlar-session", BIN / "ashlar-autostart"):
             self.assertIn("/etc/keyboardpop/face/ashlar.npy", file.read_text(), file.name)
 
 

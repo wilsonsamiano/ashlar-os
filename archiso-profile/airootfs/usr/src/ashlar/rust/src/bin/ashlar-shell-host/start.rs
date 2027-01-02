@@ -198,10 +198,14 @@ impl Start {
             self.on_click(&button, move |start| start.launch(command));
             button
         };
-        let power = gtk::row(6)
+        let power_row = gtk::row(6)
             .with(&power("system-shutdown-symbolic", "Shut down", "systemctl poweroff").class("ends"))
             .with(&power("system-reboot-symbolic", "Restart", "systemctl reboot"))
             .with(&power("system-lock-screen-symbolic", "Lock", "/usr/local/bin/ashlar-lock"));
+
+        // Only where there is somebody to change to
+        let switch = power("system-users-symbolic", "Switch account", "env ASHLAR_LOCK_SWITCH=1 /usr/local/bin/ashlar-lock");
+        let power = if Person::all().len() > 1 { power_row.with(&switch) } else { power_row };
 
         let left = gtk::column(8).with(&programs).with(&self.search);
         let places = gtk::column(0).class("start-right").vexpand().with(&self.places);

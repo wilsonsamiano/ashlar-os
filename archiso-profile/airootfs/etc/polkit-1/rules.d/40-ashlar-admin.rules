@@ -7,3 +7,13 @@ polkit.addRule(function(action, subject) {
     }
     return polkit.Result.NOT_HANDLED;
 });
+
+// Programs of other accounts must end together with their desktop. They may read the keyboard (for the gestures), so one
+// that goes on, or starts by itself with the device, would see the PIN of whoever comes next.
+polkit.addRule(function(action, subject) {
+    if ((action.id == "org.freedesktop.login1.set-self-linger" || action.id == "org.freedesktop.login1.set-user-linger") &&
+        subject.isInGroup("ashlar-people")) {
+        return polkit.Result.NO;
+    }
+    return polkit.Result.NOT_HANDLED;
+});

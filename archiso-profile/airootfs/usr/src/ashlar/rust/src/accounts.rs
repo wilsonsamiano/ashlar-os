@@ -328,6 +328,36 @@ pub fn user_name(name: &str, is_taken: impl Fn(&str) -> bool) -> String {
     (1..).map(|number| if number == 1 { base.clone() } else { format!("{base}{number}") }).find(|name| !is_taken(name)).unwrap_or(base)
 }
 
+/// What somebody entered for a new account
+#[derive(Clone, PartialEq, Debug)]
+pub struct New {
+    pub name: String,
+    pub picture: String,
+    pub kind: Kind,
+    pub born: Option<Date>,
+}
+
+impl New {
+    /// Checks it. An error is a sentence for the user.
+    pub fn read(name: &str, picture: &str, kind: &str, born: &str, today: Date) -> Result<New, String> {
+        let name = shown_name(name).ok_or("A name has 1 to 32 letters.")?;
+        let picture = self::picture(picture).ok_or("Choose a picture.")?.into();
+        let kind = Kind::read(kind).ok_or("There is no such kind of account.")?;
+        if !kind.is_minor() {
+            return Ok(New { name, picture, kind, born: None });
+        }
+        // The rules for a child follow from the age.
+        let born = Date::read(born).filter(|born| *born <= today).ok_or("Enter the date of birth as year-month-day, such as 2018-05-31.")?;
+        match Kind::of_age(born.age(today)) {
+            kind if kind.is_minor() => Ok(New { name, picture, kind, born: Some(born) }),
+            _ => Err("Who is 18 or older gets a standard account.".into()),
+        }
+    }
+}
+
+/// The account that is there from the start: the system, its updates and its settings belong to it.
+pub const FIRST: u32 = 1000;
+
 /// All accounts of this device
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Accounts(pub Vec<Account>);
@@ -362,9 +392,14 @@ impl Accounts {
         accounts.is_sound().then_some(accounts)
     }
 
+    /// The list as root has it. With a damaged one only the first account is there, or nobody could repair it.
+    pub fn of_this_device() -> Accounts {
+        Accounts::load(&Accounts::file()).unwrap_or_else(Accounts::first)
+    }
+
     fn first() -> Accounts {
         let kind = Kind::Administrator;
-        Accounts(vec![Account { uid: 1000, user: "ashlar".into(), name: "ashlar".into(), picture: String::new(), kind, born: None, rules: Rules::usual(kind), version: 0 }])
+        Accounts(vec![Account { uid: FIRST, user: "ashlar".into(), name: "ashlar".into(), picture: String::new(), kind, born: None, rules: Rules::usual(kind), version: 0 }])
     }
 
     /// Somebody has to be the administrator, and nobody can be there twice.
@@ -409,10 +444,30 @@ impl Accounts {
             account.name = shown_name(name).ok_or("A name has 1 to 32 letters.")?;
         }
         if let Some(picture) = picture {
-            account.picture = PICTURES.iter().find(|(id, _)| *id == picture).ok_or("There is no such picture.")?.0.into();
+            account.picture = self::picture(picture).ok_or("There is no such picture.")?.into();
         }
         account.version += 1;
         Ok(())
+    }
+
+    /// Adds an account for this user of Linux. An error is a sentence for the user.
+    pub fn add(&mut self, new: New, user: &str, uid: u32) -> Result<(), String> {
+        let (kind, rules) = (new.kind, Rules::usual(new.kind));
+        self.0.push(Account { uid, user: user.into(), name: new.name, picture: new.picture, kind, born: new.born, rules, version: 1 });
+        if self.is_sound() { Ok(()) } else { Err("There is such an account already.".into()) }
+    }
+
+    /// Takes an account off the list. The first one stays, as the system itself belongs to it.
+    pub fn remove(&mut self, user: &str) -> Result<Account, String> {
+        let at = self.0.iter().position(|account| account.user == user).ok_or("There is no such account.")?;
+        if self.0[at].uid == FIRST {
+            return Err("The first account cannot be deleted.".into());
+        }
+        Ok(self.0.remove(at))
+    }
+
+    pub fn is_administrator(&self, uid: u32) -> bool {
+        self.of(uid).is_some_and(|account| account.kind == Kind::Administrator)
     }
 
     pub fn of(&self, uid: u32) -> Option<&Account> {
@@ -420,15 +475,29 @@ impl Accounts {
     }
 }
 
-/// The pictures to choose from, in `/usr/share/ashlar/people`
+/// The pictures to choose from, in `/usr/share/ashlar/people`: photos and studio pieces
 pub const PICTURES: [(&str, &str); 16] = [
-    ("fox", "Fox"), ("cat", "Cat"), ("panda", "Panda"), ("owl", "Owl"), ("penguin", "Penguin"), ("whale", "Whale"), ("frog", "Frog"), ("bear", "Bear"),
-    ("mountain", "Mountains"), ("sunrise", "Sunrise"), ("moon", "Moon"), ("flower", "Flower"), ("rocket", "Rocket"), ("gem", "Gem"), ("music", "Music"), ("game", "Game"),
+    ("mountain", "Mountain"), ("nebula", "Nebula"), ("wave", "Wave"), ("city", "City"), ("saturn", "Saturn"), ("hills", "Hills"), ("tree", "Tree"), ("moon", "Moon"),
+    ("spheres", "Spheres"), ("stones", "Stones"), ("knot", "Knot"), ("orb", "Glass"), ("dunes", "Dunes"), ("aurora", "Northern lights"), ("marble", "Marble"), ("vinyl", "Record"),
 ];
 
+/// Drawn animals, for children
+pub const ANIMALS: [(&str, &str); 8] =
+    [("fox", "Fox"), ("cat", "Cat"), ("panda", "Panda"), ("owl", "Owl"), ("penguin", "Penguin"), ("whale", "Whale"), ("frog", "Frog"), ("bear", "Bear")];
+
+/// What was there before, and what somebody who chose it has now
+const OLDER: [(&str, &str); 6] = [("sunrise", "dunes"), ("flower", "tree"), ("rocket", "saturn"), ("gem", "orb"), ("music", "vinyl"), ("game", "spheres")];
+
+/// The name of a picture that there is
+fn picture(id: &str) -> Option<&'static str> {
+    let id = OLDER.iter().find(|(old, _)| *old == id).map_or(id, |(_, new)| new);
+    PICTURES.iter().chain(&ANIMALS).find(|(known, _)| *known == id).map(|(known, _)| *known)
+}
+
 pub fn picture_file(id: &str) -> Option<PathBuf> {
-    let (id, _) = PICTURES.iter().find(|(known, _)| *known == id)?;
-    Some(Path::new("/usr/share/ashlar/people").join(format!("{id}.svg")))
+    let id = picture(id)?;
+    let end = if ANIMALS.iter().any(|(animal, _)| *animal == id) { "svg" } else { "png" };
+    Some(Path::new("/usr/share/ashlar/people").join(format!("{id}.{end}")))
 }
 
 /// A name as it is shown, or None if it cannot be one
@@ -442,6 +511,7 @@ fn shown_name(text: &str) -> Option<String> {
 /// What every program may know about whoever uses it
 #[derive(Clone, Debug, PartialEq)]
 pub struct Person {
+    pub uid: u32,
     pub name: String,
     pub kind: Kind,
     pub picture: Option<PathBuf>,
@@ -452,17 +522,55 @@ impl Person {
 
     /// The one whose program this is
     pub fn me() -> Person {
-        Person::read(Path::new(Person::FILE), fs::metadata("/proc/self").map_or(1000, |about| about.uid()))
+        Person::read(Path::new(Person::FILE), my_uid())
+    }
+
+    /// Everybody with an account, whoever is using the device first
+    pub fn all() -> Vec<Person> {
+        let (me, file) = (Person::me(), Path::new(Person::FILE));
+        let others = Person::saved(file).list().iter().filter_map(|person| person.number("uid")).map(|uid| uid as u32).filter(|uid| *uid != me.uid).collect::<Vec<_>>();
+        [me].into_iter().chain(others.into_iter().map(|uid| Person::read(file, uid))).collect()
+    }
+
+    fn saved(file: &Path) -> Json {
+        fs::read_to_string(file).ok().and_then(|text| Json::parse(&text)).unwrap_or(Json::Null)
     }
 
     fn read(file: &Path, uid: u32) -> Person {
-        let people = fs::read_to_string(file).ok().and_then(|text| Json::parse(&text)).unwrap_or(Json::Null);
+        let people = Person::saved(file);
         let saved = people.list().iter().find(|person| person.number("uid") == Some(f64::from(uid)));
         let name = saved.and_then(|person| shown_name(person.text("name"))).unwrap_or_else(|| "ashlar".into());
         // Before there were accounts, everybody was the administrator.
-        let kind = saved.map_or(Some(Kind::Administrator), |person| Kind::read(person.text("kind"))).unwrap_or(Kind::Standard);
-        Person { name, kind, picture: saved.and_then(|person| picture_file(person.text("picture"))) }
+        let usual = if uid == FIRST { Kind::Administrator } else { Kind::Standard };
+        let kind = saved.and_then(|person| Kind::read(person.text("kind"))).unwrap_or(usual);
+        Person { uid, name, kind, picture: saved.and_then(|person| picture_file(person.text("picture"))) }
     }
+}
+
+/// The user of Linux that this program runs for
+pub fn my_uid() -> u32 {
+    fs::metadata("/proc/self").map_or(FIRST, |about| about.uid())
+}
+
+/// The name of a user of Linux
+pub fn user_of(uid: u32) -> Option<String> {
+    users(&fs::read_to_string("/etc/passwd").ok()?).find(|(_, id)| *id == uid).map(|(name, _)| name.into())
+}
+
+pub fn uid_of(user: &str) -> Option<u32> {
+    users(&fs::read_to_string("/etc/passwd").ok()?).find(|(name, _)| *name == user).map(|(_, id)| id)
+}
+
+fn users(passwd: &str) -> impl Iterator<Item = (&str, u32)> {
+    passwd.lines().filter_map(|line| {
+        let mut parts = line.split(':');
+        Some((parts.next()?, parts.nth(1)?.parse().ok()?))
+    })
+}
+
+/// Where the face of a user is, once there is one (`faceunlock enroll`)
+pub fn face_file(uid: u32) -> PathBuf {
+    Path::new(crate::face::FACES).join(format!("{}.npy", user_of(uid).unwrap_or_else(|| "nobody".into())))
 }
 
 #[cfg(test)]
@@ -564,7 +672,7 @@ mod tests {
     fn names_and_pictures() {
         let work = Workplace::new(&std::env::temp_dir()).unwrap();
         let (file, people) = (work.0.join("accounts"), work.0.join("people"));
-        assert_eq!(Person::read(&people, 1000), Person { name: "ashlar".into(), kind: Kind::Administrator, picture: None });
+        assert_eq!(Person::read(&people, 1000), Person { uid: 1000, name: "ashlar".into(), kind: Kind::Administrator, picture: None });
         let mut accounts = Accounts::load(&file).unwrap();
         accounts.change("ashlar", Some("  Anna   Maria "), None).unwrap();
         accounts.change("ashlar", None, Some("fox")).unwrap();
@@ -574,13 +682,39 @@ mod tests {
         accounts.save(&file).unwrap();
         assert_eq!(Accounts::load(&file).unwrap(), accounts);
         accounts.show_people(&people).unwrap();
-        assert_eq!(Person::read(&people, 1000), Person { name: "Anna Maria".into(), kind: Kind::Administrator, picture: picture_file("fox") });
+        assert_eq!(Person::read(&people, 1000), Person { uid: 1000, name: "Anna Maria".into(), kind: Kind::Administrator, picture: picture_file("fox") });
         assert_eq!(Person::read(&people, 1001).name, "ashlar");
         let mode = |file: &Path| fs::metadata(file).unwrap().permissions().mode() & 0o777;
         assert_eq!((mode(&file), mode(&people)), (0o600, 0o644));
         assert!(!fs::read_to_string(&people).unwrap().contains("rules"));
         let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../share/ashlar/people");
-        assert!(PICTURES.iter().all(|(id, _)| shipped.join(format!("{id}.svg")).is_file()));
+        assert!(PICTURES.iter().chain(&ANIMALS).all(|(id, _)| shipped.join(picture_file(id).unwrap().file_name().unwrap()).is_file()));
+        assert!(OLDER.iter().all(|(old, _)| picture_file(old).is_some()), "nobody loses their picture");
+    }
+
+    #[test]
+    fn come_and_go() {
+        let today = date("2027-01-01");
+        let new = |name, kind, born| New::read(name, "moon", kind, born, today);
+        let mia = new(" Mia ", "child", "2022-03-04").unwrap();
+        assert_eq!((mia.name.as_str(), mia.kind), ("Mia", Kind::YoungChild), "the age decides, not what was sent");
+        for (name, kind, born) in [("", "standard", ""), ("Mia", "king", ""), ("Mia", "child", ""), ("Mia", "child", "2028-01-01"), ("Mia", "teen", "1990-01-01")] {
+            assert!(new(name, kind, born).is_err(), "{name} {kind} {born}");
+        }
+        let mut all = Accounts::first();
+        all.add(mia.clone(), "mia", 1001).unwrap();
+        assert!(all.is_administrator(1000) && !all.is_administrator(1001) && !all.is_administrator(1002));
+        assert_eq!(all.of(1001).unwrap().rules, Rules::usual(Kind::YoungChild));
+        assert!(all.clone().add(mia.clone(), "mia", 1002).is_err() && all.clone().add(mia, "mia2", 1001).is_err());
+        assert!(all.remove("ashlar").is_err() && all.remove("bob").is_err());
+        assert_eq!(all.remove("mia").unwrap().uid, 1001);
+        assert_eq!(all, Accounts::first());
+    }
+
+    #[test]
+    fn users_of_linux() {
+        let found: Vec<_> = users("root:x:0:0::/root:/bin/sh\nmia:x:1001:1001:Mia:/home/mia:/bin/bash\nbroken\n").collect();
+        assert_eq!(found, [("root", 0), ("mia", 1001)]);
     }
 
     #[test]

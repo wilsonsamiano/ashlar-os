@@ -4,6 +4,7 @@ use crate::app::{self, Pick, button, fact, group, line, line_above, line_unfolds
 use crate::gtk::{self, Align, Fit, Object, Style, app as window};
 use crate::wifi::WifiPanel;
 use crate::{changes, face, finger, updates};
+use ashlar_native::accounts::{Person, face_file, my_uid};
 use ashlar_native::defaults::{self, Choice, KINDS, Kind};
 use ashlar_native::device::Device;
 use ashlar_native::limits::{self, Account, Limit};
@@ -16,7 +17,6 @@ use ashlar_native::power::ChargeLimit;
 use ashlar_native::rest;
 use ashlar_native::{clipboard, clock, disk, json::Json, output, png, power, screens, spawn, spawn_shell, theme, wallpapers};
 use std::cell::{Cell, RefCell};
-use std::path::Path;
 use std::process::Command;
 use std::rc::Rc;
 use std::sync::Mutex;
@@ -24,7 +24,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 const SUPPORT: &str = "https://buymeacoffee.com/wilsonsamiano";
 /// Written by `faceunlock enroll`
-const FACE_FILE: &str = "/etc/keyboardpop/face/ashlar.npy";
 
 pub fn page() -> Object {
     gtk::column(14).class("settings-content").margins(18, 18, 22)
@@ -638,14 +637,14 @@ fn change_pin(entered: &str, new: Option<&str>) -> (bool, String) {
 
 pub fn security() -> Object {
     let clipboard = switch(settings::load().flag(clipboard::ON, true), |on| settings::save(clipboard::ON, on));
-    let enrolled = || Path::new(FACE_FILE).exists();
+    let enrolled = || face_file(my_uid()).exists();
     let says = |on: bool| if on { "Set up ✓  Look at the screen to unlock it." } else { "Unlocks the screen when you look at it" };
     let face = note(says(enrolled()));
     let shown = face.clone();
     let remove = button("Remove", move || {
         let shown = shown.clone();
         gtk::in_background(|| output(120, &["sudo", approve::PROGRAM, "face-remove"]), move |_| {
-            shown.set_text(if Path::new(FACE_FILE).exists() { "Your face was not removed." } else { "Removed" });
+            shown.set_text(if face_file(my_uid()).exists() { "Your face was not removed." } else { "Removed" });
         });
     }).class("ends");
     let shown = face.clone();
@@ -719,7 +718,7 @@ pub fn security() -> Object {
     // The fields are only there when somebody wants to change it.
     let fields = gtk::folded();
     fields.set_folded(&gtk::column(10).margins(4, 14, 14).with(&old).with(&pin).with(&window::wrapping_row(8).wrap(&save).wrap(&clear)));
-    clear.show(is_set);
+    clear.show(is_set && Person::all().len() == 1);
     let opened = fields.clone();
     let change = button(if is_set { "Change" } else { "Set PIN" }, move || opened.unfold(!opened.is_unfolded()));
     let (administrators, refresh) = administrators();

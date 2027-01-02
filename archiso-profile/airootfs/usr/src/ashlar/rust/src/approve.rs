@@ -1,6 +1,7 @@
 //! Who may do what as administrator: the PIN, which belongs to root since `sudo` asks for it, and what the program
 //! `ashlar-approve` needs to know about whoever asks. Other programs reach it with `ask`.
 
+use crate::accounts::{FIRST, my_uid};
 use crate::lock::{self, Tries, has_pin};
 use std::fs::{self, File};
 use std::io::{Read, Write};
@@ -11,12 +12,14 @@ use std::time::{Duration, SystemTime};
 
 pub const PROGRAM: &str = "/usr/local/bin/ashlar-approve";
 
-/// Where the PIN and the number of wrong ones are
+/// Where the PIN of an account and the number of wrong ones are
 pub struct Safe {
     pin: PathBuf,
     tries: PathBuf,
-    /// Where older versions kept it. Any program of the user could change that one.
-    old: PathBuf,
+    /// Where older versions kept it. Any program of the user could change that one. Only the first account has it.
+    old: Option<PathBuf>,
+    /// Other PINs that count as well
+    others: Vec<PathBuf>,
 }
 
 /// Whether a PIN was right
@@ -48,35 +51,73 @@ impl Answer {
 }
 
 impl Default for Safe {
+    /// That of whoever this program runs for
     fn default() -> Self {
-        Self::new(Path::new("/"))
+        Self::of(my_uid())
     }
 }
 
 impl Safe {
-    pub fn new(root: &Path) -> Self {
-        Self {
-            pin: root.join("var/lib/ashlar/pin"),
-            tries: root.join("var/lib/ashlar/pin-tries"),
-            old: root.join("home/ashlar/.config/ashlar/pin.sha256"),
+    pub fn of(uid: u32) -> Self {
+        Self::new(Path::new("/"), uid)
+    }
+
+    /// The folder with the PINs of everybody but the first account. Others may look whether there is one, not what it is.
+    pub const PINS: &str = "/var/lib/ashlar/pins";
+
+    fn new(root: &Path, uid: u32) -> Self {
+        let state = root.join("var/lib/ashlar");
+        if uid == FIRST {
+            let old = Some(root.join("home/ashlar/.config/ashlar/pin.sha256"));
+            return Self { pin: state.join("pin"), tries: state.join("pin-tries"), old, others: Vec::new() };
         }
+        Self { pin: state.join(format!("pins/{uid}")), tries: state.join(format!("pins/{uid}-tries")), old: None, others: Vec::new() }
+    }
+
+    /// For somebody who is no administrator: the PINs of those who are. Wrong ones count for whoever asks, or a child
+    /// could lock the administrator out.
+    pub fn of_administrators(administrators: &[u32], asker: u32) -> Self {
+        Self::joined(Path::new("/"), administrators, asker)
+    }
+
+    fn joined(root: &Path, administrators: &[u32], asker: u32) -> Self {
+        let mut pins = administrators.iter().map(|uid| Self::new(root, *uid).pin).filter(|pin| has_pin(pin));
+        let tries = root.join(format!("var/lib/ashlar/pins/{asker}-asks"));
+        Self { pin: pins.next().unwrap_or_else(|| root.join("var/lib/ashlar/pins/none")), tries, old: None, others: pins.collect() }
+    }
+
+    /// Stores a PIN that an administrator chose for this account.
+    pub fn give(&self, new: &str) -> Result<(), String> {
+        if !crate::settings::is_pin(new) {
+            return Err("A PIN has 4 to 12 digits, and nothing else.".into());
+        }
+        lock::store(&self.pin, new).map_err(|error| format!("The PIN could not be saved: {error}"))?;
+        self.forget_tries();
+        Ok(())
+    }
+
+    /// The account is gone.
+    pub fn remove(&self) {
+        let _ = fs::remove_file(&self.pin);
+        self.forget_tries();
     }
 
     /// Whether there is a PIN. Everybody may know that.
     pub fn is_set(&self) -> bool {
-        has_pin(&self.pin) || has_pin(&self.old)
+        has_pin(&self.pin) || self.old.as_deref().is_some_and(has_pin)
     }
 
     /// Takes over the PIN of an older version. Only for root.
     pub fn adopt(&self) -> std::io::Result<()> {
-        if !has_pin(&self.pin) && has_pin(&self.old) {
+        let Some(old) = &self.old else { return Ok(()) };
+        if !has_pin(&self.pin) && has_pin(old) {
             const NOFOLLOW: i32 = 0o400000;
             let mut text = String::new();
-            File::options().read(true).custom_flags(NOFOLLOW).open(&self.old)?.take(500).read_to_string(&mut text)?;
+            File::options().read(true).custom_flags(NOFOLLOW).open(old)?.take(500).read_to_string(&mut text)?;
             lock::write_whole(&self.pin, &text)?;
         }
         // Also one that was put there later: only the PIN of root counts.
-        match fs::remove_file(&self.old) {
+        match fs::remove_file(old) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
             _ => Ok(()),
         }
@@ -84,12 +125,10 @@ impl Safe {
 
     /// The opposite, for an older version. The answer is where the PIN is now, if there is one.
     pub fn give_back(&self) -> std::io::Result<Option<&Path>> {
-        if !has_pin(&self.pin) {
-            return Ok(None);
-        }
-        lock::write_whole(&self.old, &fs::read_to_string(&self.pin)?)?;
+        let Some(old) = self.old.as_deref().filter(|_| has_pin(&self.pin)) else { return Ok(None) };
+        lock::write_whole(old, &fs::read_to_string(&self.pin)?)?;
         fs::remove_file(&self.pin)?;
-        Ok(Some(&self.old))
+        Ok(Some(old))
     }
 
     pub fn wait(&self, now: SystemTime) -> Duration {
@@ -107,8 +146,8 @@ impl Safe {
             return Answer::Wrong;
         }
         tries.count(now);
-        if lock::is_right(&self.pin, entered) {
-            if lock::is_old(&self.pin) {
+        if [&self.pin].into_iter().chain(&self.others).any(|pin| lock::is_right(pin, entered)) {
+            if self.others.is_empty() && lock::is_old(&self.pin) {
                 // Stored by an older version. If this fails, the old one still works.
                 let _ = lock::store(&self.pin, entered);
             }
@@ -370,30 +409,31 @@ mod tests {
     #[test]
     fn the_pin_moves_to_root_and_guards_itself() {
         let place = Workplace::new(&std::env::temp_dir()).unwrap();
-        let safe = Safe::new(&place.0);
+        let safe = Safe::new(&place.0, FIRST);
+        let old = safe.old.clone().unwrap();
         let now = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
         safe.adopt().unwrap();
         assert!(!safe.is_set());
-        for file in [&safe.pin, &safe.old] {
+        for file in [&safe.pin, &old] {
             fs::create_dir_all(file.parent().unwrap()).unwrap();
         }
-        fs::write(&safe.old, lock::sha256(b"2580")).unwrap();
+        fs::write(&old, lock::sha256(b"2580")).unwrap();
         assert!(safe.is_set());
         safe.adopt().unwrap();
-        assert!(safe.is_set() && !safe.old.exists() && lock::is_old(&safe.pin));
+        assert!(safe.is_set() && !old.exists() && lock::is_old(&safe.pin));
         assert_eq!(safe.check("2580", now), Answer::Right);
         assert!(!lock::is_old(&safe.pin), "stored the new way from now on");
         // A program of the user puts its own there: it does not count.
-        fs::write(&safe.old, lock::sha256(b"0000")).unwrap();
+        fs::write(&old, lock::sha256(b"0000")).unwrap();
         safe.adopt().unwrap();
-        assert!(!safe.old.exists());
+        assert!(!old.exists());
         assert_eq!(safe.check("0000", now), Answer::Wrong);
 
         // To an older version, and back again
-        assert_eq!(safe.give_back().unwrap(), Some(safe.old.as_path()));
-        assert!(!safe.pin.exists() && safe.old.exists());
+        assert_eq!(safe.give_back().unwrap(), Some(old.as_path()));
+        assert!(!safe.pin.exists() && old.exists());
         safe.adopt().unwrap();
-        assert!(safe.pin.exists() && !safe.old.exists());
+        assert!(safe.pin.exists() && !old.exists());
 
         assert!(safe.change("", Some("123456"), now).unwrap_err().contains("current PIN first"));
         assert!(safe.change("1111", None, now).unwrap_err().contains("not your current"));
@@ -411,6 +451,34 @@ mod tests {
         assert_eq!(safe.check("123456", now), Answer::Wrong, "without a PIN none is right");
         safe.forget_tries();
         assert!(safe.change("", Some("2580"), now).is_ok(), "the first one needs no other");
+    }
+
+    #[test]
+    fn everybody_has_a_pin_of_their_own() {
+        let place = Workplace::new(&std::env::temp_dir()).unwrap();
+        let now = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        let [wilson, mia, anna] = [FIRST, 1001, 1002].map(|uid| Safe::new(&place.0, uid));
+        wilson.give("2580").unwrap();
+        mia.give("1111").unwrap();
+        anna.give("9999").unwrap();
+        assert!(mia.give("12").is_err() && mia.adopt().is_ok() && mia.is_set());
+        assert_eq!(mia.check("2580", now), Answer::Wrong, "nobody else's opens it");
+        assert_eq!(mia.check("1111", now), Answer::Right);
+
+        // Mia asks for something that an administrator has to allow: Wilson or Anna.
+        let ask = Safe::joined(&place.0, &[FIRST, 1002, 1007], 1001);
+        assert_eq!([ask.check("2580", now), ask.check("9999", now)], [Answer::Right, Answer::Right]);
+        for _ in 0..4 {
+            assert_eq!(ask.check("1111", now), Answer::Wrong, "her own is not enough");
+        }
+        assert!(matches!(ask.check("1111", now), Answer::Wait(_)) && matches!(ask.check("2580", now), Answer::Wait(_)));
+        assert_eq!(wilson.check("2580", now), Answer::Right, "her guesses lock nobody else out");
+        assert_eq!(mia.check("1111", now), Answer::Right);
+        // Without any administrator who has a PIN, nothing is right.
+        let nobody = Safe::joined(&place.0, &[1007], 1002);
+        assert!(!nobody.is_set() && nobody.check("2580", now) == Answer::Wrong && nobody.check("", now) == Answer::Wrong);
+        mia.remove();
+        assert!(!mia.is_set() && mia.check("1111", now) == Answer::Wrong);
     }
 
     #[test]
@@ -468,10 +536,11 @@ mod tests {
     #[test]
     fn a_link_is_no_pin() {
         let place = Workplace::new(&std::env::temp_dir()).unwrap();
-        let safe = Safe::new(&place.0);
-        fs::create_dir_all(safe.old.parent().unwrap()).unwrap();
+        let safe = Safe::new(&place.0, FIRST);
+        let old = safe.old.clone().unwrap();
+        fs::create_dir_all(old.parent().unwrap()).unwrap();
         fs::write(place.0.join("secret"), "for root").unwrap();
-        std::os::unix::fs::symlink(place.0.join("secret"), &safe.old).unwrap();
+        std::os::unix::fs::symlink(place.0.join("secret"), &old).unwrap();
         assert!(safe.adopt().is_err() && !has_pin(&safe.pin));
     }
 

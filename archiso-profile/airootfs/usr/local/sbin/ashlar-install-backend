@@ -292,6 +292,15 @@ rename_voice_assistant() {
     done
 }
 
+# What a new account starts with (ashlar-account): the home folder of AshlarOS, without what is for the system's own AIs.
+fill_new_home() {
+    local tree="${1%/}" home
+    home="$tree/usr/share/ashlar/home"
+    rm -rf "$home"
+    mkdir -p "$home"/.local/{share,state,bin}
+    cp -a "$tree/home/ashlar/.config" "$tree/home/ashlar/.bashrc" "$home/"
+}
+
 # In the home folder, only the files AshlarOS itself owns are renewed; the old ones are kept in a backup.
 renew_home() {
     local src="${1%/}" dst="${2%/}" me="home/ashlar" f backup

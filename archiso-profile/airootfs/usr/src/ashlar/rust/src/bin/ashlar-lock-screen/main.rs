@@ -8,7 +8,7 @@
 #[allow(dead_code)] // The shell uses the rest of it.
 mod gtk;
 
-use ashlar_native::accounts::Person;
+use ashlar_native::accounts::{Person, face_file, my_uid};
 use ashlar_native::approve::{self, Answer, Safe};
 use ashlar_native::lock::{self, Entry};
 use ashlar_native::{clock, finger, first_lock, style_files, take_over_lock, tell_first_lock};
@@ -16,18 +16,20 @@ use gtk::session::{self, SessionLock};
 use gtk::{Align, Layer, Object, Screen};
 use std::cell::{Cell, RefCell};
 use std::fs;
-use std::path::Path;
 use std::process::{Command, ExitCode, Stdio};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-/// Written by `faceunlock enroll`
-const FACE_FILE: &str = "/etc/keyboardpop/face/ashlar.npy";
 const RETRY: &str = "👁 Retry Face Unlock";
 const LOOKING: &str = "👁 Looking for you…";
 const SWIPE: f64 = 70.0;
+const HINT: &str = "Enter PIN";
+/// `ashlar-lock` passes this on: somebody tapped "Switch Account", so the keypad is there at once.
+const SWITCH: &str = "ASHLAR_LOCK_SWITCH";
+/// Another desktop takes at most so long. Then something went wrong.
+const SWITCHING: u32 = 60_000;
 /// After so many wrong fingers only the PIN or the face opens it, until it is locked again.
 const MOST_WRONG: usize = 5;
 
@@ -42,6 +44,12 @@ enum Finger {
 struct View {
     pages: Object,
     keypad: Object,
+    /// The picture and the name of whoever is to enter the PIN: one page for everybody with an account
+    faces: Object,
+    people: Vec<Object>,
+    /// The buttons to change to somebody
+    others: Vec<Object>,
+    note: Object,
     clock: Object,
     date: Object,
     face: Object,
@@ -65,6 +73,12 @@ struct Lock {
     finger_wanted: Arc<AtomicBool>,
     wrong_fingers: Cell<usize>,
     unlocking: Cell<bool>,
+    /// Everybody with an account. The first is the one whose desktop this is.
+    people: Vec<Person>,
+    /// Whose PIN is entered
+    chosen: Cell<usize>,
+    /// The PIN was right, and the other desktop is on its way.
+    switching: Cell<bool>,
 }
 
 impl Screen for Lock {
@@ -74,7 +88,7 @@ impl Screen for Lock {
 }
 
 fn knows_a_face() -> bool {
-    Path::new(FACE_FILE).exists()
+    face_file(my_uid()).exists()
 }
 
 /// Whether the camera sees the user's face
@@ -106,6 +120,9 @@ impl Lock {
             finger_wanted: Arc::default(),
             wrong_fingers: Cell::new(0),
             unlocking: Cell::new(false),
+            people: Person::all(),
+            chosen: Cell::new(0),
+            switching: Cell::new(false),
         });
         if let Some(session) = &lock.session {
             // For every monitor there is, and for one that is plugged in later
@@ -149,6 +166,9 @@ impl Lock {
                 lock.wait(time);
             }
         });
+        if std::env::var_os(SWITCH).is_some() {
+            lock.raise_curtain();
+        }
         Some(lock)
     }
 
@@ -167,13 +187,31 @@ impl Lock {
         keys.on("key-pressed", self.handler(|lock, values| lock.on_key(values[1].uint())));
         window.add_controller(keys);
 
+        let faces = gtk::stack(160);
+        let people: Vec<_> = self.people.iter().map(|person| {
+            let picture = person.picture.as_ref().and_then(|file| gtk::icon(&file.to_string_lossy(), 88));
+            let page = picture.iter().fold(gtk::column(6), |page, picture| page.with(picture)).with(&gtk::label(&person.name).class("lock-date"));
+            faces.add_page(&page);
+            page
+        }).collect();
+        let others: Vec<_> = self.people.iter().enumerate().map(|(at, person)| {
+            let picture = person.picture.as_ref().and_then(|file| gtk::icon(&file.to_string_lossy(), 34));
+            let parts = picture.iter().fold(gtk::row(8), |row, picture| row.with(picture)).with(&gtk::label(&person.name));
+            let button = gtk::button_with(&parts).class("lock-other");
+            self.on_click(&button, move |lock| lock.choose(at));
+            button
+        }).collect();
         let view = View {
             pages: gtk::stack(320),
             keypad: gtk::column(12).centered(),
+            faces,
+            people,
+            others,
+            note: gtk::label("").class("lock-note").wrapped().at_most(44),
             clock: gtk::label("").class("lock-time").left(),
             date: gtk::label("").class("lock-date").left(),
             face: gtk::label("").class("lock-face").left().wrapped(),
-            dots: gtk::label("Enter PIN").class("lock-dots"),
+            dots: gtk::label(HINT).class("lock-dots"),
             retry: gtk::button(RETRY).class("flat"),
         };
         session::slide_up(&view.pages);
@@ -196,10 +234,7 @@ impl Lock {
         tap.on("released", self.handler(|lock, _| lock.raise_curtain()));
         curtain.add_controller(tap);
 
-        let me = Person::me();
-        let picture = me.picture.and_then(|file| gtk::icon(&file.to_string_lossy(), 88));
-        let keypad = picture.iter().fold(view.keypad.clone(), |keypad, picture| keypad.with(picture));
-        let mut keypad = keypad.with(&gtk::label(&me.name).class("lock-date")).with(&view.dots);
+        let mut keypad = view.keypad.clone().with(&view.faces).with(&view.note).with(&view.dots);
         for keys in [["1", "2", "3"], ["4", "5", "6"], ["7", "8", "9"], ["⌫", "0", "✓"]] {
             let mut row = gtk::row(8).even().halign(Align::Center);
             for key in keys {
@@ -213,6 +248,10 @@ impl Lock {
             self.on_click(&view.retry, Self::look_for_face);
             keypad = keypad.with(&view.retry);
         }
+        if self.people.len() > 1 {
+            let row = view.others.iter().fold(gtk::row(10), |row, button| row.with(button)).halign(Align::Center);
+            keypad = keypad.with(&if self.people.len() > 4 { gtk::row_scroller(&row) } else { row });
+        }
 
         view.pages.add_page(&curtain);
         view.pages.add_page(&keypad);
@@ -221,6 +260,7 @@ impl Lock {
             view.pages.show_page(&view.keypad);
         }
         self.views.borrow_mut().push(view);
+        self.show_person();
         self.show_time();
     }
 
@@ -233,6 +273,46 @@ impl Lock {
         self.each(|view| {
             view.clock.set_text(&time);
             view.date.set_text(&date);
+        });
+    }
+
+    // ---- Another account
+
+    /// Shows whose PIN is wanted, and the others to change to.
+    fn show_person(&self) {
+        let (chosen, me) = (self.chosen.get(), &self.people[0].name);
+        let is_other = chosen != 0;
+        let note = format!("This opens another desktop. Everything that is open in the account of {me} closes, and what is not saved there is lost.");
+        self.each(|view| {
+            view.faces.show_page(&view.people[chosen]);
+            view.note.set_text(if is_other { &note } else { "" });
+            view.note.show(is_other);
+            view.retry.show(!is_other);
+            view.others.iter().enumerate().for_each(|(at, button)| button.show(at != chosen));
+        });
+    }
+
+    fn choose(&self, at: usize) {
+        if self.checking.get() || self.switching.get() {
+            return;
+        }
+        self.chosen.set(at);
+        self.entry.borrow_mut().take();
+        self.next_try.set(Instant::now()); // Everybody has wrong PINs of their own.
+        self.show_person();
+        self.say(HINT);
+    }
+
+    /// The other desktop ends this one, with the lock screen. Until then it stays locked.
+    fn switch(&self) {
+        self.switching.set(true);
+        self.say("");
+        let text = format!("Opening the desktop of {}…", self.people[self.chosen.get()].name);
+        self.each(|view| view.note.set_text(&text));
+        self.later(SWITCHING, |lock| {
+            lock.switching.set(false);
+            lock.choose(0);
+            lock.say("That did not work. Try again.");
         });
     }
 
@@ -277,12 +357,12 @@ impl Lock {
         if self.must_wait() {
             self.later(500, Self::count_down);
         } else {
-            self.say("Enter PIN");
+            self.say(HINT);
         }
     }
 
     fn press(&self, key: &str) {
-        if self.checking.get() || self.must_wait() {
+        if self.checking.get() || self.switching.get() || self.must_wait() {
             return;
         }
         match key {
@@ -291,23 +371,26 @@ impl Lock {
             digit => digit.chars().for_each(|digit| self.entry.borrow_mut().add(digit)),
         }
         let dots = self.entry.borrow().dots();
-        self.say(if dots.is_empty() { "Enter PIN" } else { &dots });
+        self.say(if dots.is_empty() { HINT } else { &dots });
     }
 
     fn submit(&self) {
-        if self.checking.get() || self.must_wait() {
+        if self.checking.get() || self.switching.get() || self.must_wait() {
             return;
         }
         let entered = self.entry.borrow_mut().take();
         if entered.is_empty() {
-            return self.say("Enter PIN");
+            return self.say(HINT);
         }
         self.checking.set(true);
         self.say("Checking…");
         // Only root can read the PIN, and counts the wrong ones.
-        self.work(move || approve::ask("pin-check", &entered), |lock, answer| {
+        let chosen = self.chosen.get();
+        let command = if chosen == 0 { "pin-check".to_string() } else { format!("switch-to-{}", self.people[chosen].uid) };
+        self.work(move || approve::ask(&command, &entered), move |lock, answer| {
             lock.checking.set(false);
             match answer.and_then(|answer| Answer::read(&answer)) {
+                Some(Answer::Right) if chosen != 0 => lock.switch(),
                 Some(Answer::Right) => lock.unlock(),
                 Some(Answer::Wrong) => lock.say("Wrong PIN"),
                 Some(Answer::Wait(time)) => lock.wait(time),
@@ -350,6 +433,9 @@ impl Lock {
         });
         self.work(face_is_right, |lock, is_right| {
             lock.looking.set(false);
+            if lock.switching.get() {
+                return;
+            }
             let (text, button) = if is_right {
                 lock.later(240, |lock| lock.unlock());
                 ("✓ Face recognized — Welcome back!", "✓ Welcome back!")
@@ -396,6 +482,7 @@ impl Lock {
 
     fn on_finger(&self, news: Finger) {
         match news {
+            Finger::Right | Finger::Wrong if self.switching.get() => {}
             Finger::Right => {
                 self.each(|view| view.face.set_text("✓ Fingerprint recognized — Welcome back!"));
                 self.later(160, |lock| lock.unlock());

@@ -51,7 +51,12 @@ rm -f "$XDG_RUNTIME_DIR/ashlar-exiting" "$XDG_RUNTIME_DIR/ashlar-gamemode" "$XDG
 
 # Locked from the first moment: an encrypted drive opens by itself, so this is what keeps others out. The lock screen
 # (ashlar-lock, from ashlar-autostart) takes over.
-if [[ -f /etc/keyboardpop/face/ashlar.npy || -e /var/lib/ashlar/pin || -s "$HOME/.config/ashlar/pin.sha256" ]]; then
+# Whoever changed to this account on the lock screen has entered the PIN already. That counts once.
+unset ASHLAR_LET_IN
+if sudo -n /usr/local/bin/ashlar-approve let-in 2>/dev/null; then
+    export ASHLAR_LET_IN=1
+# Every account but the first always has a PIN.
+elif [[ "$(id -u)" != 1000 || -f /etc/keyboardpop/face/ashlar.npy || -e /var/lib/ashlar/pin || -s "$HOME/.config/ashlar/pin.sha256" ]]; then
     rm -f "$XDG_RUNTIME_DIR"/wayland-* # of a desktop that crashed
     env -u WAYLAND_DISPLAY /usr/local/bin/ashlar-lock-first >/dev/null 2>&1 &
 fi

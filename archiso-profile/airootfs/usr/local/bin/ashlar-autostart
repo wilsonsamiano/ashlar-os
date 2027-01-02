@@ -3,7 +3,8 @@
 
 # Lock first, before there is anything to see or to tap: an encrypted drive opens by itself, so this is what keeps
 # others out. Everything below starts behind the lock screen.
-if [[ -f /etc/keyboardpop/face/ashlar.npy || -e /var/lib/ashlar/pin || -s "$HOME/.config/ashlar/pin.sha256" ]]; then
+if [[ -z "${ASHLAR_LET_IN:-}" ]] &&
+    [[ "$(id -u)" != 1000 || -f /etc/keyboardpop/face/ashlar.npy || -e /var/lib/ashlar/pin || -s "$HOME/.config/ashlar/pin.sha256" ]]; then
     /usr/local/bin/ashlar-lock >/dev/null 2>&1 &
 fi
 

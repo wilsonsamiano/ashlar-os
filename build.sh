@@ -105,6 +105,10 @@ if [[ -n "${ASHLAR_BRANCH:-}" ]]; then
     echo "BRANCH=$ASHLAR_BRANCH" >> "$UPDATE_CONF"
 fi
 
+# What a new account starts with
+# shellcheck disable=SC1091
+(source "$PROFILE_DIR/airootfs/usr/local/sbin/ashlar-install-backend"; fill_new_home "$PROFILE_DIR/airootfs")
+
 echo "==> Cleaning previous work directory..."
 rm -rf "$WORK_DIR"
 mkdir -p "$OUT_DIR"

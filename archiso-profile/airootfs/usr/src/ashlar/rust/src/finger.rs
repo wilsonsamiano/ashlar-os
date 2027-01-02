@@ -278,13 +278,18 @@ fn read(file: &Path) -> String {
     fs::read_to_string(file).unwrap_or_default().trim().to_string()
 }
 
-/// Whether this device has a fingerprint reader that is known here
+/// The prints in the reader belong to the first account. Root asks for it, too.
+fn is_for_me() -> bool {
+    [0, crate::accounts::FIRST].contains(&crate::accounts::my_uid())
+}
+
+/// Whether this device has a fingerprint reader that is known here, and that is for this account
 pub fn has_reader() -> bool {
-    find().is_some()
+    is_for_me() && find().is_some()
 }
 
 pub fn is_saved() -> bool {
-    Path::new(SAVED).exists()
+    is_for_me() && Path::new(SAVED).exists()
 }
 
 /// Has `ashlar-approve` do this with fingers, and gives every word it says to `tell`, with what follows the word. That ends
